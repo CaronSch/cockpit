@@ -670,7 +670,7 @@ telemetry views, cmux-parity features beyond the above.
 
 ## Constraints
 
-- The daemon, tests and scripts run on Bun (1.3.14+, omp's own minimum); the
+- The daemon, tests and scripts run on Bun (1.4.4+, omp 18.20.2's own minimum); the
   browser UI is plain ES modules with no build step (`bun start`). Dev-only
   tooling is TypeScript (type checking, never compiling) and
   `@types/bun`. Runtime dependencies are allowed only to avoid rebuilding a
