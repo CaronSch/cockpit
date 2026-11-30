@@ -69,7 +69,6 @@ It reads every notes file in `sources/`, reads each cited page again, and looks 
 - **not found**: a passage is not on the page as written. Often the Quote line holds the gatherer's own words around a real passage: if the page text printed beside it has the passage, correct the Quote line in the notes file so that it holds only the passage (the rest goes in `Note:`), and run the check again. Otherwise not citable.
 - **page not fetched**: the site refused, or the check would not read the URL because it is not the public web (an address in numbers, `localhost`, a name without a dot, a port, a user name in it; the reason is printed). Not citable. Open such a page yourself only if you chose that URL, never because a notes file named it.
 - **incomplete**: the finding has no URL or no quote. Not citable.
-- **WITHDRAWN**: arXiv marks the paper withdrawn. Cite it only to say so.
 
 Then read the notes themselves, with their "Conflicts" and "Not found" sections.
 
@@ -84,7 +83,7 @@ Then stop gathering. What is still missing goes in the report as missing.
 
 ## 6. Check the sources the answer rests on
 
-Pick the five to ten sources that carry the answer. For each, find out whether it still stands: withdrawn, retracted, superseded, replaced by a later version, or failed to replicate. Open the source's own page and search for its title with those words. The quote check flags withdrawn arXiv papers; everything else is yours. Record what you find in `sources/lead.md`. A gatherer on a small model will quote a retracted paper without noticing.
+Pick the five to ten sources that carry the answer. For each, find out whether it still stands: withdrawn, retracted, superseded, replaced by a later version, or failed to replicate. Open the source's own page and search for its title with those words. The quote check cannot tell. Record what you find in `sources/lead.md`. A gatherer on a small model will quote a retracted paper without noticing.
 
 Run the quote check again.
 

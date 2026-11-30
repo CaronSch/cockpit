@@ -8,23 +8,27 @@
  * is written. Reading through the agent's tool gives a page as a gatherer saw it (PDFs converted),
  * whole from one fetch: the rest of a long page is read from what omp kept of that fetch. The
  * check reads the notes in `sources/*.md` (findings as research-gatherer.md has them written: a
- * `### claim`, then `- URL:` and `- Quote:` lines), keeps each page it read in `.pages/` (a later
- * run judges the same text), and compares passage and page with case, punctuation, line breaks
- * and hyphenation set aside. A site that limits requests answers some of them with part of a
- * page, so the pages of one site are read one after another, and a page that lacks a passage is
- * read once more. It reads only the public web (`refusedUrl`): a gatherer that read a hostile page
- * may have written a URL of that page's choosing. It writes `sources/quote-check.md` and returns what needs the agent: passages
- * only nearly found or not found, pages that refused, arXiv papers marked withdrawn, and the
- * links in `report.md` that no checked finding backs.
+ * `### claim`, then `- URL:` and `- Quote:` lines) and compares passage and page with case,
+ * punctuation, line breaks and hyphenation set aside. A site that limits requests answers some of
+ * them with part of a page, so the pages of one site are read one after another, and a page that
+ * lacks a passage is read once more. It reads only the public web (`refusedUrl`): a gatherer that
+ * read a hostile page may have written a URL of that page's choosing. It writes
+ * `sources/quote-check.md` and returns what needs the agent: passages only nearly found or not
+ * found, pages not read, findings without a URL or a quote, and the links in `report.md` that no
+ * checked finding backs.
  *
  * It says that the words are on the page: not that the finding reads them fairly, nor that the
  * source is right.
  */
-import { mkdir, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-/** What omp's read tool answers: the text it shows, and how it got it (untrusted: omp's own shape). @typedef {{ text: string, details?: any }} ReadResult */
+/**
+ * What omp's read tool answers: the text it shows, how it got it, and whether it failed (untrusted:
+ * omp's own shape). Through `eval`, an answer with no details is its text alone.
+ * @typedef {{ text: string, details?: any, hasError?: boolean } | string} ReadResult
+ */
 /** The agent's read tool, by path, URL or internal URL. @typedef {(path: string) => Promise<ReadResult>} Read */
 /** A finding of a notes file: what it claims, the page it names and its Quote lines. @typedef {{ file: string, claim: string, url: string, quotes: string[] }} Finding */
 /** A page's text as passages are looked for in it: its words, and the same without the spaces. @typedef {{ spaced: string, tight: string }} PageText */
@@ -213,23 +217,32 @@ export const linksOf = (report) => [...new Set([...report.matchAll(/\]\((https?:
 /** @param {unknown} err */
 const messageOf = (err) => (err instanceof Error ? err.message : String(err));
 
+/** The read tool's `details.method` when it got no page: an error, a block, nothing, or HTML no reader made text of (a bot check's page). */
+const UNREAD = new Set(['failed', 'blocked', 'no-content', 'raw-html']);
+
+/** A read tool answer in one shape. @param {ReadResult} answer @returns {Exclude<ReadResult, string>} */
+const asResult = (answer) => (typeof answer === 'string' ? { text: answer } : answer);
+
 /**
  * The text of the page at `url`, whole. The read tool says how it got a page (`method`,
- * `notes`), which says when it did not: a refusal, or HTML no reader could make text of (a bot
- * check's page). It shows the start of a long page and keeps the rest, read here part by part.
+ * `notes`), which says when it did not. It shows the start of a long page and keeps the rest,
+ * read here part by part.
  * @param {Read} read @param {string} url @returns {Promise<{ text: string } | { failed: string }>}
  */
 async function readPage(read, url) {
   try {
-    const first = await read(url);
+    const first = asResult(await read(url));
     const details = first.details ?? {};
-    if (details.method === 'failed' || details.method === 'raw-html') return { failed: Array.isArray(details.notes) && details.notes.length ? details.notes.join('; ') : 'the page could not be read' };
+    if (first.hasError || UNREAD.has(details.method)) {
+      const notes = Array.isArray(details.notes) ? details.notes.join('; ') : '';
+      return { failed: notes || (first.hasError && first.text.trim()) || `the page could not be read (${details.method ?? 'an error'})` };
+    }
     const cut = details.meta?.truncation;
     let text = first.text;
-    if (cut?.artifactId) {
+    if (cut?.artifactId && cut.totalLines > 0) {
       text = '';
       for (let from = 1; from <= cut.totalLines; ) {
-        const part = await read(`artifact://${cut.artifactId}:raw:${from}-${from + PART_LINES - 1}`);
+        const part = asResult(await read(`artifact://${cut.artifactId}:raw:${from}-${from + PART_LINES - 1}`));
         text += `${part.text}\n`;
         const next = Number(part.details?.meta?.truncation?.nextOffset);
         from = next > from ? next : from + PART_LINES;
@@ -239,25 +252,6 @@ async function readPage(read, url) {
   } catch (err) {
     return { failed: messageOf(err) };
   }
-}
-
-/** The arXiv paper a URL is of. @param {string} url */
-const arxivId = (url) => /arxiv\.org\/(?:abs|html|pdf)\/(\d{4}\.\d{4,5})/.exec(url)?.[1] ?? null;
-
-/**
- * arXiv's notice that paper `id` is withdrawn, with the authors' reason, or null when it is not:
- * its abstract page says so in its HTML, which a reader's text of the page leaves out.
- * @param {Read} read @param {string} id
- */
-async function arxivWithdrawal(read, id) {
-  const html = await read(`https://arxiv.org/abs/${id}:raw`).then(
-    (page) => page.text,
-    () => '',
-  );
-  const notice = /This paper has been withdrawn[^<]*/i.exec(html)?.[0].trim();
-  if (!notice) return null;
-  const comments = /<td class="tablecell comments[^"]*">([\s\S]*?)<\/td>/.exec(html)?.[1] ?? '';
-  return `${notice}. ${comments.replace(/<[^>]+>/g, ' ')}`.replace(/\s+/g, ' ').trim();
 }
 
 /** The site a URL is of. @param {string} url */
@@ -282,15 +276,15 @@ async function eachSite(urls, fn) {
   await Promise.all(Array.from({ length: SITES_AT_ONCE }, worker));
 }
 
-/** A cell of a Markdown table, or a line of the summary. @param {string} text @param {number} max */
+/** A cell of a Markdown table, or a finding's title. @param {string} text @param {number} max */
 const cell = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text).replaceAll('|', '/').replace(/\s+/g, ' ');
 
 /** Notes files in the order they were numbered. @param {string} a @param {string} b */
 const byNumber = (a, b) => (Number.parseInt(a, 10) || Infinity) - (Number.parseInt(b, 10) || Infinity) || a.localeCompare(b);
 
 /**
- * Checks the research run in `dir` and writes `sources/quote-check.md`: what needs the agent,
- * to print.
+ * Checks the research run in `dir` and writes `sources/quote-check.md`: every finding's check,
+ * then what needs the agent, which it also returns, to print.
  * @param {string} dir the run's directory (`~/research/<slug>`)
  * @param {Read} read the agent's read tool: `(path) => tool.read({ path })`
  * @returns {Promise<string>}
@@ -305,30 +299,12 @@ export async function quoteCheck(dir, read) {
   for (const file of files) findings.push(...parseNotes(await Bun.file(join(sources, file)).text(), file));
 
   const urls = [...new Set(findings.map((f) => f.url).filter(Boolean))];
-  /** arXiv's notice for each paper cited that is withdrawn. @type {Map<string, string>} */
-  const withdrawals = new Map();
-  for (const id of new Set(urls.flatMap((url) => arxivId(url) ?? []))) {
-    const notice = await arxivWithdrawal(read, id);
-    if (notice) withdrawals.set(id, notice);
-  }
-  /** arXiv's notice for the paper at `url`, if it is withdrawn. @param {string} url */
-  const withdrawn = (url) => withdrawals.get(arxivId(url) ?? '') ?? null;
-
-  // A page read once is kept: a later run of the same research judges the same text, and a site
-  // that refuses the second time takes nothing back. A refusal is tried again.
-  const kept = join(root, '.pages');
-  await mkdir(kept, { recursive: true });
-  /** @param {string} url */
-  const keptFile = (url) => Bun.file(join(kept, `${new Bun.CryptoHasher('sha256').update(url).digest('hex').slice(0, 24)}.txt`));
+  /** Each page's text as first read. @type {Map<string, string>} */
+  const texts = new Map();
   /** @type {Map<string, Page>} */
   const pages = new Map();
-  /** The page at `url` as `text`. A withdrawn paper's abstract page says so, in the part of it a reader's text leaves out. @param {string} url @param {string} text @returns {Page} */
-  const pageOf = (url, text) => {
-    const notice = /arxiv\.org\/abs\//.test(url) ? withdrawn(url) : null;
-    return { text: pageText(notice ? `${text}\n${notice}` : text) };
-  };
-  // A URL that is not the public web is not read at all, not even from the kept pages: it is
-  // reported as a page not fetched, with the reason, for the agent to open by hand if it means to.
+  // A URL that is not the public web is not read at all: it is reported as a page not fetched,
+  // with the reason, for the agent to open by hand if it means to.
   for (const url of urls) {
     const why = refusedUrl(url);
     if (why) pages.set(url, { failed: `not read: ${why}` });
@@ -336,11 +312,9 @@ export async function quoteCheck(dir, read) {
   await eachSite(
     urls.filter((url) => !pages.has(url)),
     async (url) => {
-      const file = keptFile(url);
-      if (await file.exists()) return void pages.set(url, pageOf(url, await file.text()));
       const page = await readPage(read, url);
-      if ('text' in page) await Bun.write(file, page.text);
-      pages.set(url, 'text' in page ? pageOf(url, page.text) : page);
+      if ('text' in page) texts.set(url, page.text);
+      pages.set(url, 'text' in page ? { text: pageText(page.text) } : page);
     },
   );
 
@@ -348,87 +322,41 @@ export async function quoteCheck(dir, read) {
   // readings hold is kept if more of the passages are in it.
   /** How many of the passages quoted from `url` are not on `page` whole. @param {string} url @param {Page | undefined} page */
   const missing = (url, page) => findings.filter((f) => f.url === url).reduce((n, f) => n + check(f, page).trouble.length, 0);
-  const doubtful = urls.filter((url) => missing(url, pages.get(url)) > 0);
+  const doubtful = urls.filter((url) => texts.has(url) && missing(url, pages.get(url)) > 0);
   await eachSite(doubtful, async (url) => {
     const again = await readPage(read, url);
     if ('failed' in again) return;
-    const both = `${await keptFile(url).text()}\n${again.text}`;
-    const page = pageOf(url, both);
-    if (missing(url, page) >= missing(url, pages.get(url))) return;
-    await Bun.write(keptFile(url), both);
-    pages.set(url, page);
+    const page = { text: pageText(`${texts.get(url)}\n${again.text}`) };
+    if (missing(url, page) < missing(url, pages.get(url))) pages.set(url, page);
   });
 
   const checked = findings.map((finding) => check(finding, pages.get(finding.url)));
-  const counts = STATUSES.map((status) => `${checked.filter((c) => c.status === status).length} ${status}`).join(', ');
+  const counts = `${STATUSES.map((status) => `${checked.filter((c) => c.status === status).length} ${status}`).join(', ')}, of ${checked.length} findings on ${urls.length} pages`;
   /** @param {Checked} c */
   const title = (c) => `${c.finding.file} · ${cell(c.finding.claim, 110)}`;
 
-  const doc = [
-    '# Quote check',
-    '',
-    `**${counts}, of ${checked.length} findings on ${urls.length} pages.**`,
-    '',
-    'Each finding of the notes files, with its quoted passages looked for on the page its URL names, read again. Passage and page are compared without case, punctuation, line breaks or hyphenation. The check says the words are on the page; it does not say the finding reads them fairly, or that the source is right.',
-    '',
-    '- **verbatim**: every passage is on the page word for word.',
-    '- **near**: most of the wording is there, broken by something the comparison does not see through (a footnote mark, a damaged PDF word, words left out without an ellipsis). To be read by hand before it is cited.',
-    '- **not found**: a passage is not on the page as written.',
-    '- **page not fetched**: the site refused, or the URL is not the public web and was not read (the reason is given), so nothing was checked.',
-    '- **incomplete**: the finding names no URL, or quotes nothing.',
-    '',
-  ];
-  for (const file of files) {
-    doc.push(`## ${file}`, '', '| Check | Finding | URL |', '|---|---|---|');
-    for (const c of checked.filter((x) => x.finding.file === file)) {
-      doc.push(`| ${c.status}${withdrawn(c.finding.url) ? ' (WITHDRAWN on arXiv)' : ''} | ${cell(c.finding.claim, 140)} | ${c.finding.url} |`);
-    }
-    doc.push('');
-  }
-  const unsure = checked.filter((c) => c.trouble.length);
-  if (unsure.length) {
-    doc.push('## Passages not found whole', '');
-    for (const c of unsure) {
-      doc.push(`### ${title(c)}`, '', `${c.status} · ${c.finding.url}`, '');
-      for (const t of c.trouble) doc.push(`- Quote: ${t.passage}`, `- Page: ${t.nearest || 'nothing like it'}`);
-      doc.push('');
-    }
-  }
-  await Bun.write(join(sources, 'quote-check.md'), `${doc.join('\n')}\n`);
-
-  const out = [`Quote check: ${counts}, of ${checked.length} findings on ${urls.length} pages.`, `Written: ${join(sources, 'quote-check.md')}`];
-  if (withdrawals.size) {
-    out.push('', 'WITHDRAWN on arXiv (cite only to say so):');
-    for (const [id, notice] of withdrawals) {
-      out.push(`  https://arxiv.org/abs/${id}: ${notice}`);
-      for (const c of checked.filter((x) => arxivId(x.finding.url) === id)) out.push(`    cited by ${title(c)}`);
-    }
-  }
+  /** What needs the agent, by kind: Markdown, as the file ends and as printed. @type {string[]} */
+  const needs = [];
   for (const [status, heading] of /** @type {const} */ ([
-    ['near', 'NEAR (read each; cite it only if the page has the same text):'],
-    ['not found', 'NOT FOUND (not citable as written):'],
+    ['near', 'Near: read each, and cite it only if the page has the same text'],
+    ['not found', 'Not found: not citable as written'],
   ])) {
     const of = checked.filter((c) => c.status === status);
     if (!of.length) continue;
-    out.push('', heading);
+    needs.push(`## ${heading}`, '');
     for (const c of of) {
-      out.push(`  ${title(c)}`);
-      for (const t of c.trouble) out.push(`    quote: ${cell(t.passage, 300)}`, `    page:  ${cell(t.nearest || 'nothing like it', 420)}`);
+      needs.push(`### ${title(c)}`, '', c.finding.url, '');
+      for (const t of c.trouble) needs.push(`- Quote: ${t.passage}`, `- Page: ${t.nearest || 'nothing like it'}`);
+      needs.push('');
     }
   }
-  const refused = urls.filter((url) => 'failed' in (pages.get(url) ?? {}));
-  if (refused.length) {
-    out.push('', 'PAGE NOT FETCHED (not citable):');
-    for (const url of refused) {
-      const page = pages.get(url);
-      out.push(`  ${url}: ${page && 'failed' in page ? page.failed : ''} (${checked.filter((c) => c.finding.url === url).length} findings)`);
-    }
-  }
+  const unread = urls.flatMap((url) => {
+    const page = pages.get(url);
+    return page && 'failed' in page ? [`- ${url}: ${page.failed} (${findings.filter((f) => f.url === url).length} findings)`] : [];
+  });
+  if (unread.length) needs.push('## Page not fetched: not citable', '', ...unread, '');
   const incomplete = checked.filter((c) => c.status === 'incomplete');
-  if (incomplete.length) {
-    out.push('', 'INCOMPLETE (not citable):');
-    for (const c of incomplete) out.push(`  ${title(c)}: ${c.why}`);
-  }
+  if (incomplete.length) needs.push('## Incomplete: not citable', '', ...incomplete.map((c) => `- ${title(c)}: ${c.why}`), '');
 
   const report = Bun.file(join(root, 'report.md'));
   if (await report.exists()) {
@@ -441,10 +369,31 @@ export async function quoteCheck(dir, read) {
     }
     const links = linksOf(await report.text());
     const unbacked = links.filter((link) => !CITABLE.has(best.get(urlKey(link)) ?? ''));
-    out.push('', `report.md: ${links.length} links, ${unbacked.length} not backed by a checked finding${unbacked.length ? ':' : '.'}`);
-    for (const link of unbacked) out.push(`  ${link}: ${best.has(urlKey(link)) ? `its finding is "${best.get(urlKey(link))}"` : 'no finding names it'}`);
-    const cited = links.filter((link) => withdrawn(link));
-    if (cited.length) out.push('', 'report.md cites a withdrawn paper (it must say so):', ...cited.map((link) => `  ${link}`));
+    needs.push(`## report.md: ${links.length} links, ${unbacked.length} not backed by a checked finding`, '');
+    for (const link of unbacked) needs.push(`- ${link}: ${best.has(urlKey(link)) ? `its finding is "${best.get(urlKey(link))}"` : 'no finding names it'}`);
+    if (unbacked.length) needs.push('');
   }
-  return out.join('\n');
+
+  const written = join(sources, 'quote-check.md');
+  const doc = [
+    '# Quote check',
+    '',
+    `**${counts}.**`,
+    '',
+    'Each finding of the notes files, with its quoted passages looked for on the page its URL names, read again. Passage and page are compared without case, punctuation, line breaks or hyphenation. The check says the words are on the page; it does not say the finding reads them fairly, or that the source is right.',
+    '',
+    '- **verbatim**: every passage is on the page word for word.',
+    '- **near**: most of the wording is there, broken by something the comparison does not see through (a footnote mark, a damaged PDF word, words left out without an ellipsis). To be read by hand before it is cited.',
+    '- **not found**: a passage is not on the page as written.',
+    '- **page not fetched**: the site refused, or the URL is not the public web and was not read (the reason is given), so nothing was checked.',
+    '- **incomplete**: the finding names no URL, or quotes nothing.',
+    '',
+  ];
+  for (const file of files) {
+    doc.push(`## ${file}`, '', '| Check | Finding | URL |', '|---|---|---|');
+    for (const c of checked.filter((x) => x.finding.file === file)) doc.push(`| ${c.status} | ${cell(c.finding.claim, 140)} | ${c.finding.url} |`);
+    doc.push('');
+  }
+  await Bun.write(written, `${[...doc, ...needs].join('\n').trimEnd()}\n`);
+  return [`Quote check: ${counts}.`, `Written: ${written}`, '', ...needs].join('\n').trimEnd();
 }

@@ -1,7 +1,7 @@
 /**
- * The quote check's matching (daemon/research/skills/cockpit-research/quote-check.js): what
- * counts as a quoted passage being on its page. A report cites what this lets through, so it
- * must see through how a page's text differs from a quotation of it, and through nothing else.
+ * The quote check (daemon/research/skills/cockpit-research/quote-check.js): what counts as a
+ * quoted passage being on its page, and as a page read. A report cites what this lets through, so
+ * it must see through how a page's text differs from a quotation of it, and through nothing else.
  */
 import { expect, test } from 'bun:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -121,39 +121,56 @@ test('only the public web is read: no local, numeric, intranet or credentialed a
   ]) expect(refusedUrl(url)).not.toBeNull();
 });
 
-test('a URL that is not the public web is never handed to the read tool, and its finding is not citable', async () => {
+/**
+ * `quoteCheck` of a run whose one notes file holds `findings` (`[URL, quote]` pairs), read with `read`.
+ * @param {[string, string][]} findings @param {import('../daemon/research/skills/cockpit-research/quote-check.js').Read} read
+ */
+async function checkRun(findings, read) {
   const dir = await mkdtemp(join(tmpdir(), 'quote-check-test-'));
   try {
     await mkdir(join(dir, 'sources'));
-    await writeFile(
-      join(dir, 'sources', '1-notes.md'),
-      [
-        '# Notes',
-        '',
-        '## Findings',
-        '',
-        '### A public page',
-        '- URL: https://example.org/page',
-        '- Quote: The public page says that the quoted passage is present on it.',
-        '',
-        '### A page a hostile page chose',
-        '- URL: http://127.0.0.1:4777/api/secret',
-        '- Quote: The private page says that the quoted passage is present on it.',
-        '',
-      ].join('\n'),
-    );
-    /** @type {string[]} */
-    const asked = [];
-    const read = async (/** @type {string} */ path) => {
-      asked.push(path);
-      return { text: 'The public page says that the quoted passage is present on it.', details: { method: 'native' } };
-    };
-    const out = await quoteCheck(dir, read);
-    expect(asked).toEqual(['https://example.org/page']);
-    expect(out).toContain('1 verbatim');
-    expect(out).toContain('1 page not fetched');
-    expect(out).toContain('not read: the host is an IP address');
+    const notes = findings.map(([url, quote], i) => `### Finding ${i + 1}\n- URL: ${url}\n- Quote: ${quote}\n`);
+    await writeFile(join(dir, 'sources', '1-notes.md'), ['# Notes', '', '## Findings', '', ...notes].join('\n'));
+    return await quoteCheck(dir, read);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+test('a URL that is not the public web is never handed to the read tool, and its finding is not citable', async () => {
+  /** @type {string[]} */
+  const asked = [];
+  const out = await checkRun(
+    [
+      ['https://example.org/page', 'The public page says that the quoted passage is present on it.'],
+      ['http://127.0.0.1:4777/api/secret', 'The private page says that the quoted passage is present on it.'],
+    ],
+    async (path) => {
+      asked.push(path);
+      return { text: 'The public page says that the quoted passage is present on it.', details: { method: 'native' } };
+    },
+  );
+  expect(asked).toEqual(['https://example.org/page']);
+  expect(out).toContain('1 verbatim');
+  expect(out).toContain('1 page not fetched');
+  expect(out).toContain('not read: the host is an IP address');
+});
+
+test('a page the read tool did not get is not fetched, with its reason, whatever shape the tool answers in', async () => {
+  const quote = 'The page says that the quoted passage is present on it.';
+  /** @type {Record<string, import('../daemon/research/skills/cockpit-research/quote-check.js').ReadResult>} */
+  const answers = {
+    'https://blocked.example.org/': { text: '', details: { method: 'blocked', notes: ['a bot check answered'] } },
+    'https://bot-wall.example.org/': { text: `<html>${quote}</html>`, details: { method: 'raw-html', notes: [] } },
+    'https://error.example.org/': { text: 'HTTP 503', hasError: true },
+    'https://plain.example.org/': quote,
+  };
+  const out = await checkRun(
+    Object.keys(answers).map((url) => [url, quote]),
+    async (path) => answers[path],
+  );
+  expect(out).toContain('1 verbatim, 0 near, 0 not found, 3 page not fetched');
+  expect(out).toContain('https://blocked.example.org/: a bot check answered');
+  expect(out).toContain('https://bot-wall.example.org/: the page could not be read (raw-html)');
+  expect(out).toContain('https://error.example.org/: HTTP 503');
 });
