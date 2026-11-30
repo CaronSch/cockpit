@@ -473,18 +473,29 @@ function parseEmphasis(text, start) {
   return null;
 }
 
-/** `[[…]]` (or the embed `![[…]]`) on one line, nothing in it but the closing brackets. */
-const WIKI_LINK = /^!?\[\[([^[\]\n]+)\]\]/;
+/**
+ * `[[…]]` (or the embed `![[…]]`) on one line, nothing in it but the closing brackets, no space
+ * just inside either pair (`[[ -f "$x" ]]` is a shell test), and no `(` right after it
+ * (`[[1]](url)` is a link titled `[1]`).
+ */
+const WIKI_LINK = /^!?\[\[(?!\s)([^[\]\n]+)(?<!\s)\]\](?!\()/;
+
+/** A letter or a digit: one right before `[[` makes it code (`x[["name"]]`, `a[[0, 2]]`), not a link. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 /**
  * An Obsidian wiki link at `start`: the note it names (`target`, as written: the reader finds it
  * in a vault) and the text it shows, as Obsidian shows it: its label after a `|` (written `\|` in
  * a table), else the note and the heading after a `#`, `Note > Heading`. An embed (`![[…]]`) is a
  * link too: the workbench shows no note inside another. A link to a heading of the same note has no
- * target.
+ * target. Null where `[[…]]` is more likely code or a link than a wiki link (WIKI_LINK, WORD_CHAR),
+ * so it reads as it would without wiki links.
  * @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null}
  */
 function parseWikiLink(text, start) {
+  // An embed's `!` may have been left as text already: what counts is the character before it.
+  const lead = text[start] !== '!' && text[start - 1] === '!' ? start - 1 : start;
+  if (WORD_CHAR.test(text[lead - 1] ?? '')) return null;
   const match = WIKI_LINK.exec(text.slice(start));
   if (!match) return null;
   const inner = match[1].replaceAll('\\|', '|');

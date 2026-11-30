@@ -128,6 +128,18 @@ describe('wiki links', () => {
       assert.ok(!JSON.stringify(parseInline(text)).includes('wikilink'), text);
     }
   });
+
+  test('a numbered citation link stays a link titled [1]', () => {
+    assert.deepEqual(parseInline('[[1]](https://example.com/a)'), [
+      { type: 'link', href: 'https://example.com/a', children: [{ type: 'text', text: '[1]' }] },
+    ]);
+  });
+
+  test('code that indexes or tests with [[ ]] keeps its brackets', () => {
+    for (const text of ['[[ -f "$x" ]]', 'x[["name"]]', 'a[[0, 2]]', 'x![[a]]']) {
+      assert.deepEqual(parseInline(text), [{ type: 'text', text }], text);
+    }
+  });
 });
 
 describe('link safety', () => {
