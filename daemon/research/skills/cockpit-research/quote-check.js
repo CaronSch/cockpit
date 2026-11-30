@@ -217,8 +217,8 @@ export const linksOf = (report) => [...new Set([...report.matchAll(/\]\((https?:
 /** @param {unknown} err */
 const messageOf = (err) => (err instanceof Error ? err.message : String(err));
 
-/** The read tool's `details.method` when it got no page: an error, a block, nothing, or HTML no reader made text of (a bot check's page). */
-const UNREAD = new Set(['failed', 'blocked', 'no-content', 'raw-html']);
+/** The read tool's `details.method` when it got no page: an error, a block, nothing, an image it could not take, or HTML no reader made text of (a bot check's page). */
+const UNREAD = new Set(['failed', 'blocked', 'no-content', 'image-invalid', 'image-too-large', 'raw-html']);
 
 /** A read tool answer in one shape. @param {ReadResult} answer @returns {Exclude<ReadResult, string>} */
 const asResult = (answer) => (typeof answer === 'string' ? { text: answer } : answer);

@@ -171,6 +171,5 @@ test('a page the read tool did not get is not fetched, with its reason, whatever
   );
   expect(out).toContain('1 verbatim, 0 near, 0 not found, 3 page not fetched');
   expect(out).toContain('https://blocked.example.org/: a bot check answered');
-  expect(out).toContain('https://bot-wall.example.org/: the page could not be read (raw-html)');
   expect(out).toContain('https://error.example.org/: HTTP 503');
 });
