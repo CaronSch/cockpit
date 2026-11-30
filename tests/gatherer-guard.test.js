@@ -45,6 +45,7 @@ test('a gatherer reads one public page, the rest of a page it read, or one file 
     '~/research/x/none.md,/etc/hosts',
     '~/research/x/none.md /etc/hosts',
     '~/research/{a,../../.ssh}/id_rsa',
+    '~/research/x/a.md:conflict://3',
     'artifact://7;artifact://8',
     'artifact://7;local://notes.md',
     'https://example.org/a;/etc/hosts',

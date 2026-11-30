@@ -34,11 +34,12 @@ const ARTIFACT = /^artifact:\/\/(\d+)(?::[\w.,:-]*)?$/i;
 const schemeOf = (path) => /^([a-z][a-z\d+.-]*):\/\//i.exec(path)?.[1].toLowerCase() ?? null;
 
 /**
- * Whether `path` is one file, or folder, in folder `root`, written in full.
+ * Whether `path` is one file, or folder, in folder `root`, written in full (and with no internal
+ * URL after it, as in `a.md:conflict://3`, which omp reads as that URL).
  * @param {string} path @param {string} root
  */
 function inside(path, root) {
-  if (!/^~?\//.test(path) || PATH_LIST.test(path)) return false;
+  if (!/^~?\//.test(path) || PATH_LIST.test(path) || path.includes('://')) return false;
   const from = relative(root, resolve(path.replace(/^~/, homedir())));
   return from !== '' && from !== '..' && !from.startsWith('../') && !isAbsolute(from);
 }
