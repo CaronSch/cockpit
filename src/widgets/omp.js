@@ -1179,7 +1179,7 @@ function createPane(body, ctx, daemon) {
         }
       }
       // The box may have been edited while the conversation woke: what it holds now is what goes.
-      const outgoing = composer.compose(research ? { withCards: true, draft: (text) => researchPrompt(text) || text } : { withCards: !command });
+      const outgoing = composer.compose(research ? { withCards: true, draft: (text) => researchPrompt(text) ?? text } : { withCards: !command });
       const text = outgoing.message;
       if (!text) return;
       // A command runs as it would anyway; the rewind waits for a prompt.
@@ -1627,7 +1627,8 @@ function createPane(body, ctx, daemon) {
     // dropped, continuing a copy of this conversation (named anew by its first prompt, by the
     // daemon). This box lets go of it once it is placed.
     sendBtn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value)) return;
+      // A bare `/research` is no prompt, here as on Send.
+      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '') return;
       // A fork takes `/fork`'s prompt, or `/research`'s, as Send here would send it.
       const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
       const outgoing = prompt !== null ? composer.compose({ withCards: true, draft: () => prompt }) : composer.compose({ withCards: !isCommand(draft.value) });
