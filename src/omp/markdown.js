@@ -3,7 +3,7 @@
  *
  * Supported: paragraphs (newlines kept as line breaks), ATX headings, fenced code with a
  * language, inline code, bold/italic, bullet and numbered lists, block quotes, horizontal
- * rules, links and autolinks, `mermaid` diagrams and `vega-lite` charts (a closed fence), images on this machine (`![alt](/abs/or/~/path.png)`), and GFM tables (column alignment, inline formatting in cells;
+ * rules, links and autolinks, Obsidian wiki links (`[[note]]`, `[[note#heading|label]]`, embeds `![[note]]`; not a citation link `[[1]](url)` nor code such as `a[[0]]`), `mermaid` diagrams and `vega-lite` charts (a closed fence), images on this machine (`![alt](/abs/or/~/path.png)`), and GFM tables (column alignment, inline formatting in cells;
  * a table may start right under a paragraph line), and TeX math: `$$…$$` and `\[…\]` on their
  * own as display math, `$…$` and `\(…\)` inline (markdown-dom.js renders it). Raw HTML is
  * plain text. Only
@@ -19,6 +19,7 @@
  *   | { type: 'em', children: Inline[] }
  *   | { type: 'link', href: string, children: Inline[] }
  *   | { type: 'image', path: string, alt: string }
+ *   | { type: 'wikilink', target: string, label: string }
  *   | { type: 'break' }
  *   | { type: 'math', tex: string, display: boolean }
  * )} Inline
@@ -346,6 +347,16 @@ export function parseInline(text) {
       continue;
     }
 
+    if (text.startsWith('[[', ch === '!' ? i + 1 : i)) {
+      const wiki = parseWikiLink(text, i);
+      if (wiki) {
+        flush();
+        out.push(wiki.node);
+        i = wiki.next;
+        continue;
+      }
+    }
+
     if (ch === '!' && text[i + 1] === '[') {
       const image = parseImage(text, i);
       if (image) {
@@ -460,6 +471,41 @@ function parseEmphasis(text, start) {
     search = close + 1;
   }
   return null;
+}
+
+/**
+ * `[[…]]` (or the embed `![[…]]`) on one line, nothing in it but the closing brackets, no space
+ * just inside either pair (`[[ -f "$x" ]]` is a shell test), and no `(` right after it
+ * (`[[1]](url)` is a link titled `[1]`).
+ */
+const WIKI_LINK = /^!?\[\[(?!\s)([^[\]\n]+)(?<!\s)\]\](?!\()/;
+
+/** A letter or a digit: one right before `[[` makes it code (`x[["name"]]`, `a[[0, 2]]`), not a link. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/**
+ * An Obsidian wiki link at `start`: the note it names (`target`, as written: the reader finds it
+ * in a vault) and the text it shows, as Obsidian shows it: its label after a `|` (written `\|` in
+ * a table), else the note and the heading after a `#`, `Note > Heading`. An embed (`![[…]]`) is a
+ * link too: the workbench shows no note inside another. A link to a heading of the same note has no
+ * target. Null where `[[…]]` is more likely code or a link than a wiki link (WIKI_LINK, WORD_CHAR),
+ * so it reads as it would without wiki links.
+ * @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null}
+ */
+function parseWikiLink(text, start) {
+  // An embed's `!` may have been left as text already: what counts is the character before it.
+  const lead = text[start] !== '!' && text[start - 1] === '!' ? start - 1 : start;
+  if (WORD_CHAR.test(text[lead - 1] ?? '')) return null;
+  const match = WIKI_LINK.exec(text.slice(start));
+  if (!match) return null;
+  const inner = match[1].replaceAll('\\|', '|');
+  const bar = inner.indexOf('|');
+  const path = bar === -1 ? inner : inner.slice(0, bar);
+  const target = path.split('#')[0].trim();
+  const label = (bar === -1 ? '' : inner.slice(bar + 1).trim()) || path.split('#').map((part) => part.trim()).filter(Boolean).join(' > ');
+  // `[[|label]]` names nothing: it stays as written.
+  if (!path.trim() || !label) return null;
+  return { node: { type: 'wikilink', target, label }, next: start + match[0].length };
 }
 
 /**

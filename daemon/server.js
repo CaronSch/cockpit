@@ -12,6 +12,7 @@ import { SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
 import { isSettingsPatch } from './settings.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
+import { findWikiTarget } from './vaults.js';
 import { DeliveryRefused } from './deliver.js';
 import { ScheduleRefused } from './schedule.js';
 import { AnnotationRefused } from './annotations.js';
@@ -811,6 +812,17 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             } catch (err) {
               throw err instanceof TextFileRefused ? new HttpError(err.status, err.message) : err;
             }
+          },
+        }),
+        '/api/wiki': api({
+          GET: async (req) => {
+            const query = new URL(req.url).searchParams;
+            const target = query.get('target') ?? '';
+            if (!target) throw new HttpError(400, 'expected ?target=<note>&from=<dir>');
+            const found = await findWikiTarget(target, resolvePath(query.get('from') ?? '', homedir()));
+            if (!found.vault) throw new HttpError(404, 'not in an Obsidian vault');
+            if (!found.path) throw new HttpError(404, `no "${target}" in ${found.vault}`);
+            return json({ path: found.path });
           },
         }),
         '/api/sessions/:id/ui': api({
