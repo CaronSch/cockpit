@@ -79,7 +79,7 @@ curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | 
 [`install.sh`](install.sh) installs what is missing and changes nothing else, so running it again
 is safe:
 
-- **[Bun](https://bun.sh)** 1.3.14 or later, which runs the daemon and tests.
+- **[Bun](https://bun.sh)** 1.4.4 or later (omp's own minimum), which runs the daemon, omp and tests.
 - **[omp](https://omp.sh)**, the coding agent every Agent window runs, into `~/.local/bin`. It is
   **not** a dependency of this repo: the daemon runs the `omp` on your `PATH`, else that one.
 - **Cockpit**, cloned into `~/cockpit` (`COCKPIT_DIR` picks another directory), then `bun install`.
