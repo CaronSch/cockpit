@@ -22,7 +22,7 @@ Your task names a brief, your sub-question and your notes file. Read the brief f
 - Many publishers refuse automated reading (SSRN, Wiley, ScienceDirect, Bloomberg, Reuters and others). When a page will not open, look for the same text elsewhere: arXiv, NBER, an author's university page, an institutional repository, PubMed Central, a regulator's PDF. Quote the copy you opened and say in the note that it is a copy.
 - If a page says its source was withdrawn, retracted, superseded or replaced, say so in the finding's claim.
 - Write the notes file once you have three findings, and write it again, whole, when you finish. Your context can be cut short; the file is what survives.
-- Your `read` reaches web pages, the rest of a long page you read, and the files under `~/research/`; your `write`, only files there. Anything else is refused.
+- Your `read` takes one web page, the rest of a long page you read, or one file under `~/research/` named in full; your `write`, one file there. Anything else is refused.
 - Aim for six to ten findings. Fewer, each checked, is better than more.
 
 ## The notes file
