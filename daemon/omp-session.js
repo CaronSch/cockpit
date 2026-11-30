@@ -17,7 +17,7 @@
  * The daemon gives the agent tools of its own (omp's RPC host tools, `HostTools`: the
  * `schedule` tool, schedule.js, and the `plan` tool, plans.js), which omp asks the daemon to run
  * when the agent calls one. And it gives omp what `/research` runs on (research/): the skill saying
- * how deep research is done, and the subagent the searching is handed to.
+ * how deep research is done, the subagent the searching is handed to, and the guard on it.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,7 +68,8 @@ export const APPEND_SYSTEM_PROMPT =
 const OMP_OVERLAY = join(import.meta.dir, 'omp-overlay.yml');
 /**
  * What deep research runs on, given to every session as an extension package (`-e` of a
- * directory): omp takes the skill and the subagent in its `skills/` and `agents/`.
+ * directory): omp takes the skill and the subagent in its `skills/` and `agents/`, and loads the
+ * extension beside them (gatherer-guard.js) into every session and subagent.
  */
 const RESEARCH = join(import.meta.dir, 'research');
 
