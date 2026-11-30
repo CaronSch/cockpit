@@ -503,7 +503,8 @@ function parseWikiLink(text, start) {
   const path = bar === -1 ? inner : inner.slice(0, bar);
   const target = path.split('#')[0].trim();
   const label = (bar === -1 ? '' : inner.slice(bar + 1).trim()) || path.split('#').map((part) => part.trim()).filter(Boolean).join(' > ');
-  if (!label) return null;
+  // `[[|label]]` names nothing: it stays as written.
+  if (!path.trim() || !label) return null;
   return { node: { type: 'wikilink', target, label }, next: start + match[0].length };
 }
 

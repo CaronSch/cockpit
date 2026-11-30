@@ -123,8 +123,8 @@ describe('wiki links', () => {
     assert.deepEqual(table.rows[0][0], [wiki('Plan', 'the plan')]);
   });
 
-  test('empty, unclosed, holding a bracket or a line break, or in code, they stay text', () => {
-    for (const text of ['[[]]', '[[open', '[[a]b]]', '[[a\nb]]', '`[[a]]`']) {
+  test('empty, label only, unclosed, holding a bracket or a line break, or in code, they stay text', () => {
+    for (const text of ['[[]]', '[[|a]]', '[[open', '[[a]b]]', '[[a\nb]]', '`[[a]]`']) {
       assert.ok(!JSON.stringify(parseInline(text)).includes('wikilink'), text);
     }
   });
