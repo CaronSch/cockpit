@@ -3,7 +3,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | sh
 #
-# - Bun (1.3.14 or later), which runs the daemon, unless a recent enough one is there.
+# - Bun (1.4.4 or later: omp 18.20.2's own minimum), which runs the daemon and omp, unless a
+#   recent enough one is there.
 # - omp, the coding agent every Agent window runs, unless one is there (omp's own installer, into
 #   ~/.local/bin, where the daemon also looks when omp is not on its PATH).
 # - Cockpit itself: cloned into $COCKPIT_DIR (default ~/cockpit), then `bun install`. An existing
@@ -17,7 +18,7 @@
 set -eu
 
 REPO=https://github.com/CaronSch/cockpit.git
-BUN_MIN=1.3.14
+BUN_MIN=1.4.4
 DIR=${COCKPIT_DIR:-$HOME/cockpit}
 OMP_AGENT_DIR=${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}
 CLAUDE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
@@ -49,6 +50,8 @@ else
   say 'Installing Bun'
   curl -fsSL https://bun.sh/install | bash
 fi
+# An older Bun runs the daemon but not omp (it refuses to start), so every Agent window would fail.
+at_least "$(bun --version)" "$BUN_MIN" || fail "Bun $(bun --version) is still older than $BUN_MIN: upgrade it (if Homebrew installed it, brew upgrade bun), then run this again"
 
 # omp
 if command -v omp >/dev/null 2>&1; then
