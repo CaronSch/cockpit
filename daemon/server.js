@@ -16,37 +16,41 @@ import { findWikiTarget, knownVaults } from './vaults.js';
 import { DeliveryRefused } from './deliver.js';
 import { ScheduleRefused } from './schedule.js';
 import { AnnotationRefused } from './annotations.js';
-import { ProcessRefused } from './processes.js';
 import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
 import { TerminalRefused } from './terminals.js';
+import { UpdateRefused } from './updates.js';
 import { REPO } from '../src/github/pr-refs.js';
 import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
 import { PAD_ID } from '../src/scratchpad/blocks.js';
-import { SCREEN_ID, WORKSPACE_NAME } from '../src/workspace/model.js';
-import { isValidTree } from '../src/layout/grid-model.js';
+import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
+import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
 import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
-/** @import { BugbotWatch, ConversationTarget, DaemonConfig, PastSession, RemoteState, ScheduledTask, Scratchpad, SessionActivity, SessionEvent, TerminalEvent, TerminalInfo } from './wire.js' */
+/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, RemoteState, ScheduledTask, Scratchpad, SessionActivity, SessionEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
+/** @import { Updates } from './updates.js' */
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
 /** Asks an agent a question about the conversations (ask.js `askAgent`). @typedef {(question: string) => Promise<{ answer: string, sessions: PastSession[] }>} Ask */
 /** @typedef {ReturnType<typeof import('./scratchpad.js').createScratchpads>} Scratchpads */
 /** @typedef {ReturnType<typeof import('./attachments.js').createAttachments>} Attachments */
-/** @typedef {ReturnType<typeof import('./workspace.js').createWorkspaces>} Workspaces */
+/** @import { Workspaces } from './workspace.js' */
+/** @import { Workspace } from './wire.js' */
+/** @import { Leaf } from '../src/layout/grid-model.js' */
 /** @import { Unread, UnreadStore } from './unread.js' */
 /** @import { Pinned, PinsStore } from './pins.js' */
+/** @import { Origins, OriginsStore } from './origins.js' */
 /** @import { Forker, Forks, ForksStore } from './forks.js' */
 /** @import { DaemonSettings, SettingsStore } from './settings.js' */
 /** @import { Github } from './github.js' */
 /** @import { Delivery } from './deliver.js' */
 /** @import { BugbotStore } from './bugbot.js' */
 /** @import { Schedule } from './schedule.js' */
-/** @import { Processes } from './processes.js' */
 /** @import { DecisionReviews } from './decisions.js' */
 /** @import { Plan, Plans } from './plans.js' */
 /** @import { Annotation, Annotations } from './annotations.js' */
+/** @import { Aside, Asides } from './asides.js' */
 /** @import { LoginState, Setup } from './setup.js' */
 /** @import { Terminals } from './terminals.js' */
 /** @import { Reviews } from '../src/omp/decisions.js' */
@@ -62,6 +66,13 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** Bun refuses (413) any request body larger than this; uploads are the largest. */
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const HEARTBEAT_MS = 15_000;
+/**
+ * A session event this large or larger (its JSON, in characters) goes on the stream as a stub
+ * (`large`), its whole read from GET /api/events/:seq: a long conversation's history is tens of
+ * megabytes, and written on a stream that stays open, the browser was measured getting the end
+ * of it only with the stream's next writes (its heartbeats), 30 s later.
+ */
+const STREAM_EVENT_MAX_CHARS = 64 * 1024;
 /** JSON answers this large or larger are gzipped for a client that accepts it. */
 const GZIP_FROM_BYTES = 64 * 1024;
 /** How much of a body is handed to the compressor at a time, so a large one never holds up the daemon. */
@@ -245,7 +256,7 @@ async function compressed(req, res) {
 /** @param {unknown} err */
 function errorResponse(err) {
   const status =
-    err instanceof HttpError || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof TerminalRefused || err instanceof ProcessRefused || err instanceof AnnotationRefused
+    err instanceof HttpError || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused
       ? err.status
       : err instanceof SessionNotRunning
         ? 409
@@ -260,14 +271,14 @@ function errorResponse(err) {
 export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false });
 
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, processes: Processes, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, restart: () => void, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, restart: () => void, updates: Updates, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, unread, pins, forks, forker, decisions, plans, annotations, settings, github, delivery, bugbot, schedule, processes, setup, remote, terminals, ask, restart, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, settings, github, delivery, bugbot, schedule, setup, remote, terminals, ask, restart, updates, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
@@ -303,23 +314,30 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.all(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), terminals: terminals.list(), stream: streamId })}\n\n`);
-        const send = (/** @type {SessionEvent} */ event) => write(`id: ${hub.bootId}:${event.seq}\ndata: ${JSON.stringify(event)}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.all(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), stream: streamId })}\n\n`);
+        const send = (/** @type {SessionEvent} */ event) => {
+          const data = JSON.stringify(event);
+          const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
+          write(`id: ${hub.bootId}:${event.seq}\ndata: ${sent}\n\n`);
+        };
         for (const event of replay) send(event);
         const unsubscribe = hub.subscribe((event) => {
           if (wanted(event)) send(event);
         });
-        // No id: scratchpad, history, unread, pins, forks, decisions, plan, annotations, settings, bugbot, schedule, login, activity, remote and terminal events are not part of the replayable log (see wire.js).
+        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, settings, bugbot, schedule, login, activity, remote, update and terminal events are not part of the replayable log (see wire.js).
         const offScratchpad = scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) =>
           write(`data: ${JSON.stringify({ kind: 'scratchpad', id, ...pad })}\n\n`),
         );
         const offHistory = history.watch(() => write(`data: ${JSON.stringify({ kind: 'history' })}\n\n`));
         const offUnread = unread.subscribe((/** @type {Unread} */ marks) => write(`data: ${JSON.stringify({ kind: 'unread', unread: marks })}\n\n`));
         const offPins = pins.subscribe((/** @type {Pinned} */ pinned) => write(`data: ${JSON.stringify({ kind: 'pins', pinned })}\n\n`));
+        const offOrigins = origins.subscribe((/** @type {Origins} */ all) => write(`data: ${JSON.stringify({ kind: 'origins', origins: all })}\n\n`));
+        const offWorkspaces = workspaces.subscribe((/** @type {readonly Workspace[]} */ all) => write(`data: ${JSON.stringify({ kind: 'workspaces', workspaces: all })}\n\n`));
         const offForks = forks.subscribe((/** @type {Forks} */ all) => write(`data: ${JSON.stringify({ kind: 'forks', forks: all })}\n\n`));
         const offDecisions = decisions.subscribe((/** @type {string} */ ompId, /** @type {Reviews} */ reviews) =>
           write(`data: ${JSON.stringify({ kind: 'decisions', ompId, reviews })}\n\n`),
         );
+        const offAsides = asides.subscribe((/** @type {string} */ ompId, /** @type {Aside[]} */ all) => write(`data: ${JSON.stringify({ kind: 'asides', ompId, asides: all })}\n\n`));
         const offPlans = plans.subscribe((/** @type {string} */ ompId, /** @type {Plan | null} */ plan) => write(`data: ${JSON.stringify({ kind: 'plan', ompId, plan })}\n\n`));
         const offAnnotations = annotations.subscribe((/** @type {string} */ ompId, /** @type {Annotation[]} */ all) =>
           write(`data: ${JSON.stringify({ kind: 'annotations', ompId, annotations: all })}\n\n`),
@@ -332,6 +350,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           write(`data: ${JSON.stringify({ kind: 'activity', session, activity })}\n\n`),
         );
         const offRemote = remote.subscribe((/** @type {RemoteState} */ state) => write(`data: ${JSON.stringify({ kind: 'remote', ...state })}\n\n`));
+        const offUpdate = updates.subscribe((/** @type {UpdateState | null} */ update) => write(`data: ${JSON.stringify({ kind: 'update', update })}\n\n`));
         const offTerminals = terminals.subscribe((/** @type {TerminalInfo[]} */ all) => write(`data: ${JSON.stringify({ kind: 'terminals', terminals: all })}\n\n`));
         /** @type {Map<string, () => void>} */
         const watches = new Map();
@@ -344,8 +363,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offHistory();
           offUnread();
           offPins();
+          offOrigins();
+          offWorkspaces();
           offForks();
           offDecisions();
+          offAsides();
           offPlans();
           offAnnotations();
           offSettings();
@@ -354,6 +376,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offLogin();
           offActivity();
           offRemote();
+          offUpdate();
           offTerminals();
           streams.delete(streamId);
           for (const stopWatching of watches.values()) stopWatching();
@@ -385,8 +408,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
   /** @param {BunRequest} req */
   function workspaceOf(req) {
-    if (!WORKSPACE_NAME.test(req.params.name)) throw new HttpError(404, 'no such workspace');
-    return req.params.name;
+    if (!WORKSPACE_ID.test(req.params.id)) throw new HttpError(404, 'no such workspace');
+    return req.params.id;
   }
 
   /** @param {URL} url */
@@ -467,6 +490,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     /** @type {Record<string, Handler>} */
     const routes = {
         '/api/stream': api({ GET: stream }),
+        // A session event the stream sent as a stub (`large`): gone once the log no longer keeps it.
+        '/api/events/:seq': api({
+          GET: (req) => {
+            const event = hub.event(Number(req.params.seq));
+            if (!event) throw new HttpError(404, 'no such event: the log no longer keeps it');
+            return json(event);
+          },
+        }),
         '/api/config': api({ GET: () => json(config) }),
         '/api/ui': api({ GET: async () => json({ version: await uiVersion.current() }) }),
         '/api/history': api({
@@ -526,6 +557,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           },
         }),
         '/api/decisions/:id': api({ GET: async (req) => json({ reviews: await decisions.reviews(ompIdOf(req)) }) }),
+        '/api/asides/:id': api({ GET: async (req) => json({ asides: await asides.list(ompIdOf(req)) }) }),
         '/api/plans': api({ GET: async () => json({ plans: await plans.list() }) }),
         '/api/plans/:id': api({ GET: async (req) => json({ plan: await plans.plan(ompIdOf(req)) }) }),
         '/api/annotations/:id': api({
@@ -611,18 +643,53 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/attachments': api({
           POST: async (req) => json({ path: await attachments.save(fileName(req), await req.bytes()) }, 201),
         }),
-        '/api/workspaces/:name': api({ GET: async (req) => json(await workspaces.read(workspaceOf(req))) }),
-        '/api/workspaces/:name/screens/:id': api({
+        '/api/workspaces': api({
+          GET: () => json({ workspaces: workspaces.all() }),
+          POST: async (req) => {
+            const body = (await readJson(req)) ?? {};
+            const name = body.name == null ? null : workspaceName(body.name);
+            if (body.name != null && name === null) throw new HttpError(400, 'a workspace name is 1 to 40 characters, none of them control characters');
+            return json(workspaces.create(name), 201);
+          },
+        }),
+        '/api/workspaces/:id': api({
+          PATCH: async (req) => {
+            const name = workspaceName((await readJson(req))?.name);
+            if (name === null) throw new HttpError(400, 'a workspace name is 1 to 40 characters, none of them control characters');
+            if (!workspaces.rename(workspaceOf(req), name)) throw new HttpError(404, 'no such workspace');
+            return noContent();
+          },
           PUT: async (req) => {
-            const name = workspaceOf(req);
-            if (!SCREEN_ID.test(req.params.id)) throw new HttpError(404, 'no such screen');
+            const id = workspaceOf(req);
             const { tree, base } = (await readJson(req)) ?? {};
-            if (!isValidTree(tree) || !(base === null || (Number.isInteger(base) && base > 0))) {
-              throw new HttpError(400, 'expected { tree: a layout or null, base: the rev it was made from, or null }');
+            if (!isValidTree(tree) || !(Number.isInteger(base) && base >= 0)) {
+              throw new HttpError(400, 'expected { tree: a layout or null, base: the rev it was made from }');
             }
-            const result = await workspaces.write(name, req.params.id, tree, base);
-            if (!result.ok) return json({ error: 'the screen changed since this layout was loaded', current: result.current }, 409);
+            const result = workspaces.save(id, tree, base);
+            if (!result.ok) return json({ error: 'the workspace changed since this layout was loaded', current: result.current }, 409);
             return json({ rev: result.rev });
+          },
+          DELETE: async (req) => {
+            const removed = workspaces.remove(workspaceOf(req));
+            if (removed === 'missing') throw new HttpError(404, 'no such workspace');
+            if (removed === 'last') throw new HttpError(409, 'the last workspace cannot be deleted');
+            // Its windows close with it, and a terminal's shell with its window, as when its user
+            // closes it (but for one another workspace shows too).
+            const shown = new Set(workspaces.all().flatMap((w) => listLeaves(w.tree).map((l) => l.params?.terminal)));
+            const ended = listLeaves(removed.tree).flatMap((l) => (l.widget === 'terminal' && typeof l.params?.terminal === 'string' && !shown.has(l.params.terminal) ? [l.params.terminal] : []));
+            await Promise.all(ended.map((id) => terminals.end(id).catch(() => {}))); // one that has ended already
+            return noContent();
+          },
+        }),
+        '/api/workspaces/:id/windows': api({
+          POST: async (req) => {
+            /** @type {any} parsed untrusted JSON */
+            const leaf = (await readJson(req))?.leaf;
+            if (leaf?.kind !== 'leaf' || !isValidTree(leaf)) throw new HttpError(400, 'expected { leaf: a window }');
+            const added = workspaces.addWindow(workspaceOf(req), /** @type {Leaf} */ (leaf));
+            if (added === 'missing') throw new HttpError(404, 'no such workspace');
+            if (added === 'there') throw new HttpError(409, 'that window is in this workspace already');
+            return noContent();
           },
         }),
         '/api/sessions': api({
@@ -637,8 +704,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             if (resume && history.isArchived(resume)) throw new HttpError(409, 'the conversation is archived: restore it to carry it on');
             const running = resume && hub.writing(resume);
             if (running) return json({ session: running });
-            if (fork) return json({ session: await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) }, 201);
-            return json({ session: hub.create({ cwd, resume, fork: null }) }, 201);
+            // Where a new conversation (or fork) is started; a resumed one keeps where it began.
+            const workspace = typeof body?.workspace === 'string' && workspaces.all().some((w) => w.id === body.workspace) ? body.workspace : null;
+            const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume, fork: null });
+            if (workspace && !resume) origins.expect(session.id, workspace);
+            return json({ session }, 201);
           },
         }),
         '/api/sessions/:id': api({
@@ -680,35 +750,15 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return json({}, 202);
           },
         }),
+        // GET looks again at what was fetched last; POST takes the update and restarts (updates.js).
+        '/api/update': api({
+          GET: async () => json({ update: await updates.refresh() }),
+          POST: async () => json({ update: await updates.apply() }, 202),
+        }),
         '/api/schedule/:id': api({
           PATCH: async (req) => json(await schedule.edit(req.params.id, (await readJson(req)) ?? {})),
           DELETE: async (req) => {
             await schedule.remove(req.params.id);
-            return noContent();
-          },
-        }),
-        '/api/processes': api({ GET: () => json(processes.list()) }),
-        '/api/processes/seen': api({
-          POST: async (req) => {
-            const at = (await readJson(req))?.at;
-            if (!Number.isFinite(at)) throw new HttpError(400, 'expected { at: a time in daemon milliseconds }');
-            await processes.seen(at);
-            return noContent();
-          },
-        }),
-        '/api/processes/:key/stop': api({
-          POST: async (req) => {
-            await processes.stop(req.params.key);
-            return noContent();
-          },
-        }),
-        '/api/processes/:key/keep': api({
-          PUT: async (req) => {
-            await processes.keep(req.params.key, true);
-            return noContent();
-          },
-          DELETE: async (req) => {
-            await processes.keep(req.params.key, false);
             return noContent();
           },
         }),

@@ -30,12 +30,12 @@
  * Each time a session's todo list changes (omp/todos.js: a `todo` result, `get_state`'s), `onTodo`
  * hears it with the conversation's id, so its plan (plans.js) shows the agent's steps.
  *
- * Each omp starts with what `launchWith` says then: what it appends to its system prompt and what
- * it adds to its environment, which the daemon's settings change (adhd.js, browser.js) and omp
+ * Each omp starts with what `launchWith` says then: what it appends to its system prompt, what
+ * it adds to its environment and which of the daemon's own tools it is given (`hostTools`,
+ * omp-session.js), which the daemon's settings change (plans.js, adhd.js, browser.js) and omp
  * keeps for the life of the process. A session started otherwise goes to sleep as soon as it is
  * idle (when the settings change, when its turn ends, or at the next sweep), so the next message
- * wakes its conversation as an omp launched now would run it. Every omp is given the daemon's
- * own tools (`hostTools`, omp-session.js), however it was launched.
+ * wakes its conversation as an omp launched now would run it.
  */
 import { randomBytes } from 'node:crypto';
 import { daemonNow } from './clock.js';
@@ -44,7 +44,7 @@ import { APPEND_SYSTEM_PROMPT, NO_HOST_TOOLS, launchOmp } from './omp-session.js
 import { SLEEP_AFTER_MS, sleepsNow } from './sleep.js';
 import { OMP_ID } from './unread.js';
 import { awaitsUser } from '../src/omp/activity.js';
-import { withoutSpent } from '../src/omp/event-log.js';
+import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
 import { applyEvent, conversationName, createTranscript, handsTurnBack } from '../src/omp/transcript.js';
 import { runningWork } from '../src/omp/running-work.js';
 /** @import { SessionActivity, SessionEvent, SessionMeta } from './wire.js' */
@@ -66,6 +66,7 @@ import { runningWork } from '../src/omp/running-work.js';
  *   idle(id: string): boolean,
  *   working(id: string): boolean,
  *   since(seq: number): SessionEvent[],
+ *   event(seq: number): SessionEvent | null,
  *   latest(): number,
  *   subscribe(fn: (event: SessionEvent) => void): () => void,
  *   activity(): Record<string, SessionActivity>,
@@ -94,13 +95,13 @@ const sameActivity = (a, b) => a.working === b.working && a.asking === b.asking 
  *   ompPath: string, unread: Pick<UnreadStore, 'awaited'>, now?: () => number, launch?: typeof launchOmp,
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript) => void,
- *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: () => LaunchWith, hostTools?: HostTools,
+ *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: () => LaunchWith,
  * }} options `idleCompaction`: compacts while `on()` (the user's setting); none when null.
  *   `onTurnEnded` hears each time a session's agent hands its turn back, with the session as its events tell it.
  *   `launchWith` is how an omp launched now runs.
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {} }), hostTools = NO_HOST_TOOLS }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS }) }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
@@ -121,7 +122,9 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
 
   /** @param {string} session @param {SessionEventBody} body */
   function emit(session, body) {
-    const event = /** @type {SessionEvent} */ ({ ...body, seq: ++latest, at: now(), session });
+    // A frame is kept, and sent, without what no window reads of it (event-log.js `slimFrame`).
+    const kept = body.kind === 'frame' ? { ...body, frame: slimFrame(body.frame) } : body;
+    const event = /** @type {SessionEvent} */ ({ ...kept, seq: ++latest, at: now(), session });
     log.push(event);
     log = withoutSpent(log, event);
     const seen = activity.get(session);
@@ -172,8 +175,8 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   const metas = () => [...sessions.values()].map((s) => s.meta());
   /** Awake with nothing under way. @param {OmpSession} session @param {Transcript} transcript */
   const idleNow = (session, transcript) => sleepsNow({ meta: session.meta(), transcript, usedAt: 0 }, 0, 0);
-  /** How an omp launched with `launch` runs, as one value to compare. @param {LaunchWith} launch */
-  const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort()]);
+  /** How an omp launched with `launch` runs, as one value to compare (its tools by name). @param {LaunchWith} launch */
+  const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name)]);
   /** How each session's omp was launched (`launchKey`), by session. @type {Map<string, string>} */
   const launchedWith = new Map();
   /**
@@ -212,7 +215,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       activity.set(id, { transcript: createTranscript(), usedAt: now(), compaction: createIdleCompaction() });
       const how = launchWith();
       launchedWith.set(id, launchKey(how));
-      const session = launch({ id, cwd, resume, fork, ompPath, now, ...how, hostTools, emit: (body) => emit(id, body) });
+      const session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
       sessions.set(id, session);
       return session.meta();
     },
@@ -235,6 +238,17 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     // Its agent is on a turn now.
     working: (id) => activity.get(id)?.transcript.streaming === true,
     since: (seq) => log.filter((event) => event.seq > seq),
+    // The log is in seq order: found by bisection.
+    event(seq) {
+      let lo = 0;
+      let hi = log.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (log[mid].seq < seq) lo = mid + 1;
+        else hi = mid;
+      }
+      return log[lo]?.seq === seq ? log[lo] : null;
+    },
     latest: () => latest,
     subscribe(fn) {
       listeners.add(fn);

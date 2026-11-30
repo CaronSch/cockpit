@@ -100,6 +100,21 @@ export function renderItem(item, ctx) {
     }
     case 'unrecognised':
       return collapsible(ctx, item.key, 'omp-unrecognised', [`unrecognised: ${item.label}`], () => [el('pre', 'omp-pre', item.raw)]);
+    case 'side': {
+      // A `/btw` question and its answer, apart from the conversation, which neither joins.
+      const node = el('div', `omp-side is-${item.status}`);
+      const head = el('div', 'omp-side-head');
+      head.append(...spinnerIf(item.status), el('span', 'omp-side-label', 'btw'), el('span', 'omp-side-question', item.question));
+      node.append(head);
+      if (item.answer) {
+        const answer = el('div', 'omp-md omp-side-answer');
+        answer.append(renderMarkdown(item.answer));
+        node.append(answer);
+      } else if (item.status === 'running') node.append(statusLine('muted', 'Thinking…'));
+      if (item.status === 'error') node.append(statusLine('error', item.error ?? 'The question failed.'));
+      else if (item.status === 'cancelled' || item.status === 'interrupted') node.append(statusLine('muted', item.answer ? 'Stopped.' : 'Stopped before it answered.'));
+      return node;
+    }
   }
 }
 
@@ -136,7 +151,8 @@ export function renderPending(text, which, continues, cancel) {
 /**
  * A stretch of the agent's work as one line: how it went (still going, how many failed), how
  * many tool calls and which (`edit ×2`), opening to the thinking and tool calls themselves, and
- * the notes omp sent meanwhile but does not display. A stretch of those notes alone (as a
+ * the notes omp sent meanwhile but does not display. A stretch of thinking alone (`Thought`)
+ * opens to the thought itself, not to a fold of its own. A stretch of those notes alone (as a
  * session starts: the tools omp mounted) says where they came from: `From omp · xdev`.
  * `live`: the turn is still running and this is its latest stretch, so the agent is still at it.
  * @param {WorkItem} work @param {ItemContext} ctx @param {boolean} [live] @returns {HTMLElement}
@@ -181,7 +197,12 @@ export function renderWork(work, ctx, live = false) {
         : 'Thought';
   const head = [...spinnerIf(going ? 'running' : ''), el('span', 'omp-work-summary', label)];
   if (failed) head.push(el('span', 'omp-work-failed', `${failed} failed`));
-  return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.map((part) => renderItem(part, ctx)));
+  /** @param {WorkItem['parts'][number]} part @returns {HTMLElement[]} */
+  const show = (part) =>
+    calls.length === 0 && part.kind === 'assistant'
+      ? part.blocks.flatMap((b) => (b.kind === 'thinking' ? [el('div', 'omp-thinking-text', b.redacted ? 'Thinking (redacted)' : b.text)] : []))
+      : [renderItem(part, ctx)];
+  return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
 }
 
 /**
@@ -256,35 +277,44 @@ function toolCard(id, block, run, ctx) {
  */
 const statusLine = (level, text, tag = 'div') => el(tag, `omp-note is-${level}`, text);
 
+/** Folds made so far, numbering their bodies' ids (`aria-controls`). */
+let folds = 0;
+
 /**
- * A `<details>` whose body is built only while open.
+ * A fold: a head that opens and closes it, and a body built only once it is first opened.
+ * Not a `<details>`: Chrome walks the whole document to insert a closed one (its body is
+ * `content-visibility: hidden`), 40–250 ms in a busy page, and the live work row is inserted
+ * anew with every streaming draw; a button and a div cost what any element does.
  * @param {ItemContext} ctx @param {string} id @param {string} className
  * @param {Array<string | Node>} summary @param {() => Node[]} body
  */
 function collapsible(ctx, id, className, summary, body) {
-  const details = el('details', className);
-  const head = el('summary');
+  const fold = el('div', `omp-fold ${className}`);
+  const head = button('omp-fold-head');
   head.append(...summary);
-  details.append(head);
-  const fill = () => {
-    if (details.childNodes.length > 1) return;
-    const inside = el('div', 'omp-details-body');
-    inside.append(...body());
-    details.append(inside);
-  };
-  if (ctx.open.has(id)) {
-    details.open = true;
-    fill();
-  }
-  details.addEventListener('toggle', () => {
-    if (details.open) {
-      ctx.open.add(id);
-      fill();
-    } else {
-      ctx.open.delete(id);
+  fold.append(head);
+  /** @type {HTMLElement | null} */
+  let inside = null;
+  /** @param {boolean} open */
+  const show = (open) => {
+    fold.classList.toggle('is-open', open);
+    head.setAttribute('aria-expanded', String(open));
+    if (open && !inside) {
+      inside = el('div', 'omp-fold-body');
+      inside.id = `omp-fold-${++folds}`;
+      inside.append(...body());
+      fold.append(inside);
+      head.setAttribute('aria-controls', inside.id);
     }
+  };
+  show(ctx.open.has(id));
+  head.addEventListener('click', () => {
+    const open = !fold.classList.contains('is-open');
+    if (open) ctx.open.add(id);
+    else ctx.open.delete(id);
+    show(open);
   });
-  return details;
+  return fold;
 }
 
 const SUMMARY_KEYS = ['command', 'path', 'file_path', 'pattern', 'query', 'url', 'paths'];

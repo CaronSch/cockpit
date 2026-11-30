@@ -1,5 +1,9 @@
 # Cockpit
 
+```bash
+curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | sh
+```
+
 **A modular, in-browser workbench for coding agents.**
 
 Cockpit runs coding agents from a local daemon and shows them in your browser, and
@@ -11,10 +15,9 @@ resize on a snapping grid, as many as you like, side by side.
 
 | Window | What it does |
 | --- | --- |
-| **Agent** | Chat with an omp agent in a directory (a new window offers the directories of your latest conversations, one click to start there): streamed replies with tables, code blocks (each with a Copy button), math, Mermaid diagrams and Vega-Lite charts (each with Save, as SVG or PNG) and images; tool calls, approvals and questions; model, thinking level and slash commands; steer, stop, rewind or fork. Shows its todo progress and what it has running. `@` mentions files, `#` pull requests, `!` runs a shell command, and `.` alone tells the agent to carry on, as in omp's own editor, without a prompt in the chat; select reply text to comment on it or **Ask** about it. Files pasted or dropped show in your prompt as thumbnails. **⌘↑** / **⌘↓** (Ctrl elsewhere) jump to the agent's previous or next reply. `/fork <prompt>` forks the conversation in the background and sends the fork that prompt; dragging **Send** onto the grid forks it into a new window with the message instead. A fork copies the conversation as of the agent's last finished reply, gets a name of its own from its first prompt, and **Forks** lists a conversation's forks and the one it came from; related windows on screen share a colour in their title bars. With *Review decisions* on, each turn lists up to five decisions the agent took without you. Paths and pull requests in replies open with a click or drag out as windows. |
-| **Sessions** | Every conversation in one list, with how each is doing (working, *done*, *needs you*); narrow to a directory and sort from its title bar (**View**). Click or drag one into an agent window; archive, restore, pin or mark unread. |
-| **Timeline** | One axis, for a wide, short window: idle conversations by how recently they were active left of now, busy ones at now, and the prompts agents scheduled right of now, on a log scale that reaches as far ahead as they do. Agents schedule follow-ups themselves (`schedule` tool) instead of asking you to ping them, and their window lists what is scheduled; one missed while the Mac slept runs ten minutes after it wakes, and one that ran rings its conversation cyan until you read it. Drag a label out to open it, or onto the bin to archive the conversation or delete the prompt; click a scheduled one to edit it. |
-| **Processes** | What your agents left running. An agent declares what a long-running process is for and how long it should run, in its own words, before it starts one (a named service or a background job); the window lists those, what agents started without declaring, and orphans found in the directories they work in, by project: who started each, why, for how long, and what the machine sees of it (age, memory, CPU, ports, connections). One no owner wants any more is a leftover, flagged until you look: **Stop** or **Keep** it. Agents see the list too (`processes` tool), to reuse a server already running instead of starting another. The last 30 days stay listed. |
+| **Agent** | Chat with an omp agent in a directory (a new window offers the directories of your latest conversations, one click to start there): streamed replies with tables, code blocks (each with a Copy button), math, Mermaid diagrams and Vega-Lite charts (each with Save, as SVG or PNG) and images; tool calls, approvals and questions; model, thinking level and slash commands; steer, stop, rewind or fork. Shows its todo progress and what it has running. `@` mentions files, `#` pull requests, `!` runs a shell command, and `.` alone tells the agent to carry on, as in omp's own editor, without a prompt in the chat; select reply text to comment on it or **Ask** about it (**C** / **A** while the buttons show). Files pasted or dropped show in your prompt as thumbnails. **⌘↑** / **⌘↓** (Ctrl elsewhere) jump to the agent's previous or next reply. `/fork <prompt>` forks the conversation in the background and sends the fork that prompt; dragging **Send** onto the grid forks it into a new window with the message instead. A fork copies the conversation as of the agent's last finished reply, gets a name of its own from its first prompt, and **Forks** lists a conversation's forks and the one it came from; related windows on screen share a colour in their title bars. With *Review decisions* on, each turn lists up to five decisions the agent took without you. Paths and pull requests in replies open with a click or drag out as windows. |
+| **Sessions** | Every conversation in one list, with how each is doing (working, *done*, *needs you*); narrow to a workspace (the conversations started there, open or not) or a directory, and sort from its title bar (**View**). Click or drag one into an agent window; archive, restore, pin or mark unread. |
+| **Timeline** | One axis, for a wide, short window: idle conversations by how recently they were active left of now, busy ones at now, and the prompts agents scheduled right of now, on a log scale that reaches as far ahead as they do. Agents schedule follow-ups themselves (`schedule` tool) instead of asking you to ping them, and their window lists what is scheduled; one missed while the Mac slept runs ten minutes after it wakes, and one that ran rings its conversation cyan until you read it. Drag a scheduled prompt along the axis to move it to another date and time; drag a label out of the window to delete the prompt (**Delete Task**) or archive the conversation (**Archive Session**). Click a conversation to show it, a scheduled one to edit it. |
 | **Spotlight** | **⌘K** (Ctrl+K) anywhere: search every conversation in plain words, floating; **Ask** (⌘↵) has an agent read your conversations and answer, naming the ones that do (a model call per question, up to a minute or two). Enter shows the conversation. |
 | **Notes** | Markdown notes with inline screenshots and files, kept in `~/.cockpit/scratchpads/`. |
 | **Pull request** | A GitHub pull request beside its agent: description, conversation and diff with line comments. Comment on or ask about highlighted parts and send them to the agent as one review; **Bugbot** sends it Cursor Bugbot's findings. The list colours open and draft pull requests and filters by status and author. |
@@ -41,17 +44,20 @@ every browser:
 - *Phone access* (off): see **Phone** below.
 - *Accounts*: signs omp in to a model provider, or with another account (`omp login`).
 
-**Screens.** Each browser window is a screen of your workspace, like an extra
-monitor: open a second window and it starts empty, with its own panes. Layouts
-are kept by the daemon (`~/.cockpit/workspaces/`), so they survive a browser
-restart: windows opened again get their screens back, and a reload keeps the
-window's screen. The switcher in the top bar (**Screen 2 of 3**) lists every
-screen and what it holds; a screen open in no window can be opened in this one
-(**Open here**, without stopping its agents) or deleted (its agents keep running too), and **New screen** opens a copy of this one, the same windows showing the same things, in a new tab. Add
-`?workspace=<name>` to the address for a separate workspace (lowercase letters,
-digits and dashes; the default is `main`). Windows at two different addresses at
-once (say `127.0.0.1` and `localhost`) do not see which screens the other has
-open.
+**Workspaces.** A workspace is a named layout of windows, like a macOS desktop. The switcher in
+the top bar names the one shown; point at it and it lists them all, with what each holds. Click
+one to show it in this window instead (its agents keep running), **New workspace** adds one, and
+the pencil or bin on a workspace you point at (or a right-click) renames or deletes it. **⌃⌥←** and **⌃⌥→** step to the workspace before or after,
+**⌃⌥1**–**⌃⌥9** jump to one, from anywhere (a terminal too). Drag a window onto the switcher and
+drop it on a workspace to move it there. Layouts are kept by the daemon
+(`~/.cockpit/workspaces.json`), so they survive a browser restart; a reload shows the same
+workspace, and two browser windows may show the same one, kept in step.
+
+**Updates.** Every hour the daemon checks GitHub for a newer `main`. When there is one, the top bar
+shows **Update**: it fast-forwards the checkout the daemon runs from, restarts the daemon (agents
+cut short carry on, as after `bun run restart`) and reloads the page. Where that would be more than
+a fast-forward of a clean `main` (another branch, local changes or commits, or new dependencies to
+install), it shows **Update available** instead, and its tooltip says why.
 
 **Phone.** Read and answer your agents from an Android phone over
 [Tailscale](https://tailscale.com). Sign in to Tailscale on the Mac and the phone with the same
@@ -64,30 +70,30 @@ VPN** for Tailscale.
 
 ## Getting started
 
-### 1. Install the programs
+### 1. Install
 
-- **[Bun](https://bun.sh)** 1.3.14 or later, which runs the daemon and tests.
+```bash
+curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | sh
+```
 
-  ```bash
-  curl -fsSL https://bun.sh/install | bash
-  ```
+[`install.sh`](install.sh) installs what is missing and changes nothing else, so running it again
+is safe:
 
-- **omp**, the coding agent every Agent window runs. It is **not** a dependency of this
-  repo; the daemon runs the `omp` on your `PATH`.
+- **[Bun](https://bun.sh)** 1.4.4 or later (omp's own minimum), which runs the daemon, omp and tests.
+- **[omp](https://omp.sh)**, the coding agent every Agent window runs, into `~/.local/bin`. It is
+  **not** a dependency of this repo: the daemon runs the `omp` on your `PATH`, else that one.
+- **Cockpit**, cloned into `~/cockpit` (`COCKPIT_DIR` picks another directory), then `bun install`.
+- **One set of global instructions**: an empty `~/.omp/agent/AGENTS.md` becomes the line
+  `@~/.claude/CLAUDE.md`, so omp follows the same file as Claude Code (created empty if there is
+  none). One with instructions of its own is left alone.
 
-  ```bash
-  curl -fsSL https://omp.sh/install | sh   # or: brew install can1357/tap/omp
-  ```
-
-- Optional: GitHub's **[gh](https://cli.github.com)**, signed in (`gh auth login`), for pull
-  request windows. Without it, everything else works.
+Optional, for pull request windows: GitHub's **[gh](https://cli.github.com)**, signed in
+(`gh auth login`).
 
 ### 2. Start the daemon
 
 ```bash
-git clone https://github.com/CaronSch/cockpit && cd cockpit
-bun install   # dev tools and git hooks
-bun start     # daemon on http://cockpit.localhost:4777
+cd ~/cockpit && bun start   # daemon on http://cockpit.localhost:4777
 ```
 
 Open the URL `bun start` prints **once**. It carries an access token, which the browser
@@ -100,7 +106,7 @@ once more.
 On a machine that has not been set up, the first screen opens the **Setup** window. Each step
 says whether it is done; **Check again** after fixing one in a terminal.
 
-1. **omp**: found, and its version; if not, the command to install it.
+1. **omp**: found, and its version; if not, the installer's line again.
 2. **A model provider**: agents need one, and omp cannot start a session without one.
    **Sign in…** runs omp's own `omp login` from the window: pick a provider by number (Claude
    Pro/Max, ChatGPT, GitHub Copilot…), finish signing in in the browser tab it opens, and answer
@@ -124,7 +130,7 @@ is on (see **Phone** above); it refuses requests from other sites.
 | Option | Default |
 | --- | --- |
 | `--port <n>` / `COCKPIT_PORT` | `4777` |
-| `--omp <path>` / `COCKPIT_OMP` | `omp` on `PATH` |
+| `--omp <path>` / `COCKPIT_OMP` | `omp` on `PATH`, else `~/.local/bin/omp` |
 | `--cwd <dir>` / `COCKPIT_CWD` (the directory a new agent window suggests) | your home directory |
 | `COCKPIT_STATE_DIR` (token, settings, notes, attachments, workspaces) | `~/.cockpit` |
 | `COCKPIT_OMP_SESSIONS` (omp's session files) | `~/.omp/agent/sessions` |

@@ -7,26 +7,29 @@ import { createHistory } from '../daemon/history.js';
 import { createHub } from '../daemon/hub.js';
 import { createAttachments } from '../daemon/attachments.js';
 import { createScratchpads } from '../daemon/scratchpad.js';
-import { createWorkspaces } from '../daemon/workspace.js';
+import { loadWorkspaces } from '../daemon/workspace.js';
 import { createDaemon, createDaemonServer, loopbackListener } from '../daemon/server.js';
 import { createRemoteAccess } from '../daemon/remote.js';
 import { loadToken } from '../daemon/token.js';
 import { loadUnread } from '../daemon/unread.js';
 import { loadSettings } from '../daemon/settings.js';
 import { loadPins } from '../daemon/pins.js';
+import { loadOrigins } from '../daemon/origins.js';
 import { createForker, loadForks } from '../daemon/forks.js';
 import { nameFork } from '../daemon/fork-title.js';
 import { createGithub } from '../daemon/github.js';
 import { createDelivery } from '../daemon/deliver.js';
 import { loadBugbot } from '../daemon/bugbot.js';
 import { loadSchedule, scheduleTools } from '../daemon/schedule.js';
-import { loadProcesses } from '../daemon/processes.js';
 import { askReviewer, createDecisionReviews } from '../daemon/decisions.js';
 import { createPlans } from '../daemon/plans.js';
 import { createAnnotations } from '../daemon/annotations.js';
+import { createAsides } from '../daemon/asides.js';
 import { askAgent } from '../daemon/ask.js';
 import { createSetup } from '../daemon/setup.js';
+import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
+import { createUpdates } from '../daemon/updates.js';
 /** @import { RemoteState, RpcResponse, StreamEvent, SessionEvent, SessionMeta } from '../daemon/wire.js' */
 /** @import { DaemonOptions } from '../daemon/server.js' */
 /** @import { RemoteAccess } from '../daemon/remote.js' */
@@ -65,8 +68,6 @@ let delivery;
 let bugbot;
 /** @type {import('../daemon/schedule.js').Schedule} */
 let schedule;
-/** @type {import('../daemon/processes.js').Processes} */
-let processes;
 /** @type {import('../daemon/decisions.js').DecisionReviews} */
 let decisions;
 /** @type {import('../daemon/setup.js').Setup} */
@@ -196,7 +197,7 @@ async function rpc(id, command) {
 
 /** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
 const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.session === session));
+  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.session === session));
 
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
@@ -209,15 +210,19 @@ beforeAll(async () => {
     on: () => settings.all().decisionReview,
     ask: (turn) => askReviewer(turn, { ompPath: FAKE_OMP }),
   });
-  hub = createHub({ ompPath: FAKE_OMP, unread, onRewoundId: (from, to) => void forks.moved(from, to), onTurnEnded: decisions.turnEnded, hostTools: scheduleTools(() => schedule) });
+  hub = createHub({
+    ompPath: FAKE_OMP,
+    unread,
+    onRewoundId: (from, to) => void forks.moved(from, to),
+    onTurnEnded: decisions.turnEnded,
+    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule) }),
+  });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { ompPath: FAKE_OMP }) });
   const history = createHistory({ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') });
   github = createGithub({ ghPath: FAKE_GH });
   delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
   bugbot = await loadBugbot({ file: join(cwd, 'state', 'bugbot.json'), github, delivery, pollMs: 100 });
   schedule = await loadSchedule({ file: join(cwd, 'state', 'schedule.json'), deliver: delivery.deliver, archivedFrom: (file) => history.archivedFrom(file) });
-  // The ledger sees no process of the machine's: the suite never stops one.
-  processes = await loadProcesses({ hub, file: join(cwd, 'state', 'processes.json'), os: { processes: async () => [], sockets: async () => new Map(), directories: async () => new Map() } });
   // Setup's fake omp keeps who is signed in in a file of the suite's own, with nobody to start with.
   setup = createSetup({ ompPath: FAKE_OMP, ghPath: FAKE_GH, tailscalePath: FAKE_TAILSCALE, env: { ...process.env, FAKE_OMP_AUTH: join(cwd, 'fake-omp-auth') } });
   tailscaleStatus = join(cwd, 'tailscale-status.json');
@@ -241,21 +246,24 @@ beforeAll(async () => {
     decisions,
     plans: createPlans({ dir: join(cwd, 'state', 'plans') }),
     annotations: createAnnotations({ dir: join(cwd, 'state', 'annotations') }),
+    asides: createAsides({ dir: join(cwd, 'state', 'asides') }),
     settings,
     history,
     github,
     delivery,
     bugbot,
     schedule,
-    processes,
     setup,
     remote,
     terminals,
     ask: (question) => askAgent(question, { ompPath: FAKE_OMP, history }),
     restart: () => restarts++,
+    // A temporary directory is no git checkout: never an update to offer.
+    updates: createUpdates({ root: cwd, restart: () => restarts++ }),
     scratchpads: createScratchpads({ dir: join(cwd, 'state', 'scratchpads') }),
     attachments: createAttachments({ dir: join(cwd, 'state', 'attachments') }),
-    workspaces: createWorkspaces({ dir: join(cwd, 'state', 'workspaces') }),
+    workspaces: await loadWorkspaces({ file: join(cwd, 'state', 'workspaces.json'), legacyDir: join(cwd, 'state', 'workspaces') }),
+    origins: await loadOrigins({ file: join(cwd, 'state', 'origins.json') }),
     token: TOKEN,
     root: ROOT,
     config: { defaultCwd: cwd, home: cwd, scratchpadDir: join(cwd, 'state', 'scratchpads'), idleCompactAfterMs: 60_000, version: '0.0.0' },
@@ -270,7 +278,6 @@ afterAll(async () => {
   await terminals.closeAll();
   bugbot.stop();
   schedule.stop();
-  processes.close();
   await hub.closeAll();
   await server.stop(true);
 });

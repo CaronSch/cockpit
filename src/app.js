@@ -1,8 +1,8 @@
 /**
  * Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together.
  *
- * The layout is this window's screen of its workspace (workspace/screen.js), which the daemon
- * keeps; the app starts once the screen is claimed and loaded.
+ * The layout is the workspace this window shows (workspace/shown.js), which the daemon keeps;
+ * the app starts once it is loaded, and swaps the layout when the window shows another.
  */
 import { activateTab, addTab, applyDrop, branch, findLeaf, insertBeside, listLeaves, moveLeaf, removeLeaf, setLeafParams } from './layout/grid-model.js';
 import { computeLayout } from './layout/compute-layout.js';
@@ -12,9 +12,10 @@ import { createGridRenderer } from './render/grid-renderer.js';
 import { createDropIndicator } from './render/drop-indicator.js';
 import { createTabStrips, panelId, tabId } from './render/tab-strip.js';
 import { attachSashController } from './interaction/sash-controller.js';
+import { attachFullNames } from './ui/full-name.js';
 import { createDragController } from './interaction/drag-controller.js';
 import { createPalette } from './ui/palette.js';
-import { createScreenSwitcher } from './ui/screen-switcher.js';
+import { createWorkspaceSwitcher } from './ui/workspace-switcher.js';
 import { createUpdateNotice } from './ui/update-notice.js';
 import { createNotifier } from './sessions/notify.js';
 import { sessionLinks } from './sessions/links.js';
@@ -24,14 +25,16 @@ import { createSpotlight } from './ui/spotlight.js';
 import { conversationMatch } from './sessions/running.js';
 import { button, el } from './ui/dom.js';
 import { crossIcon, gripIcon, plusIcon } from './ui/icons.js';
+import { errorMessage } from './ui/format.js';
 import { getDaemon } from './daemon/client.js';
-import { openScreen } from './workspace/screen.js';
-import { describeWindows } from './workspace/model.js';
+import { openWorkspace } from './workspace/shown.js';
+import { describeWindows, stepFrom } from './workspace/model.js';
 import { WIDGETS, newWidgetLeaf } from './widgets/registry.js';
 /** @import { Leaf, LeafParams, Tree } from './layout/grid-model.js' */
-/** @import { ScreenWindows, TabMatch, WidgetContext } from './widgets/registry.js' */
+/** @import { ScreenWindows, TabMatch, WidgetContext, WidgetInstance } from './widgets/registry.js' */
 /** @import { Layout, Rect } from './layout/compute-layout.js' */
 /** @import { Palette } from './ui/palette.js' */
+/** @import { Workspace } from '../daemon/wire.js' */
 /** @import { GridApi } from './interaction/drag-controller.js' */
 /** @import { TabFace } from './render/tab-strip.js' */
 
@@ -91,8 +94,8 @@ export async function createApp(root) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   const daemon = getDaemon();
-  const opened = await openScreen({ daemon });
-  const layoutAtom = createAtom(opened.ok ? opened.screen.tree() : null);
+  const opened = await openWorkspace({ daemon });
+  const layoutAtom = createAtom(opened.ok ? opened.shown.tree() : null);
 
   // ── which windows there are, which was used last, which is pointed at (ctx.screen) ──
   /** When each window was last used (pressed or focused), in order of use. @type {Map<string, number>} */
@@ -200,16 +203,13 @@ export async function createApp(root) {
         drag.start({ kind: 'new', leaf: newWidgetLeaf(type, params), into: options.into }, event, {
           label: options.label ?? WIDGETS[type]?.title ?? type,
           onEnd: options.onEnd,
-          target: options.target,
         });
       },
       setUnread(/** @type {boolean} */ unread) {
+        if (face.unread === unread) return;
+        face.unread = unread;
         frameEl.classList.toggle('is-unread', unread);
-        frameEl.dataset.unread = String(unread);
-        if (face.unread !== unread) {
-          face.unread = unread;
-          redrawTabs();
-        }
+        redrawTabs();
       },
       setLabel(/** @type {string | null} */ text) {
         if (label.textContent === (text ?? '')) return;
@@ -230,9 +230,16 @@ export async function createApp(root) {
         else families.delete(leaf.id);
         drawFamilies();
       },
+      get workspace() {
+        return opened.ok ? opened.shown.id() : null;
+      },
+      // The layout drawn last (the one being drawn, as a window mounts): not a tab behind another.
+      get shown() {
+        return !layout.hidden.has(leaf.id);
+      },
     };
 
-    /** @type {{ destroy(): void, paramsChanged?(): void, closed?(): void }} */
+    /** @type {WidgetInstance} */
     let instance = { destroy() {} };
     if (!def) {
       body.append(el('p', 'widget-empty', 'This widget type is not installed.'));
@@ -255,6 +262,7 @@ export async function createApp(root) {
     closers.set(leaf.id, () => instance.closed?.());
     return {
       el: frameEl,
+      shownChanged: () => instance.shownChanged?.(),
       destroy() {
         offParams();
         instance.destroy?.();
@@ -279,9 +287,8 @@ export async function createApp(root) {
   /** Outlines those windows, and the tabs of those stacked behind another. */
   function drawOutlines() {
     const ids = new Set([...outlines.values()].flat());
-    for (const node of gridEl.querySelectorAll('.widget, .widget-tab')) {
-      node.classList.toggle('is-outlined', ids.has(/** @type {HTMLElement} */ (node).dataset.id ?? ''));
-    }
+    for (const [id, frameEl] of renderer.frameElements()) frameEl.classList.toggle('is-outlined', ids.has(id));
+    for (const [id, tab] of strips.tabs()) tab.classList.toggle('is-outlined', ids.has(id));
   }
 
   /** The family each window's conversation belongs to (`ctx.setFamily`), by window id. @type {Map<string, string>} */
@@ -302,18 +309,19 @@ export async function createApp(root) {
       for (let tries = 0; tries < FAMILY_COLOURS && [...colourOf.values()].includes(colour); tries++) colour = (colour + 1) % FAMILY_COLOURS;
       colourOf.set(family, colour);
     }
-    for (const node of gridEl.querySelectorAll('.widget')) {
-      const frameEl = /** @type {HTMLElement} */ (node);
-      const colour = colourOf.get(families.get(frameEl.dataset.id ?? '') ?? '');
-      if (colour === undefined) delete frameEl.dataset.family;
-      else frameEl.dataset.family = String(colour + 1);
+    for (const [id, frameEl] of renderer.frameElements()) {
+      const colour = colourOf.get(families.get(id) ?? '');
+      const family = colour === undefined ? undefined : String(colour + 1);
+      if (frameEl.dataset.family === family) continue;
+      if (family === undefined) delete frameEl.dataset.family;
+      else frameEl.dataset.family = family;
     }
   }
 
   const renderer = createGridRenderer(gridEl, { mountWidget, prefersReducedMotion: () => reducedMotion.matches });
   const strips = createTabStrips({
-    gridEl,
     frameElement: (id) => renderer.frameElement(id),
+    frameElements: () => renderer.frameElements(),
     describe: (id) => faces.get(id) ?? { glyph: '?', name: id, unread: false },
   });
   /** The tree on screen (the narrow column's, when narrow), whose stacks' strips are drawn. @type {Tree} */
@@ -336,13 +344,6 @@ export async function createApp(root) {
       drawTabs();
     });
   }
-  // A window mounted after an outline was asked for (the layout redrawn) gets it too.
-  layoutAtom.subscribe(() =>
-    requestAnimationFrame(() => {
-      drawOutlines();
-      drawFamilies();
-    }),
-  );
 
   const isStacked = () => bounds.w > 0 && bounds.w < STACK_BREAKPOINT;
 
@@ -362,6 +363,7 @@ export async function createApp(root) {
     renderer.render(shown, layout, { animate });
     shownTree = shown;
     drawTabs();
+    drawFamilies(); // a window colours its bar as it mounts, before the renderer lists its frame
     emptyEl.hidden = Boolean(tree);
   }
 
@@ -395,7 +397,55 @@ export async function createApp(root) {
     onDragStateChange: (/** @type {boolean} */ dragging) => palette?.setDragging(dragging),
   };
 
-  if (opened.ok) layoutAtom.subscribe((/** @type {Tree} */ tree) => opened.screen.update(tree));
+  if (opened.ok) layoutAtom.subscribe((/** @type {Tree} */ tree) => opened.shown.update(tree));
+
+  const SLIDE_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
+  /**
+   * Shows another workspace's layout in place of this one's, sliding in from the side it lies
+   * on (`step`: how many places along the list it is), as macOS desktops do.
+   * @param {Tree} tree @param {number} step
+   */
+  function slideTo(tree, step) {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    pendingAnimate = false;
+    layoutAtom.set(tree);
+    draw(tree, false);
+    if (reducedMotion.matches || step === 0) return;
+    gridEl.animate([{ transform: `translateX(${Math.sign(step) * 48}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: SLIDE_EASING });
+  }
+  /** There is no workspace that way (`step`): the grid gives a little, and comes back. @param {number} step */
+  function nudge(step) {
+    if (reducedMotion.matches) return;
+    gridEl.animate([{ transform: 'none' }, { transform: `translateX(${step < 0 ? 14 : -14}px)` }, { transform: 'none' }], { duration: 220, easing: SLIDE_EASING });
+  }
+  if (opened.ok) {
+    opened.shown.onTree((tree, change) => (change.how === 'switch' ? slideTo(tree, change.step) : api.commitTree(tree, { animate: true })));
+    // ⌃⌥← and ⌃⌥→ show the workspace before or after this one, ⌃⌥1–9 one by its place: captured
+    // first, so they work from a terminal or a text box too.
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (!event.ctrlKey || !event.altKey || event.metaKey || event.shiftKey || document.body.classList.contains('is-dragging')) return;
+        const { shown } = opened;
+        const ids = shown.list().map((w) => w.id);
+        /** @type {string | null} */
+        let target;
+        let step = 0;
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          step = event.key === 'ArrowLeft' ? -1 : 1;
+          target = stepFrom(ids, shown.id(), step);
+        } else if (/^Digit[1-9]$/.test(event.code)) {
+          target = ids[Number(event.code.slice(5)) - 1] ?? null;
+        } else return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (target) void shown.switchTo(target);
+        else if (step !== 0 && !event.repeat) nudge(step);
+      },
+      { capture: true },
+    );
+  }
 
   new ResizeObserver(([entry]) => {
     bounds = { x: 0, y: 0, w: Math.floor(entry.contentRect.width), h: Math.floor(entry.contentRect.height) };
@@ -492,8 +542,11 @@ export async function createApp(root) {
     pointer.focused = null;
     refreshScreen();
   });
+  // Fired on every element the pointer crosses: only a move into another window changes the screen.
   gridEl.addEventListener('pointerover', (event) => {
-    pointer.hovered = windowAt(event);
+    const id = windowAt(event);
+    if (id === pointer.hovered) return;
+    pointer.hovered = id;
     refreshScreen();
   });
   gridEl.addEventListener('pointerleave', () => {
@@ -502,6 +555,7 @@ export async function createApp(root) {
   });
 
   attachSashController(api);
+  attachFullNames(gridEl);
   const drag = createDragController(api);
 
   /** @param {EventTarget | null} target */
@@ -586,9 +640,35 @@ export async function createApp(root) {
     onAdd: addWidget,
   });
 
-  query(root, '.topbar-actions').prepend(
-    createScreenSwitcher({ opened, describe: (tree) => describeWindows(tree, titleOf) }).root,
-  );
+  const switcher = createWorkspaceSwitcher({ opened, describe: (tree) => describeWindows(tree, titleOf) });
+  query(root, '.topbar-actions').prepend(switcher.root);
+  if (opened.ok) {
+    const { shown } = opened;
+    /** The workspace a drag would drop on now. @type {Workspace | null} */
+    let dropTo = null;
+    // A window dragged onto a workspace in the switcher's menu moves there (a new one opens there).
+    api.outside = {
+      at(source, x, y) {
+        dropTo = switcher.dropAt(x, y);
+        return dropTo && `${source.kind === 'move' ? 'Move to' : 'Open in'} ${dropTo.name}`;
+      },
+      drop(source) {
+        const to = dropTo;
+        const leaf = source.kind === 'move' ? findLeaf(layoutAtom.get(), source.id) : source.leaf;
+        if (!to || !leaf) return;
+        switcher.close();
+        shown.moveWindow(leaf, to.id).then(
+          // Gone from here without being closed: its widget ends nothing (a terminal's shell runs on there).
+          () => source.kind === 'move' && api.commitTree(removeLeaf(layoutAtom.get(), leaf.id), { animate: true }),
+          (err) => switcher.report(`Could not move it to ${to.name}: ${errorMessage(err)}`),
+        );
+      },
+      end() {
+        dropTo = null;
+        switcher.dropAt(-1, -1);
+      },
+    };
+  }
   query(root, '.topbar-actions').prepend(createZoomControl().root);
   query(root, '.topbar-actions').prepend(createSpotlight({ daemon, show: (params) => showInTab('omp', params, conversationMatch(params)) }).root);
   // Desktop notifications follow every awake session; Config turns them on or off. A window

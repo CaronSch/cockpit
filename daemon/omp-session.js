@@ -2,25 +2,27 @@
  * One omp process in RPC mode: launch, protocol setup, command/response correlation and
  * lifecycle, with everything it does reported as session events.
  *
- * It also asks once for a title. omp names sessions by itself only in its TUI, so once the
- * first prompt of a session with no name is in its conversation, the daemon sends `/rename`
- * with no title, as a user would: omp's title model names the conversation in the
- * background while the agent works on the turn. (Sent any earlier, omp has nothing to name.)
+ * It also asks for a title. omp names sessions by itself only in its TUI, so once a prompt of
+ * a session with no name is in its conversation, the daemon sends `/rename` with no title, as a
+ * user would: omp's title model names the conversation in the background while the agent works
+ * on the turn. (Sent any earlier, omp has nothing to name.) omp declines a prompt with nothing
+ * to name it by ("hi", "test"), so the daemon asks again with each prompt until it is named. Its
+ * request carries an id of its own (`TITLE_REQUEST`), so windows fold away omp's answer to it,
+ * which the user did not ask for (omp/transcript.js).
  * A fork is not asked: it has its source's name, and omp's title model reads a conversation's
  * opening request, which a fork shares with its source; forks.js names it from its own first
  * prompt instead. A bare continue (`.`, omp/message.js) names nothing: the title waits for a
  * prompt that says something.
  *
  * The daemon gives the agent tools of its own (omp's RPC host tools, `HostTools`: the
- * `schedule` tool, schedule.js, and the `processes` tool, processes.js), which omp asks the daemon
- * to run when the agent calls one, and loads an extension of its own into omp: the gate that has
- * the agent declare each long-running process it starts (process-gate.js).
+ * `schedule` tool, schedule.js, and the `plan` tool, plans.js), which omp asks the daemon to run
+ * when the agent calls one.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { conversationOf } from './conversation.js';
 import { isContinueDirective } from '../src/omp/message.js';
-import { contentText } from '../src/omp/transcript.js';
+import { TITLE_REQUEST, contentText } from '../src/omp/transcript.js';
 import { createFrameDecoder } from './frame-decoder.js';
 /** @import { RpcResponse, SessionEvent, SessionMeta } from './wire.js' */
 
@@ -44,11 +46,11 @@ const SETUP_COMMANDS = Object.freeze([
  * Appended to every session's system prompt (`--append-system-prompt`): an agent window shows
  * the agent's text, while its thinking and tool calls sit in collapsed cards or are hidden, so
  * the agent is asked to say what it is doing as it goes (Claude Code's own wording), and told
- * what the window can show (diagrams, charts, images), to schedule a check it would
- * otherwise ask its user to come back for (the `schedule` tool: schedule.js), and to keep a todo
- * list and a plan its user can watch for a large task (the `plan` tool: plans.js). It takes the place
- * of any APPEND_SYSTEM.md the user has: omp reads one or the other. With "I have ADHD" on, that
- * project's rules follow it (adhd.js); they give way to it where they disagree (their "a rule
+ * what the window can show (diagrams, charts, images), and to schedule a check it would
+ * otherwise ask its user to come back for (the `schedule` tool: schedule.js). It takes the place
+ * of any APPEND_SYSTEM.md the user has: omp reads one or the other. With plans on, the ask to
+ * keep one for a large task follows it (plans.js `withPlans`); with "I have ADHD" on, that
+ * project's rules follow (adhd.js); they give way to it where they disagree (their "a rule
  * fights the harness").
  */
 export const APPEND_SYSTEM_PROMPT =
@@ -59,13 +61,10 @@ export const APPEND_SYSTEM_PROMPT =
   "- Anything else (screenshots, plots you render yourself): an image file, shown with ![what it shows](/absolute/path/to/image.png) (png, jpeg, gif, webp or avif).\n" +
   "Everything shown must be on this machine: remote URLs are not loaded.\n\n" +
   "When something has to happen later (CI to finish, a deploy to settle, a review to come in, a long job), schedule the check yourself with the schedule tool rather than asking the user to ping you or come back.\n\n" +
-  'For a large task (several steps or files), keep a running plan the user can watch live beside the conversation: before starting, lay out the steps with the todo tool and the goal and approach with the plan tool (`new`). As you work, mark each step as it starts and ends, record every decision you take without the user with plan `decide` (what and why), and `revise` the plan when the approach changes. Then carry on as you otherwise would; the plan is for the user to follow along, not a checkpoint to wait at.\n\n' +
   'Name a pull request or issue with its repository, as owner/name#123 or its full GitHub URL, never a bare #123: the user often works across several repositories, and the view links a bare number to the repository of the directory you started in.';
 
 /** omp settings every session runs with, over the user's own (`--config`): plain titles. */
 const OMP_OVERLAY = join(import.meta.dir, 'omp-overlay.yml');
-/** The extension every session runs with (`-e`): the long-running processes gate. */
-const PROCESS_GATE = join(import.meta.dir, 'process-gate.js');
 
 /** Successful responses after which omp is logged in to other providers. */
 const LOGIN_CHANGING_COMMANDS = new Set(['login', 'logout']);
@@ -82,10 +81,11 @@ const HISTORY_COMMAND = Object.freeze({ type: 'get_messages' });
 const STATE_CHANGING_COMMANDS = new Set(['set_model', 'cycle_model', 'set_thinking_level', 'cycle_thinking_level', 'login', 'new_session', 'switch_session', 'fork', 'branch', 'compact']);
 
 /**
- * Frames after which `get_state` reports something else: a turn's end (context use, todos),
- * the model or thinking level changing, and omp emptying the todo list (`todo_auto_clear`).
+ * Frames after which `get_state` reports something else: a turn's end (context use, todos), a
+ * compaction's end (context use: a `/compact` the user typed ends no turn), the model or thinking
+ * level changing, and omp emptying the todo list (`todo_auto_clear`).
  */
-const STATE_CHANGING_FRAMES = new Set(['agent_end', 'model_changed', 'thinking_level_changed', 'config_update', 'todo_auto_clear']);
+const STATE_CHANGING_FRAMES = new Set(['agent_end', 'auto_compaction_end', 'manual_compaction_end', 'model_changed', 'thinking_level_changed', 'config_update', 'todo_auto_clear']);
 
 /** @param {Record<string, any>} frame */
 const changesState = (frame) =>
@@ -135,9 +135,10 @@ export const allHostTools = (...providers) => ({
 
 /**
  * How an omp is launched, for the life of the process: `appendSystemPrompt` is appended to its
- * system prompt (the workbench's own, with whatever the daemon's settings add: adhd.js), and
- * `env` is added to the daemon's environment for it (browser.js).
- * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>> }} LaunchWith
+ * system prompt (the workbench's own, with whatever the daemon's settings add: plans.js, adhd.js),
+ * `env` is added to the daemon's environment for it (browser.js), and `hostTools` are the
+ * daemon's tools it is given (schedule.js, and plans.js while plans are on).
+ * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools }} LaunchWith
  */
 
 /**
@@ -162,7 +163,6 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   /** @type {PromiseWithResolvers<void>} */
   const closed = Promise.withResolvers();
   let named = false;
-  let titleAsked = false;
   /** The id of the history asked for at setup, once asked. @type {string | null} */
   let historyId = null;
 
@@ -177,7 +177,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   let child = null;
   try {
     const from = resume ? ['--resume', resume] : fork ? ['--fork', fork] : [];
-    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', '--config', OMP_OVERLAY, '-e', PROCESS_GATE, '--append-system-prompt', appendSystemPrompt, ...from], {
+    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', '--config', OMP_OVERLAY, '--append-system-prompt', appendSystemPrompt, ...from], {
       cwd,
       env: { ...process.env, ...env },
       stdin: 'pipe',
@@ -251,9 +251,8 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
       if (frame.data?.sessionName) named = true;
     }
     if (frame.type === 'session_info_update' && frame.title) named = true;
-    if (frame.type === 'message_end' && frame.message?.role === 'user' && !titleAsked && !isContinueDirective(contentText(frame.message.content))) {
-      titleAsked = true;
-      if (!named && !fork) send(RENAME).response.catch(() => {});
+    if (frame.type === 'message_end' && frame.message?.role === 'user' && !named && !fork && !isContinueDirective(contentText(frame.message.content))) {
+      send(RENAME, TITLE_REQUEST).response.catch(() => {});
     }
     if (frame.type === 'response' && typeof frame.id === 'string') {
       const waiter = pending.get(frame.id);
@@ -291,9 +290,13 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     child?.stdin.flush();
   }
 
-  /** @param {Record<string, unknown>} command @returns {{ id: string, response: Promise<RpcResponse> }} */
-  function send(command) {
-    const frame = { ...command, id: `ac_${++counter}` };
+  /**
+   * Sends `command` to omp, its id `<prefix><n>` (`ac_` for most, `TITLE_REQUEST` for the
+   * daemon's own title requests).
+   * @param {Record<string, unknown>} command @param {string} [prefix] @returns {{ id: string, response: Promise<RpcResponse> }}
+   */
+  function send(command, prefix = 'ac_') {
+    const frame = { ...command, id: `${prefix}${++counter}` };
     if (finished) return { id: frame.id, response: Promise.reject(new SessionNotRunning(`session is ${meta.status}`)) };
     /** @type {PromiseWithResolvers<RpcResponse>} */
     const response = Promise.withResolvers();
