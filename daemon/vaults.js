@@ -7,8 +7,8 @@
  * names nothing. Vaults are only read here: the note a link names opens in a file window, as any
  * text file does (files.js).
  */
-import { stat } from 'node:fs/promises';
-import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 
 /** The vault folder `dir` (absolute) is in, or null. @param {string} dir @returns {Promise<string | null>} */
 async function vaultOf(dir) {
@@ -39,17 +39,42 @@ export function pickWikiTarget(files, target, from) {
 }
 
 /**
+ * The file at `path` from `vault`'s top (`/` between folders), absolute, when it is a file in the
+ * vault outside its hidden folders, named in the case it has on disk (a file system that ignores
+ * case would find `plan.md` for `Plan.md`, and the window would show the wrong name); else null.
+ * A `..` that leaves the vault names nothing.
+ * @param {string} vault @param {string} path @returns {Promise<string | null>}
+ */
+async function fileIn(vault, path) {
+  const at = resolve(vault, path);
+  const inside = relative(vault, at);
+  if (!inside || isAbsolute(inside) || inside.split(sep).some((part) => part.startsWith('.'))) return null;
+  if (!(await stat(at).catch(() => null))?.isFile()) return null;
+  const [realVault, real] = await Promise.all([realpath(vault), realpath(at)]).catch(() => ['', '']);
+  return realVault && relative(realVault, real) === inside ? at : null;
+}
+
+/**
  * The file wiki link `target` names, from text in folder `from` (absolute), in the vault `from` is
  * in. `vault` is null when `from` is in none, `path` (absolute) when the vault has the file.
- * Hidden folders (`.obsidian`, `.trash`) are not looked in, as Obsidian does not.
+ * The paths pickWikiTarget tries first are looked at directly, in its order, so a link to a note
+ * where it is written reads no folder; only when none is a file is the whole vault listed for it
+ * (a name in another case, or a note elsewhere in the vault). Hidden folders (`.obsidian`,
+ * `.trash`) are not looked in, as Obsidian does not.
  * @param {string} target @param {string} from
  * @returns {Promise<{ vault: string | null, path: string | null }>}
  */
 export async function findWikiTarget(target, from) {
   const vault = await vaultOf(from);
   if (!vault) return { vault: null, path: null };
-  const files = await Array.fromAsync(new Bun.Glob('**/*').scan({ cwd: vault, onlyFiles: true })).catch(() => []);
   const folder = relative(vault, from).split(sep).join('/');
+  const wanted = target.replace(/^\/+/, '');
+  const names = [`${wanted}.md`, wanted];
+  for (const path of [...names.map((name) => posix.join(folder, name)), ...names]) {
+    const found = await fileIn(vault, path);
+    if (found) return { vault, path: found };
+  }
+  const files = await Array.fromAsync(new Bun.Glob('**/*').scan({ cwd: vault, onlyFiles: true })).catch(() => []);
   const found = pickWikiTarget(files.map((file) => file.split(sep).join('/')), target, folder);
   return { vault, path: found && resolve(vault, found) };
 }

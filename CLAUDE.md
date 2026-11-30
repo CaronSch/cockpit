@@ -576,9 +576,11 @@ What runs today:
   space is just inside its brackets (code: `[[ -f "$x" ]]`, `x[["name"]]`, `a[[0, 2]]`). The
   daemon finds the file it names as Obsidian does (`GET /api/wiki`, `daemon/vaults.js`: a Markdown
   note unless an extension is given, any case; beside the linking text, then from the vault's top,
-  then the shortest path ending in it), in the vault the text is in (a folder holding
-  `.obsidian/`, here or above); one it cannot find, or in text in no vault, is struck through. A
-  dragged one's window asks the daemon itself (`wiki` and `from` in its params).
+  then the shortest path ending in it; the first two are looked at directly, the vault listed only
+  when neither is there; never outside the vault or in its hidden folders), in the vault the text
+  is in (a folder holding `.obsidian/`, here or above); one it cannot find, or in text in no vault,
+  is struck through. A dragged one's window asks the daemon itself (`wiki` and `from` in its
+  params).
   The window shows the text with line numbers, the line asked for marked and scrolled to; Markdown, and CSV and TSV
   as a table (`src/files/csv.js`, drawn as a reply's tables are, with their Copy; the first 5000
   rows), show rendered unless a line is asked for, with **Source** / **Rendered** to switch (a
