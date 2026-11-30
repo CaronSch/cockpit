@@ -8,8 +8,10 @@
  * the list's. Showing a conversation needs no omp: its window shows the journal until
  * something is sent.
  *
- * The window's top bar holds its controls: a directory menu (narrowing runs here) and View, a
- * menu of the sort order, its direction and the archived list. They are this window's own
+ * The window's top bar holds its controls: a workspace menu (with more than one workspace: the
+ * conversations started in one, daemon/origins.js, open or not; one from before that was kept
+ * counts as the workspace's whose windows show it), a directory menu (narrowing runs here) and
+ * View, a menu of the sort order, its direction and the archived list. They are this window's own
  * settings, so two Sessions windows can show different slices. Searching is Spotlight's
  * (ui/spotlight.js). The list follows the daemon as journals change, so nothing refreshes it.
  *
@@ -39,12 +41,13 @@ import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relativeTime, sortSessions } from '../sessions/order.js';
 import { STATE_LABELS, conversationMatch, listConversations, runningState, showConversation } from '../sessions/running.js';
-import { sessionLinks } from '../sessions/links.js';
+import { conversationsIn, sessionLinks } from '../sessions/links.js';
 import { openContextMenu, opensContextMenu } from '../ui/context-menu.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { PastSession, SessionMeta } from '../../daemon/wire.js' */
 /** @import { Listed, RunningState } from '../sessions/running.js' */
+/** @import { Workspace } from '../../daemon/wire.js' */
 /** @import { SortDir, SortKey } from '../sessions/order.js' */
 
 export default {
@@ -71,15 +74,21 @@ function createSessionsWindow(body, ctx, daemon) {
   const showArchived = () => ctx.params.archived === true;
   /** The one directory this window shows, or null for all. */
   const directory = () => (typeof ctx.params.directory === 'string' && ctx.params.directory ? ctx.params.directory : null);
+  /** The workspace whose conversations this window shows, or null for all (and for one deleted since). */
+  const workspace = () => daemon.workspaces()?.find((w) => w.id === ctx.params.workspace) ?? null;
 
   // ── controls, in the window's top bar ──
-  const directories = el('select', 'sessions-directory');
+  const workspaces = el('select', 'sessions-menu');
+  workspaces.setAttribute('aria-label', 'Workspace');
+  /** What the workspace options were last built from, so an open menu is not rebuilt for nothing. */
+  let workspacesSignature = '';
+  const directories = el('select', 'sessions-menu');
   directories.setAttribute('aria-label', 'Directory');
   /** What the directory options were last built from, so an open menu is not rebuilt for nothing. */
   let directoriesSignature = '';
   const view = button('omp-tool-btn sessions-view', 'View');
   view.setAttribute('aria-haspopup', 'menu');
-  ctx.headActions.replaceChildren(directories, view);
+  ctx.headActions.replaceChildren(workspaces, directories, view);
   // Loading, failing, empty: said once, above the list; a full list says nothing.
   const status = el('p', 'sessions-status');
   status.setAttribute('aria-live', 'polite');
@@ -150,8 +159,29 @@ function createSessionsWindow(body, ctx, daemon) {
     return tildeHome(cwd, home);
   }
 
-  /** The conversations this window lists: archived ones on their own, else every one, awake or not. */
-  const listed = () => listConversations(sessions, showArchived() ? [] : daemon.sessions(), { directory: directory() });
+  /** Every conversation this window may list: archived ones on their own, else every one, awake or not, in its directory. */
+  const candidates = () => listConversations(sessions, showArchived() ? [] : daemon.sessions(), { directory: directory() });
+
+  /**
+   * The conversations of `candidates` that belong to workspace `w`: those started there, and
+   * those with no workspace noted (started before origins were kept) that its windows show.
+   * @param {Listed[]} all @param {Workspace} w
+   */
+  function inWorkspace(all, w) {
+    const origins = daemon.origins();
+    const shown = conversationsIn(w.tree);
+    return all.filter((c) => {
+      const origin = origins[c.meta?.ompId ?? c.id];
+      return origin ? origin === w.id : shown.has(c.key);
+    });
+  }
+
+  /** The conversations this window lists: in its workspace, if it has one. */
+  function listed() {
+    const all = candidates();
+    const chosen = workspace();
+    return chosen ? inWorkspace(all, chosen) : all;
+  }
 
   /** What a row's conversation is called: its awake session's name, else its journal's. @param {Listed} c */
   const nameOf = (c) => (c.meta && daemon.activity(c.meta.id)?.name) ?? (c.title || c.firstPrompt ? displayTitle(c) : null);
@@ -322,16 +352,41 @@ function createSessionsWindow(body, ctx, daemon) {
     if (state && SAID.has(state)) main.querySelector('.sessions-meta')?.append(' ', el('span', 'sessions-state', STATE_LABELS[state]));
     const work = workOf(c);
     if (work) main.querySelector('.sessions-meta')?.append(' ', el('span', 'sessions-state', `${work} running`));
+    // Mark read/unread first, the one used most; archive in the middle, away from the row's
+    // leading edge where a stray click would take a conversation out of the list.
     const actions = el('div', 'sessions-actions');
-    if (archived) actions.append(iconAction('sessions-restore', unarchiveIcon(), 'Restore'));
-    else if (archivable(c)) actions.append(iconAction('sessions-archive', archiveIcon(), 'Archive'));
     // As a mail client: a closed envelope marks it unread, an open one marks an unread one read.
     if (c.meta?.ompId || c.id) actions.append(unread ? iconAction('sessions-mark', mailOpenIcon(), 'Mark as read') : iconAction('sessions-mark', mailIcon(), 'Mark as unread'));
+    if (archived) actions.append(iconAction('sessions-restore', unarchiveIcon(), 'Restore'));
+    else if (archivable(c)) actions.append(iconAction('sessions-archive', archiveIcon(), 'Archive'));
     // Over the row's right end, not beside its text: hidden, they take none of its width.
     const tools = el('div', 'sessions-tools');
     tools.append(actions, ...(c.meta?.ompId || c.id ? [pinButton(pinned)] : []));
     row.append(...unreadLabel(unread), main, tools);
     return row;
+  }
+
+  /** The workspace menu: every workspace, each with how many conversations it lists; hidden while there is only one. */
+  function drawWorkspaces() {
+    const all = daemon.workspaces() ?? [];
+    const candidatesNow = candidates();
+    const options = all.map((w) => ({ value: w.id, text: `${w.name} (${inWorkspace(candidatesNow, w).length})` }));
+    const signature = JSON.stringify(options);
+    if (signature !== workspacesSignature) {
+      workspacesSignature = signature;
+      const any = el('option', '', 'All workspaces');
+      any.value = '';
+      workspaces.replaceChildren(
+        any,
+        ...options.map((o) => {
+          const option = el('option', '', o.text);
+          option.value = o.value;
+          return option;
+        }),
+      );
+    }
+    workspaces.value = workspace()?.id ?? '';
+    workspaces.hidden = all.length < 2 && !workspace();
   }
 
   function drawDirectories() {
@@ -359,7 +414,7 @@ function createSessionsWindow(body, ctx, daemon) {
     if (error) status.textContent = `Could not list sessions: ${error}`;
     else if (moveError) status.textContent = moveError;
     else if (!loaded) status.textContent = 'Loading sessions…';
-    else if (count === 0) status.textContent = directory() ? 'No session matches.' : showArchived() ? 'No archived sessions.' : 'No sessions yet.';
+    else if (count === 0) status.textContent = workspace() && !directory() ? `No conversation was started in ${workspace()?.name} yet.` : directory() || workspace() ? 'No session matches.' : showArchived() ? 'No archived sessions.' : 'No sessions yet.';
     else status.textContent = '';
     status.hidden = status.textContent === '';
   }
@@ -402,6 +457,7 @@ function createSessionsWindow(body, ctx, daemon) {
 
   function draw() {
     list.setAttribute('aria-label', showArchived() ? 'Archived sessions' : 'Sessions');
+    drawWorkspaces();
     drawDirectories();
 
     const now = Date.now();
@@ -488,6 +544,10 @@ function createSessionsWindow(body, ctx, daemon) {
     }
   });
 
+  workspaces.addEventListener('change', () => {
+    ctx.setParams({ workspace: workspaces.value || null });
+    draw();
+  });
   directories.addEventListener('change', () => {
     ctx.setParams({ directory: directories.value || null });
     draw();
@@ -498,6 +558,10 @@ function createSessionsWindow(body, ctx, daemon) {
   const offPins = daemon.onPins(scheduleDraw);
   const offSessions = daemon.onSessions(scheduleDraw);
   const offActivity = daemon.onActivity(scheduleDraw);
+  // A workspace's windows change what it shows; its name and the list of them, the menu; where
+  // a conversation was started is noted once omp names it.
+  const offWorkspaces = daemon.onWorkspaces(scheduleDraw);
+  const offOrigins = daemon.onOrigins(scheduleDraw);
   const offStatus = daemon.onStatus((s) => {
     if (s === 'open') void load();
   });
@@ -561,6 +625,8 @@ function createSessionsWindow(body, ctx, daemon) {
       offPins();
       offStatus();
       offActivity();
+      offWorkspaces();
+      offOrigins();
       cancelAnimationFrame(frame);
       root.remove();
     },

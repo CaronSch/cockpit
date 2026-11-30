@@ -1,9 +1,10 @@
 import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
 import { IDLE_COMPACTED, IDLE_COMPACTING, addNote, applyEvent, askAnswers, conversationName, createTranscript, needsLogin, seedConversation } from '../src/omp/transcript.js';
-import { CONTINUE_DIRECTIVE } from '../src/omp/message.js';
+import { CONTINUE_DIRECTIVE, composeAsk, composeSideQuestion } from '../src/omp/message.js';
 import { sentPrompts } from '../src/omp/prompt-history.js';
 import { branchEntry, rewindPoint } from '../src/omp/rewind.js';
+import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
 /** @import { SessionEvent } from '../daemon/wire.js' */
 /** @import { Transcript } from '../src/omp/transcript.js' */
 
@@ -266,13 +267,31 @@ describe('notes', () => {
   });
 
   test('a compaction the daemon runs while idle is a note while it runs, then one carrying its summary', () => {
+    const result = { summary: 'All of it, briefly.', firstKeptEntryId: 'e1', tokensBefore: 250_000 };
     const state = run([
       sent({ type: 'compact', id: 'ac_9' }),
-      frame({ type: 'response', id: 'ac_9', command: 'compact', success: true, data: { summary: 'All of it, briefly.', firstKeptEntryId: 'e1', tokensBefore: 250_000 } }),
+      // omp announces every compaction it is asked for; the daemon's notes already say it.
+      frame({ type: 'manual_compaction_start' }),
+      frame({ type: 'manual_compaction_end', result, aborted: false }),
+      frame({ type: 'response', id: 'ac_9', command: 'compact', success: true, data: result }),
     ]);
+    assert.equal(state.items.length, 2);
     const [running, done] = state.items;
     assert.ok(running.kind === 'note' && running.text === IDLE_COMPACTING);
     assert.ok(done.kind === 'note' && done.text === IDLE_COMPACTED && done.detail === 'All of it, briefly.');
+  });
+
+  test('a /compact the user typed is a note while it runs, then one carrying its summary', () => {
+    const state = run([
+      sent({ type: 'prompt', message: '/compact', id: 'ac_10' }),
+      frame({ type: 'manual_compaction_start' }),
+      frame({ type: 'manual_compaction_end', result: { summary: 'Long', shortSummary: 'Short' }, aborted: false }),
+    ]);
+    const notes = state.items.filter((i) => i.kind === 'note');
+    assert.deepEqual(
+      notes.map((n) => [n.text, n.detail]),
+      [['Compacting context…', null], ['Context compacted', 'Short']],
+    );
   });
 
   test('the pane can add its own notes', () => {
@@ -346,7 +365,7 @@ describe('derived state', () => {
   });
 
   test('a side question’s answer builds up beside the chat and never enters it', () => {
-    const record = { id: 'b1', leafId: null, question: 'why?', answer: '', status: 'running', createdAt: 1, updatedAt: 1 };
+    const record = { id: 'b1', leafId: null, question: composeAsk('the parser', 'why?'), answer: '', status: 'running', createdAt: 1, updatedAt: 1 };
     const state = run([
       frame({ type: 'btw_record', record }),
       frame({ type: 'btw_delta', recordId: 'b1', delta: 'Because ' }),
@@ -358,8 +377,17 @@ describe('derived state', () => {
     assert.deepEqual(kinds(state), []);
   });
 
+  test('a /btw question is an item of the transcript, its answer streaming in; one about a quote is not', () => {
+    const record = { id: 'b2', leafId: null, question: composeSideQuestion('what does it return?'), answer: '', status: 'running', createdAt: 1, updatedAt: 1 };
+    const state = run([frame({ type: 'btw_record', record }), frame({ type: 'btw_delta', recordId: 'b2', delta: 'A string' })]);
+    const side = (/** @type {import('../src/omp/transcript.js').Transcript} */ s) => s.items.flatMap((i) => (i.kind === 'side' ? [[i.question, i.answer, i.status]] : []));
+    assert.deepEqual(side(state), [['what does it return?', 'A string', 'running']]);
+    applyEvent(state, frame({ type: 'btw_record', record: { ...record, answer: 'A string.', status: 'complete' } }));
+    assert.deepEqual(side(state), [['what does it return?', 'A string.', 'complete']]);
+  });
+
   test('a follow-up adds a turn to its topic, streams into it, and can fail or be cancelled', () => {
-    const first = { id: 'b1', leafId: null, question: 'why?', answer: 'Because.', status: 'complete', createdAt: 1, updatedAt: 1 };
+    const first = { id: 'b1', leafId: null, question: composeAsk('the parser', 'why?'), answer: 'Because.', status: 'complete', createdAt: 1, updatedAt: 1 };
     const turn = (/** @type {Record<string, unknown>} */ patch) => ({ question: 'and?', answer: '', status: 'running', createdAt: 2, updatedAt: 2, ...patch });
     const state = run([
       frame({ type: 'btw_record', record: first }),
@@ -594,5 +622,44 @@ describe('needsLogin', () => {
     assert.equal(needsLogin(state('keyed', [{ id: 'keyed', authenticated: true }])), false);
     assert.equal(needsLogin(state('openrouter', [{ id: 'fake', authenticated: false }])), false);
     assert.equal(needsLogin(state('fake', null)), false);
+  });
+});
+
+describe('the event log a window replays', () => {
+  /** The log the daemon would keep of `events` (hub.js `emit`). @param {SessionEvent[]} events */
+  function kept(events) {
+    /** @type {SessionEvent[]} */
+    let log = [];
+    for (const event of events) {
+      const slim = event.kind === 'frame' ? { ...event, frame: slimFrame(event.frame) } : event;
+      log.push(slim);
+      log = withoutSpent(log, slim);
+    }
+    return log;
+  }
+  /** What a window shows: the transcript's items (but for `rev`, which only counts redraws) and its tools' output. @param {Transcript} state */
+  const shown = (state) => JSON.stringify([state.items.map(({ rev: _rev, ...item }) => item), [...state.tools.values()].map((t) => [t.id, t.status, t.output, t.result])]);
+
+  test('a background subagent’s progress after its call ended keeps only the newest, and shows the same', () => {
+    const progress = (/** @type {string} */ text) => frame({ type: 'tool_execution_update', toolCallId: 't1', toolName: 'task', partialResult: { content: [{ type: 'text', text }], details: { trace: 'x'.repeat(1000) } } });
+    const events = [
+      frame({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'task', args: { agent: 'scout' } }),
+      frame({ type: 'tool_execution_end', toolCallId: 't1', toolName: 'task', result: { content: [{ type: 'text', text: 'started' }], details: { async: { state: 'running', jobId: 'j1' } } } }),
+      progress('one'),
+      progress('one two'),
+      progress('one two three'),
+    ];
+    const log = kept(events);
+    assert.equal(log.filter((e) => e.kind === 'frame' && e.frame.type === 'tool_execution_update').length, 1);
+    assert.equal(shown(run(log)), shown(run(events)));
+  });
+
+  test('messages lose what omp keeps for itself, and show the same', () => {
+    const message = assistant([{ type: 'thinking', thinking: 'Hmm.', thinkingSignature: 'opaque' }, { type: 'text', text: 'Done.' }], { inputTransformations: [{ type: 'thinking_dropped', path: 'messages.0', reason: 'x' }], requestControls: { tools: {} } });
+    const tool = { role: 'toolResult', toolCallId: 'c1', toolName: 'bash', content: [{ type: 'text', text: 'ok' }], details: { trace: { units: [] }, wallTimeMs: 3 }, isError: false, timestamp: 2 };
+    const events = [frame({ type: 'response', command: 'get_messages', success: true, data: { messages: [message, tool] } }), frame({ type: 'message_end', message })];
+    const log = kept(events);
+    for (const field of ['inputTransformations', 'requestControls', 'thinkingSignature', 'trace']) assert.ok(!JSON.stringify(log).includes(field), field);
+    assert.equal(shown(run(log)), shown(run(events)));
   });
 });

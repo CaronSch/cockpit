@@ -13,9 +13,10 @@
  */
 import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
-import { isContinueDirective } from './message.js';
+import { btwAsked, isContinueDirective } from './message.js';
 /** @import { SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { TodoPhase } from './todos.js' */
+/** @import { Aside } from '../../daemon/asides.js' */
 
 /**
  * One block of an assistant message, in content order.
@@ -64,7 +65,10 @@ import { isContinueDirective } from './message.js';
  * }} BashItem
  * @typedef {ItemBase & { kind: 'note', level: NoteLevel, source: string, text: string, detail: string | null, hidden: boolean }} NoteItem
  * @typedef {ItemBase & { kind: 'unrecognised', label: string, raw: string }} UnrecognisedItem
- * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem} Item
+ * A side question asked with `/btw`, with omp's answer as it streams: outside the conversation,
+ * which neither the question nor the answer joins (omp/message.js `btwQuestion`).
+ * @typedef {ItemBase & { kind: 'side', question: string } & SideAnswer} SideItem
+ * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem} Item
  */
 
 /**
@@ -118,6 +122,7 @@ import { isContinueDirective } from './message.js';
  *   lastError: string | null,
  *   cost: number,
  *   editorText: { seq: number, text: string } | null,
+ *   titleAsked: boolean,
  *   openUrl: { url: string, launchUrl: string | null, instructions: string | null } | null,
  *   loggedIn: Map<string, boolean> | null,
  *   rewinds: number,
@@ -125,6 +130,7 @@ import { isContinueDirective } from './message.js';
  *   index: Map<string, Item>,
  *   toolOwner: Map<string, string>,
  *   failedRequests: Set<string>,
+ *   idleCompacting: boolean,
  *   counted: Set<string>,
  *   nextKey: number,
  * }} Transcript
@@ -177,6 +183,7 @@ export function createTranscript() {
     lastError: null,
     cost: 0,
     editorText: null,
+    titleAsked: false,
     openUrl: null,
     loggedIn: null,
     rewinds: 0,
@@ -184,6 +191,7 @@ export function createTranscript() {
     index: new Map(),
     toolOwner: new Map(),
     failedRequests: new Set(),
+    idleCompacting: false,
     counted: new Set(),
     nextKey: 0,
   };
@@ -230,6 +238,30 @@ export function applyEvent(state, event) {
  */
 export function addNote(state, level, source, text) {
   note(state, level, source, text);
+}
+
+/**
+ * Puts kept `/btw` side questions (daemon/asides.js) the transcript does not show yet where they
+ * were asked: after the last prompt or reply before them. One the transcript shows already (asked
+ * while its window was open, from omp's own `btw_record`) is left as it is.
+ * @param {Transcript} state @param {readonly Aside[]} asides
+ */
+export function addAsides(state, asides) {
+  for (const aside of asides) {
+    const key = `btw:${aside.id}`;
+    if (state.index.has(key)) continue;
+    /** @type {Item} */
+    const item = { kind: 'side', key, rev: 0, question: aside.question, answer: aside.answer, status: aside.status, error: aside.error };
+    let at = state.items.length;
+    while (at > 0) {
+      const before = state.items[at - 1];
+      const time = before.kind === 'user' || before.kind === 'assistant' ? before.at : null;
+      if (time !== null && time <= aside.createdAt) break;
+      at--;
+    }
+    state.items.splice(at, 0, item);
+    state.index.set(key, item);
+  }
 }
 
 /**
@@ -338,7 +370,13 @@ function applyFrame(state, frame, at) {
     }
     case 'auto_compaction_start':
       return note(state, 'muted', 'compaction', `Compacting context (${frame.reason ?? 'auto'}, ${frame.action ?? 'compact'})…`);
-    case 'auto_compaction_end': {
+    case 'manual_compaction_start':
+      // A `/compact` the user typed. The daemon's idle compaction sends `compact` itself and says
+      // so as it is sent and answered (applySent, applyResponse), so its frames show nothing more.
+      return state.idleCompacting ? undefined : note(state, 'muted', 'compaction', 'Compacting context…');
+    case 'auto_compaction_end':
+    case 'manual_compaction_end': {
+      if (type === 'manual_compaction_end' && state.idleCompacting) return;
       if (frame.skipped) return note(state, 'muted', 'compaction', 'Compaction skipped');
       if (frame.aborted) return note(state, 'warning', 'compaction', 'Compaction aborted');
       if (frame.errorMessage) return note(state, 'error', 'compaction', `Compaction failed: ${frame.errorMessage}`);
@@ -401,23 +439,34 @@ function applyFrame(state, frame, at) {
       return;
     case 'command_output': {
       // One line ("Session renamed to …", whoever ran the command) is a quiet note; longer
-      // output is a slash command's answer to read, shown open.
+      // output is a slash command's answer to read, shown open. The answer to the daemon's own
+      // request for a title (omp-session.js: a name, or that a prompt such as "hi" gave nothing
+      // to name it by) is omp's business, not the user's: folded away as omp's hidden notes are.
       const output = withoutIcons(String(frame.text ?? ''));
+      if (state.titleAsked) {
+        state.titleAsked = false;
+        return upsertNote(state, null, 'title', '', output, true);
+      }
       return output.includes('\n') ? note(state, 'info', 'command', '', output) : note(state, 'muted', 'command', output);
     }
     case 'session_info_update':
       if (typeof frame.title === 'string') state.session.name = withoutIcons(frame.title) || null;
       return;
-    // Side questions: each topic's answers, one per turn, go to `sideAnswers`, never into the chat.
+    // Side questions: each topic's answers, one per turn, go to `sideAnswers`, never into the
+    // chat. One asked with `/btw` (not about a quote: Ask shows those in its own box) is also an
+    // item of the transcript, where it was asked, with its answer.
     case 'btw_record': {
       const record = frame.record;
       if (typeof record?.id !== 'string') return unrecognised(state, type, frame);
       // omp's record is the topic's first turn, its follow-ups after it.
       const turns = [record, ...(Array.isArray(record.followUps) ? record.followUps : [])];
-      state.sideAnswers.set(
-        record.id,
-        turns.map((turn) => ({ answer: String(turn.answer ?? ''), status: turn.status, error: typeof turn.error === 'string' ? turn.error : null })),
-      );
+      const answers = turns.map((turn) => ({ answer: String(turn.answer ?? ''), status: turn.status, error: typeof turn.error === 'string' ? turn.error : null }));
+      state.sideAnswers.set(record.id, answers);
+      const question = btwAsked(String(record.question ?? ''));
+      if (question !== null) {
+        const item = upsert(state, `btw:${record.id}`, () => ({ kind: 'side', question, ...answers[0] }));
+        if (item.kind === 'side') touch(Object.assign(item, answers[0]));
+      }
       return;
     }
     case 'btw_delta': {
@@ -425,6 +474,10 @@ function applyFrame(state, frame, at) {
       const answer = state.sideAnswers.get(frame.recordId)?.at(-1);
       if (answer) answer.answer += String(frame.delta ?? '');
       else state.sideAnswers.set(frame.recordId, [{ answer: String(frame.delta ?? ''), status: 'running', error: null }]);
+      // A `/btw` item shows its topic's first turn (it has no follow-ups: only Ask's topics do).
+      const item = state.index.get(`btw:${frame.recordId}`);
+      const first = state.sideAnswers.get(frame.recordId)?.[0];
+      if (item?.kind === 'side' && first) touch(Object.assign(item, first));
       return;
     }
     case 'rpc_frame_error':
@@ -435,6 +488,9 @@ function applyFrame(state, frame, at) {
       return unrecognised(state, type || 'frame without type', frame);
   }
 }
+
+/** The id prefix of the daemon's own requests for a title (daemon/omp-session.js), whose answer is folded away. */
+export const TITLE_REQUEST = 'title_';
 
 /** What the transcript says while the daemon compacts the session while it is idle, and once it did. */
 export const IDLE_COMPACTING = 'Compacting while idle, before the prompt cache expires…';
@@ -448,6 +504,7 @@ function applyResponse(state, frame) {
     if (id) state.failedRequests.add(id);
     if (command === 'bash' && finishBash(state, id, null, String(frame.error ?? 'failed'))) return;
     if (command === 'login') state.openUrl = null;
+    if (command === 'compact') state.idleCompacting = false;
     return note(state, 'error', command, `${command} failed: ${frame.error ?? 'unknown error'}`);
   }
   switch (command) {
@@ -479,7 +536,8 @@ function applyResponse(state, frame) {
       return note(state, 'info', 'login', `Logged in${frame.data?.providerId ? ` to ${frame.data.providerId}` : ''}`);
     case 'compact':
       // Only the daemon's idle compaction sends `compact` (daemon/idle-compaction.js); a user's
-      // `/compact` is a prompt, reported by omp's own frames.
+      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames.
+      state.idleCompacting = false;
       return note(state, 'muted', 'compaction', IDLE_COMPACTED, typeof frame.data?.summary === 'string' ? frame.data.summary : null);
     default:
       // Other successful replies are consumed by whoever sent the command.
@@ -580,6 +638,8 @@ function applyUiRequest(state, frame) {
 
 /** @param {Transcript} state @param {Record<string, any>} command */
 function applySent(state, command) {
+  // The daemon's own request for a title (omp-session.js): its answer is the next command output.
+  if (command?.type === 'prompt') state.titleAsked = typeof command.id === 'string' && command.id.startsWith(TITLE_REQUEST);
   if (command?.type === 'bash') {
     push(state, {
       kind: 'bash',
@@ -600,6 +660,7 @@ function applySent(state, command) {
     note(state, 'muted', 'login', `Logging in to ${String(command.providerId ?? 'a provider')}…`);
   } else if (command?.type === 'compact') {
     // Likewise a compaction, which only the daemon's idle compaction sends (see applyResponse).
+    state.idleCompacting = true;
     note(state, 'muted', 'compaction', IDLE_COMPACTING);
   }
   // Every other command shows up through omp's own frames (messages, responses).
@@ -779,7 +840,9 @@ function applyUpdate(state, frame) {
       item.blocks[at] = { kind: 'thinking', text: String(event.content ?? ''), redacted: false };
       break;
     case 'toolcall_start': {
-      const prev = current?.kind === 'toolCall' ? current : null;
+      // Under the `delta` filter the start carries the call opened (its id and name, no arguments yet).
+      const opened = event.block?.type === 'toolCall' ? toBlock(event.block) : null;
+      const prev = opened?.kind === 'toolCall' ? opened : current?.kind === 'toolCall' ? current : null;
       item.blocks[at] = { kind: 'toolCall', id: prev?.id ?? null, name: prev?.name ?? '', args: null, argsText: '', intent: prev?.intent ?? null };
       break;
     }

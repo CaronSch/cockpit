@@ -31,6 +31,8 @@
  *   DELETE /api/pins/:ompId            → 204: it is not (see `pins.js`); both 404 for an id that is not one
  *   GET    /api/decisions/:ompId       → { reviews: Reviews }: the conversation's decision reviews, those
  *                                      under way included (see `decisions.js`); 404 for an id that is not one
+ *   GET    /api/asides/:ompId          → { asides: Aside[] }: the conversation's `/btw` side questions, kept
+ *                                      once answered (see `asides.js`); 404 for an id that is not one
  *   GET    /api/plans                  → { plans: PlanSummary[] }: every conversation's plan, most recently
  *                                      changed first (see `plans.js`; agents keep them with their `plan` tool)
  *   GET    /api/plans/:ompId           → { plan: Plan | null }: the conversation's plan, null for none; 404
@@ -53,7 +55,7 @@
  *                                      none runs
  *   DELETE /api/setup/login            → 204: the running login, if any, ended
  *   GET    /api/sessions               → { sessions: SessionMeta[] }
- *   POST   /api/sessions               { cwd, resume? | fork?, prompt? } → 201 { session: SessionMeta }
+ *   POST   /api/sessions               { cwd, resume? | fork?, prompt?, workspace? } → 201 { session: SessionMeta }
  *                                      (`cwd` relative to home, `~/…` or absolute; `resume`
  *                                      continues a journal, `fork` starts a new session from a
  *                                      copy of one, as of its last completed response while its
@@ -61,7 +63,8 @@
  *                                      (see `forks.js`); either must be an existing file). Resuming
  *                                      a journal a running session writes answers 200 with that
  *                                      session instead: two omps never write one journal; an
- *                                      archived one is refused (409), as it is only to read
+ *                                      archived one is refused (409), as it is only to read. A new
+ *                                      one or a fork is noted as started in `workspace` (see `origins.js`)
  *   DELETE /api/sessions/:id           → 204: the session goes to sleep now (closes omp's stdin,
  *                                      kills it if it lingers), as it does by itself once idle
  *                                      and unused (see `sleep.js`), or when the daemon exits
@@ -92,10 +95,13 @@
  *   GET    /api/scratchpads/:id/assets/:name → the file (images inline, anything else as a download)
  *   POST   /api/attachments            raw file body, `x-file-name` header (URI-encoded)
  *                                      → 201 { path }: where omp can read it, for an `@"<path>"` mention
- *   GET    /api/workspaces/:name       → Workspace (no screens for a workspace never saved)
- *   PUT    /api/workspaces/:name/screens/:id { tree, base } → { rev }, or 409 { error, current: Screen | null }
- *                                      when the screen is no longer at rev `base` (null: not stored);
- *                                      a null `tree` deletes the screen (`rev` comes back null)
+ *   GET    /api/workspaces             → { workspaces: Workspace[] }, in order (also in `hello`, and `workspaces` events)
+ *   POST   /api/workspaces { name? }   → 201 Workspace: a new, empty one after the others
+ *   PATCH  /api/workspaces/:id { name } → 204
+ *   PUT    /api/workspaces/:id { tree, base } → { rev }, or 409 { error, current: Workspace | null }
+ *                                      when the workspace is no longer at rev `base`
+ *   DELETE /api/workspaces/:id         → 204 (its windows with it: their shells end); 409 for the last one
+ *   POST   /api/workspaces/:id/windows { leaf } → 204: a window moved there from another workspace
  *   POST   /api/deliver                { target: ConversationTarget, message } → 202 { session }: the
  *                                      message sent to the conversation as a prompt, woken first if
  *                                      it is asleep, queued after the turn if its agent works (see
@@ -103,6 +109,11 @@
  *                                      journal, 409 when it is archived
  *   POST   /api/restart                → 202: the daemon restarts in a moment, as it was started, and
  *                                      wakes the agents it cut short (`restart.js`; `bun run restart`)
+ *   GET    /api/update                 → { update: UpdateState | null }: whether Cockpit's checkout is
+ *                                      behind `origin/main`, counted again from what was fetched last
+ *   POST   /api/update                 → 202 { update }: fast-forwards the checkout to `origin/main` and
+ *                                      restarts as POST /api/restart does; 409 when there is no update
+ *                                      or it is `blocked`, 500 when git failed (`updates.js`)
  *   PATCH  /api/schedule/:id           { prompt?, dueAt? } → ScheduledTask: the user changed a scheduled
  *                                      prompt (its text, its time in epoch ms, or both; it is no longer
  *                                      missed); 400 for an empty prompt or a time past
@@ -136,20 +147,13 @@
  *   DELETE /api/terminals/:id/watchers/:stream → 204 stops it. The others are 404 for a terminal not
  *                                      running (its shell exited, or the daemon restarted), PUT also
  *                                      for a stream not open; a size is 1 to 1000 columns and rows (400)
- *   GET    /api/processes              → ProcessList: the processes cockpit's agents started, running and
- *                                      ended within the last 30 days, and orphans found in their
- *                                      directories (see `processes.js`)
- *   POST   /api/processes/:key/stop    → 204: the process stopped, with the processes it started (TERM,
- *                                      then KILL); 404 for one not listed, 409 for one that has ended
- *   PUT    /api/processes/:key/keep    → 204: the user keeps it: it is never flagged as left over
- *   DELETE /api/processes/:key/keep    → 204: it is flagged again when its owners are done with it
- *   POST   /api/processes/seen         { at } → 204: the user saw the leftovers flagged up to `at`
- *                                      (daemon time); 400 when `at` is not a number
  *   GET    /api/stream                 Server-Sent Events, one StreamEvent per message
  *   GET    /api/stream?follow=<id>:<seq>,…  the same, scoped to the sessions named (none for an empty
  *                                      `follow`): only their events with a seq above their cursor (or
  *                                      Last-Event-ID's, the larger) are replayed, and only their events
  *                                      sent live, bar every session's `session` events; 400 when malformed
+ *   GET    /api/events/:seq            → SessionEvent: one the stream sent as a `large` stub; 404 once the
+ *                                      log no longer keeps it (its session ended)
  *
  * A `PUT /api/settings` naming `remote` is refused (403) on the remote listener: the phone
  * cannot switch itself off. JSON answers of 64 KiB or more are gzipped for a request that accepts
@@ -161,7 +165,10 @@
  * events up to it that follow are a replay), how many events that replay holds (`replay`, so a
  * page can draw once it has them all), session list, unread conversations, forks, settings, Bugbot watches,
  * scheduled prompts, the Setup window's login, UI version, awake sessions' activity, Phone access, the
- * terminals running and the connection's own `stream` id. `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `plan`, `annotations`, `settings`,
+ * terminals running and the connection's own `stream` id. A session event of 64 KiB or more (a
+ * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
+ * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
+ * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `plan`, `annotations`, `settings`,
  * `bugbot`, `schedule`, `login`, `activity`, `remote`, `terminals` and `terminal` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
  * GET /api/history, GET /api/decisions/:ompId, GET /api/plans/:ompId and GET /api/annotations/:ompId instead, its `hello` carries the rest, and it
  * watches its terminals again (their scrollback is their replay).
@@ -169,10 +176,12 @@
 /** @import { GridNode } from '../src/layout/grid-model.js' */
 /** @import { Unread } from './unread.js' */
 /** @import { Pinned } from './pins.js' */
+/** @import { Origins } from './origins.js' */
 /** @import { Forks } from './forks.js' */
 /** @import { DaemonSettings } from './settings.js' */
 /** @import { LoginState } from './setup.js' */
 /** @import { Reviews } from '../src/omp/decisions.js' */
+/** @import { Aside } from './asides.js' */
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
 
@@ -257,10 +266,11 @@
  * `bugbot` holds the Bugbot reviews watched for (see `bugbot.js`); `schedule` the prompts agents
  * scheduled (see `schedule.js`); `login` the Setup window's
  * `omp login`, null if none ran since the daemon started (see `setup.js`). `activity` holds
- * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`).
+ * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`);
+ * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`).
  * `terminals` are the terminals running (`terminals.js`); `stream` names this connection, for
  * watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, terminals: TerminalInfo[], stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, stream: string }} HelloEvent
  */
 
 /**
@@ -284,6 +294,15 @@
  * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null }} RemoteInfo
  */
 
+/**
+ * Cockpit's own checkout against the newest `main` (updates.js; null when unknown, or not a git
+ * checkout with `origin/main`): how many commits it lacks (`behind`), why the workbench cannot
+ * take them itself (`blocked`, null when it can), whether it is taking them now (`updating`), and
+ * why the last try failed (`error`). GET /api/update looks again; POST takes the update.
+ * @typedef {{ behind: number, blocked: string | null, updating: boolean, error: string | null }} UpdateState
+ */
+/** Sent to every page after the update state changed. @typedef {{ kind: 'update', update: UpdateState | null }} UpdateEvent */
+
 /** A scratchpad's text; `rev` names this exact text (a hash of it). @typedef {{ text: string, rev: string }} Scratchpad */
 /** @typedef {{ id: string, title: string, modifiedAt: number, size: number }} ScratchpadSummary */
 /** Sent to every page after a pad changes (a deleted pad arrives empty). @typedef {{ kind: 'scratchpad', id: string } & Scratchpad} ScratchpadEvent */
@@ -293,10 +312,13 @@
 /** Sent to every page after a conversation was marked read or unread, with all the marks. @typedef {{ kind: 'unread', unread: Unread }} UnreadEvent */
 
 /** Sent to every page after a conversation was pinned or unpinned, with all the pins. @typedef {{ kind: 'pins', pinned: Pinned }} PinsEvent */
+/** Sent to every page after any workspace changed (its layout, name, a new or deleted one), with all of them. @typedef {{ kind: 'workspaces', workspaces: Workspace[] }} WorkspacesEvent */
+/** Sent to every page after a conversation was noted as started in a workspace, with all of them. @typedef {{ kind: 'origins', origins: Origins }} OriginsEvent */
 
 /** Sent to every page after a fork was started, titled or moved (a rewind), with every fork. @typedef {{ kind: 'forks', forks: Forks }} ForksEvent */
 
 /** Sent to every page after a conversation's decision reviews changed (one started or ended), with all of them. @typedef {{ kind: 'decisions', ompId: string, reviews: Reviews }} DecisionsEvent */
+/** Sent to every page after a conversation's kept `/btw` side questions changed, with all of them. @typedef {{ kind: 'asides', ompId: string, asides: Aside[] }} AsidesEvent */
 
 /** Sent to every page after a conversation's plan changed (its text, a decision, its todo list), with the whole plan (null: moved away by a rewind). @typedef {{ kind: 'plan', ompId: string, plan: Plan | null }} PlanEvent */
 
@@ -323,8 +345,9 @@
  * it comes (`data`).
  * @typedef {{ kind: 'terminal', id: string } & ({ replay: ScrollbackPart[] } | { data: string })} TerminalEvent
  */
+/** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | ForksEvent | DecisionsEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | LoginEvent | ActivityEvent | RemoteEvent | TerminalsEvent | TerminalEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
@@ -348,11 +371,10 @@
  */
 
 /**
- * One browser window's share of a workspace: its layout, and `rev`, which counts its saves
- * (see `workspace.js`).
- * @typedef {{ id: string, rev: number, tree: GridNode }} Screen
+ * A workspace: a named layout of windows, and `rev`, which counts its layout's saves (see
+ * `workspace.js`); `tree` is null while it holds no windows.
+ * @typedef {{ id: string, name: string, rev: number, tree: GridNode | null }} Workspace
  */
-/** Screens in the order they were created. @typedef {{ screens: Screen[] }} Workspace */
 
 /**
  * omp's reply to one command (see omp's rpc docs). `success: false` is a normal answer,
@@ -409,40 +431,5 @@
  * `error`: why its last delivery failed, retried at `dueAt`. Null when neither.
  * @typedef {{ id: string, target: ConversationTarget, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null }} ScheduledTask
  */
-
-/**
- * How a process stands (see `processes.js`): `running` while one of its owners still wants it (as
- * long as it declared, or while it is awake for one started without a declaration: then
- * `undeclared`); `leftover` once none does, and always for an orphan nobody owns; `kept` when the
- * user keeps it; `ended` once it is gone.
- * @typedef {'running' | 'undeclared' | 'leftover' | 'kept' | 'ended'} ProcessStatus
- */
-/**
- * A conversation that owns a process: its agent started it, with a declaration (`declared`) or
- * without one (`undeclared`), or uses one another started (`reused`). `purpose` and `lifetime` are
- * the agent's own words, as it declared them (`purpose` is its tool call's intent when it did
- * not); `since`: when it took it, epoch milliseconds. `title` is the conversation's name when it
- * was last seen awake.
- * @typedef {{ ompId: string, sessionFile: string | null, cwd: string, title: string | null, how: 'declared' | 'undeclared' | 'reused', purpose: string | null, lifetime: string | null, since: number }} ProcessOwner
- */
-/**
- * A process the ledger keeps (see `processes.js`), named by `key` (its pid and start time, which
- * no other process shares): a named service or a background job an agent started, or an orphan
- * found in a directory one worked in (`unowned`). `command` is what the agent ran (the process's
- * own command line for an orphan), with secret-looking values masked; `project`: the directory
- * of the conversation that started it, or the one the orphan was found in. `ports`: those it
- * listens on. `flaggedAt`: when it became a leftover (null while it is not one); `stoppedBy`:
- * who stopped it from the workbench, if anyone did.
- * @typedef {{ key: string, pid: number, startedAt: number, kind: 'service' | 'job' | 'unowned', name: string | null, command: string, cwd: string | null, project: string | null, owners: ProcessOwner[], ports: number[], kept: boolean, flaggedAt: number | null, endedAt: number | null, stoppedBy: string | null }} ProcessRecord
- */
-/** What one sample of a running process (with those it started) found: resident memory in bytes and CPU percent. @typedef {{ at: number, rss: number, cpu: number }} ProcessSample */
-/**
- * A process as the Processes window shows it: its record, how it stands now, which of its owners
- * are awake, and what the OS saw of it lately, with those it started (`processes` of them):
- * memory and CPU now (null once ended), the last hour of samples, its open TCP connections and
- * those to a database's usual port, and when it last used CPU or had a connection.
- * @typedef {Omit<ProcessRecord, 'owners'> & { status: ProcessStatus, owners: Array<ProcessOwner & { awake: boolean }>, rss: number | null, cpu: number | null, processes: number, connections: number, dbConnections: number, lastActiveAt: number | null, trend: ProcessSample[] }} ProcessView
- */
-/** GET /api/processes: `seenAt`: the user has seen the leftovers flagged up to then. @typedef {{ now: number, seenAt: number, processes: ProcessView[] }} ProcessList */
 
 export {};

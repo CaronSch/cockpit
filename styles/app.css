@@ -53,41 +53,52 @@ input[type='radio'],
   corner-shape: round;
 }
 
-/* A light going round an element's outline while it works (ui/orbit.js): a dash of an outline
-   100 long, moved by its offset, so it keeps an even pace round any shape. Its host is
-   positioned, round-cornered, and sets `--orbit-radius` to its corner radius. */
+/* A light going round an element's outline while it works (ui/orbit.js): glows set all round
+   it, each flaring in turn, by opacity alone (so the compositor runs it, never the page), seen
+   only where they cross the host's 1px border: the ring is laid over that border, with its
+   corners, and masked to it (its padding box cut out). The host is positioned. */
 .orbit {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: none;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  corner-shape: inherit;
+  overflow: clip;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   pointer-events: none;
 }
 
-.orbit-path {
-  x: 0.5px;
-  y: 0.5px;
-  width: calc(100% - 1px);
-  height: calc(100% - 1px);
-  rx: var(--orbit-radius, 8px);
-  stroke: color-mix(in oklch, var(--color-accent) 65%, transparent);
-  stroke-width: 1;
-  stroke-linecap: round;
-  stroke-dasharray: 8 92;
+/* Each glow is centred where orbit.js places it (`translate`); its flare is the 4s turn's first
+   and last few percent, so it fades in as the light nears and out once it has passed. */
+.orbit-light {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  margin: -14px;
+  background: radial-gradient(closest-side, var(--color-accent), transparent);
+  opacity: 0;
   animation: orbit 4s linear infinite;
 }
 
 @keyframes orbit {
-  to {
-    stroke-dashoffset: -100;
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  5%,
+  95% {
+    opacity: 0;
   }
 }
 
+/* No light going round: the whole outline lit, steadily. */
 @media (prefers-reduced-motion: reduce) {
-  .orbit-path {
+  .orbit-light {
     animation: none;
+    opacity: 0.4;
   }
 }
 
@@ -164,6 +175,16 @@ input[type='radio'],
   margin-left: var(--space-1);
   padding-block: 4px;
   border-radius: var(--radius-m);
+}
+
+/* The update notice (src/ui/update-notice.js): its buttons are the top bar's own. */
+.update-notice {
+  display: contents;
+}
+
+/* "Update available" only informs, through its tooltip: nothing to press. */
+.topbar-actions .update-info {
+  cursor: help;
 }
 
 /* + Widget: its full-width ＋ brings room of its own on the left, so the button gives less. */
@@ -670,48 +691,48 @@ input[type='radio']:checked {
   font: inherit;
 }
 
-/* ── Screen switcher ─────────────────────────────────── */
-/* Compact: two screens, `1/2`, a chevron. */
-.screen-switch {
+/* ── Workspace switcher ──────────────────────────────── */
+/* The workspace shown, by name, and a chevron. */
+.ws-switch {
   gap: 5px;
+  max-width: 14rem;
   padding-inline: 8px;
 }
 
-.screen-switch .stroke-icon {
+.ws-switch .stroke-icon {
+  flex: none;
   width: 14px;
   height: 14px;
   color: var(--color-text-dim);
 }
 
-.screen-switch .screen-caret {
+.ws-switch .ws-caret {
   width: 8px;
   height: 8px;
   stroke-width: 1.75;
 }
 
-.screen-label {
-  font-variant-numeric: tabular-nums;
-}
-
-.screen-label:empty {
-  display: none;
+.ws-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The layout is not being saved: shown, never hidden. */
-.screen-switch.is-unsaved,
-.screen-switch.is-unsaved:hover {
+.ws-switch.is-unsaved,
+.ws-switch.is-unsaved:hover {
   border-color: var(--color-danger);
 }
 
-/* The menu, set as Config's: a heading, a row per screen, and New screen at its foot. */
-.screen-menu:popover-open {
+/* The menu, set as Config's: a row per workspace, and New workspace at its foot. */
+.ws-menu:popover-open {
   position-area: bottom span-left;
   position-try-fallbacks: flip-inline;
   margin-top: 4px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: min(22rem, calc(100vw - 16px));
+  width: min(20rem, calc(100vw - 16px));
   max-height: calc(100dvh - 3.5rem);
   overflow-y: auto;
   padding: var(--space-1);
@@ -722,42 +743,53 @@ input[type='radio']:checked {
   font: var(--weight-regular) var(--text-sm) / 1.4 var(--font-ui);
 }
 
-.screen-menu-head {
-  margin: 4px 8px 2px;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-
-.screen-row {
+.ws-row {
+  position: relative;
   display: flex;
   gap: var(--space-2);
   align-items: center;
   padding: 6px 8px;
   border-radius: var(--radius-m);
+  cursor: pointer;
 }
 
-.screen-row:hover {
+.ws-row:hover,
+.ws-row:focus-visible {
+  outline: none;
   background: var(--color-hover);
 }
 
-.screen-row-text {
+/* A window dragged here moves to this workspace. */
+.ws-row.is-drop {
+  background: color-mix(in oklch, var(--color-accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.ws-row-text {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
 }
 
-.screen-row-name {
+.ws-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--color-text-dim);
 }
 
-.screen-row[aria-current='true'] .screen-row-name {
+/* The one shown: filled, its name bright, as the Sessions row of the window used last is. */
+.ws-row[aria-current='true'] {
+  background: var(--color-hover);
+}
+
+.ws-row[aria-current='true'] .ws-row-name {
   color: var(--color-text);
   font-weight: 500;
 }
 
-.screen-row-detail {
+.ws-row-detail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -765,51 +797,108 @@ input[type='radio']:checked {
   font-size: var(--text-xs);
 }
 
-.screen-row-where {
+.ws-row-keys {
   flex: none;
   color: var(--color-text-faint);
-  font-size: var(--text-xs);
+  font: var(--text-xs) / 1 var(--font-ui);
+  letter-spacing: 0.04em;
 }
 
-/* A row's actions: quiet words, Delete red only under the pointer. */
-.screen-row .btn {
-  padding: 2px 8px;
+/* Rename and Delete float over the row's right end (its shortcut), as a Sessions row's actions
+   do: shown while the row is pointed at or focused, on the row's own fill. */
+.ws-row-tools {
+  position: absolute;
+  inset: 0 6px 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: var(--space-2);
+  border-radius: var(--radius-m);
+  /* The row's fill laid over the menu's, so it is as opaque as the row looks. */
+  background: linear-gradient(var(--color-hover), var(--color-hover)) var(--color-surface-raised);
+  visibility: hidden;
+}
+
+/* Not while a window is dragged over the rows to drop it on one. */
+body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
+  visibility: visible;
+}
+
+.ws-row:is(:hover, :focus-within) .ws-row-keys {
+  visibility: hidden;
+}
+
+.ws-row-action {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: 0;
+  border-radius: var(--radius-s);
   background: transparent;
   color: var(--color-text-dim);
-  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
 }
 
-.screen-row .btn:hover {
+.ws-row-action:hover {
   background: var(--color-hover);
   color: var(--color-text);
 }
 
-.screen-row .btn-danger:hover {
-  color: var(--color-danger);
+.ws-row-action:focus-visible {
+  outline: 1px solid var(--color-accent);
 }
 
-.screen-note {
+.ws-row-action .stroke-icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.25;
+}
+
+.ws-rename {
+  display: flex;
+  padding: 3px 4px;
+}
+
+.ws-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-s);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.ws-rename-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.ws-note {
   margin: 0;
   padding: 6px 8px;
   color: var(--color-text-dim);
   font-size: var(--text-xs);
 }
 
-.screen-actions {
+.ws-actions {
   display: flex;
   gap: var(--space-2);
   padding: 2px 8px 6px;
 }
 
-/* New screen: an item of the menu's own, under a hairline. */
-.screen-new {
+/* New workspace: an item of the menu's own, under a hairline. */
+.ws-new {
   margin-top: 2px;
   padding: 2px 0 0;
   border-top: 1px solid var(--color-line);
 }
 
-.screen-new .btn {
+.ws-new .btn {
   justify-content: flex-start;
   width: 100%;
   margin-top: 2px;
@@ -821,13 +910,13 @@ input[type='radio']:checked {
   font-weight: var(--weight-regular);
 }
 
-.screen-new .btn::before {
+.ws-new .btn::before {
   content: '+';
   width: 1em;
   color: var(--color-text-faint);
 }
 
-.screen-new .btn:hover {
+.ws-new .btn:hover {
   background: var(--color-hover);
   color: var(--color-text);
 }
@@ -901,10 +990,12 @@ input[type='radio']:checked {
   opacity: 0.35;
 }
 
-/* A tab of a stack behind the one it shows: still mounted and laid out (its state and scroll
-   kept), but neither seen nor reached (render/grid-renderer.js also makes it inert). */
+/* A tab of a stack behind the one it shows: still mounted (its state and scroll kept), but
+   neither seen nor reached (render/grid-renderer.js also makes it inert), and its contents
+   skipped by style, layout and paint, so a page of many tabs costs what its shown windows do. */
 .widget.is-tab-hidden {
   visibility: hidden;
+  content-visibility: hidden;
 }
 
 /* Inset, because `contain: strict` clips anything painted outside the frame. */
@@ -1320,11 +1411,30 @@ input[type='radio']:checked {
   opacity: 0.9;
 }
 
+/* A window's whole name, under its tab or title where that cuts it short (ui/full-name.js). */
+.full-name:popover-open {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline;
+  max-width: min(36rem, calc(100vw - 16px));
+  margin: 4px 0 0;
+  padding: 5px 8px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-lift);
+  color: var(--color-text);
+  font: 500 var(--text-xs) / 1.4 var(--font-ui);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/* A manual popover, so it stays above the top bar's menus (which a drag can drop into). */
 .drag-ghost {
   position: fixed;
-  top: 0;
-  left: 0;
+  inset: 0 auto auto 0;
   z-index: 100;
+  overflow: visible;
+  color: var(--color-text);
   margin: 14px 0 0 14px;
   padding: 6px 10px;
   border: 1px solid var(--color-line-strong);

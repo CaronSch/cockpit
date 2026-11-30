@@ -21,11 +21,14 @@
  * page heard of them, from those happening now: the replay is everything up to the `hello`'s
  * seq. While a replay is still arriving (the `hello` says how many events it holds), `replaying`
  * is true, and `afterReplay` waits for its end, so a window draws a conversation once instead
- * of typing it out again event by event.
+ * of typing it out again event by event. A session event too large for the stream (a resumed
+ * conversation's history) comes as a stub (`large`) and is read over HTTP; its session's events
+ * after it wait for it, so each session's still arrive in order, and the replay is in once it is.
  *
  * It also tracks the UI files' version (see daemon/ui-files.js): the first one the daemon
  * reports is the code this page loaded, and `onUiChange` hears when the files served stop
- * being, or become again, those.
+ * being, or become again, those; and whether Cockpit's checkout is behind the newest `main`
+ * (`update`, daemon/updates.js), as the daemon last said.
  *
  * Terminals (daemon/terminals.js) come on the same stream: every page hears which are running,
  * and the output of those its windows watch. Watching one has the daemon send its scrollback
@@ -34,18 +37,20 @@
  * meanwhile together, so it arrives in order.
  */
 import { withoutSpent } from '../omp/event-log.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, PastSession, ProcessList, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, Screen, SessionActivity, SessionEvent, SessionMeta, StreamEvent, TerminalEvent, TerminalInfo, TextFile, Workspace } from '../../daemon/wire.js' */
-/** @import { Tree } from '../layout/grid-model.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
+/** @import { Origins } from '../../daemon/origins.js' */
 /** @import { Forks } from '../../daemon/forks.js' */
 /** @import { DaemonSettings } from '../../daemon/settings.js' */
 /** @import { Reviews } from '../omp/decisions.js' */
+/** @import { Aside } from '../../daemon/asides.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
 /** @typedef {{ ok: true, rev: string } | { ok: false, current: Scratchpad }} ScratchpadSave */
-/** @typedef {{ ok: true, rev: number | null } | { ok: false, current: Screen | null }} ScreenSave */
+/** @typedef {{ ok: true, rev: number } | { ok: false, current: Workspace | null }} WorkspaceSave */
 
 /** @typedef {'connecting' | 'open' | 'down' | 'unauthorized'} ConnectionStatus */
 
@@ -84,6 +89,8 @@ export class DaemonError extends Error {
  *   onForks(fn: () => void): () => void,
  *   decisions(ompId: string | null): Reviews | null,
  *   onDecisions(fn: () => void): () => void,
+ *   asides(ompId: string | null): Aside[] | null,
+ *   onAsides(fn: () => void): () => void,
  *   plan(ompId: string | null): Plan | null | undefined,
  *   onPlans(fn: () => void): () => void,
  *   plans(): Promise<PlanSummary[]>,
@@ -107,10 +114,18 @@ export class DaemonError extends Error {
  *   uploadScratchpadFile(id: string, file: Blob, name: string): Promise<string>,
  *   uploadAttachment(file: Blob, name: string): Promise<string>,
  *   onScratchpad(fn: (id: string, pad: Scratchpad) => void): () => void,
- *   workspace(name: string): Promise<Workspace>,
- *   saveScreen(workspace: string, id: string, tree: Tree, base: number | null, options?: { keepalive?: boolean }): Promise<ScreenSave>,
+ *   workspaces(): readonly Workspace[] | null,
+ *   onWorkspaces(fn: () => void): () => void,
+ *   loadWorkspaces(): Promise<readonly Workspace[]>,
+ *   createWorkspace(name?: string): Promise<Workspace>,
+ *   renameWorkspace(id: string, name: string): Promise<void>,
+ *   deleteWorkspace(id: string): Promise<void>,
+ *   saveWorkspace(id: string, tree: Tree, base: number, options?: { keepalive?: boolean }): Promise<WorkspaceSave>,
+ *   moveWindow(workspace: string, leaf: Leaf): Promise<void>,
+ *   origins(): Origins,
+ *   onOrigins(fn: () => void): () => void,
  *   config(): Promise<DaemonConfig>,
- *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string }): Promise<SessionMeta>,
+ *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
  *   rpc(session: string, command: Record<string, unknown>): Promise<RpcResponse>,
@@ -119,7 +134,12 @@ export class DaemonError extends Error {
  *   textFile(path: string): Promise<TextFile>,
  *   saveTextFile(path: string, text: string, base: string): Promise<{ ok: true, file: TextFile } | { ok: false, current: TextFile }>,
  *   onUiChange(fn: (outdated: boolean) => void): () => void,
+ *   uiVersion(): string | null,
  *   checkUi(): Promise<void>,
+ *   update(): UpdateState | null,
+ *   onUpdate(fn: () => void): () => void,
+ *   checkUpdate(): Promise<void>,
+ *   applyUpdate(): Promise<void>,
  *   pulls(at: { repo: string } | { cwd: string }): Promise<PullList>,
  *   repos(cwd: string): Promise<RepoList>,
  *   pull(at: { repo: string } | { cwd: string }, number: number): Promise<Pull>,
@@ -149,10 +169,6 @@ export class DaemonError extends Error {
  *   watchTerminal(id: string, fn: (event: TerminalEvent) => void): () => void,
  *   typeInto(id: string, data: string, binary?: boolean): void,
  *   resizeTerminal(id: string, cols: number, rows: number): Promise<void>,
- *   processes(): Promise<ProcessList>,
- *   stopProcess(key: string): Promise<void>,
- *   keepProcess(key: string, kept: boolean): Promise<void>,
- *   processesSeen(at: number): Promise<void>,
  * }} DaemonClient
  */
 
@@ -179,6 +195,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let replayedTo = 0;
   /** How many events of the replay this connection opened with are still to come. */
   let replayLeft = 0;
+  /** How many connections have opened (`hello`s heard): which one a replayed event belongs to. */
+  let connections = 0;
   /** Called once the replay is in. @type {Set<() => void>} */
   const replayWaiters = new Set();
   function replayDone() {
@@ -234,6 +252,24 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     pinned = new Set(ids);
     for (const fn of pinsListeners) fn();
   };
+  /** Every workspace, as the daemon last said; null until it has. @type {readonly Workspace[] | null} */
+  let workspaces = null;
+  /** @type {Set<() => void>} */
+  const workspacesListeners = new Set();
+  /** @param {readonly Workspace[]} all */
+  const setWorkspaces = (all) => {
+    workspaces = all;
+    for (const fn of workspacesListeners) fn();
+  };
+  /** The workspace each conversation was started in, by omp id (daemon/origins.js). @type {Origins} */
+  let origins = {};
+  /** @type {Set<() => void>} */
+  const originsListeners = new Set();
+  /** @param {Origins} all */
+  const setOrigins = (all) => {
+    origins = all;
+    for (const fn of originsListeners) fn();
+  };
   /** @type {Forks} */
   let forks = {};
   /** @type {Set<() => void>} */
@@ -288,6 +324,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const decisionsChanged = () => {
     for (const fn of decisionsListeners) fn();
   };
+  /** The kept `/btw` side questions of the conversations asked about, by omp id. @type {Map<string, Aside[]>} */
+  const asides = new Map();
+  /** Conversations whose side questions are being asked for. @type {Set<string>} */
+  const askingAsides = new Set();
+  /** @type {Set<() => void>} */
+  const asidesListeners = new Set();
+  const asidesChanged = () => {
+    for (const fn of asidesListeners) fn();
+  };
   /** The plans of the conversations asked about, by omp id (null: none). @type {Map<string, Plan | null>} */
   const plans = new Map();
   /** Conversations whose plans are being asked for. @type {Set<string>} */
@@ -329,6 +374,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const setRemote = (next) => {
     remote = next;
     for (const fn of remoteListeners) fn();
+  };
+  /** Null while unknown. @type {UpdateState | null} */
+  let update = null;
+  /** @type {Set<() => void>} */
+  const updateListeners = new Set();
+  /** @param {UpdateState | null} next */
+  const setUpdate = (next) => {
+    update = next;
+    for (const fn of updateListeners) fn();
   };
   /** The terminals running, as the daemon last said. @type {readonly TerminalInfo[]} */
   let terminals = [];
@@ -380,8 +434,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
 
   /** @param {HelloEvent} hello */
   function onHello(hello) {
+    connections++;
     if (bootId !== null && hello.bootId !== bootId) {
       buffers.clear();
+      behind.clear();
       metas.clear();
       config = null;
       // The new daemon's seqs start over.
@@ -401,6 +457,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     sessionsChanged();
     setUnread(hello.unread);
     setPins(hello.pinned);
+    // A daemon from before workspaces were named layouts says nothing: keep what was loaded.
+    if (hello.workspaces) setWorkspaces(hello.workspaces);
+    setOrigins(hello.origins ?? {});
     setForks(hello.forks);
     setSettings(hello.settings);
     setWatches(hello.bugbot);
@@ -409,9 +468,13 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     activities = new Map(Object.entries(hello.activity));
     activityChanged();
     setRemote(hello.remote);
+    // A daemon from before updates.js says nothing: no update known.
+    setUpdate(hello.update ?? null);
     // Changes made while this page was away were not heard: ask again.
     decisions.clear();
     decisionsChanged();
+    asides.clear();
+    asidesChanged();
     plans.clear();
     plansChanged();
     annotations.clear();
@@ -433,12 +496,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     }
     if (event.kind === 'unread') return setUnread(event.unread);
     if (event.kind === 'pins') return setPins(event.pinned);
+    if (event.kind === 'workspaces') return setWorkspaces(event.workspaces);
+    if (event.kind === 'origins') return setOrigins(event.origins);
     if (event.kind === 'forks') return setForks(event.forks);
     if (event.kind === 'settings') return setSettings(event.settings);
     if (event.kind === 'bugbot') return setWatches(event.watches);
     if (event.kind === 'schedule') return setScheduled(event.tasks);
     if (event.kind === 'login') return setLogin(event.login);
     if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
+    if (event.kind === 'update') return setUpdate(event.update);
     if (event.kind === 'terminals') return setTerminals(event.terminals);
     if (event.kind === 'terminal') {
       for (const fn of terminalViewers.get(event.id) ?? []) fn(event);
@@ -453,6 +519,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       decisions.set(event.ompId, event.reviews);
       return decisionsChanged();
     }
+    if (event.kind === 'asides') {
+      asides.set(event.ompId, event.asides);
+      return asidesChanged();
+    }
     if (event.kind === 'plan') {
       plans.set(event.ompId, event.plan);
       return plansChanged();
@@ -461,7 +531,40 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       annotations.set(event.ompId, event.annotations);
       return annotationsChanged();
     }
+    if (event.kind === 'large' || behind.has(event.session)) return hold(event);
     replayArrived();
+    deliver(event);
+  }
+
+  /**
+   * Per session, the end of the chain of its events still on their way: one the stream sent as
+   * a stub (`large`, read from the daemon), and those that came after it, delivered in order.
+   * @type {Map<string, Promise<void>>}
+   */
+  const behind = new Map();
+
+  /** Delivers `event` in its session's order, once the stub ahead of it (or it) is read. @param {LargeEvent | SessionEvent} event */
+  function hold(event) {
+    const { session } = event;
+    const boot = bootId;
+    const connection = connections;
+    // Gone from the log (its session ended, which a later event says): nothing to deliver.
+    /** @type {Promise<SessionEvent | null>} */
+    const read = event.kind === 'large' ? request(`/api/events/${event.seq}`).catch(() => null) : Promise.resolve(event);
+    const done = (behind.get(session) ?? Promise.resolve()).then(async () => {
+      const got = await read;
+      // Only the connection whose replay it was in counts it; a new daemon's log is another.
+      if (connections === connection) replayArrived();
+      if (got && bootId === boot) deliver(got);
+    });
+    behind.set(session, done);
+    void done.then(() => {
+      if (behind.get(session) === done) behind.delete(session);
+    });
+  }
+
+  /** @param {SessionEvent} event */
+  function deliver(event) {
     const cursor = cursors.get(event.session);
     // Scoped, a reopened stream may repeat what the last one delivered.
     if (cursor !== undefined) {
@@ -579,7 +682,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
 
   const sessionPath = (/** @type {string} */ session) => `/api/sessions/${encodeURIComponent(session)}`;
   const padPath = (/** @type {string} */ id) => `/api/scratchpads/${encodeURIComponent(id)}`;
-  const workspacePath = (/** @type {string} */ name) => `/api/workspaces/${encodeURIComponent(name)}`;
+  const workspacePath = (/** @type {string} */ id) => `/api/workspaces/${encodeURIComponent(id)}`;
   const unreadPath = (/** @type {string} */ ompId) => `/api/unread/${encodeURIComponent(ompId)}`;
   const annotationsPath = (/** @type {string} */ ompId) => `/api/annotations/${encodeURIComponent(ompId)}`;
 
@@ -699,6 +802,26 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       decisionsListeners.add(fn);
       return () => decisionsListeners.delete(fn);
     },
+    /** Conversation `ompId`'s kept `/btw` side questions; null until the daemon has said (asking it, if no one has). */
+    asides(ompId) {
+      if (ompId === null) return null;
+      const known = asides.get(ompId);
+      if (known || askingAsides.has(ompId) || status !== 'open') return known ?? null;
+      askingAsides.add(ompId);
+      request(`/api/asides/${encodeURIComponent(ompId)}`)
+        // News heard meanwhile is newer than this answer. One that failed is not asked again until a reconnect.
+        .then((body) => !asides.has(ompId) && asides.set(ompId, body.asides))
+        .catch(() => !asides.has(ompId) && asides.set(ompId, []))
+        .finally(() => {
+          askingAsides.delete(ompId);
+          asidesChanged();
+        });
+      return null;
+    },
+    onAsides(fn) {
+      asidesListeners.add(fn);
+      return () => asidesListeners.delete(fn);
+    },
     /** Conversation `ompId`'s plan (null: it has none); undefined until the daemon has said (asking it, if no one has). */
     plan(ompId) {
       if (ompId === null) return null;
@@ -791,11 +914,37 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       scratchpadListeners.add(fn);
       return () => scratchpadListeners.delete(fn);
     },
-    workspace: (name) => request(workspacePath(name)),
-    async saveScreen(workspace, id, tree, base, { keepalive = false } = {}) {
-      const result = await save(`${workspacePath(workspace)}/screens/${encodeURIComponent(id)}`, { tree, base }, keepalive);
+    origins: () => origins,
+    onOrigins(fn) {
+      originsListeners.add(fn);
+      return () => originsListeners.delete(fn);
+    },
+    workspaces: () => workspaces,
+    onWorkspaces(fn) {
+      workspacesListeners.add(fn);
+      return () => workspacesListeners.delete(fn);
+    },
+    async loadWorkspaces() {
+      const { workspaces: all } = await request('/api/workspaces');
+      setWorkspaces(all);
+      return all;
+    },
+    createWorkspace: (name) => request('/api/workspaces', { method: 'POST', body: JSON.stringify(name === undefined ? {} : { name }) }),
+    async renameWorkspace(id, name) {
+      await request(workspacePath(id), { method: 'PATCH', body: JSON.stringify({ name }) });
+    },
+    async deleteWorkspace(id) {
+      await request(workspacePath(id), { method: 'DELETE' });
+    },
+    async saveWorkspace(id, tree, base, { keepalive = false } = {}) {
+      const result = await save(workspacePath(id), { tree, base }, keepalive);
       return 'conflict' in result ? { ok: false, current: result.conflict } : { ok: true, rev: result.answer.rev };
     },
+    async moveWindow(workspace, leaf) {
+      await request(`${workspacePath(workspace)}/windows`, { method: 'POST', body: JSON.stringify({ leaf }) });
+    },
+    /** The version of the UI files this page runs (daemon/ui-files.js), null until the daemon has said. */
+    uiVersion: () => loadedUi,
     onUiChange(fn) {
       uiListeners.add(fn);
       return () => uiListeners.delete(fn);
@@ -805,6 +954,20 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       const body = await request('/api/ui').catch(() => null);
       noteUi(body?.version);
     },
+    update: () => update,
+    onUpdate(fn) {
+      updateListeners.add(fn);
+      return () => updateListeners.delete(fn);
+    },
+    /** Has the daemon count again what the checkout lacks: a `git pull` made by hand ends the offer. */
+    async checkUpdate() {
+      const body = await request('/api/update').catch(() => null);
+      if (body && 'update' in body) setUpdate(body.update);
+    },
+    /** Takes the update: the daemon fast-forwards to the newest `main` and restarts (`onReset` follows). */
+    async applyUpdate() {
+      await request('/api/update', { method: 'POST' });
+    },
     config() {
       // Fixed for the daemon's lifetime: asked once, and again after a failure or a restart.
       config ??= request('/api/config').catch((err) => {
@@ -813,8 +976,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       });
       return config;
     },
-    async createSession({ cwd, resume, fork, prompt }) {
-      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt }) });
+    async createSession({ cwd, resume, fork, prompt, workspace }) {
+      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace }) });
       // The stream may have told of the session already, and newer: its answer is the oldest news.
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
@@ -927,16 +1090,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async resizeTerminal(id, cols, rows) {
       await request(`${terminalPath(id)}/size`, { method: 'POST', body: JSON.stringify({ cols, rows }) });
-    },
-    processes: () => request('/api/processes'),
-    async stopProcess(key) {
-      await request(`/api/processes/${encodeURIComponent(key)}/stop`, { method: 'POST' });
-    },
-    async keepProcess(key, kept) {
-      await request(`/api/processes/${encodeURIComponent(key)}/keep`, { method: kept ? 'PUT' : 'DELETE' });
-    },
-    async processesSeen(at) {
-      await request('/api/processes/seen', { method: 'POST', body: JSON.stringify({ at }) });
     },
   };
 }

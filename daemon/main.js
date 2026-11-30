@@ -6,7 +6,8 @@
  *   bun daemon/main.js [--port 4777] [--omp <path to omp>] [--gh <path to gh>] [--cwd <dir>]
  *                      [--tailscale <path to tailscale>] [--remote-port <n>]
  *
- * omp defaults to the `omp` on PATH (install it from https://omp.sh), and the GitHub CLI to the
+ * omp defaults to the `omp` on PATH, else ~/.local/bin/omp, where omp's installer (https://omp.sh,
+ * run by install.sh) puts it without adding it to PATH; the GitHub CLI defaults to the
  * `gh` on PATH (https://cli.github.com; without it, pull requests are not offered). `--cwd` is the
  * directory a new agent window suggests, the home directory unless given. Phone access runs the
  * `tailscale` on PATH unless `--tailscale` says otherwise, and listens on the Mac's Tailscale
@@ -15,8 +16,8 @@
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
  * (which conversation each fork came from), settings.json, bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled), decisions/
- * (each conversation's decision reviews), plans/ (each conversation's plan), fork-sources/ (journals forked mid-turn, cut to their last response, while
- * their fork starts), scratchpads/, attachments/, workspaces/ and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
+ * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
+ * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from) and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
  * COCKPIT_IDLE_COMPACT_MIN_TOKENS (from what size idle compaction applies, see
@@ -30,10 +31,10 @@ import { parseArgs } from 'node:util';
 import { JournalRefused, createHistory } from './history.js';
 import { loadBugbot, BUGBOT_POLL_MS } from './bugbot.js';
 import { loadSchedule, scheduleTools } from './schedule.js';
-import { loadProcesses, processesTools } from './processes.js';
 import { askReviewer, createDecisionReviews } from './decisions.js';
-import { createPlans, planTools } from './plans.js';
+import { createPlans, planTools, withPlans } from './plans.js';
 import { createAnnotations } from './annotations.js';
+import { createAsides } from './asides.js';
 import { askAgent } from './ask.js';
 import { createDelivery } from './deliver.js';
 import { createGithub } from './github.js';
@@ -46,9 +47,10 @@ import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
 import { createDaemon, loopbackListener } from './server.js';
 import { createRemoteAccess } from './remote.js';
-import { createWorkspaces } from './workspace.js';
+import { loadWorkspaces } from './workspace.js';
 import { loadToken } from './token.js';
 import { loadUnread } from './unread.js';
+import { loadOrigins } from './origins.js';
 import { loadPins } from './pins.js';
 import { createForker, loadForks } from './forks.js';
 import { nameFork } from './fork-title.js';
@@ -56,6 +58,7 @@ import { loadSettings } from './settings.js';
 import { createSetup, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
+import { createUpdates } from './updates.js';
 import pkg from '../package.json' with { type: 'json' };
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -64,7 +67,9 @@ const { values } = parseArgs({
   options: { port: { type: 'string' }, omp: { type: 'string' }, gh: { type: 'string' }, cwd: { type: 'string' }, tailscale: { type: 'string' }, 'remote-port': { type: 'string' } },
 });
 const port = Number(values.port ?? process.env.COCKPIT_PORT ?? 4777);
-const ompOption = values.omp ?? process.env.COCKPIT_OMP ?? 'omp';
+// omp's installer puts omp in ~/.local/bin and only says how to add that to PATH: a daemon started
+// from a shell that never did still finds it.
+const ompOption = values.omp ?? process.env.COCKPIT_OMP ?? (Bun.which('omp') ? 'omp' : join(homedir(), '.local', 'bin', 'omp'));
 // A path (not a bare command name) must not depend on each session's cwd.
 const ompPath = ompOption.includes('/') ? resolve(ompOption) : ompOption;
 const ghOption = values.gh ?? process.env.COCKPIT_GH ?? 'gh';
@@ -84,8 +89,10 @@ const unreadable = (err) => {
   console.error(`[daemon] ${err instanceof Error ? err.message : err}`);
   process.exit(1);
 };
+const origins = await loadOrigins({ file: join(stateDir, 'origins.json') }).catch(unreadable);
 const unread = await loadUnread({ file: join(stateDir, 'unread.json') }).catch(unreadable);
 const pins = await loadPins({ file: join(stateDir, 'pins.json') }).catch(unreadable);
+const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'), legacyDir: join(stateDir, 'workspaces') }).catch(unreadable);
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
 const settings = await loadSettings({ file: join(stateDir, 'settings.json') }).catch(unreadable);
 const history = createHistory({ root: ompSessions, archive: join(stateDir, 'archive', 'sessions') });
@@ -100,6 +107,7 @@ const decisions = createDecisionReviews({
 });
 const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
+const asides = createAsides({ dir: join(stateDir, 'asides') });
 const hub = createHub({
   ompPath,
   unread,
@@ -118,30 +126,39 @@ const hub = createHub({
       if (!(err instanceof JournalRefused && err.status === 400)) console.error(`[daemon] could not archive the journal a rewind left (${file}):`, err);
     });
   },
-  // A rewound conversation goes on under a new id: its forks are still its forks, its processes its processes, its plan its plan, its annotations its annotations.
+  // A rewound conversation goes on under a new id: its forks are still its forks, its plan its plan, its annotations and side questions its own.
   onRewoundId: (from, to) => {
     void forks.moved(from, to);
-    processes.moved(from, to);
     void plans.moved(from, to).catch((err) => console.error(`[daemon] could not move the plan of conversation ${from}:`, err));
     void annotations.moved(from, to).catch((err) => console.error(`[daemon] could not move the annotations of conversation ${from}:`, err));
+    void asides.moved(from, to).catch((err) => console.error(`[daemon] could not move the side questions of conversation ${from}:`, err));
+    void origins.moved(from, to);
   },
   onTurnEnded: decisions.turnEnded,
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
-  // "I have ADHD" adds its rules to every agent's system prompt; the browser choice, its environment.
-  // An agent's shell also knows which daemon it runs under, so `bun run restart` reaches it.
-  launchWith: () => ({
-    appendSystemPrompt: withAdhdRules(APPEND_SYSTEM_PROMPT, settings.all().adhd),
-    env: { ...browserEnv(settings.all().browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
-  }),
-  // Every agent may schedule prompts for its own conversation, keep a plan for it, and sees the processes agents left running.
-  hostTools: allHostTools(
-    scheduleTools(() => schedule),
-    planTools(() => plans),
-    processesTools(() => processes),
-  ),
+  // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
+  // to every agent's system prompt; the browser choice, its environment. An agent's shell also
+  // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
+  // prompts for its own conversation.
+  launchWith: () => {
+    const { plans: planning, adhd, browser } = settings.all();
+    return {
+      appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
+      env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
+      hostTools: planning ? allHostTools(scheduleTools(() => schedule), planTools(() => plans)) : scheduleTools(() => schedule),
+    };
+  },
 });
 // Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now.
 settings.subscribe(() => hub.launchChanged());
+// Where a new conversation was started is noted once omp names it (origins.js); omp keeps a
+// `/btw` answer only while its session runs: each is saved as it ends (asides.js).
+hub.subscribe((event) => {
+  origins.heard(event);
+  if (event.kind !== 'frame' || /** @type {Record<string, any>} */ (event.frame).type !== 'btw_record') return;
+  const ompId = hub.get(event.session)?.meta().ompId;
+  if (ompId) void asides.heard(ompId, /** @type {Record<string, any>} */ (event.frame).record).catch((err) => console.error(`[daemon] could not keep a side question of conversation ${ompId}:`, err));
+});
 const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { ompPath }) });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
 const bugbotPoll = Number(process.env.COCKPIT_BUGBOT_POLL_MS);
@@ -157,7 +174,6 @@ const schedule = await loadSchedule({
   deliver: delivery.deliver,
   archivedFrom: (file) => history.archivedFrom(file),
 }).catch(unreadable);
-const processes = await loadProcesses({ hub, file: join(stateDir, 'processes.json') }).catch(unreadable);
 const scratchpadDir = join(stateDir, 'scratchpads');
 const setup = createSetup({ ompPath, ghPath, tailscalePath });
 // Phone access serves the same routes on the tailnet: `daemon` is there by the time it is switched on.
@@ -168,12 +184,15 @@ remote.subscribe((state) => {
   else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
 });
 const terminals = createTerminals();
+// Whether this checkout is behind the newest `main`, and taking it from the top bar.
+const updates = createUpdates({ root: ROOT, restart });
 const daemon = createDaemon({
   hub,
   history,
+  origins,
   scratchpads: createScratchpads({ dir: scratchpadDir }),
   attachments: createAttachments({ dir: join(stateDir, 'attachments') }),
-  workspaces: createWorkspaces({ dir: join(stateDir, 'workspaces') }),
+  workspaces,
   unread,
   pins,
   forks,
@@ -181,17 +200,18 @@ const daemon = createDaemon({
   decisions,
   plans,
   annotations,
+  asides,
   settings,
   github,
   delivery,
   bugbot,
   schedule,
-  processes,
   setup,
   remote,
   terminals,
   ask: (question) => askAgent(question, { ompPath, history }),
   restart,
+  updates,
   token,
   root: ROOT,
   config: {
@@ -217,11 +237,13 @@ console.log(`Open: http://cockpit.localhost:${port}/?token=${token}`);
 // Asked after the server is up: starting omp just to read its version takes most of a second.
 ompVersion(ompPath).then((version) =>
   console.log(
-    version ? `omp: ${version}` : `omp: not found at "${ompPath}": install it (https://omp.sh), then follow Setup in the workbench`,
+    version ? `omp: ${version}` : `omp: not found at "${ompPath}": run Cockpit's install.sh (it installs omp), then follow Setup in the workbench`,
   ),
 );
 // The agents a restart (`bun run restart`) cut short carry on.
 void wakeInterrupted(stateDir, delivery.deliver);
+// Every hour (and now): is there a newer Cockpit on GitHub?
+updates.start();
 
 let stopping = false;
 /** Stops the daemon, as Ctrl+C does; with `successor`, starts it again once stopped (restart.js). */
@@ -229,6 +251,7 @@ async function shutdown(successor = false) {
   if (stopping) return process.exit(1); // second Ctrl+C: stop waiting
   stopping = true;
   void server.stop(true);
+  updates.stop();
   void remote.stop();
   setup.login.cancel();
   await Promise.all([hub.closeAll(), terminals.closeAll()]);
