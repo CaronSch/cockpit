@@ -133,7 +133,6 @@ export class DaemonError extends Error {
  *   listFiles(dir: string): Promise<DirListing>,
  *   textFile(path: string): Promise<TextFile>,
  *   wikiTarget(target: string, from: string): Promise<{ path: string }>,
- *   vaults(): Promise<{ vaults: string[] }>,
  *   saveTextFile(path: string, text: string, base: string): Promise<{ ok: true, file: TextFile } | { ok: false, current: TextFile }>,
  *   onUiChange(fn: (outdated: boolean) => void): () => void,
  *   uiVersion(): string | null,
@@ -1004,7 +1003,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     listFiles: (dir) => request(`/api/files?dir=${encodeURIComponent(dir)}`),
     textFile: (path) => request(`/api/text?path=${encodeURIComponent(path)}`),
     wikiTarget: (target, from) => request(`/api/wiki?${new URLSearchParams({ target, from })}`),
-    vaults: () => request('/api/vaults'),
     async saveTextFile(path, text, base) {
       const result = await save('/api/text', { path, text, base }, false);
       return 'conflict' in result ? { ok: false, current: result.conflict } : { ok: true, file: result.answer };

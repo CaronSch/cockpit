@@ -575,9 +575,8 @@ What runs today:
   daemon finds the file it names as Obsidian does (`GET /api/wiki`, `daemon/vaults.js`: a Markdown
   note unless an extension is given, any case; beside the linking text, then from the vault's top,
   then the shortest path ending in it), in the vault the text is in (a folder holding
-  `.obsidian/`), else the one picked in Config's **Obsidian vault** (the daemon's `vault`: None or
-  a vault Obsidian lists in its `obsidian.json`; hidden without Obsidian); one it cannot find is
-  struck through. A dragged one's window asks the daemon itself (`wiki` and `from` in its params).
+  `.obsidian/`, here or above); one it cannot find, or in text in no vault, is struck through. A
+  dragged one's window asks the daemon itself (`wiki` and `from` in its params).
   The window shows the text with line numbers, the line asked for marked and scrolled to; Markdown, and CSV and TSV
   as a table (`src/files/csv.js`, drawn as a reply's tables are, with their Copy; the first 5000
   rows), show rendered unless a line is asked for, with **Source** / **Rendered** to switch (a
@@ -969,7 +968,7 @@ particular, move a capability into "Current state" when it ships.
 - `daemon/ui-files.js` — The files that make up the browser UI: which ones the daemon serves, and a version that changes whenever any of them does, so an open page can tell it is running older code.
 - `daemon/unread.js` — Which omp conversations have news their user has not read: kept in one small file in the state directory, so a mark outlives windows, browsers, daemon restarts and the session itself (a stopped session is a past one, still unread).
 - `daemon/updates.js` — Updates to Cockpit itself: whether its own checkout is behind the newest `main` on GitHub, and taking that update from the workbench (the top bar's Update, src/ui/update-notice.js).
-- `daemon/vaults.js` — Obsidian vaults, for the wiki links (`[[note]]`) in agents' replies and Markdown files: the vaults Obsidian knows, the vault a folder is in, and the file a link names there, found as Obsidian finds it.
+- `daemon/vaults.js` — Obsidian vaults, for the wiki links (`[[note]]`) in agents' replies and Markdown files: the vault a folder is in, and the file a link names there, found as Obsidian finds it.
 - `daemon/wire.js` — Wire contract between the daemon and the browser: session metadata, stream events and HTTP payloads.
 - `daemon/workspace.js` — Workspaces: named layouts, each a tree of windows, which a browser window shows one at a time and switches between (src/workspace/shown.js), kept by the daemon so a layout outlives a browser profile and an address change.
 

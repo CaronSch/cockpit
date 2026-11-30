@@ -1,29 +1,14 @@
 /**
  * Obsidian vaults, for the wiki links (`[[note]]`) in agents' replies and Markdown files: the
- * vaults Obsidian knows, the vault a folder is in, and the file a link names there, found as
- * Obsidian finds it.
+ * vault a folder is in, and the file a link names there, found as Obsidian finds it.
  *
  * A folder is in a vault when it, or a folder above it, holds Obsidian's `.obsidian/` folder, so a
- * note links within its own vault. A link from anywhere else (a conversation in a repository) is
- * read in the vault picked in Config (settings.js `vault`), if one is. Vaults are only read here:
- * the note a link names opens in a file window, as any text file does (files.js).
+ * note links within its own vault; a link from text in no vault (a conversation in a repository)
+ * names nothing. Vaults are only read here: the note a link names opens in a file window, as any
+ * text file does (files.js).
  */
 import { stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
-
-/** Obsidian's own list of the vaults it has opened. */
-const OBSIDIAN_CONFIG =
-  process.platform === 'darwin'
-    ? join(homedir(), 'Library/Application Support/obsidian/obsidian.json')
-    : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'obsidian/obsidian.json');
-
-/** The vaults Obsidian knows, their absolute paths A→Z; none when it is not installed. @returns {Promise<string[]>} */
-export async function knownVaults() {
-  const data = await Bun.file(OBSIDIAN_CONFIG).json().catch(() => null);
-  const vaults = data?.vaults && typeof data.vaults === 'object' ? Object.values(data.vaults) : [];
-  return vaults.flatMap((/** @type {any} */ vault) => (typeof vault?.path === 'string' ? [vault.path] : [])).sort();
-}
 
 /** The vault folder `dir` (absolute) is in, or null. @param {string} dir @returns {Promise<string | null>} */
 async function vaultOf(dir) {
@@ -54,19 +39,17 @@ export function pickWikiTarget(files, target, from) {
 }
 
 /**
- * The file wiki link `target` names, from text in folder `from` (absolute): in the vault `from` is
- * in, else in `picked` (Config's). `vault` is null when there is neither, `path` (absolute) when
- * the vault has the file. Hidden folders (`.obsidian`, `.trash`) are not looked in, as Obsidian
- * does not.
- * @param {string} target @param {string} from @param {string | null} picked
+ * The file wiki link `target` names, from text in folder `from` (absolute), in the vault `from` is
+ * in. `vault` is null when `from` is in none, `path` (absolute) when the vault has the file.
+ * Hidden folders (`.obsidian`, `.trash`) are not looked in, as Obsidian does not.
+ * @param {string} target @param {string} from
  * @returns {Promise<{ vault: string | null, path: string | null }>}
  */
-export async function findWikiTarget(target, from, picked) {
-  const vault = (await vaultOf(from)) ?? picked;
+export async function findWikiTarget(target, from) {
+  const vault = await vaultOf(from);
   if (!vault) return { vault: null, path: null };
   const files = await Array.fromAsync(new Bun.Glob('**/*').scan({ cwd: vault, onlyFiles: true })).catch(() => []);
-  const inside = relative(vault, from);
-  const folder = inside.startsWith('..') ? '' : inside.split(sep).join('/');
+  const folder = relative(vault, from).split(sep).join('/');
   const found = pickWikiTarget(files.map((file) => file.split(sep).join('/')), target, folder);
   return { vault, path: found && resolve(vault, found) };
 }

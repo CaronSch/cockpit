@@ -3,8 +3,8 @@
  * Obsidian wiki link (both marked by omp/markdown-dom.js): a click opens it in the file window this
  * screen used last, or as a tab of the window clicked in if there is none; a drag places a new one
  * where it is dropped, or shows it in the file window it is dropped on. A drag's release is never
- * a click (interaction/drag-controller.js). The daemon finds a wiki link's note in a vault
- * (daemon/vaults.js): a click asks it first, a dropped window asks it itself.
+ * a click (interaction/drag-controller.js). The daemon finds a wiki link's note in the vault the
+ * linking text is in (daemon/vaults.js): a click asks it first, a dropped window asks it itself.
  */
 import { DaemonError, getDaemon } from '../daemon/client.js';
 /** @import { LeafParams } from '../layout/grid-model.js' */
