@@ -228,6 +228,24 @@ needs (18.12.3's 2.1.280 was refused).
   every question hangs until its three-minute timeout. *Response:* re-read `main.ts` (print mode,
   `--tools`, `--auto-approve`) and check a question still answers with only read and grep calls.
 
+- **Deep research leans on omp's extension packages, extension events and read tool.** `/research`
+  runs on `daemon/research/`, given to every omp with `-e`: omp 18.20.2 takes the directory as an
+  extension package, with the skill in `skills/`, the subagent in `agents/`, and `gatherer-guard.js`
+  loaded into every session and subagent. The guard knows a gatherer by `ctx.agent` (`kind: 'sub'`,
+  `name: 'research-gatherer'`), refuses its `read` or `write` (`input.path`) by answering `tool_call`
+  with `{ block, reason }`, refuses any path omp's `read` would take as a list or rewrite (`;`, `,`,
+  white space, quotes, a leading `@`, globs, a path not written in full), and learns the artifacts
+  its reads keep from `tool_result`'s `details.meta.truncation.artifactId`. Each gatherer's budget is
+  omp's `task.agentSoftRequestBudget`. The quote check reads through the lead's `tool.read` in `eval`:
+  `{ text, details }` (the text alone without details), `details.method` naming a page not read, and
+  `details.meta.truncation` (`artifactId`, `totalLines`) for a page shown in part. A change shows up
+  as an agent that cannot find the skill or `research-gatherer`, a quote check that marks every page
+  not fetched or long pages' real quotes not found, or nothing at all: if omp stops naming the agent,
+  or reads a new kind of list in one path, the guard lets a gatherer through. *Response:* re-read
+  omp's `extensibility/extensions/types.ts`, `task/executor.ts`, `tools/read.ts`,
+  `tools/path-utils.ts` and `eval/js/tool-bridge.ts`, run a small `/research`, and have a gatherer
+  try to read a file outside `~/research/`, alone and in a list (it must be refused).
+
 - **Decision reviews lean on `omp -p` and message timestamps.** `daemon/decisions.js` runs
   `omp -p --no-session --no-tools … --model @smol --thinking off --system-prompt <prompt> <turn>`
   and reads the decisions from its stdout, one a line; a turn is named by its user message's

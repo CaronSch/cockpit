@@ -4,3 +4,10 @@
 # Plain titles: no icon or ALL-CAPS code before them (omp's title cards).
 title:
   icons: boring
+
+# Deep research (`/research`, research/): a research-gatherer is told to wrap up after 40 model
+# requests and stopped at 60 (omp's soft request budget, against its default 200), so each of a
+# run's gatherers costs a bounded amount.
+task:
+  agentSoftRequestBudget:
+    research-gatherer: 40
