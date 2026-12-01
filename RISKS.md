@@ -39,7 +39,7 @@ Each entry gives: what goes wrong, and the planned response once the threshold i
 
 ## When omp is upgraded past 19.4.0
 
-omp is installed on its own, not pinned by the workbench (`install.sh` and Setup want 19.1.0 or
+omp is installed on its own, not pinned by the workbench (`install.sh` and Setup want 19.4.0 or
 later, `OMP_MIN` in `daemon/setup.js`); the threshold is crossed when the omp the daemon runs (on
 PATH, or `--omp`/`COCKPIT_OMP`) is newer. The daemon prints its version at start. 19.4.0 was
 checked live, run as the daemon runs it, with Claude Haiku 4.5: startup and setup, models and
