@@ -1830,7 +1830,7 @@ function createPane(body, ctx, daemon) {
             addNote(state, 'error', 'dialog', errorMessage(err));
             schedule();
           });
-        }, listMentioned);
+        }, { listDir: listMentioned, cwd: cwd() || null });
         dialogNodes.set(dialog.id, n);
         dialogs.append(n);
       }

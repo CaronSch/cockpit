@@ -73,6 +73,27 @@ export async function ompVersion(ompPath, env = process.env) {
 }
 
 /**
+ * The oldest omp Cockpit supports: the first to send the `ask` tool's form whole (a `form` request),
+ * which an Agent window draws as one card. An older omp asks it one field at a time, its text run
+ * together, with no way back to an earlier answer. install.sh updates one older than this.
+ */
+export const OMP_MIN = '19.1.0';
+
+/**
+ * Why the omp whose `--version` printed `version` (`omp/19.4.0`) is too old, or null when it is
+ * recent enough, or prints no version to compare (a build of omp's own).
+ * @param {string} version
+ */
+export function ompTooOld(version) {
+  const found = /(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!found) return null;
+  const min = OMP_MIN.split('.').map(Number);
+  const at = found.slice(1).map(Number);
+  const older = at[0] !== min[0] ? at[0] < min[0] : at[1] !== min[1] ? at[1] < min[1] : at[2] < min[2];
+  return older ? `${version} is older than ${OMP_MIN}, the oldest Cockpit supports: run omp update` : null;
+}
+
+/**
  * The providers omp has chat models for (`omp models --json`: only those it has credentials
  * for), as a check.
  * @param {string} ompPath @param {Env} env @returns {Promise<SetupCheck>}
@@ -149,7 +170,9 @@ export function createSetup({ ompPath, ghPath, tailscalePath, env = process.env 
         checkGh(ghPath, env),
         checkTailscale(tailscalePath, env),
       ]);
-      return { omp: version ? { ok: true, detail: version } : { ok: false, detail: `omp not found ("${ompPath}")` }, models, gh, tailscale };
+      const tooOld = version ? ompTooOld(version) : null;
+      const omp = !version ? { ok: false, detail: `omp not found ("${ompPath}")` } : tooOld ? { ok: false, detail: tooOld } : { ok: true, detail: version };
+      return { omp, models, gh, tailscale };
     },
     login: {
       state: () => login,

@@ -10,9 +10,10 @@
  * - run in a folder whose name has "slow-start": takes 1.5 s to come up
  * - starts with "say:": replies with the rest of the prompt, verbatim (a diagram, a chart…)
  * - contains "tool": a bash tool call with live output, then a reply
- * - contains "ask": an `ask` tool call, its form walked as omp 18.19 walks one without a form
- *   surface: a `select` of the options and "Other (type your own)", which asks on with an
- *   `input`; the reply names the answer, and a cancelled dialog aborts the turn
+ * - contains "ask": an `ask` tool call, its form sent whole as omp 19 sends one, in a `form`
+ *   request (context with a list and a table, a radio group, a checkbox group, a number); the reply
+ *   names the database answered, a reply of the wrong shape fails the call as omp's check does, and
+ *   a cancelled form aborts the turn
  * - contains "approve": a `confirm` dialog, as omp asks to approve a command; the reply says
  *   whether it was approved, denied or cancelled
  * - contains "spawn": a `task` call starting subagents Alpha and Beta in the background, which
@@ -433,27 +434,49 @@ function abortedReply() {
   out({ type: 'message_end', message: aborted, messageId });
 }
 
-const OTHER = 'Other (type your own)';
-const ASK_FORM = '<form><fieldset><legend>Which database?</legend><label><input type="radio" name="database" value="Postgres" checked> Postgres</label><label><input type="radio" name="database" value="SQLite"> SQLite</label></fieldset></form>';
+const ASK_FORM =
+  '<form><p>Sessions live in memory and are lost on restart. Two places keep them today:</p>' +
+  '<ul><li>the API server, for signed-in users</li><li>the worker, for its jobs</li></ul>' +
+  '<table><tr><th>Store</th><th>Needs</th></tr><tr><td>Postgres</td><td>the database we run</td></tr><tr><td>SQLite</td><td>one file</td></tr></table>' +
+  '<fieldset><legend>Which database?</legend><label><input type="radio" name="database" value="Postgres" checked> Postgres</label><label><input type="radio" name="database" value="SQLite"> SQLite</label></fieldset>' +
+  '<fieldset><legend>Which features?</legend><label><input type="checkbox" name="features" value="auth"> Auth</label><label><input type="checkbox" name="features" value="billing" checked> Billing</label></fieldset>' +
+  '<label>Session lifetime (days) <input type="number" name="ttl_days" value="30" min="1"></label></form>';
 
 /**
- * The `ask` tool, its form's one field asked as omp 18.19 asks one without a form surface: a
- * `select` of its options and Other, which asks on with an `input`. The answer, or null once a
- * dialog is cancelled, which fails the call (and omp aborts the turn).
- * @returns {Promise<string | null>}
+ * The `ask` tool as omp 19 asks it: its whole form in one `form` request, answered with the
+ * form's data or cancelled, which fails the call (and omp aborts the turn). A reply of the wrong
+ * shape fails the call with omp's reason, as omp checks one. The database answered (an option's
+ * value, or the text typed as its Other); the reason the reply was refused; or null if cancelled.
+ * @returns {Promise<{ answer: string } | { error: string } | null>}
  */
 async function askTool() {
   const toolCallId = startTool('ask', { html: ASK_FORM }, 'Choosing a database');
-  const picked = await dialog({ method: 'select', title: 'Which database?', options: ['Postgres', 'SQLite', OTHER] });
-  const typed = picked.value === OTHER && !picked.cancelled ? await dialog({ method: 'input', title: 'Which database?' }) : null;
-  if (picked.cancelled || typed?.cancelled) {
+  const reply = await dialog({ method: 'form', html: ASK_FORM });
+  if (reply.cancelled) {
     endTool(toolCallId, 'ask', { content: [{ type: 'text', text: 'Ask tool was cancelled by the user' }], details: {} }, true);
     return null;
   }
-  const answer = String(typed ? typed.value : picked.value);
-  const text = `User answers:\n${JSON.stringify({ database: answer }, null, 2)}`;
-  endTool(toolCallId, 'ask', { content: [{ type: 'text', text }], details: { answers: [{ name: 'database', question: 'Which database?', answer: typed ? `Other: ${answer}` : answer }] } }, false);
-  return answer;
+  const data = reply.data;
+  const error = formRefusal(data);
+  if (error) {
+    endTool(toolCallId, 'ask', { content: [{ type: 'text', text: error }], details: {} }, true);
+    return { error };
+  }
+  const answer = String(data.database ?? '');
+  const text = `User answers:\n${JSON.stringify(data, null, 2)}`;
+  const named = answer === 'Postgres' || answer === 'SQLite' ? answer : `Other: ${answer}`;
+  endTool(toolCallId, 'ask', { content: [{ type: 'text', text }], details: { answers: [{ name: 'database', question: 'Which database?', answer: named }] } }, false);
+  return { answer };
+}
+
+/** Why omp would refuse `data` as the answer to ASK_FORM (a few of its checks), or null. @param {any} data */
+function formRefusal(data) {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return 'Form dialog response must carry a data object';
+  const unknown = Object.keys(data).find((name) => !['database', 'features', 'ttl_days'].includes(name));
+  if (unknown) return `Form dialog data carries unknown field ${JSON.stringify(unknown)}`;
+  if (data.database !== undefined && typeof data.database !== 'string') return 'Form field "database" must carry one string, not an array';
+  if (data.features !== undefined && !Array.isArray(data.features)) return 'Form field "features" must carry an array of strings';
+  return null;
 }
 
 /** @param {string | undefined} id @param {string} text */
@@ -494,12 +517,12 @@ async function runPrompt(id, text) {
   } else if (text.startsWith('say:')) {
     streamAssistant(text.slice('say:'.length).trim());
   } else if (/ask/.test(text)) {
-    const answer = await askTool();
-    if (answer === null) {
+    const asked = await askTool();
+    if (asked === null) {
       abortedReply();
       return endTurn(id, firstMessage, 'aborted');
     }
-    streamAssistant(`You picked **${answer}**.`);
+    streamAssistant('error' in asked ? `I could not read your answer: ${asked.error}` : `You picked **${asked.answer}**.`);
   } else if (/approve/.test(text)) {
     const answer = await dialog({ method: 'confirm', title: 'Allow this command?', message: 'rm -rf build' });
     streamAssistant(answer.cancelled ? 'Approval cancelled.' : answer.confirmed ? 'Approved: going ahead.' : 'Denied: not running it.');

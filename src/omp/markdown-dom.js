@@ -198,10 +198,10 @@ function markFile(node, file) {
  * Its address names the reply too: a page shows the image it already loaded from an address
  * however the response said not to keep it, so an agent's chart redrawn under the same name
  * would show its old picture in the new reply. Each reply loads its own once, and keeps it as
- * the reply redraws.
- * @param {string} path @param {string} alt @param {RenderOptions} options @returns {HTMLElement}
+ * the reply redraws. An agent's form shows its pictures with it too (form-view.js).
+ * @param {string} path @param {string} alt @param {RenderOptions} [options] @returns {HTMLElement}
  */
-function renderImage(path, alt, options) {
+export function renderImage(path, alt, options = {}) {
   const src = `/api/file?path=${encodeURIComponent(path)}${options.reply ? `&in=${encodeURIComponent(options.reply)}` : ''}`;
   const a = el('a', 'md-image');
   a.href = src;

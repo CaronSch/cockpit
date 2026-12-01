@@ -55,7 +55,7 @@ import { loadPins } from './pins.js';
 import { createForker, loadForks } from './forks.js';
 import { nameFork } from './fork-title.js';
 import { loadSettings } from './settings.js';
-import { createSetup, ompVersion } from './setup.js';
+import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
 import { createUpdates } from './updates.js';
@@ -235,11 +235,11 @@ try {
 console.log(`Cockpit daemon on http://127.0.0.1:${port}`);
 console.log(`Open: http://cockpit.localhost:${port}/?token=${token}`);
 // Asked after the server is up: starting omp just to read its version takes most of a second.
-ompVersion(ompPath).then((version) =>
-  console.log(
-    version ? `omp: ${version}` : `omp: not found at "${ompPath}": run Cockpit's install.sh (it installs omp), then follow Setup in the workbench`,
-  ),
-);
+ompVersion(ompPath).then((version) => {
+  if (!version) return console.log(`omp: not found at "${ompPath}": run Cockpit's install.sh (it installs omp), then follow Setup in the workbench`);
+  const tooOld = ompTooOld(version);
+  console.log(tooOld ? `omp: ${tooOld}` : `omp: ${version}`);
+});
 // The agents a restart (`bun run restart`) cut short carry on.
 void wakeInterrupted(stateDir, delivery.deliver);
 // Every hour (and now): is there a newer Cockpit on GitHub?

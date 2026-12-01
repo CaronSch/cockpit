@@ -1,15 +1,18 @@
 /**
- * Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask);
+ * Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form);
  * each one answers through a single `respond(payload)` call. Their text fields suggest
  * paths after `@` as the message box does.
  *
  * A dialog is a card set like the message box under it, saying what the agent waits for
  * ("Needs your answer", "Needs your approval") over its question. A choice's options are quiet
  * rows, numbered: in the dialog, 1–9 pick one, ↑ and ↓ move between them, and Esc dismisses
- * the dialog (as Dismiss at its foot does).
+ * the dialog (as Dismiss at its foot does). A form (the `ask` tool's question, form-view.js) is
+ * drawn whole and sent with Submit (or ⌘↵/Ctrl+↵); Esc does not dismiss one, since that would
+ * throw away every answer typed into it and cut the agent's turn short.
  */
 import { button, el } from '../ui/dom.js';
 import { withMentions } from './file-suggest.js';
+import { renderForm } from './form-view.js';
 import { askAnswers } from './transcript.js';
 /** @import { Dialog } from './transcript.js' */
 /** @import { ListDir } from './file-suggest.js' */
@@ -20,10 +23,11 @@ let uid = 0;
 
 /**
  * @param {Dialog} dialog @param {(payload: UiPayload) => void} respond
- * @param {ListDir} [listDir] lists the folders `@` paths name; without it none are suggested
+ * @param {{ listDir?: ListDir, cwd?: string | null }} [options] `listDir` lists the folders `@` paths name (without
+ *   it none are suggested); `cwd` is the session's folder, which a form's pictures may name files in
  * @returns {HTMLElement}
  */
-export function renderDialog(dialog, respond, listDir) {
+export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
   const node = el('section', `omp-dialog is-${dialog.method}`);
   node.setAttribute('role', 'group');
   const kicker = dialog.method === 'confirm' ? 'Needs your approval' : 'Needs your answer';
@@ -35,7 +39,7 @@ export function renderDialog(dialog, respond, listDir) {
   const cancel = button('omp-dialog-dismiss', 'Dismiss', dismiss);
   const esc = el('kbd', 'omp-dialog-key', 'Esc');
   esc.setAttribute('aria-hidden', 'true');
-  cancel.append(esc);
+  if (dialog.method !== 'form') cancel.append(esc);
   const said = el('div', 'omp-dialog-said');
   said.append(el('span', 'omp-dialog-kicker', kicker));
   if (title) said.append(el('div', 'omp-dialog-title', title));
@@ -43,7 +47,7 @@ export function renderDialog(dialog, respond, listDir) {
   head.append(said, cancel);
   node.append(head);
   node.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return; // a suggestion list closed by it
+    if (e.key !== 'Escape' || e.defaultPrevented || dialog.method === 'form') return; // a suggestion list closed by it
     e.preventDefault();
     e.stopPropagation();
     dismiss();
@@ -112,9 +116,29 @@ export function renderDialog(dialog, respond, listDir) {
       actions.append(button('btn btn-accent', 'Submit', () => respond({ answers: askAnswers(questions, picks) })));
       break;
     }
+    case 'form': {
+      const form = renderForm(typeof dialog.html === 'string' ? dialog.html : '', { cwd, listDir });
+      const submit = () => respond({ data: form.data() });
+      form.node.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.isComposing) return;
+        e.preventDefault();
+        submit();
+      });
+      node.append(form.node);
+      const send = button('btn btn-accent', 'Submit', submit);
+      const key = el('kbd', 'omp-dialog-key', /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘↵' : 'Ctrl+↵');
+      key.setAttribute('aria-hidden', 'true');
+      send.append(key);
+      actions.append(send);
+      break;
+    }
   }
   const foot = el('div', 'omp-dialog-foot');
-  if (typeof dialog.timeout === 'number') foot.append(el('span', 'omp-dialog-timeout', `Times out after ${Math.round(dialog.timeout / 1000)} s`));
+  if (typeof dialog.timeout === 'number') {
+    const seconds = Math.round(dialog.timeout / 1000);
+    // A form timing out is sent as the agent preselected it (omp's rpc docs).
+    foot.append(el('span', 'omp-dialog-timeout', dialog.method === 'form' ? `Sends the preselected answers after ${seconds} s` : `Times out after ${seconds} s`));
+  }
   if (actions.childElementCount) foot.append(actions);
   if (foot.childElementCount) node.append(foot);
   return node;

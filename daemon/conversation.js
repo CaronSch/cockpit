@@ -11,7 +11,8 @@
  * That path's entries become messages as omp's own session context makes them
  * (`buildSessionContext`): a `message` entry is its message, minus tool results omp marked
  * `useless`; a `custom_message` is a `custom` message; `branch_summary` and `compaction` are
- * their summaries. Model and thinking level are the path's last changes. A journal whose
+ * their summaries (an empty branch summary, which omp writes for a turn it discards, is none).
+ * Model and thinking level are the path's last changes. A journal whose
  * entries carry no ids (one written by hand, or the test fake) is a single path, in order.
  */
 import { slimMessage } from '../src/omp/event-log.js';
@@ -45,7 +46,7 @@ function messageOf(entry) {
     case 'custom_message':
       return { role: 'custom', customType: entry.customType, content: entry.content, display: entry.display, details: entry.details, attribution: entry.attribution, timestamp: epoch(entry.timestamp) };
     case 'branch_summary':
-      return { role: 'branchSummary', summary: entry.summary, fromId: entry.fromId, timestamp: epoch(entry.timestamp) };
+      return entry.summary ? { role: 'branchSummary', summary: entry.summary, fromId: entry.fromId, timestamp: epoch(entry.timestamp) } : null;
     case 'compaction':
       return { role: 'compactionSummary', summary: entry.summary, shortSummary: entry.shortSummary, tokensBefore: entry.tokensBefore, timestamp: epoch(entry.timestamp) };
     default:

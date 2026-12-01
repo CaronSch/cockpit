@@ -3,10 +3,11 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | sh
 #
-# - Bun (1.4.4 or later: omp 18.20.2's own minimum), which runs the daemon and omp, unless a
-#   recent enough one is there.
-# - omp, the coding agent every Agent window runs, unless one is there (omp's own installer, into
-#   ~/.local/bin, where the daemon also looks when omp is not on its PATH).
+# - Bun (1.4.4 or later: omp's own minimum), which runs the daemon and omp, unless a recent enough
+#   one is there.
+# - omp (19.1.0 or later), the coding agent every Agent window runs: omp's own installer, into
+#   ~/.local/bin, where the daemon also looks when omp is not on its PATH; an older one is updated
+#   (`omp update`).
 # - Cockpit itself: cloned into $COCKPIT_DIR (default ~/cockpit), then `bun install`. An existing
 #   checkout is kept as it is (the workbench's Update brings it up to date).
 # - omp's global instructions: an empty ~/.omp/agent/AGENTS.md becomes the one line
@@ -19,6 +20,8 @@ set -eu
 
 REPO=https://github.com/CaronSch/cockpit.git
 BUN_MIN=1.4.4
+# The first omp to send the `ask` tool's form whole, which the Agent window draws (daemon/setup.js OMP_MIN).
+OMP_MIN=19.1.0
 DIR=${COCKPIT_DIR:-$HOME/cockpit}
 OMP_AGENT_DIR=${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}
 CLAUDE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
@@ -53,13 +56,19 @@ fi
 # An older Bun runs the daemon but not omp (it refuses to start), so every Agent window would fail.
 at_least "$(bun --version)" "$BUN_MIN" || fail "Bun $(bun --version) is still older than $BUN_MIN: upgrade it (if Homebrew installed it, brew upgrade bun), then run this again"
 
-# omp
-if command -v omp >/dev/null 2>&1; then
-  say "✓ $(omp --version)"
+# omp (it prints its version as omp/x.y.z)
+omp_version() { omp --version 2>/dev/null | sed 's|.*/||'; }
+if command -v omp >/dev/null 2>&1 && at_least "$(omp_version)" "$OMP_MIN"; then
+  say "✓ omp $(omp_version)"
+elif command -v omp >/dev/null 2>&1; then
+  say "omp $(omp_version) is older than $OMP_MIN: updating"
+  omp update </dev/null # `curl … | sh` feeds this script on stdin: never let it read the rest
 else
   say 'Installing omp'
   curl -fsSL https://omp.sh/install | sh
 fi
+# An older omp asks the agent's questions one field at a time, which Cockpit no longer draws whole.
+at_least "$(omp_version)" "$OMP_MIN" || fail "omp $(omp_version) is still older than $OMP_MIN: run omp update, then run this again"
 
 # Cockpit
 if [ -d "$DIR/.git" ]; then

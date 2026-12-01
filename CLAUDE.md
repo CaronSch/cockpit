@@ -189,7 +189,12 @@ What runs today:
   tool calls with output), pick model and thinking level, log in to
   providers, use slash commands, answer approval and `ask` dialogs (a card over the message box set like it, saying
   what the agent waits for over its question; a choice's options quiet numbered rows that 1–9 pick, ↑ ↓ move
-  between, Esc or Dismiss in its corner dismisses: `src/omp/dialogs-view.js`), steer or stop
+  between, Esc or Dismiss in its corner dismisses: `src/omp/dialogs-view.js`; the `ask` tool's HTML form,
+  omp's `form` request, drawn whole, read as omp reads it (`src/omp/html-form.js`, a port of omp's reader):
+  its text, lists, tables, code, diagrams and pictures as the agent laid them out, every field
+  answerable until Submit or ⌘↵, a free-text Other under each radio and checkbox group, a rule an answer
+  breaks said but not enforced, and a `<booldeck>`'s cards each Yes, No or skipped; Esc does not dismiss
+  a form: `src/omp/form-view.js`), steer or stop
   a running turn, and carry on a conversation whatever became of its omp (asleep,
   a daemon restart). Compaction draws a line across the transcript, in every view (*Only
   prompts and responses* too), with what happened in its middle and the summary a click away:
@@ -691,7 +696,7 @@ telemetry views, cmux-parity features beyond the above.
 
 ## Constraints
 
-- The daemon, tests and scripts run on Bun (1.4.4+, omp 18.20.2's own minimum); the
+- The daemon, tests and scripts run on Bun (1.4.4+, omp's own minimum); the
   browser UI is plain ES modules with no build step (`bun start`). Dev-only
   tooling is TypeScript (type checking, never compiling) and
   `@types/bun`. Runtime dependencies are allowed only to avoid rebuilding a
@@ -713,7 +718,10 @@ telemetry views, cmux-parity features beyond the above.
     `index.html`), loaded only when a terminal window first opens. The pseudo-terminal itself
     needs no dependency: Bun has one (`Bun.spawn`'s `terminal`).
 - omp is not a dependency: the user installs it on its own (https://omp.sh; `install.sh` runs
-  omp's installer) and the daemon runs the `omp` on PATH, else `~/.local/bin/omp`. The version the fake omp in `tests/` was
+  omp's installer) and the daemon runs the `omp` on PATH, else `~/.local/bin/omp`. Cockpit needs
+  omp 19.1.0 or later, the first to send the `ask` tool's form whole (`OMP_MIN` in
+  `daemon/setup.js`: Setup flags an older one, the daemon says so at start, and `install.sh` updates
+  it). The version the fake omp in `tests/` was
   recorded from is in `RISKS.md`; a newer installed omp means re-recording frames. GitHub's
   CLI `gh` (https://cli.github.com) is not one either: the daemon runs the `gh` on PATH, signed
   in as the user, and the tests drive `tests/fixtures/fake-gh.js` instead.
@@ -868,13 +876,15 @@ particular, move a capability into "Current state" when it ships.
 - `src/omp/cold.js` — When an agent window dims: its conversation has been quiet past the point at which idle compaction (daemon/idle-compaction.js) compacts a long one, 54 minutes after the last model request, so its prompt cache is about to expire and the next message reads the conversation in full.
 - `src/omp/composer.js` — The agent pane's message box: a draft that starts one line high and grows with its text up to half the pane, cards for what goes with the next message (comments on quoted transcript text, files), and the Send button.
 - `src/omp/decisions.js` — Decisions an agent took without its user: what of a turn the reviewer reads, what it is asked and how its answer becomes at most five one-sentence decisions, and where each review shows in the transcript, kept free of the DOM and of I/O so they can be tested (the daemon runs the reviewer: daemon/decisions.js).
-- `src/omp/dialogs-view.js` — Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask); each one answers through a single `respond(payload)` call.
+- `src/omp/dialogs-view.js` — Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form); each one answers through a single `respond(payload)` call.
 - `src/omp/drafts.js` — Unsent messages, one per conversation: what is in an agent window's message box (its text, and its comment and file cards) waits while the window shows another conversation, or the page reloads, and is back when the conversation is shown again (in any window of this browser).
 - `src/omp/drag-highlight.js` — The omp transcript's selection highlight, drawn as in Google Docs: while the pointer drags, it already covers whole words (ui/word-snap.js) and its edges glide from word to word.
 - `src/omp/event-log.js` — What of a session's events a later window still needs, so the daemon's log and a page's buffers stay about as long as the conversation instead of growing with every token streamed: a message's deltas go once `message_end` carries it whole, a tool's progress once a newer progress frame or `tool_execution_end` carries it (a subagent run in the background reports progress long after its call has ended, each frame all of it so far), and a session's events once it has ended (windows then read the conversation from its journal), bar the event saying how it ended.
 - `src/omp/file-mention.js` — Paths typed in the agent pane, as `@` file mentions in its draft or plainly in its Directory field: the path being typed at the caret, the folder entries that match it, and the text that completes it, kept free of the DOM so they can be tested.
 - `src/omp/file-suggest.js` — Path suggestions in the agent pane's text boxes (`@` file mentions in its draft, its dialogs' answers and its comments and questions on reply text; its Directory field): while the caret ends a path, the suggestion list shows the matching entries of the folder it names, and Tab, Enter or a click completes the path (see `file-mention.js`).
 - `src/omp/fork-family.js` — Reads the daemon's fork registry (daemon/forks.js: each fork's omp id → the conversation it was forked from, and its title) for one conversation: what it was forked from and its own forks, which the agent pane's Forks menu lists, and the family it belongs to, which colours the windows of related conversations alike.
+- `src/omp/form-view.js` — An omp `form` request drawn whole (the `ask` tool's question, read by html-form.js): its text, lists, tables, code and pictures as the agent laid them out, every field a control that keeps its answer until Submit, a free-text Other under each radio and checkbox group, and the cards of a `<booldeck>` each answered Yes, No or left skipped.
+- `src/omp/html-form.js` — The HTML `<form>` an omp `form` request carries (the `ask` tool's question), read as omp reads it, and the data a filled-in one submits.
 - `src/omp/items-view.js` — DOM for one transcript item of the agent pane (messages, tool cards, shell runs, notes, unrecognised frames), a stretch of folded work (visibility.js `compactWork`), and a turn's decision review, built from text nodes only.
 - `src/omp/markdown-dom.js` — Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML).
 - `src/omp/markdown.js` — Safe markdown subset for agent text: parses into a small block/inline tree, never HTML.

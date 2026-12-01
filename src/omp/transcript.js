@@ -74,7 +74,7 @@ import { btwAsked, isContinueDirective } from './message.js';
 /**
  * A pending dialog: an omp `extension_ui_request` awaiting an `extension_ui_response`.
  * Fields are as omp sent them (see omp's rpc docs, "Extension UI Sub-Protocol").
- * @typedef {{ id: string, method: 'select' | 'confirm' | 'input' | 'editor' | 'ask' } & Record<string, any>} Dialog
+ * @typedef {{ id: string, method: 'select' | 'confirm' | 'input' | 'editor' | 'ask' | 'form' } & Record<string, any>} Dialog
  */
 
 /** @typedef {{ name: string, aliases: string[], description: string, hint: string }} SlashCommand */
@@ -534,11 +534,14 @@ function applyResponse(state, frame) {
     case 'login':
       state.openUrl = null;
       return note(state, 'info', 'login', `Logged in${frame.data?.providerId ? ` to ${frame.data.providerId}` : ''}`);
-    case 'compact':
+    case 'compact': {
       // Only the daemon's idle compaction sends `compact` (daemon/idle-compaction.js); a user's
-      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames.
+      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames. Its short summary,
+      // as there: omp 19's default compaction (snapcompact) summarises as a preamble for the model.
       state.idleCompacting = false;
-      return note(state, 'muted', 'compaction', IDLE_COMPACTED, typeof frame.data?.summary === 'string' ? frame.data.summary : null);
+      const summary = frame.data?.shortSummary ?? frame.data?.summary;
+      return note(state, 'muted', 'compaction', IDLE_COMPACTED, typeof summary === 'string' ? summary : null);
+    }
     default:
       // Other successful replies are consumed by whoever sent the command.
       return;
@@ -594,6 +597,7 @@ function applyUiRequest(state, frame) {
     case 'input':
     case 'editor':
     case 'ask':
+    case 'form':
       if (!state.dialogs.some((d) => d.id === id)) state.dialogs = [...state.dialogs, /** @type {Dialog} */ (frame)];
       return;
     case 'cancel':
