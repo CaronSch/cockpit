@@ -4,7 +4,7 @@
   "private": true,
   "description": "In-browser workbench for AI coding harnesses: magnetic, split-tree modular windows (VS Code workbench grid model).",
   "type": "module",
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "start": "bun daemon/main.js",
     "restart": "bun scripts/restart.js",
@@ -17,7 +17,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@types/bun": "1.4.3",
+    "@types/bun": "1.4.4",
     "typescript": "7.0.2"
   },
   "dependencies": {
