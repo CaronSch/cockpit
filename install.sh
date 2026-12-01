@@ -5,7 +5,7 @@
 #
 # - Bun (1.4.4 or later: omp's own minimum), which runs the daemon and omp, unless a recent enough
 #   one is there.
-# - omp (19.1.0 or later), the coding agent every Agent window runs: omp's own installer, into
+# - omp (19.4.0 or later), the coding agent every Agent window runs: omp's own installer, into
 #   ~/.local/bin, where the daemon also looks when omp is not on its PATH; an older one is updated
 #   (`omp update`).
 # - Cockpit itself: cloned into $COCKPIT_DIR (default ~/cockpit), then `bun install`. An existing
@@ -20,8 +20,8 @@ set -eu
 
 REPO=https://github.com/CaronSch/cockpit.git
 BUN_MIN=1.4.4
-# The first omp to send the `ask` tool's form whole, which the Agent window draws (daemon/setup.js OMP_MIN).
-OMP_MIN=19.1.0
+# The omp Cockpit was checked against, live (daemon/setup.js OMP_MIN).
+OMP_MIN=19.4.0
 DIR=${COCKPIT_DIR:-$HOME/cockpit}
 OMP_AGENT_DIR=${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}
 CLAUDE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
@@ -67,7 +67,7 @@ else
   say 'Installing omp'
   curl -fsSL https://omp.sh/install | sh
 fi
-# An older omp asks the agent's questions one field at a time, which Cockpit no longer draws whole.
+# Cockpit was checked against no older omp: one may ask the agent's questions in a way it cannot draw.
 at_least "$(omp_version)" "$OMP_MIN" || fail "omp $(omp_version) is still older than $OMP_MIN: run omp update, then run this again"
 
 # Cockpit

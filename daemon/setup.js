@@ -73,11 +73,12 @@ export async function ompVersion(ompPath, env = process.env) {
 }
 
 /**
- * The oldest omp Cockpit supports: the first to send the `ask` tool's form whole (a `form` request),
- * which an Agent window draws as one card. An older omp asks it one field at a time, its text run
- * together, with no way back to an earlier answer. install.sh updates one older than this.
+ * The oldest omp Cockpit supports: the one it was checked against, live (RISKS.md). omp 19.1.0 was
+ * the first to send the `ask` tool's form whole (a `form` request), which an Agent window draws as
+ * one card, but no omp between it and this one ran against Cockpit. An older omp may ask a question
+ * Cockpit cannot draw. install.sh updates one older than this.
  */
-export const OMP_MIN = '19.1.0';
+export const OMP_MIN = '19.4.0';
 
 /**
  * Why the omp whose `--version` printed `version` (`omp/19.4.0`) is too old, or null when it is
