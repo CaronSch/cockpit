@@ -80,8 +80,9 @@ curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | 
 is safe:
 
 - **[Bun](https://bun.sh)** 1.4.4 or later (omp's own minimum), which runs the daemon, omp and tests.
-- **[omp](https://omp.sh)**, the coding agent every Agent window runs, into `~/.local/bin`. It is
-  **not** a dependency of this repo: the daemon runs the `omp` on your `PATH`, else that one.
+- **[omp](https://omp.sh)** 19.1.0 or later, the coding agent every Agent window runs, into
+  `~/.local/bin` (an older one is updated with `omp update`). It is **not** a dependency of this
+  repo: the daemon runs the `omp` on your `PATH`, else that one.
 - **Cockpit**, cloned into `~/cockpit` (`COCKPIT_DIR` picks another directory), then `bun install`.
 - **One set of global instructions**: an empty `~/.omp/agent/AGENTS.md` becomes the line
   `@~/.claude/CLAUDE.md`, so omp follows the same file as Claude Code (created empty if there is
@@ -106,7 +107,7 @@ once more.
 On a machine that has not been set up, the first screen opens the **Setup** window. Each step
 says whether it is done; **Check again** after fixing one in a terminal.
 
-1. **omp**: found, and its version; if not, the installer's line again.
+1. **omp**: found, and its version; if not, or if it is older than 19.1.0, the installer's line again.
 2. **A model provider**: agents need one, and omp cannot start a session without one.
    **Sign in…** runs omp's own `omp login` from the window: pick a provider by number (Claude
    Pro/Max, ChatGPT, GitHub Copilot…), finish signing in in the browser tab it opens, and answer

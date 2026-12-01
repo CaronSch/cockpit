@@ -1594,6 +1594,193 @@ div.omp-compaction:not(.omp-fold)::after,
   margin-top: var(--space-1);
 }
 
+/* An agent's form (form-view.js), drawn whole: its text set as a reply's, its sections under
+   their titles, every field's answer kept until Submit. A long one scrolls between the head and
+   the foot, so Dismiss and Submit stay in view. */
+.omp-dialog.is-form {
+  min-height: 0;
+}
+
+.omp-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow: auto;
+  /* The scrollbar at the card's edge, not over the text. */
+  margin-inline: calc(-1 * var(--space-3));
+  padding-inline: var(--space-3);
+}
+
+.omp-form > * + * {
+  margin-top: 0;
+}
+
+.omp-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.omp-form-legend {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Text the agent marked (<mark>): a soft warm wash, not the browser's yellow. */
+.omp-form mark {
+  padding: 0 0.15em;
+  border-radius: 3px;
+  background: color-mix(in oklch, var(--color-warn) 28%, transparent);
+  color: inherit;
+}
+
+/* An option the agent offers but disabled: shown, not pickable. */
+.omp-form .omp-choice:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Submit's key, in the button's own ink. */
+.omp-dialog-foot .btn-accent .omp-dialog-key {
+  margin-left: 6px;
+  border-color: color-mix(in oklch, currentColor 40%, transparent);
+  color: inherit;
+  opacity: 0.8;
+}
+
+.omp-form-field,
+.omp-form-choices,
+.omp-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.omp-form-row {
+  gap: var(--space-1);
+}
+
+.omp-form-label {
+  font-weight: 500;
+}
+
+.omp-form-row > :is(.omp-field, .omp-mention-field, .omp-form-select) {
+  max-width: 32rem;
+}
+
+.omp-form-row textarea.omp-field {
+  max-width: none;
+  resize: vertical;
+}
+
+.omp-form-select {
+  align-self: flex-start;
+}
+
+.omp-form-select option {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+/* Other: its box picked as soon as something is typed beside it. */
+.omp-choice.is-other {
+  align-items: center;
+}
+
+.omp-choice.is-other input {
+  margin-top: 0;
+}
+
+.omp-form-other {
+  flex: 1;
+  max-width: 32rem;
+}
+
+/* A rule the answer breaks: said, never enforced (omp sends a broken answer too). */
+.omp-form-error {
+  margin: 2px 0 0;
+  color: var(--color-warn);
+  font-size: var(--text-xs);
+}
+
+/* At its own size (a section's column would stretch it to the card's width), never wider than it. */
+.omp-form-image img,
+img.omp-form-image,
+.omp-form-svg {
+  display: block;
+  max-width: 100%;
+  max-height: 20rem;
+}
+
+.omp-form-image,
+.omp-form-svg {
+  align-self: flex-start;
+}
+
+.omp-form-remote {
+  margin: 0;
+}
+
+/* A <booldeck>'s cards: each its content over its two sides and Skip, the picked one filled. */
+.omp-form-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.omp-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-m);
+}
+
+/* A card's question: its first text. */
+.omp-form-card > p:first-of-type {
+  font-weight: 600;
+}
+
+.omp-form-verdict {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.omp-form-side {
+  padding: 3px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--color-text-dim);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+}
+
+.omp-form-side:hover {
+  border-color: var(--color-line-strong);
+  color: var(--color-text);
+}
+
+.omp-form-side[aria-pressed='true'] {
+  border-color: var(--color-line-strong);
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.omp-form-side.is-yes[aria-pressed='true'] {
+  border-color: color-mix(in oklch, var(--color-ok) 60%, transparent);
+  background: color-mix(in oklch, var(--color-ok) 18%, transparent);
+}
+
+.omp-form-side.is-no[aria-pressed='true'] {
+  border-color: color-mix(in oklch, var(--color-danger) 60%, transparent);
+  background: color-mix(in oklch, var(--color-danger) 18%, transparent);
+}
+
 /* A prompt omp holds to send later (items-view.js renderPending): the prompt it will be,
    dimmed, with when it goes and Cancel beside it. */
 .omp-user.is-pending {

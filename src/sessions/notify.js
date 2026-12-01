@@ -21,6 +21,7 @@
 import { readPref, writePref } from '../ui/prefs.js';
 import { tildeHome } from '../ui/format.js';
 import { awaitsUser } from '../omp/activity.js';
+import { formQuestion } from '../omp/html-form.js';
 import { conversationKey, follow, followedName, isRunning, noteEvent, showConversation } from './running.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -44,7 +45,7 @@ function alertFor(event, replayed) {
   if (replayed || event.kind !== 'frame' || !awaitsUser(event)) return null;
   const frame = /** @type {Record<string, any>} */ (event.frame);
   if (frame.type === 'agent_end') return { kind: 'done', question: null };
-  const question = frame.method === 'ask' ? frame.questions?.[0]?.question : frame.title;
+  const question = frame.method === 'ask' ? frame.questions?.[0]?.question : frame.method === 'form' ? formQuestion(String(frame.html ?? '')) : frame.title;
   return { kind: 'asking', question: typeof question === 'string' && question.trim() ? question.trim() : null };
 }
 

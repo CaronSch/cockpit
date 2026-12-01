@@ -5,6 +5,7 @@
  */
 import { button, el } from '../ui/dom.js';
 import { json } from '../ui/format.js';
+import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
 import { splitAttachments } from './message.js';
 import { isNarration } from './visibility.js';
@@ -251,7 +252,7 @@ function toolCard(id, block, run, ctx) {
   const status = run?.status ?? (block?.id ? 'pending' : 'running');
   const name = run?.name || block?.name || 'tool';
   const args = run?.args ?? block?.args ?? null;
-  const summary = run?.intent ?? block?.intent ?? argsSummary(args) ?? (block?.argsText ? block.argsText.slice(0, 120) : '');
+  const summary = run?.intent ?? block?.intent ?? (name === 'ask' ? askSummary(args) : null) ?? argsSummary(args) ?? (block?.argsText ? block.argsText.slice(0, 120) : '');
   const head = [...spinnerIf(status), el('span', 'omp-tool-name', name)];
   if (summary) head.push(el('span', 'omp-tool-summary', summary));
   return collapsible(ctx, `tool:${run?.id ?? id}`, `omp-tool is-${status}`, head, () => {
@@ -331,6 +332,13 @@ function argsSummary(args) {
   }
   const first = Object.values(record).find((v) => typeof v === 'string');
   return typeof first === 'string' ? clip(first) : null;
+}
+
+/** What an `ask` call asks: its form's first question, not the start of its HTML. @param {unknown} args */
+function askSummary(args) {
+  const html = args && typeof args === 'object' ? /** @type {Record<string, unknown>} */ (args).html : null;
+  const question = typeof html === 'string' ? formQuestion(html) : null;
+  return question ? clip(question) : null;
 }
 
 /** @param {string} text */

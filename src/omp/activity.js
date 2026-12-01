@@ -11,7 +11,7 @@ import { handsTurnBack } from './transcript.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
 
 /** Dialogs that hold the agent until the user answers (not `notify`, a passing toast). */
-const ASKING = new Set(['select', 'confirm', 'input', 'editor', 'ask']);
+const ASKING = new Set(['select', 'confirm', 'input', 'editor', 'ask', 'form']);
 
 /** @param {SessionEvent} event */
 export function awaitsUser(event) {

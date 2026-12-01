@@ -37,35 +37,62 @@ Each entry gives: what goes wrong, and the planned response once the threshold i
   the interrupted turn and its subagents; supervise outside the daemon only if
   that is not enough.
 
-## When omp is upgraded past 18.20.2
+## When omp is upgraded past 19.4.0
 
-omp is installed on its own, not pinned by the workbench; the threshold is
-crossed when the omp the daemon runs (on PATH, or `--omp`/`COCKPIT_OMP`)
-is newer. The daemon prints its version at start. 18.20.2 was checked live against the
-frames recorded from 18.19.0: a session's startup and setup, a prompt with a `bash` call and
-its result, the streamed reply and the automatic title all read with nothing unrecognised (it
-adds `advisor_cost_changed` and `session_settled` frames, which the transcript already passes
-over). It also announces itself to Anthropic as Claude Code 2.1.321, which Claude Fable 5.2
-needs (18.12.3's 2.1.280 was refused).
+omp is installed on its own, not pinned by the workbench (`install.sh` and Setup want 19.1.0 or
+later, `OMP_MIN` in `daemon/setup.js`); the threshold is crossed when the omp the daemon runs (on
+PATH, or `--omp`/`COCKPIT_OMP`) is newer. The daemon prints its version at start. 19.4.0 was
+checked live, run as the daemon runs it, with Claude Haiku 4.5: startup and setup, models and
+thinking levels, streamed turns with `bash` and `todo` calls, an abort, `btw` with a follow-up,
+`/rename` and the automatic title, `/dirs`, `compact`, `branch`, `--resume` and `--fork`, a host
+tool call, a follow-up prompt while busy, RPC `bash`, `@` attachments, the decision reviewer,
+Spotlight's `omp -p`, `omp models --json`, `omp login`'s provider list, and the `ask` tool's
+`form` answered, refused and cancelled. Replayed through the transcript, nothing was unrecognised.
+Not checked on 19.4.0: deep research's gatherer guard, subagents, revivals, notices,
+`set_editor_text`, `confirm` dialogs, automatic retries, image attachments and
+`pythonExecution`. omp 18.20.2 announced itself to Anthropic as Claude Code 2.1.321, which
+Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 - **The fake omp drifts from the real one.** `tests/fixtures/fake-omp.js`
   copies frame shapes recorded from omp 18.19.0 with a working model: startup, setup
   commands, `get_state`, models, thinking levels, login providers, answered turns (an
   assistant `message_start` holding only the first piece streamed, each block's
   `*_start`/`*_end` carrying it as `block`, `toolcall_delta`), `bash`, `todo` and host
-  tool calls, the `ask` tool (an HTML form, walked without a form surface as a `select`,
-  then an `input` for Other; a cancel fails the call and aborts the turn), aborts,
-  `btw` with a follow-up, builtin `/rename` (answered first, then
+  tool calls, aborts, `btw` with a follow-up, builtin `/rename` (answered first, then
   `session_info_update` and its output) and `/dirs`, `compact` (now between
   `manual_compaction_start` and `_end`), `branch` (a new journal whose header names the
-  old one by path), `--resume` and `--fork` (the fork's header names its source by id).
-  The `ask` dialog method is now only an extension's `ui.askDialog`. Subagents, revivals,
-  background-job deliveries, notices and `set_editor_text` keep the shapes of 18.12.6's
-  source and earlier recordings. The fake writes its journals flat, which the daemon reads
-  as one path. Tests stay green while a newer omp sends something else. *Response:*
-  re-record a session with the real omp (with a working model, so those turn
-  frames are recorded too), diff its frame and message types against the fake,
-  update the fake and this version number.
+  old one by path), `--resume` and `--fork` (the fork's header names its source by id). Its
+  `ask` tool is omp 19.4.0's: one `form` request carrying the model's HTML (19.4.0 sends it
+  before `tool_execution_start`, the fake after), answered with `data`; a reply of the wrong shape
+  fails the call (`Form field "x" must carry …`) and the turn goes on, a cancel fails it and aborts
+  the turn. The `ask` dialog method is now only an extension's `ui.askDialog`. Where 19.4.0 differs
+  from the rest, the transcript reads both: an assistant `message_start` holds the whole first
+  block and each `*_end` carries its `content` too, `tool_execution_start` had no `intent`, and a
+  background job's `tool_execution_update`s go on after its `tool_execution_end`, its
+  `async-result` delivery (`attribution: 'agent'`) starting an agent turn of its own. Subagents,
+  revivals, notices and `set_editor_text` keep the shapes of 18.12.6's source and earlier
+  recordings. The fake writes its journals flat, which the daemon reads as one path. Tests stay
+  green while a newer omp sends something else. *Response:* re-record a session with the real omp
+  (with a working model, so those turn frames are recorded too), diff its frame and message types
+  against the fake, update the fake and this version number.
+
+- **The agent's questions lean on omp's form reader.** An `ask` call's `form` request carries the
+  model's HTML, and the Agent window draws it with `src/omp/html-form.js`: omp 19.4.0's
+  `tools/html-form/parse.ts` and `data.ts`, ported, so the card has the fields omp checks the
+  answer against (which controls make one field, which give an array, which get an Other) and
+  answers in the shape `parseFormDialogResponse` (`modes/rpc/rpc-mode.ts`) accepts. The tree comes
+  from the browser's parser, after the character references are made the ones omp's own (pi-utils
+  `dom/parser.ts`) decodes. On 15 tricky forms the port read what omp's reader did, field for
+  field, and live answers (an Other in a radio and in a checkbox group, a select, a multiple
+  select, a number past its `max`, a textarea, a date, a lone checkbox, a `<booldeck>`) were all
+  accepted. Malformed HTML can still read differently: the browser moves a control written
+  straight in a table row (not a cell) or in a `<select>` out of it, and empties a `<form>` written
+  straight in a `<table>`, where omp's lenient parser keeps them. A change shows up as an answer
+  omp refuses (the call fails with `Form field "x" must carry …`, `carries unexpected value` or
+  `carries unknown field`), a field missing from the card, or a new element shown as plain text.
+  *Response:* diff omp's `tools/html-form/parse.ts`, `data.ts`, `parseFormDialogResponse` and
+  pi-utils' `dom/parser.ts` (`NAMED_ENTITIES`, `decodeEntities`) at the new version against
+  19.4.0's, and port the change.
 
 - **Auto-titles lean on omp's `/rename` and `session_settled`.** After the first turn
   of an untitled session the daemon sends `/rename` with no title, once. That relies on
@@ -97,7 +124,10 @@ needs (18.12.3's 2.1.280 was refused).
   compaction itself). omp 18.19.0 moved its idle compaction into the session
   (`session/idle-maintenance.ts`), but only its TUI turns it on
   (`AgentSession.enableIdleMaintenance`, called from `modes/interactive-mode.ts`), so an RPC
-  session is still compacted by the daemon alone. A change shows up as long sessions never
+  session is still compacted by the daemon alone (so on 19.4.0). omp 19.4.0 compacts with
+  `snapcompact` (where the user's omp settings leave it): the history goes onto images kept as
+  blobs, with no model call, so the warm cache saves that compaction nothing, and its `summary` is
+  a preamble for the model (the note shows `shortSummary`). A change shows up as long sessions never
   compacted, or compacted twice. *Response:* re-read `session/cache-warmer.ts`,
   `session/idle-maintenance.ts` and `modes/rpc/rpc-mode.ts` (`compact`, and whether it calls
   `enableIdleMaintenance`); once omp runs idle compaction over RPC, drop the daemon's in favour
@@ -126,8 +156,11 @@ needs (18.12.3's 2.1.280 was refused).
   transcript from `conversationOf` as from omp's `get_messages`. A change shows up as a window whose conversation looks
   different asleep than awake, or a rewind that misses its prompt after waking (the
   pending rewind is found again by its place and text). omp's own `get_messages`
-  left out an empty aborted reply the journal holds ("Previous OMP process exited
-  before completing the turn"); asleep, the window shows it. *Response:* resume a
+  leaves out an aborted reply the journal holds ("Previous OMP process exited
+  before completing the turn"; on 19.4.0 also one with text); asleep, the window shows it. An empty
+  `branch_summary`, which omp 19.4.0 writes for a turn it discards, is none, in omp's context and
+  in `conversationOf`. Around a compaction, `get_messages` puts the summary first and
+  `conversationOf` where it happened. *Response:* resume a
   journal with `omp --mode rpc-ui --resume` on a copy, compare `get_messages` with
   `conversationOf`, and update `tests/conversation.test.js`. A rewind (`branch`)
   moving the session onto a new journal is omp 18.19.0's behaviour too; if it
@@ -138,7 +171,8 @@ needs (18.12.3's 2.1.280 was refused).
   (subagent sessions, artifacts), the same pair omp's own `omp gc` archive moves; the
   inert `.<name>.jsonl.lock.os` sidecar stays. If omp starts keeping more per session
   elsewhere, an archived session leaves that behind. And `omp gc --apply` keeps only
-  blobs (`blob:sha256:` references, e.g. large images) that journals in omp's sessions
+  blobs (`blob:sha256:` references: large images, and since omp 19 every `snapcompact`
+  compaction's pages) that journals in omp's sessions
   or its own archive name, so it may delete blobs a session archived here still uses:
   restored, it would show those as missing. `omp gc` never runs by itself. Archiving
   checks only the daemon's own sessions, so a session open in omp in another terminal
@@ -268,7 +302,10 @@ needs (18.12.3's 2.1.280 was refused).
   `cmux/rpc.ts`, `tern/kind.ts`); a new way for omp to reach the user's browser is not covered.
   omp 18.19.0 added one more browser of its own, its WebKit engine (`tools/browser/webkit/kind.ts`,
   `PI_BROWSER_WEBKIT`), which an agent may get instead of Chrome for Testing: still a separate
-  browser, so nothing is set for it.
+  browser, so nothing is set for it. omp 19.4.0 reaches a browser through `browser.cdpUrl` too (a
+  CDP endpoint, after the relay and before Tern), which no `PI_BROWSER_*` variable overrides: a user
+  who sets it gets that browser with *A separate browser* chosen. Nobody sets it now; the fix is
+  to clear it in the `--config` overlay for *A separate browser*.
   A change shows up as Setup saying no provider is signed in while agents start, a login that
   waits forever for an answer the window never shows, or agents driving the user's Chrome
   with *A separate browser* chosen. *Response:* re-read `cli/models-cli.ts`,
