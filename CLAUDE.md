@@ -505,18 +505,22 @@ What runs today:
   user can decide whether it is still wanted; a failed delivery is tried again as late, with its
   reason kept; one for an archived conversation waits (missed once restored), and one whose
   journal is gone is dropped. They are kept in `~/.cockpit/schedule.json`; every page hears them
-  (`hello`, `schedule` events). The Timeline window is laid out for a wide, short window: one
-  row, split by a line at now. Left of it, the conversations that want looking at: those with
-  news their user has not read from the last week (older unread news is left to Sessions), the
-  least recently active first, each saying how long ago the news came (`src/timeline/time.js`
-  `ago`); then, beside now, those whose agents are busy (starting, working, or with work running
-  in the background), the one woken first first, those asking their user something last and
-  amber ("needs you"). A conversation read and idle is not shown. A busy one that is not asking
-  has the light going round its label (`src/ui/orbit.js`), and under it its running subagents
-  (the hub's `SessionActivity.subagents`, from `runningWork`), each with the light and how long
-  it has run, two at most and then how many more. The strip scrolls sideways, older ones fading
-  out at the left edge, and keeps the latest beside now until the user scrolls back. Right of now,
-  the scheduled prompts, the soonest first, one label each (the conversation, then when: `in
+  (`hello`, `schedule` events). The Timeline window is split by a line at now. Left of it, the
+  conversations that want looking at: those with news their user has not read from the last week
+  (older unread news is left to Sessions), the least recently active first, each saying how long
+  ago the news came (`src/timeline/time.js` `ago`); then, beside now, those whose agents are at
+  work (starting, working, or with work running in the background), the one woken first first;
+  last, those asking their user something, amber ("needs you"). A conversation read and idle is
+  not shown. One at work has the light going round its label (`src/ui/orbit.js`), and under it
+  its running subagents (the hub's `SessionActivity.subagents`, from `runningWork`), each with
+  the light and how long it has run. The window fits its height (`layout` in the widget): the
+  unread ones, those asking, and each day's prompts stack down as many rows as the window holds
+  (as many as the longest needs, at most; a CSS grid flowing into more columns), and those rows
+  of labels are centred in the window whatever hangs below them; subagents take the room left
+  below their conversation, as many as fit, the last row saying how many more (none in a window
+  one row tall). Both sides scroll sideways, older ones fading out at the left edge, and the
+  strip keeps the latest beside now until the user scrolls back. Right of now, the scheduled
+  prompts, the soonest first, one label each (the conversation, then when: `in
   25m` within the hour, else the time), under a heading for each day (`Today`, `Tomorrow`, the
   weekday, then the date: `src/timeline/time.js` `dayLabel`); a missed one is marked so, a failed
   one bordered in red with the reason in its tooltip. The window's head counts what it shows (`1
@@ -980,7 +984,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/widgets/setup.js` — Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window: omp installed, a model provider signed in (omp's own `omp login`, run by the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, GitHub's CLI for pull request windows, the phone (optional: Phone access over Tailscale, offered once Tailscale runs here) and the daemon's switches.
 - `src/widgets/subagent.js` — A subagent at work, followed live from its journal (daemon/subagents.js), read only: the assignment its parent gave it and what agents wrote to it since, each as a prompt from that agent (`Main → Reviewer`); each step it takes, folded as an agent window folds work; and each answer it handed back (`Reviewer → Main`).
 - `src/widgets/terminal.js` — A terminal: the user's login shell in a directory, shown as a terminal app shows it (xterm.js).
-- `src/widgets/timeline.js` — A timeline of the agents, laid out for a wide, short window in one row, split by a line at now.
+- `src/widgets/timeline.js` — A timeline of the agents, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon: valid ids and names, the name a new one gets, which one a step to the left or right goes to, how one is described, and another window's save of one taken up without disturbing the windows it left as they were.
 - `src/workspace/shown.js` — The workspace this browser window shows: picked as the page opens, switched from the top bar or the keyboard, saved back as its layout changes, and kept in step with other browser windows showing the same one.
 - `daemon/adhd.js` — "I have ADHD" (the Config menu's switch, settings.js `adhd`): agents shape every reply for a reader with ADHD, by the rules of i-have-adhd (https://github.com/ayghri/i-have-adhd, MIT): the next action first, steps numbered, the state restated, one concrete next step at the end, lists of five at most, no preamble, recap or closer.
