@@ -901,6 +901,27 @@ export function seedConversation(state, { messages, title, model, thinkingLevel 
 }
 
 /**
+ * Adds a journal's messages from the `from`-th on, as a conversation no window's omp holds grows
+ * (a subagent's: widgets/subagent.js), each keyed by where it is in the conversation, as `seed`
+ * keys them, so a message read again is the same item. Each comes with its own time, so the
+ * background jobs it starts and ends are followed as live ones are.
+ * @param {Transcript} state @param {any[]} messages @param {number} from
+ */
+export function appendMessages(state, messages, from) {
+  messages.forEach((message, i) => applyMessage(state, message, `seed:${from + i}`, true, typeof message?.timestamp === 'number' ? message.timestamp : null));
+}
+
+/**
+ * Marks tool call `toolCallId` as under way since `startedAt`, as `tool_execution_start` does
+ * live: a journal records a call's start apart from its messages (`appendMessages`).
+ * @param {Transcript} state
+ * @param {{ toolCallId: string, toolName: string, intent: string | null, startedAt: number | null }} start
+ */
+export function startTool(state, { toolCallId, toolName, intent, startedAt }) {
+  applyFrame(state, { type: 'tool_execution_start', toolCallId, toolName, ...(intent === null ? {} : { intent }) }, startedAt ?? Date.now());
+}
+
+/**
  * Replaces the transcript with the conversation omp has after a rewind (`branch`), in every
  * window alike. Each rewind's items get keys of their own, so none clashes with an earlier
  * seed's; the cost spent so far stays as it was, rewound turns included.

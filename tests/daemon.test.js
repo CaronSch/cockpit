@@ -1,8 +1,8 @@
 import { test, describe, beforeAll, afterAll } from 'bun:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createHistory } from '../daemon/history.js';
 import { createHub } from '../daemon/hub.js';
 import { createAttachments } from '../daemon/attachments.js';
@@ -197,7 +197,7 @@ async function rpc(id, command) {
 
 /** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
 const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.session === session));
+  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
 
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
@@ -617,5 +617,80 @@ describe('Phone access', () => {
       await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
       await switchRemote(false);
     }
+  });
+});
+
+describe('subagents', () => {
+  /** A journal's lines. @param {Record<string, unknown>[]} entries */
+  const lines = (entries) => entries.map((e) => `${JSON.stringify(e)}\n`).join('');
+  /** A conversation listed in omp's sessions, and the journal of its subagent `Reviewer`, done. @param {string} project */
+  async function plant(project) {
+    const conversation = join(cwd, 'omp-sessions', project, 'conv.jsonl');
+    const file = join(cwd, 'omp-sessions', project, 'conv', 'Reviewer.jsonl');
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(conversation, lines([{ type: 'session', version: 3, id: 'conv', timestamp: '2026-12-02T10:00:00.000Z', cwd }]));
+    await writeFile(
+      file,
+      lines([
+        { type: 'session', version: 3, id: 'sub', timestamp: '2026-12-02T10:00:01.000Z', cwd, parentSession: conversation },
+        { type: 'message', id: 'a', parentId: null, timestamp: '2026-12-02T10:00:02.000Z', message: { role: 'user', content: 'Review X', attribution: 'agent' } },
+        { type: 'message', id: 'b', parentId: 'a', timestamp: '2026-12-02T10:00:03.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'X is fine' }], stopReason: 'stop' } },
+        { type: 'custom', id: 'c', parentId: 'b', timestamp: '2026-12-02T10:00:04.000Z', customType: 'session_exit', data: { recordedAt: '2026-12-02T10:00:04.000Z' } },
+      ]),
+    );
+    return { conversation, file };
+  }
+  /** @param {string} file @param {string} [more] */
+  const read = (file, more = '') => call({ path: `/api/subagent?file=${encodeURIComponent(file)}${more}` });
+
+  test("GET /api/subagent reads a listed conversation's subagent from its journal, from a message on", async () => {
+    const { conversation, file } = await plant('proj-subagent-read');
+    const all = await read(file);
+    assert.equal(all.status, 200);
+    assert.equal(all.json.subagent.status, 'done');
+    assert.equal(all.json.count, 2);
+    assert.deepEqual(
+      all.json.conversation.messages.map((/** @type {any} */ m) => m.role),
+      ['user', 'assistant'],
+    );
+    const rest = await read(file, '&from=1');
+    assert.deepEqual(
+      rest.json.conversation.messages.map((/** @type {any} */ m) => m.role),
+      ['assistant'],
+    );
+    assert.equal(rest.json.count, 2);
+    // The conversation itself is no subagent; a subagent not started yet has no journal.
+    assert.equal((await read(conversation)).status, 400);
+    assert.equal((await read(join(dirname(file), 'Later.jsonl'))).status, 404);
+    assert.equal((await read(file, '&from=-1')).status, 400);
+  });
+
+  test('PUT /api/subagent/watchers/:stream tells that stream at once, and again as the journal grows', async () => {
+    const { file } = await plant('proj-subagent-watch');
+    const stream = await openStream();
+    let asked = false;
+    let grown = false;
+    const { events } = await stream.until((events) => {
+      const hello = events.find((e) => e.kind === 'hello');
+      if (hello?.kind === 'hello' && !asked) {
+        asked = true;
+        void call({ method: 'PUT', path: `/api/subagent/watchers/${hello.stream}?file=${encodeURIComponent(file)}` }).then((res) => assert.equal(res.status, 204));
+      }
+      const told = events.filter((e) => e.kind === 'subagent');
+      if (told.length === 1 && !grown) {
+        grown = true;
+        void appendFile(file, lines([{ type: 'message', id: 'd', parentId: 'c', timestamp: '2026-12-02T10:00:05.000Z', message: { role: 'user', content: 'One more', attribution: 'agent' } }]));
+      }
+      return told.length >= 2;
+    });
+    assert.deepEqual(
+      events.filter((e) => e.kind === 'subagent'),
+      [
+        { kind: 'subagent', file },
+        { kind: 'subagent', file },
+      ],
+    );
+    // Set going again by that message: it is not done; its conversation sleeps, so it is stopped.
+    assert.equal((await read(file)).json.subagent.status, 'stopped');
   });
 });

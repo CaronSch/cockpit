@@ -90,7 +90,10 @@ Planned capabilities:
   no session holds reads it from its journal (`GET /api/conversation`,
   `daemon/conversation.js`, in `get_messages`' shape), without starting omp. A terminal's output
   rides the same stream, outside the replayable log and only to the pages watching it (a page
-  asks for it by its stream's id from the `hello`): first its scrollback, then as it comes.
+  asks for it by its stream's id from the `hello`): first its scrollback, then as it comes. So
+  does news of a subagent's journal a page watches (`daemon/subagents.js`): a `subagent` event,
+  once as watching starts and again each time the journal changes, after which the window reads
+  only the messages it has not read yet (`GET /api/subagent?from=`), never a large payload on the stream.
 - **Windows keep their own settings** in `leaf.params` (e.g. which conversation an
   agent pane shows: its journal, `sessionFile`), saved with the layout.
   **Conversations are named by their journal, and asleep or awake is the daemon's
@@ -312,7 +315,9 @@ What runs today:
   calls the turn waits on, and the background jobs omp handed them off to (a
   result's `details.async` and `progress`, or a subagent a message revived, ended by an `async-result` message, a `wait` or `proc://`
   naming the job or, for a subagent, its agent: omp runs a revival as a job of its own, `<agent>-2`), which
-  run on after the turn and keep the session awake; Sessions counts them per row. A Scheduled
+  run on after the turn and keep the session awake; Sessions counts them per row. A subagent's chip
+  follows its work in a Subagent window (below): a click shows it as a tab of the agent window (or
+  brings forward the one showing it), a drag places one where it is dropped. A Scheduled
   line under it lists the prompts scheduled for the conversation (its agent's `schedule` tool,
   below), each with when it runs, and an × that removes it (it never runs, and nothing wakes the agent); a missed one says so. A Plan line under that shows the conversation's
   plan while its agent keeps one (below): how many of its steps are done, its title and the step under
@@ -543,6 +548,27 @@ What runs today:
   plan before, a click away), all live. From the palette it lists every plan, most recently
   changed first (`GET /api/plans`), to pick one; **All plans** goes back to the list. The phone
   shows the Plan line but opens no Plan window.
+- Subagent windows (the `subagent` widget): a subagent at work, followed live and read only, as
+  T3 Code shows a provider's own subagents. omp writes each subagent's journal as it works, in the
+  folder beside its parent's, named by its id (`<parent journal minus .jsonl>/<id>.jsonl`; a
+  subagent's own subagents one folder further down, their ids `<its id>.<name>`: `src/omp/subagents.js`).
+  The daemon reads one only in the folder of a conversation the Sessions list lists or one of its
+  sessions wrote (`daemon/subagents.js`; never resumed: omp cannot be prompted past its parent), and
+  looks at each watched one every 300 ms (Bun's recursive watch drops paths that deep, and the
+  journal may not exist yet when the window opens). The window shows the assignment its parent
+  gave it and every message an agent wrote to it since (an `irc:incoming`, or an IRC message
+  omp put into a prompt), each as a prompt from that agent (`Main → Reviewer`), its work folded as
+  the agent window folds it, the steps under way with a spinner (a journal records a tool call's
+  start apart from its result), and each answer it ended a run with, which is what its parent got
+  back (`Reviewer → Main`). A message shows once omp has written it whole: replies do not stream.
+  Its head says how it stands: Running; Done once its run ended in an answer (omp parks it then,
+  and writes `session_exit` only once it disposes of it, as its conversation ends) or omp ended it
+  (a message after either set it going again); or Stopped when its conversation's omp went
+  first (no awake session of the daemon holds that conversation, and subagents run inside it).
+  Then its agent kind, model, how long it has run, its tool calls, the tokens its requests worked
+  through (sent, written to the cache and answered, as omp counts them) and the cost. While it
+  runs, a Running line lists the shells and subagents it runs itself, each subagent's chip opening
+  that one as a tab beside it. The phone shows the chips but opens no Subagent window.
 - Nothing pops up on hover but the top bar's Config, workspace and + Widget menus (`src/ui/hover-menu.js`:
   open while pointed at, pinned by a click) and a window's whole name where its tab or title cuts it short
   (`src/ui/full-name.js`): no tooltips (no `title` attributes), and no other
@@ -900,6 +926,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/omp/running-work.js` — What an agent has running now, for the agent window's Running line and the Sessions list: the shells and subagents its turn is waiting on, and its background jobs (omp/transcript.js `jobs`), which go on after their tool call has returned, even once the turn has ended.
 - `src/omp/selection-popup.js` — Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons appear at the end of the selection; C and A press them while they show.
 - `src/omp/selection-watch.js` — One `selectionchange` listener for every agent window: a change reaches only the windows whose transcript the selection touches, and once more those it has just left (to take down what they showed for it), so a caret moving in one window's message box runs nothing in the others.
+- `src/omp/subagents.js` — Subagents as omp names them, what agents say to them, and the chips that open one in a Subagent window (widgets/subagent.js).
 - `src/omp/suggestions.js` — The suggestion list above the agent pane's message box (slash commands, `@` file entries), driven from the draft's keys so focus never leaves it.
 - `src/omp/table-copy.js` — Copy control for a rendered Markdown table: a button whose menu copies the table as Markdown, CSV or a PNG image.
 - `src/omp/table-text.js` — Plain-text forms of a parsed Markdown table: a cell's text without its formatting, and the table as CSV.
@@ -951,6 +978,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/widgets/scratchpad.js` — Notes beside the agents: text with screenshots and files in it, filling its window.
 - `src/widgets/sessions.js` — omp conversations, one list, sortable and narrowed to a directory.
 - `src/widgets/setup.js` — Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window: omp installed, a model provider signed in (omp's own `omp login`, run by the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, GitHub's CLI for pull request windows, the phone (optional: Phone access over Tailscale, offered once Tailscale runs here) and the daemon's switches.
+- `src/widgets/subagent.js` — A subagent at work, followed live from its journal (daemon/subagents.js), read only: the assignment its parent gave it and what agents wrote to it since, each as a prompt from that agent (`Main → Reviewer`); each step it takes, folded as an agent window folds work; and each answer it handed back (`Reviewer → Main`).
 - `src/widgets/terminal.js` — A terminal: the user's login shell in a directory, shown as a terminal app shows it (xterm.js).
 - `src/widgets/timeline.js` — A timeline of the agents, laid out for a wide, short window in one row, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon: valid ids and names, the name a new one gets, which one a step to the left or right goes to, how one is described, and another window's save of one taken up without disturbing the windows it left as they were.
@@ -992,6 +1020,7 @@ particular, move a capability into "Current state" when it ships.
 - `daemon/setup.js` — Setup (the Setup window, src/widgets/setup.js): what this machine needs before a first agent can start, and what Phone access would need, checked whenever the window asks, and omp's own `omp login` run for the window, so a model provider can be signed in to from the browser.
 - `daemon/sleep.js` — When the daemon puts a session to sleep: ends its omp process, as nobody needs it running.
 - `daemon/state-file.js` — A value the daemon keeps in one small JSON file in the state directory (unread marks, pins, settings): read once as the daemon starts, written whole after every change (write-then-rename, one write at a time, so a crash mid-write leaves the old value, never half of the new one), and every change heard by its subscribers.
+- `daemon/subagents.js` — What an agent's subagents are doing, for the Subagent window (src/widgets/subagent.js), read from their journals.
 - `daemon/terminals.js` — Terminals: shells the daemon runs in pseudo-terminals for the Terminal window (src/widgets/terminal.js), each the user's login shell in a directory, running whatever becomes of the windows that show it.
 - `daemon/token.js` — The daemon's access token: random, created once, kept owner-only in the state directory so a browser stays signed in across daemon restarts.
 - `daemon/ui-files.js` — The files that make up the browser UI: which ones the daemon serves, and a version that changes whenever any of them does, so an open page can tell it is running older code.
@@ -1008,6 +1037,7 @@ particular, move a capability into "Current state" when it ships.
 - `sessions` — Sessions: Agent conversations: click or drag one to show it in an agent window
 - `timeline` — Timeline: Conversations with news to read, agents at work and their subagents, and the prompts they scheduled: drag a label out to archive or delete it
 - `plan` — Plan: An agent’s plan for a large task, live: its steps as they finish, and the decisions it took along the way and why
+- `subagent` — Subagent: A subagent at work, live: what it was asked, each step it takes and what it answers. Opened from its chip in an agent window
 - `scratchpad` — Notes: Notes with screenshots and files; each new window starts a fresh page
 - `github` — Pull request: Review a GitHub pull request beside its agent: comment, ask, and send it all back
 - `file` — File: Read and edit a text file (Markdown, CSV, JSON, text, code); a path in an agent’s reply opens one with a click
@@ -1026,6 +1056,6 @@ particular, move a capability into "Current state" when it ships.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->
