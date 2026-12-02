@@ -71,17 +71,6 @@ runs, and only your own Tailscale devices get in. The page is plain HTTP inside 
 tunnel, so in Android's VPN settings turn on **Always-on VPN** and **Block connections without
 VPN** for Tailscale.
 
-**Phone app.** Chrome installs a page as an app only from a secure context, and Phone access is
-plain HTTP, so first tell the phone's Chrome to treat that one address as secure: in
-`chrome://flags/#unsafely-treat-insecure-origin-as-secure`, enter the phone page's address as
-Config shows it, up to the port and nothing more (`http://100.x.y.z:4777`), choose **Enabled**
-and relaunch Chrome. Then open the page and choose **⋮ → Add to home screen → Install**. Set the
-flag only with both VPN settings above on: it also lets that address keep a service worker, which
-a network answering for the address while Tailscale is off could leave behind (RISKS.md). The
-page registers none, so a service worker that `chrome://serviceworker-internals` lists for the
-address is not Cockpit's; clear the address's site data in Chrome's settings. If the Mac's
-Tailscale address changes, change the flag and install again.
-
 ## Getting started
 
 ### 1. Install
