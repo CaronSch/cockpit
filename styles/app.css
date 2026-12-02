@@ -182,7 +182,7 @@ input[type='radio'],
   display: contents;
 }
 
-/* "Update available" only informs, through its tooltip: nothing to press. */
+/* "Manual update required" only informs, through its tooltip: nothing to press. */
 .topbar-actions .update-info {
   cursor: help;
 }
