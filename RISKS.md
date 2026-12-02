@@ -436,24 +436,12 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   for now:* the README asks for Tailscale's always-on VPN on the phone, blocking connections
   without it, so the tailnet address never leaves the tunnel. *Response:* HTTPS (below), whose
   certificate a spoofing network cannot show.
-- **With the phone app installed, a spoof can stay.** Installing the page means listing its
-  address in the phone Chrome's `unsafely-treat-insecure-origin-as-secure` flag, and Chrome then
-  lets that address register a service worker. A network answering for the address with the
-  tunnel down can leave one behind: it runs on every later visit, the real daemon's included,
-  and answers for the page, signed in. Cockpit's page registers no service worker, so any that
-  `chrome://serviceworker-internals` lists for the address is someone else's; adding one (for
-  offline use or push) takes that check away. *Response for now:* the same always-on VPN that
-  blocks connections without it, which the README asks for before the flag, and a flag naming
-  the one origin, scheme and port included. *Response:* HTTPS (below).
 - **The phone page is not a secure context.** It is plain HTTP to a tailnet address
-  (the tunnel encrypts it), so the browser offers it no clipboard API, notifications or
-  service worker, and installs it as an app only on a phone whose Chrome is told to treat the
-  address as secure (README); the phone page hides Copy for that reason.
+  (the tunnel encrypts it), so the browser offers it no clipboard API, notifications,
+  service worker or home-screen app; the phone page hides Copy for that reason.
   *Response:* once the tailnet has HTTPS certificates, serve through Tailscale Serve over
-  HTTPS (its identity headers come from the same `whois`), then offer Copy and push
-  notifications. Those certificates are public: Certificate Transparency logs list every
-  machine's name, which a tailnet's admin may refuse. A certificate for the tailnet address
-  from a CA of the owner's own, installed on the phone, is logged nowhere.
+  HTTPS (its identity headers come from the same `whois`), then offer Copy, push
+  notifications and installing the page.
 
 ## When the Mac restarts while away from it
 
