@@ -35,9 +35,13 @@
  * first (`replay`), on this connection; a new connection (a reconnect, a daemon restart) watches
  * them again. What is typed into a terminal is sent one request at a time, keystrokes typed
  * meanwhile together, so it arrives in order.
+ *
+ * So does news of the subagents its windows watch (daemon/subagents.js): the daemon tells this
+ * connection each time a watched subagent's journal changes, and once as watching starts (again
+ * on a new connection); the window then reads what is new over HTTP.
  */
 import { withoutSpent } from '../omp/event-log.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -105,6 +109,8 @@ export class DaemonError extends Error {
  *   history(query?: string, options?: { archived?: boolean }): Promise<PastSession[]>,
  *   ask(question: string): Promise<{ answer: string, sessions: PastSession[] }>,
  *   conversation(file: string): Promise<Conversation>,
+ *   subagent(file: string, from: number): Promise<SubagentView>,
+ *   watchSubagent(file: string, fn: () => void): () => void,
  *   archivePastSession(file: string): Promise<string>,
  *   restorePastSession(file: string): Promise<string>,
  *   scratchpads(): Promise<ScratchpadSummary[]>,
@@ -402,6 +408,13 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   /** What is waiting to be typed into each terminal, in pieces of one kind (`binary` or not). @type {Map<string, Array<{ data: string, binary: boolean }>>} */
   const typing = new Map();
   const terminalPath = (/** @type {string} */ id) => `/api/terminals/${encodeURIComponent(id)}`;
+  /** The windows showing each subagent, by its journal: they hear when it changed. @type {Map<string, Set<() => void>>} */
+  const subagentViewers = new Map();
+  const subagentWatchers = (/** @type {string} */ file) => `/api/subagent/watchers/${streamId}?file=${encodeURIComponent(file)}`;
+  /** Has the daemon tell this page's stream when subagent journal `file` changes, and once now. @param {string} file */
+  function watchSubagentOn(file) {
+    if (streamId) request(subagentWatchers(file), { method: 'PUT' }).catch(() => {});
+  }
   /** Has the daemon send terminal `id`'s scrollback, then its output, on this page's stream. @param {string} id */
   function watchOn(id) {
     // A terminal that has ended is not watched (404): the list tells its windows so.
@@ -481,8 +494,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     plansChanged();
     annotations.clear();
     annotationsChanged();
-    // A new connection: the terminals shown are watched on it, from their scrollback again.
+    // A new connection: the terminals shown are watched on it, from their scrollback again, and
+    // the subagents shown, each read again.
     for (const id of terminalViewers.keys()) watchOn(id);
+    for (const file of subagentViewers.keys()) watchSubagentOn(file);
   }
 
   /** @param {StreamEvent} event */
@@ -510,6 +525,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'terminals') return setTerminals(event.terminals);
     if (event.kind === 'terminal') {
       for (const fn of terminalViewers.get(event.id) ?? []) fn(event);
+      return;
+    }
+    if (event.kind === 'subagent') {
+      for (const fn of subagentViewers.get(event.file) ?? []) fn();
       return;
     }
     if (event.kind === 'activity') {
@@ -889,6 +908,20 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     ask: (question) => request('/api/ask', { method: 'POST', body: JSON.stringify({ question }) }),
     conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}`),
+    subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
+    /** Has `fn` hear when subagent journal `file` changed: once as it starts, then with each change; again after a reconnect, or when another window of this page starts watching it. */
+    watchSubagent(file, fn) {
+      let viewers = subagentViewers.get(file);
+      if (!viewers) subagentViewers.set(file, (viewers = new Set()));
+      viewers.add(fn);
+      watchSubagentOn(file);
+      return () => {
+        viewers.delete(fn);
+        if (viewers.size || subagentViewers.get(file) !== viewers) return;
+        subagentViewers.delete(file);
+        if (streamId) request(subagentWatchers(file), { method: 'DELETE' }).catch(() => {});
+      };
+    },
     async archivePastSession(file) {
       return (await request('/api/history/archive', { method: 'POST', body: JSON.stringify({ file }) })).file;
     },

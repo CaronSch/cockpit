@@ -5,7 +5,10 @@
  */
 /** @import { Transcript } from './transcript.js' */
 
-/** @typedef {{ key: string, kind: string, label: string, startedAt: number | null, background: boolean }} Work */
+/**
+ * `agent`: for a subagent, what its job or task call named it (omp/subagents.js `childId`), else null.
+ * @typedef {{ key: string, kind: string, label: string, agent: string | null, startedAt: number | null, background: boolean }} Work
+ */
 
 /** What each tool runs, by its name or its job's type: tools not listed are not shown. @type {Readonly<Record<string, string>>} */
 const KINDS = Object.freeze({ bash: 'shell', eval: 'shell', task: 'subagent' });
@@ -23,13 +26,24 @@ export function runningWork(state) {
       const kind = KINDS[run.name];
       if (run.status !== 'running' || !kind) continue;
       const command = /** @type {any} */ (run.args)?.command;
-      work.push({ key: run.id, kind, label: run.intent ?? (typeof command === 'string' ? command : run.name), startedAt: run.startedAt, background: false });
+      const label = run.intent ?? (typeof command === 'string' ? command : run.name);
+      // A task call waited on runs each of its subagents: one chip each, as their jobs would have.
+      const names = kind === 'subagent' ? taskNames(run.args) : [];
+      if (names.length > 1) for (const name of names) work.push({ key: `${run.id}:${name}`, kind, label: name, agent: name, startedAt: run.startedAt, background: false });
+      else work.push({ key: run.id, kind, label, agent: names[0] ?? null, startedAt: run.startedAt, background: false });
     }
   }
   for (const job of state.jobs.values()) {
-    work.push({ key: job.id, kind: KINDS[job.type] ?? job.type, label: job.label, startedAt: job.startedAt, background: true });
+    const kind = KINDS[job.type] ?? job.type;
+    work.push({ key: job.id, kind, label: job.label, agent: kind === 'subagent' ? job.id : null, startedAt: job.startedAt, background: true });
   }
   return work.sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
+}
+
+/** The names a task call gave its subagents (`tasks[].name`). @param {unknown} args @returns {string[]} */
+function taskNames(args) {
+  const tasks = /** @type {any} */ (args)?.tasks;
+  return Array.isArray(tasks) ? tasks.map((/** @type {any} */ t) => t?.name).filter((/** @type {unknown} */ name) => typeof name === 'string' && name !== '') : [];
 }
 
 /** How long something has run, short: `45s`, `3m`, `1h 5m`. @param {number} ms */

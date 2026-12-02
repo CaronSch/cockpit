@@ -1890,6 +1890,19 @@ img.omp-form-image,
   border-color: var(--color-danger);
 }
 
+/* A subagent running now: a click follows its work in a Subagent window, a drag places one. */
+.omp-chip.is-link {
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.omp-chip.is-link:hover,
+.omp-chip.is-link:focus-visible {
+  border-color: var(--color-line-focus);
+  background: var(--color-hover);
+}
+
 /* The conversation's plan: how far its steps are, its title, and the step under way. A click
    opens it in a Plan window, a drag places one. */
 .omp-chip.is-plan {

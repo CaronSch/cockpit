@@ -1,0 +1,44 @@
+/* subagent window: a subagent at work, followed live and read only (widgets/subagent.js). Its
+   transcript and Running line are the agent window's (omp.css); its head says how it stands. */
+
+.subagent-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.subagent-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  align-self: center;
+  background: currentColor;
+}
+
+.subagent-status.is-running {
+  color: var(--color-accent);
+}
+
+.subagent-status.is-done {
+  color: var(--color-ok);
+}
+
+.subagent-status.is-stopped {
+  color: var(--color-text-faint);
+}
+
+.subagent-agent {
+  color: var(--color-text);
+  font-family: var(--font-code);
+}
+
+.subagent-agent:empty {
+  display: none;
+}
+
+.subagent-empty {
+  margin: auto;
+  text-align: center;
+}

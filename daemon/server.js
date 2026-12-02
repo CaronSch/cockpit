@@ -19,6 +19,7 @@ import { AnnotationRefused } from './annotations.js';
 import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
 import { TerminalRefused } from './terminals.js';
+import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
 import { REPO } from '../src/github/pr-refs.js';
 import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
@@ -27,7 +28,7 @@ import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
 import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
 import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
-/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, RemoteState, ScheduledTask, Scratchpad, SessionActivity, SessionEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
+/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, RemoteState, ScheduledTask, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
 /** @import { Updates } from './updates.js' */
@@ -285,11 +286,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   const uiVersion = createUiVersion(rootDir);
 
   /**
-   * The event streams open now, by the id their `hello` gave them, each with the terminals it
-   * watches (and what stops each), so a page's windows can have a terminal's output sent on it.
+   * The event streams open now, by the id their `hello` gave them, each with the terminals and
+   * subagents it watches (and what stops each), so a page's windows can have a terminal's output,
+   * or news of a subagent, sent on it.
    * @type {Map<string, { write: (chunk: string) => void, watches: Map<string, () => void> }>}
    */
   const streams = new Map();
+  // A subagent's journal is in the folder of a conversation the Sessions list lists, or one this daemon's sessions wrote.
+  const subagents = createSubagents({ isConversation: (journal) => history.isJournal(journal) || hub.wrote(journal), isAwake: (journal) => hub.writing(journal) !== null });
 
   /** @type {Handler} */
   async function stream(req, srv) {
@@ -887,6 +891,35 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const watches = streams.get(req.params.stream)?.watches;
             watches?.get(req.params.id)?.();
             watches?.delete(req.params.id);
+            return noContent();
+          },
+        }),
+        '/api/subagent': api({
+          GET: async (req) => {
+            const params = new URL(req.url).searchParams;
+            const from = Number(params.get('from') ?? 0);
+            if (!Number.isSafeInteger(from) || from < 0) throw new HttpError(400, 'from is a count of messages');
+            return json(await subagents.read(params.get('file'), from));
+          },
+        }),
+        '/api/subagent/watchers/:stream': api({
+          PUT: (req) => {
+            const { file } = subagents.journal(new URL(req.url).searchParams.get('file'));
+            const page = streams.get(req.params.stream);
+            if (!page) throw new HttpError(404, 'no such stream: it has closed');
+            const send = () => page.write(`data: ${JSON.stringify(/** @type {SubagentEvent} */ ({ kind: 'subagent', file }))}\n\n`);
+            const key = `subagent:${file}`;
+            page.watches.get(key)?.();
+            page.watches.set(key, subagents.watch(file, send));
+            // Read now, as it is: what changes from here on is told.
+            send();
+            return noContent();
+          },
+          DELETE: (req) => {
+            const key = `subagent:${subagents.journal(new URL(req.url).searchParams.get('file')).file}`;
+            const watches = streams.get(req.params.stream)?.watches;
+            watches?.get(key)?.();
+            watches?.delete(key);
             return noContent();
           },
         }),

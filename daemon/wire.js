@@ -23,6 +23,16 @@
  *   GET    /api/conversation?file=path → Conversation: the journal's conversation (one `history` lists,
  *                                      archived or not, or one this daemon's sessions wrote), 400/404
  *                                      for any other path
+ *   GET    /api/subagent?file=path&from=n → SubagentView: a subagent's state and its conversation's
+ *                                      messages from the n-th on (0 when not given), read from its journal
+ *                                      (`subagents.js`): one in the folder of a conversation `history` lists
+ *                                      or this daemon's sessions wrote, at any depth; 404 before omp has
+ *                                      written it, 400 for any other path or a bad `from`
+ *   PUT    /api/subagent/watchers/:stream?file=path → 204: the event stream whose `hello` named it
+ *                                      `stream` hears a `subagent` event at once, and again each time the
+ *                                      journal changes, until the stream closes or
+ *   DELETE /api/subagent/watchers/:stream?file=path → 204 stops it. PUT is 404 for a stream not open,
+ *                                      both 400 for a path that is not a subagent's journal
  *   PUT    /api/unread/:ompId          → 204: the user marked the conversation unread (see `unread.js`)
  *   POST   /api/unread/:ompId/read     { at } → 204: the user read it as it was at `at` (daemon
  *                                      time: the `since` they were shown); a mark made after
@@ -175,9 +185,9 @@
  * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
  * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
  * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `plan`, `annotations`, `settings`,
- * `bugbot`, `schedule`, `login`, `activity`, `remote`, `terminals` and `terminal` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
+ * `bugbot`, `schedule`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
  * GET /api/history, GET /api/decisions/:ompId, GET /api/plans/:ompId and GET /api/annotations/:ompId instead, its `hello` carries the rest, and it
- * watches its terminals again (their scrollback is their replay).
+ * watches its terminals and subagents again (their scrollback, or the journal read again, is their replay).
  */
 /** @import { GridNode } from '../src/layout/grid-model.js' */
 /** @import { Unread } from './unread.js' */
@@ -246,6 +256,30 @@
  *   messages: Record<string, any>[],
  *   archived?: boolean,
  * }} Conversation
+ */
+
+/**
+ * How a subagent stands, from its journal (`subagents.js`): `id`, what its parent named it; `agent`,
+ * which kind of agent it is (`task`, a reviewer…); `status`, `running` while it works, `done` once
+ * its run ended in an answer or omp ended it, `stopped` when its conversation's omp went first; when it started and
+ * ended (epoch ms; null while running); how many tool calls it made, the tokens its requests
+ * worked through and what they cost; and the tool calls under way (none unless running).
+ * @typedef {{
+ *   id: string,
+ *   agent: string | null,
+ *   status: 'running' | 'done' | 'stopped',
+ *   startedAt: number | null,
+ *   endedAt: number | null,
+ *   tools: number,
+ *   tokens: number,
+ *   cost: number,
+ *   running: Array<{ toolCallId: string, toolName: string, intent: string | null, startedAt: number | null }>,
+ * }} SubagentState
+ */
+/**
+ * A subagent's conversation as GET /api/subagent answers: `conversation.messages` are those from
+ * the `from`-th on, of `count` in all.
+ * @typedef {{ subagent: SubagentState, from: number, count: number, conversation: Conversation }} SubagentView
  */
 
 /**
@@ -354,9 +388,10 @@
  * it comes (`data`).
  * @typedef {{ kind: 'terminal', id: string } & ({ replay: ScrollbackPart[] } | { data: string })} TerminalEvent
  */
+/** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
