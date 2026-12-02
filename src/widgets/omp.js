@@ -65,7 +65,7 @@ import { placeReviews } from '../omp/decisions.js';
 import { coldAt } from '../omp/cold.js';
 import { todoProgress, turnProgress } from '../omp/todos.js';
 import { elapsed, runningWork } from '../omp/running-work.js';
-import { whenLabel } from '../timeline/scale.js';
+import { whenLabel } from '../timeline/time.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, showConversation } from '../sessions/running.js';

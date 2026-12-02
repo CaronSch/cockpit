@@ -279,8 +279,9 @@
 /**
  * How an awake session is doing, from its events: its agent is on a turn (`working`), waits on
  * a question or approval (`asking`), how many shells and subagents it has running (`work`,
- * omp/running-work.js), its name (title, else first prompt; null before either).
- * @typedef {{ working: boolean, asking: boolean, work: number, name: string | null }} SessionActivity
+ * omp/running-work.js), the subagents among them (`subagents`, oldest first: what each is
+ * called and when it started), its name (title, else first prompt; null before either).
+ * @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity
  */
 /** Sent to every page after an awake session's activity changed; null once the session ended. @typedef {{ kind: 'activity', session: string, activity: SessionActivity | null }} ActivityEvent */
 
