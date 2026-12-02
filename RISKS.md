@@ -425,18 +425,12 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ## When the phone reaches Phone access without its Tailscale tunnel up
 
-- **The certificate download is plain HTTP.** Before the phone trusts Phone access's HTTPS, it
-  downloads the Mac's CA certificate from a plain-HTTP listener on the tailnet address. With
-  Tailscale off on the phone, that request goes to whatever network the phone is on, and a
-  hostile one can hand over a CA of its own; installed, that CA lets it pose as any site Chrome
-  opens. This bites once per Mac address, at setup. *Response for now:* the README asks for
-  Tailscale's always-on VPN, blocking connections without it, before the download, and Config
-  shows the real certificate's SHA-256 fingerprint to compare with the one Android lists.
-- **Going past Chrome's certificate warning undoes HTTPS.** Once the CA is installed, a network
-  answering for the Mac's address cannot show a valid certificate, so Chrome warns; going on
-  anyway hands it the token cookie and the page, whose scripts drive agents that run commands.
-  HSTS cannot forbid that for an IP address. *Response for now:* the README says never to go
-  past that warning, and the always-on VPN keeps the address inside the tunnel.
+- **Going past Chrome's certificate warning undoes HTTPS.** With the Mac's CA installed, a
+  network answering for the Mac's address cannot show a valid certificate, so Chrome warns;
+  going on anyway hands it the token cookie and the page, whose scripts drive agents that run
+  commands. HSTS cannot forbid that for an IP address. *Response for now:* the README and
+  Config say never to go past that warning, and the always-on VPN keeps the address inside the
+  tunnel.
 
 ## When the phone trusts the Mac's CA
 
@@ -451,7 +445,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   tailnet address, where the token file beside it already gives them the daemon itself.
 - **A new tailnet address needs a new certificate.** The daemon issues one for the new
   address, from a new CA: until the phone installs it, Chrome warns on every visit, and the old
-  CA stays in the phone's list. *Response:* Config shows the new QR code; remove the old CA
+  CA stays in the phone's list. *Response:* send the new one from Config; remove the old CA
   under Trusted credentials → User.
 
 ## When the Mac restarts while away from it

@@ -7,8 +7,8 @@
  * page can tell a choice from the default (`storedSetting`). After them comes this browser's
  * desktop notifications (sessions/notify.js). Below them the menu lists the daemon's settings
  * (daemon/settings.js), the same for every browser, while the daemon can be reached: its
- * switches, Phone access (with, while it is on, the QR codes a phone installs this Mac's
- * certificate and signs in with), which
+ * switches, Phone access (with, while it is on, how a phone gets this Mac's certificate and
+ * the QR code it signs in with), which
  * browser agents drive, and Accounts, which signs omp in to a model provider (ui/login.js).
  * The Setup window (widgets/setup.js) offers the same ones, Phone access in a step of its own.
  */
@@ -162,11 +162,11 @@ const PHONE_SETTING = Object.freeze({
 const remoteText = (remote) => (remote?.state === 'on' ? 'On' : remote?.state === 'error' ? (remote.error ?? 'Phone access failed') : 'Starting…');
 
 /**
- * The Phone access switch and, while it is on, how it is doing; once on, two QR codes (images,
- * never markup) with their addresses: the CA certificate the phone installs once, with its
- * SHA-256 fingerprint to check, then the sign-in, with whose devices get in. Asked of the daemon
- * each time it comes on (its address may change). `show` follows the daemon. Config and Setup
- * each show one.
+ * The Phone access switch and, while it is on, how it is doing; once on, the two steps a phone
+ * takes: this Mac's CA certificate, sent over Taildrop to one of the owner's devices (a button
+ * each, as Tailscale lists them), with its SHA-256 fingerprint to check; then the sign-in QR code
+ * (an image, never markup), its address and whose devices get in. Asked of the daemon each time
+ * it comes on (its address may change). `show` follows the daemon. Config and Setup each show one.
  * @param {DaemonClient} daemon
  */
 export function phoneAccess(daemon) {
@@ -203,24 +203,23 @@ export function phoneAccess(daemon) {
     daemon
       .remoteInfo()
       .then((info) => {
-        if (mine !== asking || info.state !== 'on' || info.qr === null || info.url === null || info.login === null || info.certificate === null) return;
-        /** @param {string} svg @param {string} alt */
-        const qr = (svg, alt) => {
-          const img = el('img', 'config-phone-qr');
-          img.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
-          img.alt = alt;
-          return img;
-        };
+        if (mine !== asking || info.state !== 'on' || info.qr === null || info.url === null || info.login === null || info.fingerprint === null) return;
+        const qr = el('img', 'config-phone-qr');
+        qr.src = `data:image/svg+xml,${encodeURIComponent(info.qr)}`;
+        qr.alt = 'QR code: scan it with your phone to sign in';
         signIn.replaceChildren(
           el('p', 'config-phone-step', '1. Once: this Mac’s certificate'),
-          qr(info.certificate.qr, 'QR code: scan it with your phone to download this Mac’s certificate'),
-          el('p', 'config-phone-url', info.certificate.url),
-          el('p', 'config-detail', 'Install it on the phone as a CA certificate (search its Settings for “CA certificate”). Its SHA-256 fingerprint, under Trusted credentials → User, must read:'),
-          el('p', 'config-phone-fingerprint', info.certificate.fingerprint),
+          el(
+            'p',
+            'config-detail',
+            'Send it to your phone over Tailscale, then install cockpit-phone.crt there as a CA certificate (search the phone’s Settings for “CA certificate”). Its SHA-256 fingerprint, under Trusted credentials → User, must read:',
+          ),
+          el('p', 'config-phone-fingerprint', info.fingerprint),
+          sendCertificate(daemon),
           el('p', 'config-phone-step', '2. Sign in'),
-          qr(info.qr, 'QR code: scan it with your phone to sign in'),
+          qr,
           el('p', 'config-phone-url', info.url),
-          el('p', 'config-detail', `Only ${info.login}’s devices`),
+          el('p', 'config-detail', `Only ${info.login}’s devices. A certificate warning when it opens means the phone lacks this Mac’s certificate: never go past it.`),
         );
       })
       .catch(() => {
@@ -230,6 +229,37 @@ export function phoneAccess(daemon) {
   }
   show();
   return { root, show };
+}
+
+/**
+ * A button per device of the owner's that Tailscale lists (an offline one disabled), sending it
+ * this Mac's CA certificate over Taildrop, and a line saying how that went.
+ * @param {DaemonClient} daemon
+ */
+function sendCertificate(daemon) {
+  const root = el('div', 'config-phone-send');
+  const row = el('div', 'config-phone-devices');
+  const said = el('p', 'config-detail');
+  root.append(row, said);
+  /** @param {unknown} err */
+  const fail = (err) => (said.textContent = err instanceof Error ? err.message : String(err));
+  daemon.phoneDevices().then((devices) => {
+    if (devices.length === 0) said.textContent = 'Tailscale lists none of your devices to send it to: sign the phone in to Tailscale as you.';
+    for (const device of devices) {
+      const send = button('btn', `Send to ${device.name}`, () => {
+        send.disabled = true;
+        said.textContent = `Sending to ${device.name}…`;
+        daemon
+          .sendCertificate(device.address)
+          .then(() => (said.textContent = `Sent to ${device.name}.`), fail)
+          .finally(() => (send.disabled = false));
+      });
+      send.disabled = !device.online;
+      if (!device.online) send.title = 'Offline in Tailscale: open the Tailscale app on it';
+      row.append(send);
+    }
+  }, fail);
+  return root;
 }
 
 /**

@@ -66,17 +66,19 @@ instead, and its tooltip says why.
 [Tailscale](https://tailscale.com), as an app of its own. Sign in to Tailscale on the Mac and the
 phone with the same account, and in Android's VPN settings turn on **Always-on VPN** and **Block
 connections without VPN** for Tailscale. Then turn on **Phone access** (in Setup or Config) and
-scan its two QR codes with the phone's camera. The first downloads this Mac's certificate: install
-it in Android's Settings as a CA certificate (search Settings for "CA certificate"), and check that
-its SHA-256 fingerprint, under **Trusted credentials → User**, is the one Config shows. The second
-signs the phone in; in Chrome's menu, **Add to home screen → Install** then makes the page an app.
-The phone gets the Sessions list and one conversation at a time, live: reply, answer questions and
-approvals, stop the agent. Nothing is hosted: it works while the Mac is awake and `bun start`
-runs, and only your own Tailscale devices get in. The page is HTTPS from a certificate authority
-made for the Mac's Tailscale address alone and dropped once it has signed, so it can vouch for
-nothing else, and nothing about the Mac is published (Tailscale's own certificates would list its
-name publicly). Never go past a certificate warning for that address: something else is answering
-for the Mac. A new Tailscale address for the Mac means a new certificate to install.
+send the phone this Mac's certificate: Cockpit sends it over Tailscale itself (Taildrop), so
+nothing on the way can swap it. Install the `cockpit-phone.crt` the phone receives in Android's
+Settings as a CA certificate (search Settings for "CA certificate"), and check that its SHA-256
+fingerprint, under **Trusted credentials → User**, is the one Config shows. Then scan the QR code
+with the phone's camera to sign in; in Chrome's menu, **Add to home screen → Install** makes the
+page an app. The phone gets the Sessions list and one conversation at a time, live: reply, answer
+questions and approvals, stop the agent. Nothing is hosted: it works while the Mac is awake and
+`bun start` runs, and only your own Tailscale devices get in. The page is HTTPS from a
+certificate authority made for the Mac's Tailscale address alone and dropped once it has signed,
+so it can vouch for nothing else, and nothing about the Mac is published (Tailscale's own
+certificates would list its name publicly). Never go past a certificate warning for that
+address: either the phone lacks this Mac's certificate, or something else is answering for the
+Mac. A new Tailscale address for the Mac means a new certificate to send and install.
 
 ## Getting started
 
@@ -127,7 +129,8 @@ says whether it is done; **Check again** after fixing one in a terminal.
    them out of your own Chrome.
 4. **GitHub** (optional): whether `gh` is signed in.
 5. **Your phone** (optional): whether Tailscale runs on this Mac; once it does, how to set the
-   phone up and the **Phone access** switch with its QR codes (see **Phone** above).
+   phone up and the **Phone access** switch, with sending the certificate and the sign-in QR code
+   (see **Phone** above).
 6. **Preferences**: the daemon's switches from Config.
 
 Once omp runs with a model, **Start an agent** opens an Agent window: pick a directory (folders

@@ -41,7 +41,7 @@
  * on a new connection); the window then reads what is new over HTTP.
  */
 import { withoutSpent } from '../omp/event-log.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -170,6 +170,8 @@ export class DaemonError extends Error {
  *   remote(): RemoteState | null,
  *   onRemote(fn: () => void): () => void,
  *   remoteInfo(): Promise<RemoteInfo>,
+ *   phoneDevices(): Promise<TaildropDevice[]>,
+ *   sendCertificate(to: string): Promise<void>,
  *   terminals(): readonly TerminalInfo[],
  *   onTerminals(fn: () => void): () => void,
  *   startTerminal(options: { cwd: string, cols: number, rows: number }): Promise<TerminalInfo>,
@@ -1094,8 +1096,12 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       remoteListeners.add(fn);
       return () => remoteListeners.delete(fn);
     },
-    // Answered on the Mac's own (loopback) address only: it carries the sign-in QR code.
+    // Answered on the Mac's own (loopback) address only, as the two below: it carries the sign-in QR code.
     remoteInfo: () => request('/api/remote'),
+    phoneDevices: async () => (await request('/api/remote/devices')).devices,
+    async sendCertificate(to) {
+      await request('/api/remote/certificate', { method: 'POST', body: JSON.stringify({ to }) });
+    },
     terminals: () => terminals,
     onTerminals(fn) {
       terminalsListeners.add(fn);

@@ -666,10 +666,11 @@ What runs today:
   stops and Config says why; running again, or a new address: it binds again). Its certificate
   is for that address, signed by a CA made for it whose private key is never kept
   (`daemon/phone-tls.js`, X.509 encoded there; `phone-tls.json` in the state directory,
-  owner-only; issued again for a new address). A third listener, plain HTTP on a free port
-  behind the same gate, serves that CA's certificate alone (`/cockpit-phone.crt`), for the
-  phone to install first. Config and Setup show its QR code and SHA-256 fingerprint, then the
-  sign-in QR code (`GET /api/remote`, loopback only, drawn by `uqr`), the URL and whose devices
+  owner-only; issued again for a new address). Config and Setup send the phone that CA's
+  certificate over Taildrop (`tailscale file cp`, to one of the owner's devices as `file cp
+  --targets` lists them: `GET /api/remote/devices`, `POST /api/remote/certificate`) and show its
+  SHA-256 fingerprint, then the sign-in QR code (`GET /api/remote`; all three loopback only, the
+  QR code drawn by `uqr`), the URL and whose devices
   get in. On the tailnet `/` goes to `/phone` (`phone.html`, `src/phone.js`,
   `styles/phone.css`): the Sessions widget, then one Agent widget full screen, with a context
   of the page's own (no grid or workspace: one widget at a time),
@@ -726,9 +727,8 @@ telemetry views, cmux-parity features beyond the above.
   comes from: only a device signed in as the Mac's owner, and not a tagged one, is
   answered at all (a failed or slow lookup refuses). Behind that gate the same guard
   applies, with the tailnet names (the IPv4 and the MagicDNS name) and `https://` origins in
-  place of the loopback ones, and the token cookie still required (`Secure` there). The
-  certificate listener beside it serves the CA certificate alone, behind the same gate. The QR
-  code carrying the token is served on loopback only.
+  place of the loopback ones, and the token cookie still required (`Secure` there). The QR
+  code carrying the token, and sending the CA certificate, are loopback only.
   A tailnet's other users can reach the Mac's ports: the gate, not the network, keeps
   them out.
 - Every agent the workbench shows was launched by the daemon.

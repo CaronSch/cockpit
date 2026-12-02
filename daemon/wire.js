@@ -149,8 +149,13 @@
  *                                      `bugbot go` commented on the pull request, and its review,
  *                                      once Bugbot posts it, sent to the conversation (see `bugbot.js`)
  *   GET    /api/remote                 → RemoteInfo: Phone access, with the phone's URL and sign-in QR
- *                                      code, and the CA certificate the phone installs first
- *                                      (loopback only: 404 on the remote listener)
+ *                                      code (loopback only: 404 on the remote listener, as the two below)
+ *   GET    /api/remote/devices         → { devices: TaildropDevice[] }: the owner's devices Taildrop can
+ *                                      send the CA certificate to; 502 with Tailscale's reason
+ *   POST   /api/remote/certificate     { to } → 204 once the CA certificate the phone installs was sent
+ *                                      over Taildrop to the device at address `to`; 409 while Phone
+ *                                      access is off, 400 for a device not listed online, 502 with
+ *                                      Tailscale's reason (see `remote.js`)
  *   POST   /api/terminals              { cwd?, cols, rows } → 201 { terminal: TerminalInfo }: the user's login
  *                                      shell started in a pseudo-terminal of that size, in `cwd` (as
  *                                      above; home when not given); see `terminals.js`
@@ -332,10 +337,14 @@
 /**
  * GET /api/remote, loopback only: the state, and while `on` the phone's address (`url`, HTTPS,
  * no token), the Tailscale login whose devices get in, `qr`, an SVG of the sign-in URL (with
- * the token), and `certificate`: where the phone downloads the CA certificate it installs before
- * signing in (plain HTTP), an SVG QR code of that URL and the certificate's SHA-256 fingerprint
+ * the token), and the SHA-256 `fingerprint` of the CA certificate the phone installs
  * (colon-separated hex, as Android shows it); all null otherwise.
- * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, certificate: { url: string, qr: string, fingerprint: string } | null }} RemoteInfo
+ * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, fingerprint: string | null }} RemoteInfo
+ */
+/**
+ * One of the owner's devices Taildrop can send to (`tailscale file cp --targets`): its tailnet
+ * address, its name, and whether Tailscale knows it online.
+ * @typedef {{ address: string, name: string, online: boolean }} TaildropDevice
  */
 
 /**

@@ -1,7 +1,7 @@
 import { test, describe, beforeAll, afterAll } from 'bun:test';
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
-import { appendFile, chmod, mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { connect } from 'node:tls';
@@ -242,7 +242,7 @@ beforeAll(async () => {
     settings,
     phoneTls: await loadPhoneTls({ file: join(cwd, 'state', 'phone-tls.json') }),
     serve: (listener) => daemon.serve(listener),
-    env: { ...process.env, FAKE_TAILSCALE_STATUS_FILE: tailscaleStatus },
+    env: { ...process.env, FAKE_TAILSCALE_STATUS_FILE: tailscaleStatus, FAKE_TAILSCALE_FILES: join(cwd, 'taildrop') },
     checkEveryMs: 100,
   });
   terminals = createTerminals({ shell: '/bin/sh' });
@@ -474,7 +474,7 @@ describe('Phone access', () => {
   }
 
   test('off by default: Config hears it is off, with no address', async () => {
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, certificate: null });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null });
     const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
     const hello = events.find((e) => e.kind === 'hello');
     assert.deepEqual(hello?.kind === 'hello' && hello.remote, { state: 'off', error: null });
@@ -499,24 +499,32 @@ describe('Phone access', () => {
     }
   });
 
-  test('the phone downloads, over plain HTTP, the CA that signed what the tailnet listener serves, and the fingerprint Config shows is its own', async () => {
+  test('Config sends the owner’s online phone, over Taildrop, the CA that signed what the tailnet listener serves; the fingerprint it shows is that file’s', async () => {
+    const taildrop = join(cwd, 'taildrop');
+    /** @param {string} to @param {{ daemon?: number, name?: string, secure?: boolean }} [at] */
+    const send = (to, at = {}) => call({ ...at, method: 'POST', path: '/api/remote/certificate', body: { to } });
+    assert.equal((await send('100.64.0.2')).status, 409, 'not while Phone access is off');
     await switchRemote(true);
     try {
-      const { certificate } = (await call({ path: '/api/remote' })).json;
-      assert.match(certificate.url, /^http:\/\/127\.0\.0\.1:\d+\/cockpit-phone\.crt$/);
-      assert.match(certificate.qr, /^<svg/);
-      const download = await fetch(certificate.url);
-      assert.equal(download.status, 200);
-      assert.equal(download.headers.get('content-type'), 'application/x-x509-ca-cert');
-      const ca = new X509Certificate(Buffer.from(await download.arrayBuffer()));
-      assert.equal(certificate.fingerprint, ca.fingerprint256, 'the fingerprint to compare on the phone is the downloaded certificate’s');
+      const { devices } = (await call({ path: '/api/remote/devices' })).json;
+      assert.deepEqual(devices, [
+        { address: '100.64.0.2', name: 'phone', online: true },
+        { address: '100.64.0.3', name: 'tablet', online: false },
+      ]);
+      for (const to of ['100.64.0.3', '100.64.0.9']) assert.equal((await send(to)).status, 400, `${to}: offline, or not the owner’s`);
+      const tailnet = { daemon: remotePort(), name: 'mac', secure: true };
+      assert.equal((await call({ ...tailnet, path: '/api/remote/devices' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
+      assert.equal((await send('100.64.0.2', tailnet)).status, 404);
+      assert.deepEqual(await readdir(taildrop).catch(() => []), [], 'nothing sent yet');
+      assert.equal((await send('100.64.0.2')).status, 204);
+      assert.deepEqual(await readdir(taildrop), ['100.64.0.2']);
+      const ca = new X509Certificate(await readFile(join(taildrop, '100.64.0.2', 'cockpit-phone.crt')));
+      assert.ok(ca.ca);
+      assert.equal((await call({ path: '/api/remote' })).json.fingerprint, ca.fingerprint256, 'the fingerprint to compare on the phone is the sent certificate’s');
       assert.equal(fingerprint(ca.toString()), ca.fingerprint256);
       const served = await servedCertificate(remotePort());
       assert.ok(served.checkIssued(ca) && served.verify(ca.publicKey), 'the HTTPS listener’s certificate is signed by the CA the phone installs');
       assert.ok(served.checkIP('127.0.0.1'), 'for the Mac’s tailnet address');
-      const elsewhere = new URL(certificate.url);
-      elsewhere.pathname = '/phone';
-      assert.equal((await fetch(elsewhere)).status, 404, 'the certificate listener serves the certificate alone');
     } finally {
       await switchRemote(false);
     }
@@ -627,7 +635,6 @@ describe('Phone access', () => {
           assert.match(res.headers.get('content-type') ?? '', /^text\/plain/, `${who}: ${path}`);
           assert.equal(res.headers.get('set-cookie'), null, `${who}: ${path}`);
         }
-        assert.equal((await fetch(String(phone.access.info().certificate?.url))).status, 403, `${who}: the certificate`);
       } finally {
         await phone.access.stop();
       }
@@ -636,7 +643,6 @@ describe('Phone access', () => {
     try {
       assert.equal((await call({ daemon: owner.port, name: 'mac.example.ts.net', secure: true, path: '/phone', auth: false })).status, 200);
       assert.equal((await call({ daemon: owner.port, name: 'mac.example.ts.net', secure: true, path: '/api/config' })).status, 200);
-      assert.equal((await fetch(String(owner.access.info().certificate?.url))).status, 200);
     } finally {
       await owner.access.stop();
     }
@@ -657,17 +663,15 @@ describe('Phone access', () => {
     }
   });
 
-  test('switched off, the tailnet listeners end their open streams and stop accepting', async () => {
+  test('switched off, the tailnet listener ends its open streams and stops accepting', async () => {
     await switchRemote(true);
     const rp = remotePort();
-    const certificate = String(remote.info().certificate?.url);
     const stream = await openStream({ daemon: rp, secure: true });
     const ended = assert.rejects(stream.until(() => false));
     await switchRemote(false);
     await ended;
     await assert.rejects(fetch(`https://127.0.0.1:${rp}/phone`, { tls: { rejectUnauthorized: false } }));
-    await assert.rejects(fetch(certificate));
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, certificate: null });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null });
   });
 
   test('Tailscale stopping takes the listener down, with the reason; running again brings it back', async () => {
@@ -677,7 +681,7 @@ describe('Phone access', () => {
       await writeFile(tailscaleStatus, JSON.stringify({ ...RUNNING_TAILSCALE, BackendState: 'Stopped' }));
       await reaches(remote, 'error');
       assert.equal(remote.state().error, 'Tailscale is not connected (Stopped)');
-      assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'error', error: 'Tailscale is not connected (Stopped)', url: null, login: null, qr: null, certificate: null });
+      assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'error', error: 'Tailscale is not connected (Stopped)', url: null, login: null, qr: null, fingerprint: null });
       await assert.rejects(fetch(`https://127.0.0.1:${before}/phone`, { tls: { rejectUnauthorized: false } }));
       await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
       await reaches(remote, 'on');

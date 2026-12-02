@@ -18,6 +18,7 @@ import { ScheduleRefused } from './schedule.js';
 import { AnnotationRefused } from './annotations.js';
 import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
+import { RemoteRefused } from './remote.js';
 import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
@@ -258,7 +259,7 @@ async function compressed(req, res) {
 /** @param {unknown} err */
 function errorResponse(err) {
   const status =
-    err instanceof HttpError || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused
+    err instanceof HttpError || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
       ? err.status
       : err instanceof SessionNotRunning
         ? 409
@@ -591,6 +592,21 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           GET: () => {
             if (listener.remote) throw new HttpError(404, 'no such route');
             return json(remote.info());
+          },
+        }),
+        '/api/remote/devices': api({
+          GET: async () => {
+            if (listener.remote) throw new HttpError(404, 'no such route');
+            return json({ devices: await remote.devices() });
+          },
+        }),
+        '/api/remote/certificate': api({
+          POST: async (req) => {
+            if (listener.remote) throw new HttpError(404, 'no such route');
+            const to = (await readJson(req))?.to;
+            if (typeof to !== 'string') throw new HttpError(400, 'expected { to: string }');
+            await remote.sendCertificate(to);
+            return noContent();
           },
         }),
         '/api/setup': api({ GET: async () => json(await setup.check()) }),
