@@ -336,6 +336,20 @@ export function createHistory({ root, archive }) {
       return { ...(await readConversation(join(base, rel))), archived: base === archive };
     },
     /**
+     * Whether `file` names a journal in either directory, archived or not: a conversation
+     * `list()` lists, never a subagent's or an artifact (`journalUnder`). Whether it exists
+     * is not looked at.
+     * @param {string} file
+     */
+    isJournal(file) {
+      try {
+        journalIn([root, archive], file);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    /**
      * Whether `file` names a journal in the archive: one to read, not to carry on.
      * @param {string} file
      */

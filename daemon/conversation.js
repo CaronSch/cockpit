@@ -54,20 +54,30 @@ function messageOf(entry) {
   }
 }
 
-/**
- * The conversation in a journal's lines, or null without a session header.
- * @param {string} file @param {string} text the journal @returns {Conversation | null}
- */
-export function conversationOf(file, text) {
+/** A journal's entries, in order. A torn last write is skipped, as the Sessions list skips it. @param {string} text the journal @returns {Record<string, any>[]} */
+export function journalEntries(text) {
   /** @type {Record<string, any>[]} */
   const entries = [];
-  // A torn last write is skipped, as the Sessions list skips it.
   for (const line of text.split('\n')) {
     try {
       const entry = JSON.parse(line);
       if (entry && typeof entry === 'object') entries.push(entry);
     } catch {}
   }
+  return entries;
+}
+
+/**
+ * The conversation in a journal's lines, or null without a session header.
+ * @param {string} file @param {string} text the journal @returns {Conversation | null}
+ */
+export const conversationOf = (file, text) => conversationOfEntries(file, journalEntries(text));
+
+/**
+ * The conversation in a journal's entries (`journalEntries`), or null without a session header.
+ * @param {string} file @param {Record<string, any>[]} entries @returns {Conversation | null}
+ */
+export function conversationOfEntries(file, entries) {
   const header = entries.find((e) => e.type === 'session');
   if (typeof header?.id !== 'string') return null;
   const title = entries.find((e) => e.type === 'title' && typeof e.title === 'string')?.title;

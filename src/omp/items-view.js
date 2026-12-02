@@ -15,8 +15,9 @@ import { isNarration } from './visibility.js';
 
 /**
  * `open` remembers which collapsible parts the user expanded, so redrawing an item while
- * it streams keeps them as they were.
- * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string> }} ItemContext
+ * it streams keeps them as they were. `sender`, if given, names who sent a prompt another
+ * agent sent (a subagent window knows: its parent, or an agent writing to it).
+ * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string>, sender?: (item: Extract<Item, { kind: 'user' }>) => string }} ItemContext
  */
 
 /** One turn of a spinner, in ms (styles/omp.css `.omp-spin`). */
@@ -42,7 +43,7 @@ export function renderItem(item, ctx) {
       const node = el('div', `omp-msg omp-user${item.byAgent ? ' is-agent' : ''}`);
       node.dataset.key = item.key;
       // The user's own prompts need no label (the band and its edge say it); another agent's do.
-      if (item.byAgent) node.append(el('div', 'omp-role', 'another agent →'));
+      if (item.byAgent) node.append(el('div', 'omp-role', ctx.sender?.(item) ?? 'another agent →'));
       node.append(promptBody(item.text, item.images));
       // The pane acts on it (omp/rewind.js); the user's own prompts can be reworded, not an agent's.
       if (!item.byAgent) {

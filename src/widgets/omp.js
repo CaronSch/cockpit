@@ -65,6 +65,7 @@ import { placeReviews } from '../omp/decisions.js';
 import { coldAt } from '../omp/cold.js';
 import { todoProgress, turnProgress } from '../omp/todos.js';
 import { elapsed, runningWork } from '../omp/running-work.js';
+import { linkSubagent, subagentJournal } from '../omp/subagents.js';
 import { whenLabel } from '../timeline/time.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
@@ -1837,15 +1838,20 @@ function createPane(body, ctx, daemon) {
       dialogs.hidden = state.dialogs.length === 0;
     }
 
-    /** The shells and subagents running now, each with how long it has run (omp/running-work.js). */
+    /**
+     * The shells and subagents running now, each with how long it has run (omp/running-work.js);
+     * a subagent's chip shows its work in a Subagent window (omp/subagents.js).
+     */
     function drawRunning() {
       const work = runningWork(state);
-      const key = JSON.stringify(work);
+      const key = JSON.stringify([work, file]);
       if (key === runningKey) return;
       runningKey = key;
       running.replaceChildren(
         ...work.map((w) => {
-          const c = el('span', `omp-chip is-running${w.background ? ' is-background' : ''}`);
+          const cls = `omp-chip is-running${w.background ? ' is-background' : ''}`;
+          const c = w.agent && file ? button(`${cls} is-link`) : el('span', cls);
+          if (w.agent && file) linkSubagent(c, ctx, subagentJournal(file, w.agent));
           const time = el('span', 'omp-chip-time');
           if (w.startedAt !== null) time.dataset.since = String(w.startedAt);
           c.append(el('span', 'omp-chip-kind', w.kind), el('span', 'omp-chip-text', w.label), time, orbit());
