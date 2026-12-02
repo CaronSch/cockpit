@@ -29,9 +29,13 @@ async function commit(repo, file, text) {
   git(repo, 'commit', '-q', '-m', `change ${file}`);
 }
 
+/** How long no agent must be at work before a scheduled update is taken, here. */
+const SETTLE_MS = 50;
+
 /**
  * GitHub (a bare `origin`), someone pushing to its `main`, and Cockpit's checkout cloned from
- * it, with the updates of that checkout; `restarts` counts the restarts it asked for.
+ * it, with the updates of that checkout; `restarts` counts the restarts it asked for, and
+ * `agents.atWork` is whether an agent is at work, as main.js tells it from the hub.
  */
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), 'ac-updates-test-'));
@@ -46,14 +50,25 @@ async function setup() {
   git(publisher, 'push', '-q', 'origin', 'main');
   git(dir, 'clone', '-q', origin, checkout);
   const counter = { restarts: 0 };
-  const updates = createUpdates({ root: checkout, restart: () => counter.restarts++ });
+  const agents = { atWork: false };
+  const updates = createUpdates({ root: checkout, restart: () => counter.restarts++, busy: () => agents.atWork, settleMs: SETTLE_MS });
   /** Pushes a new commit to `main` on GitHub. @param {string} [file] */
   const publish = async (file = 'app.js') => {
     await commit(publisher, file, `${Math.random()}\n`);
     git(publisher, 'push', '-q', 'origin', 'main');
   };
-  return { checkout, updates, counter, publish };
+  return { checkout, updates, counter, agents, publish };
 }
+
+/** Waits until `done` holds, failing after a few seconds. @param {() => boolean} done */
+async function until(done) {
+  for (const start = Date.now(); !done(); await Bun.sleep(10)) {
+    if (Date.now() - start > 5000) assert.fail('timed out');
+  }
+}
+
+/** Long enough for a scheduled update to have been taken, had it been due. */
+const longAfterSettling = () => Bun.sleep(SETTLE_MS * 8);
 
 /** @param {Promise<unknown>} promise @param {number} status @param {RegExp} message */
 async function refused(promise, status, message) {
@@ -63,7 +78,7 @@ async function refused(promise, status, message) {
 describe('updates', () => {
   test('nothing is offered while the checkout has all of main', async () => {
     const { updates } = await setup();
-    assert.deepEqual(await updates.check(), { behind: 0, blocked: null, updating: false, error: null });
+    assert.deepEqual(await updates.check(), { behind: 0, blocked: null, updating: false, error: null, busy: false, scheduled: false });
     await refused(updates.apply(), 409, /up to date/);
   });
 
@@ -72,7 +87,7 @@ describe('updates', () => {
     await publish();
     await publish();
     assert.equal((await updates.refresh())?.behind, 0, 'not fetched yet: refresh never asks GitHub');
-    assert.deepEqual(await updates.check(), { behind: 2, blocked: null, updating: false, error: null });
+    assert.deepEqual(await updates.check(), { behind: 2, blocked: null, updating: false, error: null, busy: false, scheduled: false });
     await updates.apply();
     assert.equal(git(checkout, 'rev-parse', 'HEAD'), git(checkout, 'rev-parse', 'origin/main'));
     assert.equal(counter.restarts, 1);
@@ -127,5 +142,62 @@ describe('updates', () => {
     const updates = createUpdates({ root: dir, restart: () => assert.fail('restarted') });
     assert.equal(await updates.check(), null);
     await refused(updates.apply(), 409, /up to date/);
+  });
+
+  describe('scheduled', () => {
+    test('while an agent is at work it waits, and is taken once none has been for a while', async () => {
+      const { checkout, updates, counter, agents, publish } = await setup();
+      await publish();
+      agents.atWork = true;
+      assert.equal((await updates.check())?.busy, true);
+      assert.equal((await updates.schedule(true))?.scheduled, true);
+      await longAfterSettling();
+      assert.equal(counter.restarts, 0, 'not taken while an agent is at work');
+      agents.atWork = false;
+      updates.activityChanged();
+      assert.equal(updates.state()?.busy, false);
+      await until(() => counter.restarts === 1);
+      assert.equal(git(checkout, 'rev-parse', 'HEAD'), git(checkout, 'rev-parse', 'origin/main'));
+      assert.equal(updates.state()?.scheduled, false);
+    });
+
+    test('cancelled before the agents finish, it is never taken', async () => {
+      const { checkout, updates, counter, agents, publish } = await setup();
+      await publish();
+      agents.atWork = true;
+      await updates.check();
+      await updates.schedule(true);
+      assert.equal((await updates.schedule(false))?.scheduled, false);
+      const head = git(checkout, 'rev-parse', 'HEAD');
+      agents.atWork = false;
+      updates.activityChanged();
+      await longAfterSettling();
+      assert.equal(counter.restarts, 0);
+      assert.equal(git(checkout, 'rev-parse', 'HEAD'), head);
+    });
+
+    test('an agent set to work while it waits to be taken starts the wait over', async () => {
+      const { updates, counter, agents, publish } = await setup();
+      await publish();
+      await updates.check();
+      await updates.schedule(true); // no agent at work: taken in SETTLE_MS, unless one starts
+      agents.atWork = true;
+      updates.activityChanged();
+      await longAfterSettling();
+      assert.equal(counter.restarts, 0, 'not taken: an agent started before the wait was over');
+      agents.atWork = false;
+      updates.activityChanged();
+      await until(() => counter.restarts === 1);
+    });
+
+    test('none is scheduled when there is no update to take, or it is blocked', async () => {
+      const { updates, publish } = await setup();
+      await updates.check();
+      await refused(updates.schedule(true), 409, /up to date/);
+      await publish('package.json');
+      await updates.check();
+      await refused(updates.schedule(true), 409, /dependencies/);
+      assert.equal(updates.state()?.scheduled, false);
+    });
   });
 });

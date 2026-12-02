@@ -55,9 +55,12 @@ workspace, and two browser windows may show the same one, kept in step.
 
 **Updates.** Every hour the daemon checks GitHub for a newer `main`. When there is one, the top bar
 shows **Update**: it fast-forwards the checkout the daemon runs from, restarts the daemon (agents
-cut short carry on, as after `bun run restart`) and reloads the page. Where that would be more than
-a fast-forward of a clean `main` (another branch, local changes or commits, or new dependencies to
-install), it shows **Update available** instead, and its tooltip says why.
+cut short carry on, as after `bun run restart`) and reloads the page. While an agent is at work it
+reads **Schedule update** instead: pressed, Cockpit updates the first time no agent is at work, and
+the button reads **Update scheduled** until then (press it again to cancel); open pages then offer
+**Reload**. Where updating would be more than a fast-forward of a clean `main` (another branch,
+local changes or commits, or new dependencies to install), it shows **Update available** instead,
+and its tooltip says why.
 
 **Phone.** Read and answer your agents from an Android phone over
 [Tailscale](https://tailscale.com). Sign in to Tailscale on the Mac and the phone with the same

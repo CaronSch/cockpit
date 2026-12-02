@@ -187,6 +187,17 @@ input[type='radio'],
   cursor: help;
 }
 
+/* "Update scheduled": waiting for agents to finish, so outlined rather than filled. */
+.topbar-actions .btn-accent.is-scheduled {
+  border-color: color-mix(in oklch, var(--color-accent) 60%, transparent);
+  background: transparent;
+  color: var(--color-accent);
+}
+
+.topbar-actions .btn-accent.is-scheduled:hover {
+  background: var(--color-hover);
+}
+
 /* + Widget: its full-width ＋ brings room of its own on the left, so the button gives less. */
 #palette-toggle {
   gap: 4px;

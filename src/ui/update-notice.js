@@ -4,10 +4,14 @@
  * loaded (see daemon/ui-files.js), so a tab left open never runs stale code unknowingly.
  *
  * Update has the daemon fast-forward to `main` and restart, then reloads the page once the new
- * daemon answers. When the checkout cannot take the update by itself (another branch, local
- * changes or commits, new dependencies), the notice is a static "Update available" whose
- * tooltip says why, with Reload beside it while this page is outdated. Reload never happens by
- * itself: a reload would drop an unsent draft; Update is the user asking for one.
+ * daemon answers. The restart cuts short every agent at work, so while one is, the button reads
+ * "Schedule update" instead: pressed, the daemon takes the update the first time no agent is at
+ * work, and the button reads "Update scheduled" until then; pressed again, it cancels. A
+ * scheduled update does not reload the page when it is taken: that comes later, maybe mid-draft,
+ * so the page offers Reload instead. When the checkout cannot take the update by itself (another
+ * branch, local changes or commits, new dependencies), the notice is a static "Update available"
+ * whose tooltip says why, with Reload beside it while this page is outdated. Reload never happens
+ * by itself: a reload would drop an unsent draft; Update is the user asking for one.
  */
 import { button, el } from './dom.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -20,7 +24,7 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
   // `display: contents`: its buttons sit in the top bar as its own do.
   const root = el('span', 'update-notice');
   const reloadBtn = button('btn btn-accent', 'Reload', () => reload());
-  const updateBtn = button('btn btn-accent', 'Update', () => void update());
+  const updateBtn = button('btn btn-accent', 'Update', () => void press());
   const infoBtn = button('btn update-info', 'Update available');
   infoBtn.setAttribute('aria-disabled', 'true');
   root.append(updateBtn, infoBtn, reloadBtn);
@@ -28,8 +32,10 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
   let outdated = false;
   /** Asked to update, until the daemon restarts (then the page reloads) or refuses. */
   let updating = false;
-  /** Why the last Update failed, as the daemon said. @type {string | null} */
+  /** Why the last Update, schedule or cancel failed, as the daemon said. @type {string | null} */
   let failed = null;
+  /** A schedule or cancel on its way to the daemon. */
+  let asking = false;
 
   function render() {
     const state = daemon.update();
@@ -39,12 +45,27 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
     infoBtn.hidden = blocked === null;
     // Update reloads the page too: Reload stays only beside the static notice.
     reloadBtn.hidden = !outdated || !updateBtn.hidden;
-    const busy = updating || Boolean(state?.updating);
-    updateBtn.disabled = busy;
-    updateBtn.textContent = busy ? 'Updating…' : 'Update';
+    const taking = updating || Boolean(state?.updating);
+    const scheduled = Boolean(state?.scheduled);
+    updateBtn.disabled = taking || asking;
+    updateBtn.textContent = taking ? 'Updating…' : scheduled ? 'Update scheduled' : state?.busy ? 'Schedule update' : 'Update';
+    updateBtn.classList.toggle('is-scheduled', scheduled && !taking);
+    updateBtn.setAttribute('aria-pressed', String(scheduled));
     const error = failed ?? state?.error ?? null;
-    updateBtn.title = `${commits(behind)}: update Cockpit and restart its daemon (agents working now carry on after)${error ? `\nThe last try failed: ${error}` : ''}`;
+    const what = scheduled
+      ? 'Cockpit updates and restarts its daemon once no agent is at work; click to cancel'
+      : state?.busy
+        ? 'agents are at work: update Cockpit and restart its daemon once none is'
+        : 'update Cockpit and restart its daemon';
+    updateBtn.title = `${commits(behind)}: ${what}${error ? `\nThe last try failed: ${error}` : ''}`;
     infoBtn.title = blocked ? `${commits(behind)}, not taken from here: ${blocked}` : '';
+  }
+
+  /** What the button says it does: cancel the scheduled update, schedule one, or update now. */
+  function press() {
+    const state = daemon.update();
+    if (state?.scheduled || state?.busy) void schedule(!state.scheduled);
+    else void update();
   }
 
   async function update() {
@@ -58,6 +79,20 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
       failed = err instanceof Error ? err.message : String(err);
       render();
     }
+  }
+
+  /** @param {boolean} on */
+  async function schedule(on) {
+    asking = true;
+    failed = null;
+    render();
+    try {
+      await daemon.scheduleUpdate(on);
+    } catch (err) {
+      failed = err instanceof Error ? err.message : String(err);
+    }
+    asking = false;
+    render();
   }
 
   const offChange = daemon.onUiChange((next) => {
