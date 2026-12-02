@@ -60,8 +60,9 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
  * Where the daemon listens and for whom: `hosts` are the names it answers to (with the port it
  * is bound to, see guard.js); `admit`, when set, decides first whether the peer may be served at
  * all (remote.js's whois gate); `remote` is the tailnet listener, which neither tells nor changes
- * Phone access and sends `/` to the phone's page.
- * @typedef {{ hostname: string, port: number, hosts: readonly string[], admit: ((req: Request, server: Server<undefined>) => Promise<boolean>) | null, remote: boolean }} Listener
+ * Phone access and sends `/` to the phone's page; `tls`, when set, is the certificate (PEM) and
+ * key it serves HTTPS with, and its sign-in cookie is then `Secure`.
+ * @typedef {{ hostname: string, port: number, hosts: readonly string[], admit: ((req: Request, server: Server<undefined>) => Promise<boolean>) | null, remote: boolean, tls: { cert: string, key: string } | null }} Listener
  */
 
 /** Bun refuses (413) any request body larger than this; uploads are the largest. */
@@ -269,7 +270,7 @@ function errorResponse(err) {
 }
 
 /** The loopback listener on `port` (0 picks a free one). @param {number} port @returns {Listener} */
-export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false });
+export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
 /**
  * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, restart: () => void, updates: Updates, token: string, root: string, config: DaemonConfig }} DaemonOptions
@@ -416,8 +417,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     return req.params.id;
   }
 
-  /** @param {URL} url */
-  function bootstrap(url) {
+  /** @param {URL} url @param {boolean} secure whether the listener serves HTTPS: the cookie is then `Secure` */
+  function bootstrap(url, secure) {
     if (!tokensMatch(url.searchParams.get('token') ?? undefined, token)) {
       return text('This link does not match the running daemon. Use the URL it printed.', 403);
     }
@@ -426,7 +427,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       status: 302,
       headers: {
         ...BASE_HEADERS,
-        'set-cookie': `${TOKEN_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE_S}`,
+        'set-cookie': `${TOKEN_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE_S}${secure ? '; Secure' : ''}`,
         location: url.pathname + url.search,
       },
     });
@@ -458,6 +459,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   function serve(listener) {
     /** The listener's `host:port` names, at the port it is bound to. @param {Server<undefined>} srv */
     const names = (srv) => listener.hosts.map((host) => `${host}:${srv.port ?? listener.port}`);
+    const scheme = listener.tls ? 'https' : 'http';
 
     /**
      * An API route: the guard first, then the handler for the request's method; JSON answers
@@ -465,7 +467,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
      * @param {Partial<Record<string, Handler>> | Handler} methods @returns {Handler}
      */
     const api = (methods) => async (req, srv) => {
-      const verdict = checkApiRequest({ method: req.method, headers: req.headers, names: names(srv), token });
+      const verdict = checkApiRequest({ method: req.method, headers: req.headers, names: names(srv), scheme, token });
       if (!verdict.ok) return json({ error: verdict.error }, verdict.status);
       const handler = typeof methods === 'function' ? methods : methods[req.method];
       if (!handler) return json({ error: 'method not allowed' }, 405);
@@ -929,13 +931,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     return Bun.serve({
       hostname: listener.hostname,
       port: listener.port,
+      ...(listener.tls ? { tls: listener.tls } : {}),
       maxRequestBodySize: MAX_BODY_BYTES,
       routes: Object.fromEntries(Object.entries(routes).map(([path, handler]) => [path, gated(handler)])),
       fetch: gated(async (req, srv) => {
         if (!isAllowedHost(req.headers.get('host'), names(srv))) return text('unexpected Host header', 403);
         if (req.method !== 'GET' && req.method !== 'HEAD') return text('method not allowed', 405);
         const url = new URL(req.url);
-        if (url.searchParams.has('token')) return bootstrap(url);
+        if (url.searchParams.has('token')) return bootstrap(url, listener.tls !== null);
         // The tailnet listener is the phone's: its page is the only one there.
         if (listener.remote && url.pathname === '/') return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
         return serveStatic(url.pathname);

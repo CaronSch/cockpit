@@ -89,7 +89,7 @@ export default {
     phoneReady.hidden = true;
     phoneReady.append(
       para(
-        'On the phone, install the Tailscale app and sign in with the same account. In Android’s VPN settings, turn on Always-on VPN and Block connections without VPN for Tailscale: the phone’s page is plain HTTP, safe only inside the tunnel. Then turn Phone access on and scan the QR code with the phone’s camera.',
+        'On the phone, install the Tailscale app and sign in with the same account. In Android’s VPN settings, turn on Always-on VPN and Block connections without VPN for Tailscale: the phone downloads this Mac’s certificate over plain HTTP, safe only inside the tunnel. Then turn Phone access on, scan its first QR code with the phone’s camera and install the certificate it downloads as a CA certificate, then scan the second to sign in. In Chrome’s menu, Add to home screen → Install makes it an app.',
       ),
     );
     phoneStep.root.append(phoneReady);

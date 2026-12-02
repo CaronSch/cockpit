@@ -423,25 +423,36 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   up as Phone access stuck in its error, or every phone request refused. *Response:*
   compare the real output with the fake's and update both.
 
-## When the phone opens Phone access without its Tailscale tunnel up
+## When the phone reaches Phone access without its Tailscale tunnel up
 
-- **Plain HTTP off the tunnel can be spoofed, and the page's cache poisoned.** The phone's
-  address is a tailnet one (`http://100.x.y.z:<port>/phone`); with Tailscale off on the phone,
-  the browser sends that request to whatever network it is on. A hostile Wi-Fi can answer as the
-  daemon: it gets the token cookie (not `Secure`: there is no HTTPS), and can leave its own
-  long-cached copies of `/phone` and its scripts, which the browser runs later on the real
-  daemon's origin, signed in. The token alone is of no use to it (loopback needs a shell on the
-  Mac; the tailnet, one of the owner's devices); the poisoned script is, since agents run
-  commands. This bites now, whenever the phone page is opened with the tunnel down. *Response
-  for now:* the README asks for Tailscale's always-on VPN on the phone, blocking connections
-  without it, so the tailnet address never leaves the tunnel. *Response:* HTTPS (below), whose
-  certificate a spoofing network cannot show.
-- **The phone page is not a secure context.** It is plain HTTP to a tailnet address
-  (the tunnel encrypts it), so the browser offers it no clipboard API, notifications,
-  service worker or home-screen app; the phone page hides Copy for that reason.
-  *Response:* once the tailnet has HTTPS certificates, serve through Tailscale Serve over
-  HTTPS (its identity headers come from the same `whois`), then offer Copy, push
-  notifications and installing the page.
+- **The certificate download is plain HTTP.** Before the phone trusts Phone access's HTTPS, it
+  downloads the Mac's CA certificate from a plain-HTTP listener on the tailnet address. With
+  Tailscale off on the phone, that request goes to whatever network the phone is on, and a
+  hostile one can hand over a CA of its own; installed, that CA lets it pose as any site Chrome
+  opens. This bites once per Mac address, at setup. *Response for now:* the README asks for
+  Tailscale's always-on VPN, blocking connections without it, before the download, and Config
+  shows the real certificate's SHA-256 fingerprint to compare with the one Android lists.
+- **Going past Chrome's certificate warning undoes HTTPS.** Once the CA is installed, a network
+  answering for the Mac's address cannot show a valid certificate, so Chrome warns; going on
+  anyway hands it the token cookie and the page, whose scripts drive agents that run commands.
+  HSTS cannot forbid that for an IP address. *Response for now:* the README says never to go
+  past that warning, and the always-on VPN keeps the address inside the tunnel.
+
+## When the phone trusts the Mac's CA
+
+- **Its name constraints may go unchecked.** Chrome on Android adds the user's CA certificates
+  as plain trust anchors, and may not hold them to their own name constraints (one IPv4
+  address, no DNS name). What limits the CA is that its private key exists only while
+  `daemon/phone-tls.js` signs: never written, so nothing else can ever be signed with it.
+  Storing or reusing that key (to renew without a reinstall, say) would make the phone trust
+  whatever it signs later. *Response:* keep it dropped.
+- **The server's key is on the Mac's disk.** `phone-tls.json` in the state directory
+  (owner-only) holds it: whoever reads it can pose as the daemon to the phone at the Mac's
+  tailnet address, where the token file beside it already gives them the daemon itself.
+- **A new tailnet address needs a new certificate.** The daemon issues one for the new
+  address, from a new CA: until the phone installs it, Chrome warns on every visit, and the old
+  CA stays in the phone's list. *Response:* Config shows the new QR code; remove the old CA
+  under Trusted credentials → User.
 
 ## When the Mac restarts while away from it
 

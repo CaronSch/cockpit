@@ -7,7 +7,8 @@
  * page can tell a choice from the default (`storedSetting`). After them comes this browser's
  * desktop notifications (sessions/notify.js). Below them the menu lists the daemon's settings
  * (daemon/settings.js), the same for every browser, while the daemon can be reached: its
- * switches, Phone access (with, while it is on, the QR code a phone signs in with), which
+ * switches, Phone access (with, while it is on, the QR codes a phone installs this Mac's
+ * certificate and signs in with), which
  * browser agents drive, and Accounts, which signs omp in to a model provider (ui/login.js).
  * The Setup window (widgets/setup.js) offers the same ones, Phone access in a step of its own.
  */
@@ -161,10 +162,11 @@ const PHONE_SETTING = Object.freeze({
 const remoteText = (remote) => (remote?.state === 'on' ? 'On' : remote?.state === 'error' ? (remote.error ?? 'Phone access failed') : 'Starting…');
 
 /**
- * The Phone access switch and, while it is on, how it is doing; once on, the QR code a phone
- * signs in with (an image, never markup), the phone's address and whose devices get in, asked
- * of the daemon each time it comes on (its address may change). `show` follows the daemon. Config
- * and Setup each show one.
+ * The Phone access switch and, while it is on, how it is doing; once on, two QR codes (images,
+ * never markup) with their addresses: the CA certificate the phone installs once, with its
+ * SHA-256 fingerprint to check, then the sign-in, with whose devices get in. Asked of the daemon
+ * each time it comes on (its address may change). `show` follows the daemon. Config and Setup
+ * each show one.
  * @param {DaemonClient} daemon
  */
 export function phoneAccess(daemon) {
@@ -201,11 +203,25 @@ export function phoneAccess(daemon) {
     daemon
       .remoteInfo()
       .then((info) => {
-        if (mine !== asking || info.state !== 'on' || info.qr === null || info.url === null || info.login === null) return;
-        const qr = el('img', 'config-phone-qr');
-        qr.src = `data:image/svg+xml,${encodeURIComponent(info.qr)}`;
-        qr.alt = 'QR code: scan it with your phone to sign in';
-        signIn.replaceChildren(qr, el('p', 'config-phone-url', info.url), el('p', 'config-detail', `Only ${info.login}’s devices`));
+        if (mine !== asking || info.state !== 'on' || info.qr === null || info.url === null || info.login === null || info.certificate === null) return;
+        /** @param {string} svg @param {string} alt */
+        const qr = (svg, alt) => {
+          const img = el('img', 'config-phone-qr');
+          img.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+          img.alt = alt;
+          return img;
+        };
+        signIn.replaceChildren(
+          el('p', 'config-phone-step', '1. Once: this Mac’s certificate'),
+          qr(info.certificate.qr, 'QR code: scan it with your phone to download this Mac’s certificate'),
+          el('p', 'config-phone-url', info.certificate.url),
+          el('p', 'config-detail', 'Install it on the phone as a CA certificate (search its Settings for “CA certificate”). Its SHA-256 fingerprint, under Trusted credentials → User, must read:'),
+          el('p', 'config-phone-fingerprint', info.certificate.fingerprint),
+          el('p', 'config-phone-step', '2. Sign in'),
+          qr(info.qr, 'QR code: scan it with your phone to sign in'),
+          el('p', 'config-phone-url', info.url),
+          el('p', 'config-detail', `Only ${info.login}’s devices`),
+        );
       })
       .catch(() => {
         // Asked again on the next change.

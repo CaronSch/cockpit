@@ -149,7 +149,8 @@
  *                                      `bugbot go` commented on the pull request, and its review,
  *                                      once Bugbot posts it, sent to the conversation (see `bugbot.js`)
  *   GET    /api/remote                 → RemoteInfo: Phone access, with the phone's URL and sign-in QR
- *                                      code (loopback only: 404 on the remote listener)
+ *                                      code, and the CA certificate the phone installs first
+ *                                      (loopback only: 404 on the remote listener)
  *   POST   /api/terminals              { cwd?, cols, rows } → 201 { terminal: TerminalInfo }: the user's login
  *                                      shell started in a pseudo-terminal of that size, in `cwd` (as
  *                                      above; home when not given); see `terminals.js`
@@ -329,10 +330,12 @@
  */
 /** Sent to every page after Phone access changed state. @typedef {{ kind: 'remote' } & RemoteState} RemoteEvent */
 /**
- * GET /api/remote, loopback only: the state, and while `on` the phone's address (`url`, no
- * token), the Tailscale login whose devices get in, and `qr`, an SVG of the sign-in URL (with
- * the token); all three null otherwise.
- * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null }} RemoteInfo
+ * GET /api/remote, loopback only: the state, and while `on` the phone's address (`url`, HTTPS,
+ * no token), the Tailscale login whose devices get in, `qr`, an SVG of the sign-in URL (with
+ * the token), and `certificate`: where the phone downloads the CA certificate it installs before
+ * signing in (plain HTTP), an SVG QR code of that URL and the certificate's SHA-256 fingerprint
+ * (colon-separated hex, as Android shows it); all null otherwise.
+ * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, certificate: { url: string, qr: string, fingerprint: string } | null }} RemoteInfo
  */
 
 /**

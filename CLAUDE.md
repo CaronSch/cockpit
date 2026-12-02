@@ -134,7 +134,8 @@ Planned capabilities:
   did and what the OS saw is the product, so never merge the two silently.
 - **Single user, local first.** No auth beyond the guard below. **Phone access**
   (a daemon setting, off by default) adds a second listener on the Mac's Tailscale
-  IPv4 (`daemon/remote.js`) serving the same routes to the owner's own devices, for a
+  IPv4 (`daemon/remote.js`) serving the same routes over HTTPS (`daemon/phone-tls.js`) to the
+  owner's own devices, for a
   phone page of its own (`phone.html`, `src/phone.js`): the Sessions and Agent widgets,
   one at a time, on a stream scoped to the conversations it shows (`?follow=`).
 
@@ -660,17 +661,24 @@ What runs today:
   out as the daemon reads it (`daemon/workspace.js`).
 - Phone access (`daemon/remote.js`, the `remote` setting, **Phone access** in Config and in
   Setup): while on, a second listener on the Mac's Tailscale IPv4, at the daemon's port unless
-  `--remote-port`, serves the same routes behind the whois gate (Invariants), the health check
-  reading `tailscale status --json` every 30 s (Tailscale stopped: the listener stops and
-  Config says why; running again, or a new address: it binds again). Config and Setup show the
+  `--remote-port`, serves the same routes over HTTPS behind the whois gate (Invariants), the
+  health check reading `tailscale status --json` every 30 s (Tailscale stopped: the listener
+  stops and Config says why; running again, or a new address: it binds again). Its certificate
+  is for that address, signed by a CA made for it whose private key is never kept
+  (`daemon/phone-tls.js`, X.509 encoded there; `phone-tls.json` in the state directory,
+  owner-only; issued again for a new address). A third listener, plain HTTP on a free port
+  behind the same gate, serves that CA's certificate alone (`/cockpit-phone.crt`), for the
+  phone to install first. Config and Setup show its QR code and SHA-256 fingerprint, then the
   sign-in QR code (`GET /api/remote`, loopback only, drawn by `uqr`), the URL and whose devices
   get in. On the tailnet `/` goes to `/phone` (`phone.html`, `src/phone.js`,
   `styles/phone.css`): the Sessions widget, then one Agent widget full screen, with a context
-  of the page's own (no grid or workspace: plain HTTP is no secure context),
+  of the page's own (no grid or workspace: one widget at a time),
   a top bar with Back, the conversation's name, **Show work** (the per-browser *Only prompts
   and responses*, on by default there) and the Agent window's Stop and ↑ ↓; it starts no agent, and
-  hides what it has no use for (New, Forks, PRs, Archive, Pin, rewind, and Copy, which
-  needs a secure context). Its daemon client is scoped (`useScopedDaemon`): the stream carries
+  hides what it has no use for (New, Forks, PRs, Archive, Pin, rewind, and Copy, shown only on
+  hover). It links a web-app manifest (`app/phone.webmanifest`, its icons beside it, served
+  like `src/`, as Chrome fetches it without cookies), so Chrome on Android installs the page as
+  an app; it registers no service worker. Its daemon client is scoped (`useScopedDaemon`): the stream carries
   every session's status (`session` events, and the hub's `activity` summary of each awake one:
   working, asking, work running, name) but the events of only the conversations the page
   opened, each picked up where the page left it (`?follow=<id>:<seq>`); the desktop's Sessions
@@ -717,10 +725,10 @@ telemetry views, cmux-parity features beyond the above.
   `0.0.0.0`), and before anything else asks `tailscale whois` who each connection
   comes from: only a device signed in as the Mac's owner, and not a tagged one, is
   answered at all (a failed or slow lookup refuses). Behind that gate the same guard
-  applies, with the tailnet names (the IPv4 and the MagicDNS name) in place of the
-  loopback ones, and the token cookie still required; over plain HTTP the browser sends
-  no `Sec-Fetch-*`, so the cookie's SameSite=Strict and the `Origin` checks carry
-  cross-site refusal there. The QR code carrying the token is served on loopback only.
+  applies, with the tailnet names (the IPv4 and the MagicDNS name) and `https://` origins in
+  place of the loopback ones, and the token cookie still required (`Secure` there). The
+  certificate listener beside it serves the CA certificate alone, behind the same gate. The QR
+  code carrying the token is served on loopback only.
   A tailnet's other users can reach the Mac's ports: the gate, not the network, keeps
   them out.
 - Every agent the workbench shows was launched by the daemon.
@@ -1010,9 +1018,10 @@ particular, move a capability into "Current state" when it ships.
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback (and, with Phone access on, to the owner's tailnet devices: remote.js) and runs the omp processes and shells it shows.
 - `daemon/omp-session.js` — One omp process in RPC mode: launch, protocol setup, command/response correlation and lifecycle, with everything it does reported as session events.
 - `daemon/origins.js` — Which workspace each conversation was started in, so the Sessions window can list a workspace's conversations, open in one of its windows or not (src/widgets/sessions.js).
+- `daemon/phone-tls.js` — The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address, signed by a certificate authority of this Mac's own, which the phone installs once.
 - `daemon/pins.js` — Which omp conversations the user pinned to the top of the Sessions list: kept in one small file in the state directory, so a pin outlives windows, browsers, daemon restarts and the session itself.
 - `daemon/plans.js` — Plans: for a large task, an agent keeps a plan its user watches live beside the conversation (the Plan window, src/widgets/plan.js, and the Plan line at the foot of the agent window): the goal and approach, the steps, and a log of the decisions it took along the way and why.
-- `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback (server.js), behind a whois gate.
+- `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback (server.js), over HTTPS, behind a whois gate.
 - `daemon/research/gatherer-guard.js` — The guard on deep research's subagents: an omp extension, in the package every omp the daemon launches is given (`-e daemon/research`, omp-session.js), which omp also loads into each subagent, telling it which agent it serves (`ctx.agent`).
 - `daemon/research/skills/cockpit-research/quote-check.js` — The quote check of a deep research run (`/research`, the cockpit-research skill beside this file): every finding in the run's notes names a page and quotes it, and this looks for each quoted passage on its page, read again, so that the report cites only what its sources say.
 - `daemon/restart.js` — Restarting the daemon from the inside (`bun run restart`, scripts/restart.js), so an agent working on the workbench itself can take up its own changes and carry on afterwards.
@@ -1060,6 +1069,6 @@ particular, move a capability into "Current state" when it ships.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

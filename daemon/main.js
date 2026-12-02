@@ -54,6 +54,7 @@ import { loadOrigins } from './origins.js';
 import { loadPins } from './pins.js';
 import { createForker, loadForks } from './forks.js';
 import { nameFork } from './fork-title.js';
+import { loadPhoneTls } from './phone-tls.js';
 import { loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
@@ -95,6 +96,7 @@ const pins = await loadPins({ file: join(stateDir, 'pins.json') }).catch(unreada
 const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'), legacyDir: join(stateDir, 'workspaces') }).catch(unreadable);
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
 const settings = await loadSettings({ file: join(stateDir, 'settings.json') }).catch(unreadable);
+const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
 const history = createHistory({ root: ompSessions, archive: join(stateDir, 'archive', 'sessions') });
 const sleepAfter = Number(process.env.COCKPIT_SLEEP_AFTER_MS);
 const compactAfter = Number(process.env.COCKPIT_IDLE_COMPACT_AFTER_MS);
@@ -177,7 +179,7 @@ const schedule = await loadSchedule({
 const scratchpadDir = join(stateDir, 'scratchpads');
 const setup = createSetup({ ompPath, ghPath, tailscalePath });
 // Phone access serves the same routes on the tailnet: `daemon` is there by the time it is switched on.
-const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, serve: (listener) => daemon.serve(listener) });
+const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
   if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);

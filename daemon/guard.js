@@ -47,14 +47,14 @@ export function tokensMatch(given, token) {
 const deny = (status, error) => ({ ok: false, status, error });
 
 /**
- * @param {{ method: string, headers: Headers, names: readonly string[], token: string }} request
- *   `names`: the listener's `host:port` names; its own origins are `http://<name>`
+ * @param {{ method: string, headers: Headers, names: readonly string[], scheme: 'http' | 'https', token: string }} request
+ *   `names`: the listener's `host:port` names; its own origins are `<scheme>://<name>`
  * @returns {Verdict}
  */
-export function checkApiRequest({ method, headers, names, token }) {
+export function checkApiRequest({ method, headers, names, scheme, token }) {
   if (!isAllowedHost(headers.get('host'), names)) return deny(403, 'unexpected Host header');
   const origin = headers.get('origin');
-  if (origin !== null && !names.some((name) => origin === `http://${name}`)) return deny(403, 'cross-origin request refused');
+  if (origin !== null && !names.some((name) => origin === `${scheme}://${name}`)) return deny(403, 'cross-origin request refused');
   const site = headers.get('sec-fetch-site');
   if (site !== null && site !== 'same-origin' && site !== 'none') return deny(403, 'cross-site request refused');
   if (method !== 'GET' && method !== 'HEAD' && origin === null) return deny(403, 'missing Origin header');

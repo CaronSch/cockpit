@@ -1,13 +1,16 @@
 /**
  * Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own
  * devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the
- * same routes as loopback (server.js), behind a whois gate.
+ * same routes as loopback (server.js), over HTTPS, behind a whois gate. Its certificate comes from
+ * a CA of this Mac's own (phone-tls.js), which the phone installs once: a third listener, plain
+ * HTTP on a free port behind the same gate, serves that CA certificate and nothing else, for the
+ * phone to download before it trusts the HTTPS one.
  *
  * The listener's address, names and owner come from `tailscale status --json`: Tailscale must
  * be running, and the Mac must belong to a person (a tagged node has no owner to let in). The
  * status is read again every 30 seconds while the switch is on: the listener stops while
  * Tailscale does not run, binds again when it runs again or its address changed, and a failed
- * start is retried the same way. Switched off, the listener stops with its open streams.
+ * start is retried the same way. Switched off, the listeners stop with their open streams.
  *
  * The gate runs first on every request to that listener: the TCP peer's address, looked up with
  * `tailscale whois --json`, must be a device signed in as the Mac's owner and not a tagged one.
@@ -16,10 +19,12 @@
  * waiting on it. The token is required on top, as on loopback (guard.js).
  */
 import { renderSVG } from 'uqr';
+import { certificateDer, fingerprint } from './phone-tls.js';
 /** @import { Server } from 'bun' */
 /** @import { Listener } from './server.js' */
 /** @import { RemoteInfo, RemoteState } from './wire.js' */
 /** @import { SettingsStore } from './settings.js' */
+/** @import { PhoneTlsStore } from './phone-tls.js' */
 
 /** How often the Tailscale status is read while Phone access is on. */
 const HEALTH_CHECK_MS = 30_000;
@@ -28,6 +33,8 @@ const VERDICT_TTL_MS = 60_000;
 /** `status --json` answers at once unless something is wrong. */
 const STATUS_TIMEOUT_MS = 10_000;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+/** Where the certificate listener serves the CA certificate. */
+const CERTIFICATE_PATH = '/cockpit-phone.crt';
 
 /**
  * Whether `address` is in 100.64.0.0/10, where Tailscale gives every node its IPv4: the only
@@ -116,19 +123,24 @@ async function whois(tailscale, env, address, timeoutMs) {
 
 /**
  * Phone access, following the `remote` setting from now on. `serve` starts a listener with the
- * daemon's routes (server.js `createDaemon`); `port` is the remote listener's (0: any free one).
+ * daemon's routes (server.js `createDaemon`); `port` is the remote listener's (0: any free one);
+ * `phoneTls` keeps the certificates it serves HTTPS with (phone-tls.js).
  * `env`: what the Tailscale CLI runs in; `checkEveryMs` and `whoisTimeoutMs` are shorter in tests.
  * @param {{
  *   tailscale: string, port: number, token: string, settings: Pick<SettingsStore, 'all' | 'subscribe'>,
- *   serve: (listener: Listener) => Server<undefined>, env?: Env, checkEveryMs?: number, whoisTimeoutMs?: number,
- *   now?: () => number,
+ *   phoneTls: PhoneTlsStore, serve: (listener: Listener) => Server<undefined>, env?: Env, checkEveryMs?: number,
+ *   whoisTimeoutMs?: number, now?: () => number,
  * }} options
  */
-export function createRemoteAccess({ tailscale, port, token, settings, serve, env = process.env, checkEveryMs = HEALTH_CHECK_MS, whoisTimeoutMs = WHOIS_TIMEOUT_MS, now = Date.now }) {
+export function createRemoteAccess({ tailscale, port, token, settings, phoneTls, serve, env = process.env, checkEveryMs = HEALTH_CHECK_MS, whoisTimeoutMs = WHOIS_TIMEOUT_MS, now = Date.now }) {
   let on = false;
   /** @type {RemoteState} */
   let state = { state: 'off', error: null };
-  /** The listener serving now, and the tailnet it was bound for. @type {{ server: Server<undefined>, tailnet: Tailnet } | null} */
+  /**
+   * The listeners serving now (the app's, over HTTPS, and the CA certificate's), the tailnet they
+   * were bound for, and the CA certificate (PEM).
+   * @type {{ server: Server<undefined>, certificate: Server<undefined>, tailnet: Tailnet, ca: string } | null}
+   */
   let live = null;
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let timer;
@@ -149,6 +161,7 @@ export function createRemoteAccess({ tailscale, port, token, settings, serve, en
   function close() {
     if (!live) return;
     void live.server.stop(true);
+    void live.certificate.stop(true);
     live = null;
     verdicts.clear();
   }
@@ -173,7 +186,34 @@ export function createRemoteAccess({ tailscale, port, token, settings, serve, en
     return allowed;
   }
 
-  /** Brings the listener in line with Tailscale's status: serving on the Mac's address while it runs. */
+  /**
+   * The listener a phone downloads the CA certificate from, before it trusts the HTTPS one:
+   * plain HTTP on a free port, the gate first, then that one public file and nothing else (no
+   * token and no app, so no Host check either: a page rebinding a name to it reads only the file).
+   * @param {string} hostname @param {string} caPem @returns {Server<undefined>}
+   */
+  function serveCertificate(hostname, caPem) {
+    const der = certificateDer(caPem);
+    const text = (/** @type {string} */ body, /** @type {number} */ status) => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    return Bun.serve({
+      hostname,
+      port: 0,
+      fetch: async (req, server) => {
+        if (!(await admit(req, server))) return text('Forbidden: only the Mac owner’s own devices may connect.', 403);
+        if (new URL(req.url).pathname !== CERTIFICATE_PATH || (req.method !== 'GET' && req.method !== 'HEAD')) return text('not found', 404);
+        return new Response(der, {
+          headers: {
+            'content-type': 'application/x-x509-ca-cert',
+            'content-disposition': 'attachment; filename="cockpit-phone.crt"',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          },
+        });
+      },
+    });
+  }
+
+  /** Brings the listeners in line with Tailscale's status: serving on the Mac's address while it runs. */
   async function check() {
     if (!on) return;
     /** @type {Tailnet} */
@@ -188,10 +228,17 @@ export function createRemoteAccess({ tailscale, port, token, settings, serve, en
     if (!on) return;
     if (live && sameTailnet(live.tailnet, tailnet)) return setState('on');
     close();
+    // Issued once per address and kept (phone-tls.js): a new address means a new CA on the phone.
+    const tls = await phoneTls.for(tailnet.ipv4);
+    if (!on) return;
+    /** @type {Server<undefined> | undefined} */
+    let server;
     try {
-      live = { server: serve({ hostname: tailnet.ipv4, port, hosts: hostsOf(tailnet), admit, remote: true }), tailnet };
+      server = serve({ hostname: tailnet.ipv4, port, hosts: hostsOf(tailnet), admit, remote: true, tls: { cert: tls.cert, key: tls.key } });
+      live = { server, certificate: serveCertificate(tailnet.ipv4, tls.ca), tailnet, ca: tls.ca };
       setState('on');
     } catch (err) {
+      void server?.stop(true);
       setState('error', `Could not listen on ${tailnet.ipv4}:${port}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -225,15 +272,26 @@ export function createRemoteAccess({ tailscale, port, token, settings, serve, en
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    /** The state, and while on the phone's URL, the owner's login and the sign-in QR code. @returns {RemoteInfo} */
+    /**
+     * The state, and while on: the phone's URL, the owner's login and the sign-in QR code; and the
+     * CA certificate's download URL, its QR code and SHA-256 fingerprint.
+     * @returns {RemoteInfo}
+     */
     info() {
-      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null };
-      const url = `http://${live.tailnet.ipv4}:${live.server.port}/phone`;
-      return { ...state, url, login: live.tailnet.login, qr: renderSVG(`${url}?token=${token}`) };
+      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, certificate: null };
+      const url = `https://${live.tailnet.ipv4}:${live.server.port}/phone`;
+      const certificate = `http://${live.tailnet.ipv4}:${live.certificate.port}${CERTIFICATE_PATH}`;
+      return {
+        ...state,
+        url,
+        login: live.tailnet.login,
+        qr: renderSVG(`${url}?token=${token}`),
+        certificate: { url: certificate, qr: renderSVG(certificate), fingerprint: fingerprint(live.ca) },
+      };
     },
     /** Waits for the checks under way: the listener is as the setting and Tailscale say. */
     settled: () => queue,
-    /** Stops following the setting and closes the listener (the daemon exits). */
+    /** Stops following the setting and closes the listeners (the daemon exits). */
     stop() {
       unsubscribe();
       return set(false);
