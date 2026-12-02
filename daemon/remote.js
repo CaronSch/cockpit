@@ -2,9 +2,9 @@
  * Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own
  * devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the
  * same routes as loopback (server.js), over HTTPS, behind a whois gate. Its certificate comes from
- * a CA of this Mac's own (phone-tls.js), which the phone installs once: Config sends it there over
- * Taildrop (`tailscale file cp`), which Tailscale carries end to end between the owner's own
- * devices, so no network on the way can swap it, whatever the phone's VPN settings.
+ * a CA of this Mac's own (phone-tls.js), which the phone installs once: the phone setup sends it
+ * there over Taildrop (`tailscale file cp`), which Tailscale carries end to end between the
+ * owner's own devices, so no network on the way can swap it, whatever the phone's VPN settings.
  *
  * The listener's address, names and owner come from `tailscale status --json`: Tailscale must
  * be running, and the Mac must belong to a person (a tagged node has no owner to let in). The
@@ -35,8 +35,8 @@ const STATUS_TIMEOUT_MS = 10_000;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 /** The CA certificate's file name on the phone. */
 const CERTIFICATE_NAME = 'cockpit-phone.crt';
-/** How long sending the certificate waits for the phone to take it. */
-const SEND_TIMEOUT_MS = 60_000;
+/** How long sending the certificate waits for the phone to take it: a phone that has not yet picked a folder for received files holds it until one is picked in its Tailscale app. */
+const SEND_TIMEOUT_MS = 5 * 60_000;
 
 /** A Phone access request refused: `status` 409 while it is off, 400 for a device Taildrop cannot send to now, 502 when Tailscale fails. */
 export class RemoteRefused extends Error {
@@ -62,17 +62,35 @@ export function isTailnetAddress(address) {
 /** The Mac on its tailnet: its address, its MagicDNS name (empty without one) and its owner's login. @typedef {{ ipv4: string, dnsName: string, login: string }} Tailnet */
 
 /**
- * Runs the Tailscale CLI, with `stdin` as its input if given; null if it cannot be started.
+ * Runs the Tailscale CLI, with `stdin` as its input if given; null if it cannot be started, and
+ * `timedOut` once `timeoutMs` passes, when it is killed. It runs in a process group of its own,
+ * which the timeout kills whole: `tailscale` may be a script that starts the real CLI as its
+ * child (the Mac app's /usr/local/bin/tailscale does), and a timeout that kills only the script
+ * (Bun.spawn's `timeout` does) leaves the CLI holding the output open, so the run outlasts every
+ * timeout here: a whois gate that never refuses, a send that never ends.
  * @param {string[]} argv @param {Env} env @param {number} timeoutMs @param {Uint8Array} [stdin]
- * @returns {Promise<{ out: string, err: string, code: number } | null>}
+ * @returns {Promise<{ out: string, err: string, code: number, timedOut: boolean } | null>}
  */
 async function run(argv, env, timeoutMs, stdin) {
+  let timedOut = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
   try {
-    const proc = Bun.spawn(argv, { env, stdin: stdin ?? 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs });
+    const proc = Bun.spawn(argv, { env, stdin: stdin ?? 'ignore', stdout: 'pipe', stderr: 'pipe', detached: true });
+    timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        process.kill(-proc.pid, 'SIGKILL');
+      } catch {
+        // Every process in it ended as the timeout fired: the run is ending anyway.
+      }
+    }, timeoutMs);
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    return { out, err, code };
+    return { out, err, code, timedOut };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -295,6 +313,9 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
         throw new RemoteRefused(400, `${address} is not one of your devices online in Tailscale`);
       }
       const result = await run([tailscale, 'file', 'cp', '--name', CERTIFICATE_NAME, '-', `${address}:`], env, SEND_TIMEOUT_MS, der);
+      if (result?.timedOut) {
+        throw new RemoteRefused(502, 'The phone did not take the certificate in 5 minutes: open the Tailscale app on it, pick a folder for received files if it asks, then send again');
+      }
       if (!result || result.code !== 0) throw new RemoteRefused(502, `Tailscale could not send the certificate: ${said(result)}`);
     },
     /** Waits for the checks under way: the listener is as the setting and Tailscale say. */

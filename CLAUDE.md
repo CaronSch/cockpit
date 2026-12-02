@@ -666,12 +666,16 @@ What runs today:
   stops and Config says why; running again, or a new address: it binds again). Its certificate
   is for that address, signed by a CA made for it whose private key is never kept
   (`daemon/phone-tls.js`, X.509 encoded there; `phone-tls.json` in the state directory,
-  owner-only; issued again for a new address). Config and Setup send the phone that CA's
-  certificate over Taildrop (`tailscale file cp`, to one of the owner's devices as `file cp
-  --targets` lists them: `GET /api/remote/devices`, `POST /api/remote/certificate`) and show its
-  SHA-256 fingerprint, then the sign-in QR code (`GET /api/remote`; all three loopback only, the
-  QR code drawn by `uqr`), the URL and whose devices
-  get in. On the tailnet `/` goes to `/phone` (`phone.html`, `src/phone.js`,
+  owner-only; issued again for a new address). Turning it on opens the phone setup
+  (`src/ui/phone-setup.js`, a modal dialog; **Set up a phone** beside the switch opens it
+  again, and it closes as Phone access goes off). It sends the phone that CA's certificate over
+  Taildrop (`tailscale file cp`, to one of the owner's devices as `file cp --targets` lists
+  them: `GET /api/remote/devices`, `POST /api/remote/certificate`; a phone holds the transfer
+  until a folder for received files is picked in its Tailscale app, so a send waits up to 5
+  minutes) and shows its SHA-256 fingerprint, then the sign-in QR code (`GET /api/remote`; all
+  three loopback only, the QR code drawn by `uqr`), the URL and whose devices get in. Every
+  Tailscale CLI call runs in a process group of its own, killed whole at its timeout: the Mac
+  app's `tailscale` is a script that starts the real CLI as its child. On the tailnet `/` goes to `/phone` (`phone.html`, `src/phone.js`,
   `styles/phone.css`): the Sessions widget, then one Agent widget full screen, with a context
   of the page's own (no grid or workspace: one widget at a time),
   a top bar with Back, the conversation's name, **Show work** (the per-browser *Only prompts
@@ -798,7 +802,8 @@ telemetry views, cmux-parity features beyond the above.
   threshold (at least 100K), `COCKPIT_BUGBOT_POLL_MS` how often a Bugbot review is looked for;
   `--tailscale <path>` (or `COCKPIT_TAILSCALE`) and `--remote-port <n>` (or
   `COCKPIT_REMOTE_PORT`, the `--port` by default) are Phone access's (Setup checks the same
-  `tailscale`). Tests drive `tests/fixtures/fake-tailscale.js`, never the real `tailscale`.
+  `tailscale`). Tests drive `tests/fixtures/fake-tailscale.js` (and `wrapped-tailscale.sh`, which
+  starts it as a child, as the Mac app's script does), never the real `tailscale`.
 - **Agents: you may restart the daemon yourself** with `bun run restart` (`scripts/restart.js`)
   when a change of yours needs it to take effect (the daemon's code, the prompt or environment it
   gives agents), instead of asking the user to: you run under that daemon, and it wakes you after
@@ -975,6 +980,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/ui/login.js` — Signing omp in to a model provider, or another account, without a conversation: `omp login`, run by the daemon (daemon/setup.js) and shown as it goes, its questions answered from a line here.
 - `src/ui/orbit.js` — A light going round an element's outline while something it stands for is at work (a running shell or subagent): glows set all round the element's edge, each flaring in turn as the light passes, seen only where they cross the element's 1px border (styles/app.css `.orbit`, masked to that ring).
 - `src/ui/palette.js` — "Add widget" palette.
+- `src/ui/phone-setup.js` — Phone setup: a popup over the workbench (a modal <dialog>, as Spotlight is) that takes a phone in while Phone access is on, in two steps.
 - `src/ui/prefs.js` — Per-browser preferences in localStorage.
 - `src/ui/settings.js` — App-wide settings, picked in the top bar's Config menu and kept per browser.
 - `src/ui/spotlight.js` — Spotlight: a floating search over every conversation, as macOS's.
