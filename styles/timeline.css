@@ -1,8 +1,10 @@
-/* Timeline window, laid out for a wide, short window in one row split by a line at now: left of
-   it, the conversations that want looking at (unread ones, then busy ones with their running
-   subagents under them); right of it, scheduled prompts under the day each runs. */
+/* Timeline window, split by a line at now: left of it, the conversations that want looking at
+   (unread ones, then those at work with their running subagents under them, then those asking
+   their user something); right of it, scheduled prompts under the day each runs. Labels stack
+   in as many rows as the window holds (timeline.js sets `--timeline-rows`), wrapping into more
+   columns; the rows of labels are centred in the window (`--timeline-top`), and subagents hang
+   below them as far as there is room. */
 
-/* Short windows are the usual: the whole height for the row. */
 .widget-body:has(> .timeline) {
   padding: 0 var(--space-2);
   overflow: hidden;
@@ -12,23 +14,23 @@
   --timeline-chip-h: 22px;
   --timeline-row-gap: 4px;
   --timeline-rows: 1;
+  --timeline-top: 4px;
+  /* The rows of labels, from the first's top to the last's bottom. */
+  --timeline-block: calc(var(--timeline-rows) * (var(--timeline-chip-h) + var(--timeline-row-gap)) - var(--timeline-row-gap));
   position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
-  justify-content: center;
   min-height: 0;
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
   color: var(--color-text);
 }
 
-/* As tall as the busiest conversation with its subagents (timeline.js sets the rows), up to the
-   window's height, centred in it. */
+/* The window's whole height: subagents hang into the room below the labels. */
 .timeline-track {
   position: relative;
   display: flex;
-  flex: 0 1 auto;
-  height: calc(var(--timeline-rows) * (var(--timeline-chip-h) + var(--timeline-row-gap)) - var(--timeline-row-gap) + 2 * var(--space-1));
+  flex: 1;
   min-height: 0;
 }
 
@@ -54,15 +56,28 @@
   display: none;
 }
 
-.timeline-active-list,
-.timeline-future-list {
+.timeline-side {
   display: flex;
   align-items: flex-start;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
+  padding: var(--timeline-top) var(--space-3) 0;
 }
 
-/* ── left of now: unread conversations, then busy ones; older ones run off to the left ── */
+/* Labels stacked down as many rows as the window holds, then on in the next column. */
+.timeline-stack {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--timeline-rows), var(--timeline-chip-h));
+  gap: var(--timeline-row-gap) var(--space-1);
+  justify-items: start;
+}
+
+.timeline-stack:empty,
+.timeline-working:empty {
+  display: none;
+}
+
+/* ── left of now: unread conversations, then those at work, then those asking ── */
 .timeline-active {
   flex: 0 1 auto;
   max-width: 55%;
@@ -74,11 +89,18 @@
   padding-left: var(--space-4);
 }
 
-.timeline-active-list:empty::before {
+.timeline-active-list.is-empty::before {
   content: 'Nothing new';
   line-height: var(--timeline-chip-h);
   color: var(--color-text-faint);
   white-space: nowrap;
+}
+
+/* Those at work side by side, each with its subagents under it. */
+.timeline-working {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
 }
 
 /* A conversation: its label, and its running subagents under it. */
@@ -119,7 +141,12 @@
   white-space: nowrap;
 }
 
-/* How many more run than are listed. */
+/* No room for it below the labels. */
+.timeline-subagent[hidden] {
+  display: none;
+}
+
+/* How many more run than there is room for. */
 .timeline-subagent.is-more {
   border-color: transparent;
   color: var(--color-text-faint);
@@ -137,27 +164,46 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── now: a line between what wants looking at and what is scheduled ── */
+/* ── now: a line between what wants looking at and what is scheduled, as tall as the labels ── */
 .timeline-now {
   flex: none;
+  align-self: flex-start;
   width: 1px;
-  margin: 2px 0;
+  height: calc(var(--timeline-block) + 4px);
+  margin-top: calc(var(--timeline-top) - 2px);
   border-radius: 1px;
   background: var(--color-accent);
 }
 
-/* ── right of now: scheduled prompts, the soonest first, under the day each runs ── */
+/* ── right of now: scheduled prompts, the soonest first, stacked under the day each runs ── */
 .timeline-future {
   flex: 1 1 0;
   mask-image: linear-gradient(to left, transparent, #000 var(--space-4));
 }
 
-/* A day's heading, set off from the day before by a hairline. */
+/* A day: its heading beside its prompts, set off from the day before by a hairline. */
+.timeline-day-group {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--color-line);
+}
+
+.timeline-day-group:not(:first-child) {
+  margin-left: var(--space-2);
+}
+
+/* The first day starts at now's line. */
+.timeline-day-group:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
 .timeline-day {
   flex: none;
-  height: var(--timeline-chip-h);
-  padding: 0 2px 0 var(--space-2);
-  border-left: 1px solid var(--color-line);
+  padding-right: 2px;
   color: var(--color-text-faint);
   font-size: var(--text-2xs);
   font-weight: 500;
@@ -165,19 +211,9 @@
   white-space: nowrap;
 }
 
-.timeline-day:not(:first-child) {
-  margin-left: var(--space-2);
-}
-
-/* The first day starts at now's line. */
-.timeline-day:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
 .timeline-empty {
   margin: 0;
-  padding: var(--space-1) var(--space-3);
+  padding: var(--timeline-top) var(--space-3) 0;
   color: var(--color-text-faint);
   line-height: var(--timeline-chip-h);
   white-space: nowrap;

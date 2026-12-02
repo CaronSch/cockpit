@@ -1,13 +1,19 @@
 /**
- * A timeline of the agents, laid out for a wide, short window in one row, split by a line at now.
- * Left of it, the conversations that want looking at: those with news their user has not read
- * from the last week (older news is left to the Sessions window), the least recently active
- * first, each saying how long ago its news came; then, beside now,
- * those whose agents are busy (starting, working, or running work in the background after their
- * turn), with the light going round them and their running subagents listed under them, as in
- * their agent window; nearest now, those asking their user something. A conversation read and
- * idle is not shown: the Sessions window lists it. Right of now, the prompts agents scheduled for
- * their conversations (daemon/schedule.js), the soonest first, under the day each runs.
+ * A timeline of the agents, split by a line at now. Left of it, the conversations that want
+ * looking at: those with news their user has not read from the last week (older news is left to
+ * the Sessions window), the least recently active first, each saying how long ago its news came;
+ * then, beside now, those whose agents are busy (starting, working, or running work in the
+ * background after their turn), the one woken first first, with the light going round them and
+ * their running subagents listed under them, as in their agent window; nearest now, those asking
+ * their user something. A conversation read and idle is not shown: the Sessions window lists it.
+ * Right of now, the prompts agents scheduled for their conversations (daemon/schedule.js), the
+ * soonest first, under the day each runs.
+ *
+ * The window fits its height. Unread conversations, those asking, and each day's prompts stack
+ * down as many rows as it holds (as many as the longest of them needs, at most), then go on in
+ * another column; the rows of labels are centred in the window, whatever runs under them.
+ * Subagents hang under their conversation in the room left below, as many as fit, the last
+ * saying how many more there are; in a window one row tall, none is listed.
  *
  * A label is the start of its conversation's name; pointing at it shows the whole. An unread one
  * is ringed in blue until it is read, here or anywhere; its × marks it read without showing it.
@@ -39,8 +45,8 @@ import { orbit } from '../ui/orbit.js';
 const CLOCK_MS = 30_000;
 /** How far a press on a label moves before it is a drag. */
 const DRAG_PX = 4;
-/** The most subagents listed under a conversation; more are counted after them. */
-const SUBAGENTS_SHOWN = 2;
+/** How much room is kept above and below the labels, at the least. */
+const EDGE_PX = 4;
 const MINUTE_MS = 60_000;
 /** How old unread news may be and still be shown: older, the Sessions window still marks it. */
 const UNREAD_SHOWN_MS = 7 * 24 * 60 * MINUTE_MS;
@@ -62,14 +68,21 @@ function createTimeline(body, ctx, daemon) {
   const root = el('div', 'timeline');
   const track = el('div', 'timeline-track');
   const active = el('div', 'timeline-active');
-  const activeList = el('ol', 'timeline-list timeline-active-list');
-  activeList.setAttribute('aria-label', 'Conversations with news to read, then those whose agents are busy');
+  const activeList = el('div', 'timeline-side timeline-active-list');
+  // Unread conversations stacked; those at work side by side, each with its subagents under it;
+  // those asking their user something stacked, beside now.
+  const unreadStack = el('ol', 'timeline-list timeline-stack');
+  unreadStack.setAttribute('aria-label', 'Conversations with news to read, the least recently active first');
+  const workingList = el('ol', 'timeline-list timeline-working');
+  workingList.setAttribute('aria-label', 'Conversations whose agents are at work');
+  const askingStack = el('ol', 'timeline-list timeline-stack');
+  askingStack.setAttribute('aria-label', 'Conversations whose agents ask you something');
+  activeList.append(unreadStack, workingList, askingStack);
   active.append(activeList);
   const now = el('div', 'timeline-now');
   now.setAttribute('aria-hidden', 'true');
   const future = el('div', 'timeline-future');
-  const futureList = el('ol', 'timeline-list timeline-future-list');
-  futureList.setAttribute('aria-label', 'Scheduled prompts, the soonest first');
+  const futureList = el('div', 'timeline-side timeline-future-list');
   const nothing = el('p', 'timeline-empty', 'Nothing scheduled');
   future.append(futureList, nothing);
   track.append(active, now, future);
@@ -90,7 +103,7 @@ function createTimeline(body, ctx, daemon) {
   let requestSeq = 0;
   /**
    * Conversations' entries (a label and its running subagents) by key, scheduled prompts' labels
-   * by id, days' headings by day: each made once, then kept up to date.
+   * by id, days (a heading and a stack of prompts) by day: each made once, then kept up to date.
    * @type {Map<string, HTMLElement>}
    */
   const conversationNodes = new Map();
@@ -218,84 +231,91 @@ function createTimeline(body, ctx, daemon) {
 
   /**
    * The conversations that want looking at: unread idle ones, the least recently active first;
-   * then busy ones, the one woken first first (so none moves as its agent writes), those asking
-   * their user something last, beside now.
+   * then those at work, the one woken first first (so none moves as its agent writes); then
+   * those asking their user something, beside now. Returns how many of each there are.
    * @param {Listed[]} conversations @param {number} at
    */
   function drawConversations(conversations, at) {
-    const busy = conversations
-      .filter(isBusy)
-      .sort((a, b) => Number(isAsking(a)) - Number(isAsking(b)) || (a.meta?.startedAt ?? 0) - (b.meta?.startedAt ?? 0));
+    /** @param {Listed} a @param {Listed} b */
+    const byWaking = (a, b) => (a.meta?.startedAt ?? 0) - (b.meta?.startedAt ?? 0);
+    const busy = conversations.filter(isBusy);
     const busyOnes = new Set(busy);
+    const working = busy.filter((c) => !isAsking(c)).sort(byWaking);
+    const asking = busy.filter(isAsking).sort(byWaking);
     const unread = conversations.filter((c) => {
       const since = busyOnes.has(c) ? null : unreadSince(c);
       return since !== null && at - since < UNREAD_SHOWN_MS;
     });
     const live = new Set();
-    let rows = 1;
-    [...unread, ...busy].forEach((c, i) => {
-      live.add(c.key);
-      let entry = conversationNodes.get(c.key);
-      if (!entry) conversationNodes.set(c.key, (entry = newEntry()));
-      const chip = /** @type {HTMLElement} */ (entry.firstElementChild);
-      const asking = isAsking(c);
-      const since = unreadSince(c);
-      const note = asking ? 'needs you' : busyOnes.has(c) || since === null ? '' : ago(Math.max(0, at - since));
-      paint(chip, c, `is-conversation${busyOnes.has(c) ? ' is-busy' : ''}`, note);
-      const running = busyOnes.has(c) && !asking;
-      const ring = chip.querySelector(':scope > .orbit');
-      if (running && !ring) chip.append(orbit());
-      else if (!running) ring?.remove();
-      rows = Math.max(rows, 1 + drawSubagents(/** @type {HTMLElement} */ (entry.lastElementChild), c, at));
-      shown.set(chip, { conversation: c, task: null });
-      if (activeList.children[i] !== entry) activeList.insertBefore(entry, activeList.children[i] ?? null);
-    });
+    /**
+     * Puts `cs` in `list`, in order. An entry in another list is moved: one moving either way
+     * is where it belongs once all three are drawn.
+     * @param {HTMLElement} list @param {Listed[]} cs
+     */
+    const place = (list, cs) =>
+      cs.forEach((c, i) => {
+        live.add(c.key);
+        let entry = conversationNodes.get(c.key);
+        if (!entry) conversationNodes.set(c.key, (entry = newEntry()));
+        const chip = /** @type {HTMLElement} */ (entry.firstElementChild);
+        const isBusyNow = busyOnes.has(c);
+        const since = unreadSince(c);
+        const note = isAsking(c) ? 'needs you' : isBusyNow || since === null ? '' : ago(Math.max(0, at - since));
+        paint(chip, c, `is-conversation${isBusyNow ? ' is-busy' : ''}`, note);
+        const running = list === workingList;
+        const ring = chip.querySelector(':scope > .orbit');
+        if (running && !ring) chip.append(orbit());
+        else if (!running) ring?.remove();
+        drawSubagents(/** @type {HTMLElement} */ (entry.lastElementChild), running ? subagentsOf(c) : [], at);
+        shown.set(chip, { conversation: c, task: null });
+        if (list.children[i] !== entry) list.insertBefore(entry, list.children[i] ?? null);
+      });
+    place(unreadStack, unread);
+    place(workingList, working);
+    place(askingStack, asking);
     for (const [key, entry] of conversationNodes) {
       if (live.has(key)) continue;
       entry.remove();
       conversationNodes.delete(key);
     }
-    root.style.setProperty('--timeline-rows', String(rows));
-    if (followNow) active.scrollLeft = active.scrollWidth;
-    const asking = busy.filter(isAsking).length;
-    return { working: busy.length - asking, asking, unread: unread.length };
+    activeList.classList.toggle('is-empty', live.size === 0);
+    return { working: working.length, asking: asking.length, unread: unread.length };
   }
 
   /**
-   * The subagents conversation `c`'s agent runs now, oldest first, each with the light going
-   * round it and how long it has run; past `SUBAGENTS_SHOWN`, how many more. Returns the rows
-   * drawn.
-   * @param {HTMLElement} list @param {Listed} c @param {number} at
+   * Every subagent a conversation's agent runs now, oldest first, each with the light going
+   * round it and how long it has run, and after them a row for how many more there are, shown
+   * once `layout` finds there is no room for all.
+   * @param {HTMLElement} list @param {ReturnType<typeof subagentsOf>} subagents @param {number} at
    */
-  function drawSubagents(list, c, at) {
-    const subagents = subagentsOf(c);
-    const listedOnes = subagents.slice(0, SUBAGENTS_SHOWN);
-    const more = subagents.length - listedOnes.length;
-    const key = `${listedOnes.map((s) => `${s.key}\n${s.label}`).join('\n')}\n${more}`;
+  function drawSubagents(list, subagents, at) {
+    const key = subagents.map((s) => `${s.key}\n${s.label}`).join('\n');
     if (list.dataset.key !== key) {
       list.dataset.key = key;
       list.replaceChildren(
-        ...listedOnes.map((s) => {
+        ...subagents.map((s) => {
           const item = el('li', 'timeline-subagent');
           item.title = s.label;
           item.append(el('span', 'timeline-subagent-name', s.label), el('span', 'timeline-subagent-time'), orbit());
           return item;
         }),
-        ...(more > 0 ? [el('li', 'timeline-subagent is-more', `+${more} more`)] : []),
+        ...(subagents.length ? [el('li', 'timeline-subagent is-more')] : []),
       );
     }
-    listedOnes.forEach((s, i) => {
+    subagents.forEach((s, i) => {
       const time = /** @type {HTMLElement} */ (list.children[i].querySelector('.timeline-subagent-time'));
       put(time, 'textContent', s.startedAt === null ? '' : at - s.startedAt < MINUTE_MS ? '<1m' : elapsed(at - s.startedAt));
     });
-    return list.children.length;
   }
 
   /**
-   * The scheduled prompts, the soonest first, each day's under its heading.
+   * The scheduled prompts, the soonest first, each day's stacked under its heading. Returns how
+   * many there are, and how many the busiest day has.
    * @param {Listed[]} conversations @param {number} at
    */
   function drawFuture(conversations, at) {
+    /** @type {Map<string, Array<{ task: ScheduledTask, conversation: Listed }>>} */
+    const days = new Map();
     const tasks = daemon
       .schedule()
       .flatMap((task) => {
@@ -303,43 +323,77 @@ function createTimeline(body, ctx, daemon) {
         return conversation ? [{ task, conversation }] : [];
       })
       .sort((a, b) => a.task.dueAt - b.task.dueAt);
-
-    /** @type {HTMLElement[]} */
-    const items = [];
-    const liveTasks = new Set();
-    const liveDays = new Set();
-    for (const { task, conversation } of tasks) {
-      const day = dayLabel(task.dueAt, at);
-      if (!liveDays.has(day)) {
-        liveDays.add(day);
-        let heading = dayNodes.get(day);
-        if (!heading) dayNodes.set(day, (heading = el('li', 'timeline-day', day)));
-        items.push(heading);
-      }
-      liveTasks.add(task.id);
-      let chip = futureNodes.get(task.id);
-      if (!chip) futureNodes.set(task.id, (chip = newLabel(true)));
-      const due = dueLabel(task.dueAt, at);
-      paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`, task.missedAt === null ? due : `missed · ${due}`);
-      chip.title = task.error ? `Last delivery failed: ${task.error}` : task.prompt;
-      shown.set(chip, { conversation, task });
-      items.push(chip);
+    for (const t of tasks) {
+      const day = dayLabel(t.task.dueAt, at);
+      days.set(day, [...(days.get(day) ?? []), t]);
     }
-    items.forEach((item, i) => {
-      if (futureList.children[i] !== item) futureList.insertBefore(item, futureList.children[i] ?? null);
+
+    const liveTasks = new Set();
+    [...days].forEach(([day, dayTasks], d) => {
+      let group = dayNodes.get(day);
+      if (!group) {
+        group = el('div', 'timeline-day-group');
+        const stack = el('ol', 'timeline-list timeline-stack');
+        stack.setAttribute('aria-label', `Scheduled ${day}`);
+        group.append(el('span', 'timeline-day', day), stack);
+        dayNodes.set(day, group);
+      }
+      const stack = /** @type {HTMLElement} */ (group.lastElementChild);
+      dayTasks.forEach(({ task, conversation }, i) => {
+        liveTasks.add(task.id);
+        let chip = futureNodes.get(task.id);
+        if (!chip) futureNodes.set(task.id, (chip = newLabel(true)));
+        const due = dueLabel(task.dueAt, at);
+        paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`, task.missedAt === null ? due : `missed · ${due}`);
+        chip.title = task.error ? `Last delivery failed: ${task.error}` : task.prompt;
+        shown.set(chip, { conversation, task });
+        if (stack.children[i] !== chip) stack.insertBefore(chip, stack.children[i] ?? null);
+      });
+      if (futureList.children[d] !== group) futureList.insertBefore(group, futureList.children[d] ?? null);
     });
     for (const [id, chip] of futureNodes) {
       if (liveTasks.has(id)) continue;
       chip.remove();
       futureNodes.delete(id);
     }
-    for (const [day, heading] of dayNodes) {
-      if (liveDays.has(day)) continue;
-      heading.remove();
+    for (const [day, group] of dayNodes) {
+      if (days.has(day)) continue;
+      group.remove();
       dayNodes.delete(day);
     }
     nothing.hidden = tasks.length > 0;
-    return tasks.length;
+    return { scheduled: tasks.length, busiestDay: Math.max(0, ...[...days.values()].map((d) => d.length)) };
+  }
+
+  /**
+   * Fits the labels to the window's height: as many rows as it holds, up to the `tallest` stack,
+   * their middle at the window's; under each conversation at work, as many of its subagents as
+   * there is room for below, the last row saying how many more there are when not all fit.
+   * @param {number} tallest
+   */
+  function layout(tallest) {
+    const style = getComputedStyle(root);
+    const row = parseFloat(style.getPropertyValue('--timeline-chip-h')) || 22;
+    const gap = parseFloat(style.getPropertyValue('--timeline-row-gap')) || 0;
+    const height = track.clientHeight;
+    const fit = Math.max(1, Math.floor((height - 2 * EDGE_PX + gap) / (row + gap)));
+    const rows = Math.min(fit, Math.max(1, tallest));
+    const block = rows * (row + gap) - gap;
+    root.style.setProperty('--timeline-rows', String(rows));
+    root.style.setProperty('--timeline-top', `${Math.max(EDGE_PX, Math.floor((height - block) / 2))}px`);
+    const bottom = track.getBoundingClientRect().bottom - EDGE_PX;
+    for (const entry of workingList.children) {
+      const list = /** @type {HTMLElement} */ (entry.lastElementChild);
+      const items = /** @type {HTMLElement[]} */ ([...list.children]);
+      const more = items.pop();
+      if (!more) continue;
+      const top = /** @type {HTMLElement} */ (entry.firstElementChild).getBoundingClientRect().bottom + gap;
+      const room = Math.max(0, Math.floor((bottom - top + gap) / (row + gap)));
+      const listed = items.length <= room ? items.length : Math.max(0, room - 1);
+      items.forEach((item, i) => put(item, 'hidden', i >= listed));
+      put(more, 'hidden', listed === items.length || room === 0);
+      put(more, 'textContent', `+${items.length - listed} more`);
+    }
   }
 
   function draw() {
@@ -347,7 +401,9 @@ function createTimeline(body, ctx, daemon) {
     const conversations = listed();
     shown = new Map();
     const { working, asking, unread } = drawConversations(conversations, at);
-    const scheduled = drawFuture(conversations, at);
+    const { scheduled, busiestDay } = drawFuture(conversations, at);
+    layout(Math.max(unread, asking, busiestDay));
+    if (followNow) active.scrollLeft = active.scrollWidth;
     status.textContent = actionError ?? error ?? '';
     const counts = [
       [working, 'working'],
@@ -636,6 +692,9 @@ function createTimeline(body, ctx, daemon) {
     if (s === 'open') void load();
   });
   const clock = setInterval(scheduleDraw, CLOCK_MS);
+  // Taller or shorter, the window holds more rows of labels, or fewer, and room for subagents.
+  const resized = new ResizeObserver(scheduleDraw);
+  resized.observe(track);
 
   draw();
   void load();
@@ -650,6 +709,7 @@ function createTimeline(body, ctx, daemon) {
       offHistory();
       offStatus();
       clearInterval(clock);
+      resized.disconnect();
       cancelAnimationFrame(frame);
       drag?.cancel();
       editor.close();
