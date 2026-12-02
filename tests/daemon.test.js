@@ -545,6 +545,25 @@ describe('Phone access', () => {
     }
   });
 
+  test('the phone’s page can be installed: its manifest and the icons it names are served without the token', async () => {
+    // Chrome fetches a manifest and its icons without cookies: behind the token, the page is not installable.
+    const page = await call({ path: '/phone', auth: false });
+    const href = page.text.match(/<link rel="manifest" href="([^"]+)"/)?.[1];
+    assert.ok(href, 'phone.html links its manifest');
+    const at = new URL(href, `http://127.0.0.1:${port}/phone`);
+    const manifest = await call({ path: at.pathname, auth: false });
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get('content-type') ?? '', /^application\/manifest\+json/);
+    assert.match((await call({ path: new URL(manifest.json.start_url, at).pathname, auth: false })).text, /src\/phone\.js/, 'the app starts on the phone’s page');
+    for (const icon of manifest.json.icons) {
+      const res = await fetch(new URL(icon.src, at));
+      assert.equal(res.status, 200, icon.src);
+      assert.equal(res.headers.get('content-type'), icon.type, icon.src);
+      const png = new DataView(await res.arrayBuffer());
+      assert.equal(`${png.getUint32(16)}x${png.getUint32(20)}`, icon.sizes, `${icon.src} is the size it says`);
+    }
+  });
+
   test('the whois gate: nothing at all for any device but the owner’s own untagged ones', async () => {
     /** @type {Array<[string, Record<string, string>, number?]>} */
     const strangers = [

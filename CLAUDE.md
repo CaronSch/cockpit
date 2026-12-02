@@ -670,7 +670,11 @@ What runs today:
   a top bar with Back, the conversation's name, **Show work** (the per-browser *Only prompts
   and responses*, on by default there) and the Agent window's Stop and ↑ ↓; it starts no agent, and
   hides what it has no use for (New, Forks, PRs, Archive, Pin, rewind, and Copy, which
-  needs a secure context). Its daemon client is scoped (`useScopedDaemon`): the stream carries
+  needs a secure context). It links a web-app manifest (`app/phone.webmanifest`, its icons beside
+  it, served like `src/`), which Chrome fetches without cookies, so Chrome on Android installs
+  the page as an app where the address counts as secure: over plain HTTP, only with the phone
+  Chrome's `unsafely-treat-insecure-origin-as-secure` flag (README, RISKS.md). It registers no
+  service worker. Its daemon client is scoped (`useScopedDaemon`): the stream carries
   every session's status (`session` events, and the hub's `activity` summary of each awake one:
   working, asking, work running, name) but the events of only the conversations the page
   opened, each picked up where the page left it (`?follow=<id>:<seq>`); the desktop's Sessions
