@@ -7,8 +7,11 @@
  */
 import { extname, join } from 'node:path';
 
-/** Directories served under their own name, besides the pages. */
-export const STATIC_DIRS = ['src', 'styles'];
+/**
+ * Directories served under their own name, besides the pages. `app/` holds what installing
+ * the phone's page as an app reads: its manifest and icons.
+ */
+export const STATIC_DIRS = ['src', 'styles', 'app'];
 /** The pages: the workbench (`/`) and the phone's (`/phone`). */
 export const PAGE_FILES = ['index.html', 'phone.html'];
 /**
@@ -36,6 +39,7 @@ export const CONTENT_TYPES = /** @type {Record<string, string>} */ ({
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
 });
 
 const ALL_FILES = new Bun.Glob('**');

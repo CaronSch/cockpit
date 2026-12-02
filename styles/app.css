@@ -595,7 +595,8 @@ input[type='radio']:checked {
   padding: 0 8px;
 }
 
-/* Phone access, while on: how it is doing, then the QR code a phone signs in with and its address. */
+/* Phone access, while on: how it is doing, then sending a phone this Mac's certificate and the
+   QR code it signs in with. */
 .config-phone-panel {
   display: flex;
   flex-direction: column;
@@ -632,6 +633,26 @@ input[type='radio']:checked {
 .config-phone-url {
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+.config-phone-step {
+  font-weight: 600;
+}
+
+.config-phone-fingerprint {
+  font-family: var(--font-code);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.config-phone-send {
+  display: contents;
+}
+
+.config-phone-devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 /* Accounts: one row, Sign in at its end, and the login it runs under it while it shows (ui/login.js). */
