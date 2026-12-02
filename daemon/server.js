@@ -754,10 +754,15 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return json({}, 202);
           },
         }),
-        // GET looks again at what was fetched last; POST takes the update and restarts (updates.js).
+        // GET looks again at what was fetched last; POST takes the update and restarts; PUT on
+        // `scheduled` takes it once no agent is at work, DELETE cancels that (updates.js).
         '/api/update': api({
           GET: async () => json({ update: await updates.refresh() }),
           POST: async () => json({ update: await updates.apply() }, 202),
+        }),
+        '/api/update/scheduled': api({
+          PUT: async () => json({ update: await updates.schedule(true) }),
+          DELETE: async () => json({ update: await updates.schedule(false) }),
         }),
         '/api/schedule/:id': api({
           PATCH: async (req) => json(await schedule.edit(req.params.id, (await readJson(req)) ?? {})),

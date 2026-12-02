@@ -147,6 +147,7 @@ export class DaemonError extends Error {
  *   onUpdate(fn: () => void): () => void,
  *   checkUpdate(): Promise<void>,
  *   applyUpdate(): Promise<void>,
+ *   scheduleUpdate(on: boolean): Promise<void>,
  *   pulls(at: { repo: string } | { cwd: string }): Promise<PullList>,
  *   repos(cwd: string): Promise<RepoList>,
  *   pull(at: { repo: string } | { cwd: string }, number: number): Promise<Pull>,
@@ -1001,6 +1002,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     /** Takes the update: the daemon fast-forwards to the newest `main` and restarts (`onReset` follows). */
     async applyUpdate() {
       await request('/api/update', { method: 'POST' });
+    },
+    /** Has the daemon take the update the first time no agent is at work (`on`), or not. @param {boolean} on */
+    async scheduleUpdate(on) {
+      const body = await request('/api/update/scheduled', { method: on ? 'PUT' : 'DELETE' });
+      if (body && 'update' in body) setUpdate(body.update);
     },
     config() {
       // Fixed for the daemon's lifetime: asked once, and again after a failure or a restart.

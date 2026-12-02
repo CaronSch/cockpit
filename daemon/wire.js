@@ -127,6 +127,9 @@
  *   POST   /api/update                 → 202 { update }: fast-forwards the checkout to `origin/main` and
  *                                      restarts as POST /api/restart does; 409 when there is no update
  *                                      or it is `blocked`, 500 when git failed (`updates.js`)
+ *   PUT    /api/update/scheduled       → { update }: takes the update the first time no agent has been
+ *                                      at work for a few seconds (409 as POST); DELETE → { update }
+ *                                      cancels that
  *   PATCH  /api/schedule/:id           { prompt?, dueAt? } → ScheduledTask: the user changed a scheduled
  *                                      prompt (its text, its time in epoch ms, or both; it is no longer
  *                                      missed); 400 for an empty prompt or a time past
@@ -335,9 +338,11 @@
 /**
  * Cockpit's own checkout against the newest `main` (updates.js; null when unknown, or not a git
  * checkout with `origin/main`): how many commits it lacks (`behind`), why the workbench cannot
- * take them itself (`blocked`, null when it can), whether it is taking them now (`updating`), and
- * why the last try failed (`error`). GET /api/update looks again; POST takes the update.
- * @typedef {{ behind: number, blocked: string | null, updating: boolean, error: string | null }} UpdateState
+ * take them itself (`blocked`, null when it can), whether it is taking them now (`updating`),
+ * why the last try failed (`error`), whether an agent is at work so the restart would cut it
+ * short (`busy`), and whether the update waits to be taken once none is (`scheduled`). GET
+ * /api/update looks again; POST takes the update; PUT/DELETE /api/update/scheduled schedule it.
+ * @typedef {{ behind: number, blocked: string | null, updating: boolean, error: string | null, busy: boolean, scheduled: boolean }} UpdateState
  */
 /** Sent to every page after the update state changed. @typedef {{ kind: 'update', update: UpdateState | null }} UpdateEvent */
 

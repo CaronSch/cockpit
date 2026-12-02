@@ -184,8 +184,12 @@ remote.subscribe((state) => {
   else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
 });
 const terminals = createTerminals();
-// Whether this checkout is behind the newest `main`, and taking it from the top bar.
-const updates = createUpdates({ root: ROOT, restart });
+// Whether this checkout is behind the newest `main`, and taking it from the top bar: at once, or
+// the first time no agent is at work (on a turn not waiting on its user, or running shells or
+// subagents), as the restart would cut that work short.
+const agentsAtWork = () => Object.values(hub.activity()).some((a) => (a.working && !a.asking) || a.work > 0);
+const updates = createUpdates({ root: ROOT, restart, busy: agentsAtWork });
+hub.onActivity(() => updates.activityChanged());
 const daemon = createDaemon({
   hub,
   history,
