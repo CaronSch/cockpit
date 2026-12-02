@@ -501,27 +501,30 @@ What runs today:
   reason kept; one for an archived conversation waits (missed once restored), and one whose
   journal is gone is dropped. They are kept in `~/.cockpit/schedule.json`; every page hears them
   (`hello`, `schedule` events). The Timeline window is laid out for a wide, short window: one
-  axis along its bottom. Left of now, every idle conversation not archived, by how recently it
-  was active (in order, not to scale; the latest beside now; a wheel scrolls back, older ones
-  fading out at the edge); at now, a band of those whose agents are busy (starting, working,
-  asking, or with work running in the background), the line alone while none is; right of now
-  the scheduled prompts, each where it runs on a log scale (`src/timeline/scale.js`: the next
-  hour spread out, the next month squeezed in) that reaches past the furthest, however far, by
-  as much as its label needs to start at its time. Each label there says the conversation and,
-  under it, when; they stack in as many lanes as the window is tall enough for, a stem down to
-  their time, and past that one goes on beside the one before it, its stem bent back along the
-  axis; a missed one is marked so. A label is the start of its conversation's name; a conversation with news its user has not read (a
-  scheduled prompt that ran, say) is ringed in the accent, as an unread window is, until it is read
-  anywhere. Labels are dragged by the window itself, not the drag controller: a scheduled prompt
-  dragged along the axis moves as far along the scale as the pointer does, its new date and time
-  on the ghost and a mark on the axis, and dropped there runs then (`PATCH /api/schedule/:id`,
-  to the minute, a minute ahead at the least). Out of the window (its head included) the ghost
-  says **Delete Task** for a prompt, **Archive Session** for a conversation, and dropping does
-  it (`DELETE /api/schedule/:id`; archived as Sessions' Archive does); a conversation dropped
-  inside stays as it was, and Esc ends any drag with nothing done. A click on a conversation
-  shows it; on a scheduled prompt it edits its prompt and time in place (`PATCH
-  /api/schedule/:id`; saved or moved, it is no longer missed). Only a failure is written under
-  the axis.
+  row, split by a line at now. Left of it, the conversations that want looking at: those with
+  news their user has not read from the last week (older unread news is left to Sessions), the
+  least recently active first, each saying how long ago the news came (`src/timeline/time.js`
+  `ago`); then, beside now, those whose agents are busy (starting, working, or with work running
+  in the background), the one woken first first, those asking their user something last and
+  amber ("needs you"). A conversation read and idle is not shown. A busy one that is not asking
+  has the light going round its label (`src/ui/orbit.js`), and under it its running subagents
+  (the hub's `SessionActivity.subagents`, from `runningWork`), each with the light and how long
+  it has run, two at most and then how many more. The strip scrolls sideways, older ones fading
+  out at the left edge, and keeps the latest beside now until the user scrolls back. Right of now,
+  the scheduled prompts, the soonest first, one label each (the conversation, then when: `in
+  25m` within the hour, else the time), under a heading for each day (`Today`, `Tomorrow`, the
+  weekday, then the date: `src/timeline/time.js` `dayLabel`); a missed one is marked so, a failed
+  one bordered in red with the reason in its tooltip. The window's head counts what it shows (`1
+  working · 2 unread · 4 scheduled`). A label is the start of its conversation's name; one with
+  news its user has not read (a scheduled prompt that ran, say) is ringed in the accent, as an
+  unread window is, until it is read anywhere, and pointing at it shows an × (or Delete on the
+  focused label) that marks it read without showing it. Labels are dragged by the window itself,
+  not the drag controller: out of the window (its head included) the ghost says **Delete Task**
+  for a prompt, **Archive Session** for a conversation, and dropping does it (`DELETE
+  /api/schedule/:id`; archived as Sessions' Archive does); one dropped inside stays as it was,
+  and Esc ends any drag with nothing done. A click on a conversation shows it (which reads it);
+  on a scheduled prompt it edits its prompt and time in place (`PATCH /api/schedule/:id`; saved
+  or moved, it is no longer missed). Only a failure is written under the row.
 - Plans and the Plan window (the `plan` widget), while Config's *Plans* switch is on (the daemon's
   `plans` setting; off, an omp launched then is neither asked to keep a plan nor given the tool, a
   running one takes the change up as it does the ADHD switch, and agent windows show no Plan line).
@@ -917,7 +920,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/sessions/running.js` — Conversations as the Sessions window lists them, kept free of the DOM so they can be tested: every journal with the session holding it while one is awake, how each is doing, and what an agent window is given to show one.
 - `src/sessions/snippet.js` — The passage a search matched, as a line of DOM, shared by the Sessions window and Spotlight; and whether a conversation's name holds a word the search matched.
 - `src/state/atom.js` — Tiny observable cell: get/set/subscribe.
-- `src/timeline/scale.js` — The timeline window's arithmetic, kept free of the DOM so it can be tested: where a moment in the future sits on its log scale (the next hour spread out, next month squeezed in), how far ahead the scale reaches, the times its axis marks, how labels share lanes without covering one another, and how long until a scheduled prompt runs, and when, said briefly (the daemon's schedule tool says it the same way).
+- `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested: when a scheduled prompt runs (the daemon's schedule tool says it the same way), which day it falls on, how long ago something happened, and a moment as a `datetime-local` field holds it.
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
 - `src/ui/click-focus.js` — Click-to-focus, as in a terminal: a plain click on a window's own surface puts the caret at the end of its main text box, while clicks on controls, in boxes of their own, and those that end a text selection do what they did before.
 - `src/ui/context-menu.js` — A small menu of actions on one thing, as a right-click, the ContextMenu key or Shift+F10 opens it: a native popover at the pointer or beside the control, whose items the arrow keys move between; Enter or a click runs one, and Esc or a click elsewhere closes it.
@@ -949,7 +952,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/widgets/sessions.js` — omp conversations, one list, sortable and narrowed to a directory.
 - `src/widgets/setup.js` — Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window: omp installed, a model provider signed in (omp's own `omp login`, run by the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, GitHub's CLI for pull request windows, the phone (optional: Phone access over Tailscale, offered once Tailscale runs here) and the daemon's switches.
 - `src/widgets/terminal.js` — A terminal: the user's login shell in a directory, shown as a terminal app shows it (xterm.js).
-- `src/widgets/timeline.js` — A timeline of the agents: on its left, idle conversations by how recently they were active (in order, not to scale), the latest beside now; at now, those whose agents are busy (starting, working, asking their user something, or running work in the background); on its right, the prompts agents scheduled for their conversations (daemon/schedule.js), each where it runs, on a log scale (timeline/scale.js) that reaches as far as the furthest one: the next hour spread out, the next month squeezed in.
+- `src/widgets/timeline.js` — A timeline of the agents, laid out for a wide, short window in one row, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon: valid ids and names, the name a new one gets, which one a step to the left or right goes to, how one is described, and another window's save of one taken up without disturbing the windows it left as they were.
 - `src/workspace/shown.js` — The workspace this browser window shows: picked as the page opens, switched from the top bar or the keyboard, saved back as its layout changes, and kept in step with other browser windows showing the same one.
 - `daemon/adhd.js` — "I have ADHD" (the Config menu's switch, settings.js `adhd`): agents shape every reply for a reader with ADHD, by the rules of i-have-adhd (https://github.com/ayghri/i-have-adhd, MIT): the next action first, steps numbered, the state restated, one concrete next step at the end, lists of five at most, no preamble, recap or closer.
@@ -1003,7 +1006,7 @@ particular, move a capability into "Current state" when it ships.
 - `omp` — Agent: Chat with a coding agent in a directory
 - `terminal` — Terminal: A shell in a directory; closing its window ends it
 - `sessions` — Sessions: Agent conversations: click or drag one to show it in an agent window
-- `timeline` — Timeline: Agents by when they were last active, and the prompts they scheduled: drag a prompt along the axis to move it, or a label out to delete or archive it
+- `timeline` — Timeline: Conversations with news to read, agents at work and their subagents, and the prompts they scheduled: drag a label out to archive or delete it
 - `plan` — Plan: An agent’s plan for a large task, live: its steps as they finish, and the decisions it took along the way and why
 - `scratchpad` — Notes: Notes with screenshots and files; each new window starts a fresh page
 - `github` — Pull request: Review a GitHub pull request beside its agent: comment, ask, and send it all back

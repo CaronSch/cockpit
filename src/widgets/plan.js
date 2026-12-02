@@ -14,7 +14,7 @@ import { getDaemon } from '../daemon/client.js';
 import { renderMarkdown } from '../omp/markdown-dom.js';
 import { todoProgress } from '../omp/todos.js';
 import { relativeTime } from '../sessions/order.js';
-import { whenLabel } from '../timeline/scale.js';
+import { whenLabel } from '../timeline/time.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Plan, PlanEntry, PlanSummary } from '../../daemon/plans.js' */

@@ -80,15 +80,23 @@ import { runningWork } from '../src/omp/running-work.js';
 const SWEEP_MS = 30_000;
 
 /** How a session is doing, as its transcript tells it. @param {Transcript} transcript @returns {SessionActivity} */
-const summarize = (transcript) => ({
-  working: transcript.streaming,
-  asking: transcript.dialogs.length > 0,
-  work: runningWork(transcript).length,
-  name: conversationName(transcript),
-});
+const summarize = (transcript) => {
+  const work = runningWork(transcript);
+  return {
+    working: transcript.streaming,
+    asking: transcript.dialogs.length > 0,
+    work: work.length,
+    subagents: work.filter((w) => w.kind === 'subagent').map(({ key, label, startedAt }) => ({ key, label, startedAt })),
+    name: conversationName(transcript),
+  };
+};
+
+/** @param {SessionActivity['subagents']} a @param {SessionActivity['subagents']} b */
+const sameSubagents = (a, b) => a.length === b.length && a.every((s, i) => s.key === b[i].key && s.label === b[i].label && s.startedAt === b[i].startedAt);
 
 /** @param {SessionActivity} a @param {SessionActivity} b */
-const sameActivity = (a, b) => a.working === b.working && a.asking === b.asking && a.work === b.work && a.name === b.name;
+const sameActivity = (a, b) =>
+  a.working === b.working && a.asking === b.asking && a.work === b.work && a.name === b.name && sameSubagents(a.subagents, b.subagents);
 
 /**
  * @param {{

@@ -1,20 +1,20 @@
 /**
- * A timeline of the agents: on its left, idle conversations by how recently they were active (in
- * order, not to scale), the latest beside now; at now, those whose agents are busy (starting,
- * working, asking their user something, or running work in the background); on its right, the
- * prompts agents scheduled for their conversations (daemon/schedule.js), each where it runs, on a
- * log scale (timeline/scale.js) that reaches as far as the furthest one: the next hour spread
- * out, the next month squeezed in. Laid out for a wide, short window: everything on one axis
- * along its bottom, labels of scheduled prompts above it in as many lanes as fit.
+ * A timeline of the agents, laid out for a wide, short window in one row, split by a line at now.
+ * Left of it, the conversations that want looking at: those with news their user has not read
+ * from the last week (older news is left to the Sessions window), the least recently active
+ * first, each saying how long ago its news came; then, beside now,
+ * those whose agents are busy (starting, working, or running work in the background after their
+ * turn), with the light going round them and their running subagents listed under them, as in
+ * their agent window; nearest now, those asking their user something. A conversation read and
+ * idle is not shown: the Sessions window lists it. Right of now, the prompts agents scheduled for
+ * their conversations (daemon/schedule.js), the soonest first, under the day each runs.
  *
- * A label is the start of its conversation's name; pointing at it shows the whole. One with news
- * its user has not read (a scheduled prompt that ran, say) is ringed in blue until it is read,
- * here or anywhere. A scheduled prompt dragged along the axis runs where it is dropped (to the
- * minute, a minute ahead at the least). Any label dragged out of the window says what dropping it
- * there does, and dropping does it: the scheduled prompt is deleted, the conversation archived; a
- * conversation dropped back inside stays as it was. A click on a conversation shows it in the
- * agent window this screen used last; on a scheduled prompt it edits the prompt and its time, in
- * place.
+ * A label is the start of its conversation's name; pointing at it shows the whole. An unread one
+ * is ringed in blue until it is read, here or anywhere; its × marks it read without showing it.
+ * Any label dragged out of the window says what dropping it there does, and dropping does it:
+ * the scheduled prompt is deleted, the conversation archived; one dropped back inside stays as it
+ * was. A click on a conversation shows it in the agent window this screen used last (which reads
+ * it); on a scheduled prompt it edits the prompt and its time, in place.
  *
  * Archived conversations are not shown, nor the prompts scheduled for them, which wait until the
  * conversation is restored. A prompt missed while the daemon was off or the Mac slept is marked
@@ -27,28 +27,29 @@ import { errorMessage } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { displayTitle, sortSessions } from '../sessions/order.js';
 import { conversationMatch, listConversations, runningState, showConversation } from '../sessions/running.js';
-import { futureSpan, offsetAt, pack, position, ticks, toLocalInput, whenLabel } from '../timeline/scale.js';
+import { ago, dayLabel, dueLabel, toLocalInput } from '../timeline/time.js';
+import { elapsed } from '../omp/running-work.js';
+import { orbit } from '../ui/orbit.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { PastSession, ScheduledTask } from '../../daemon/wire.js' */
 /** @import { Listed } from '../sessions/running.js' */
 
-/** How often the future side is redrawn as now moves on. */
+/** How often the window is redrawn as now moves on: how long ago, how long until. */
 const CLOCK_MS = 30_000;
-/** Space between two labels in one lane of the future side, and between lanes. */
-const GAP_PX = 6;
 /** How far a press on a label moves before it is a drag. */
 const DRAG_PX = 4;
+/** The most subagents listed under a conversation; more are counted after them. */
+const SUBAGENTS_SHOWN = 2;
 const MINUTE_MS = 60_000;
-
-/** When a dragged prompt would run, as its ghost says it: the date and the time. @param {number} at */
-const runsAt = (at) => new Date(at).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** How old unread news may be and still be shown: older, the Sessions window still marks it. */
+const UNREAD_SHOWN_MS = 7 * 24 * 60 * MINUTE_MS;
 
 export default {
   type: 'timeline',
   title: 'Timeline',
   glyph: '⇥',
-  description: 'Agents by when they were last active, and the prompts they scheduled: drag a prompt along the axis to move it, or a label out to delete or archive it',
+  description: 'Conversations with news to read, agents at work and their subagents, and the prompts they scheduled: drag a label out to archive or delete it',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {
@@ -60,24 +61,18 @@ export default {
 function createTimeline(body, ctx, daemon) {
   const root = el('div', 'timeline');
   const track = el('div', 'timeline-track');
-  const past = el('div', 'timeline-past');
-  const pastList = el('ol', 'timeline-list timeline-past-list');
-  pastList.setAttribute('aria-label', 'Idle conversations by when they were last active, the latest last');
-  past.append(pastList);
+  const active = el('div', 'timeline-active');
+  const activeList = el('ol', 'timeline-list timeline-active-list');
+  activeList.setAttribute('aria-label', 'Conversations with news to read, then those whose agents are busy');
+  active.append(activeList);
   const now = el('div', 'timeline-now');
-  const nowList = el('ol', 'timeline-list timeline-now-list');
-  nowList.setAttribute('aria-label', 'Conversations whose agents are busy now');
-  now.append(nowList, el('span', 'timeline-now-label', 'now'));
+  now.setAttribute('aria-hidden', 'true');
   const future = el('div', 'timeline-future');
-  const axis = el('div', 'timeline-axis');
   const futureList = el('ol', 'timeline-list timeline-future-list');
   futureList.setAttribute('aria-label', 'Scheduled prompts, the soonest first');
   const nothing = el('p', 'timeline-empty', 'Nothing scheduled');
-  // While a scheduled prompt is dragged along the axis: the time it would run at.
-  const mark = el('span', 'timeline-drop-mark');
-  mark.hidden = true;
-  future.append(axis, futureList, nothing, mark);
-  track.append(past, now, future);
+  future.append(futureList, nothing);
+  track.append(active, now, future);
   const status = el('p', 'timeline-status');
   status.setAttribute('aria-live', 'polite');
   // The editor of a scheduled prompt: in the top layer (a popover), so it is not cut off by the
@@ -90,25 +85,23 @@ function createTimeline(body, ctx, daemon) {
   let sessions = [];
   /** @type {string | null} */
   let error = null;
-  /** Why the last archive, delete or move failed, until the next one. @type {string | null} */
+  /** Why the last archive or delete failed, until the next one. @type {string | null} */
   let actionError = null;
   let requestSeq = 0;
   /**
-   * Conversations' labels by key (one keeps its label as it moves between the past and now),
-   * scheduled prompts' by id: each made once, then kept up to date.
+   * Conversations' entries (a label and its running subagents) by key, scheduled prompts' labels
+   * by id, days' headings by day: each made once, then kept up to date.
    * @type {Map<string, HTMLElement>}
    */
   const conversationNodes = new Map();
   /** @type {Map<string, HTMLElement>} */
   const futureNodes = new Map();
-  /** What each label shows, as last drawn: its conversation, and for a future one its prompt. @type {Map<HTMLElement, { conversation: Listed, task: ScheduledTask | null }>} */
+  /** @type {Map<string, HTMLElement>} */
+  const dayNodes = new Map();
+  /** What each label shows, as last drawn: its conversation, and for a scheduled one its prompt. @type {Map<HTMLElement, { conversation: Listed, task: ScheduledTask | null }>} */
   let shown = new Map();
-  /** Whether the past keeps its latest label beside now: until the user scrolls back to older ones. */
+  /** Whether the strip keeps its latest entries beside now: until the user scrolls back to older ones. */
   let followNow = true;
-  /** The latest conversation as last drawn. @type {string | null} */
-  let shownLatest = null;
-  /** The future side's span as last drawn: a drag along the axis reads times off it. */
-  let shownSpan = futureSpan(0);
   /** The drag a press on a label began, until it is released. @type {{ cancel: () => void } | null} */
   let drag = null;
   let frame = 0;
@@ -140,17 +133,23 @@ function createTimeline(body, ctx, daemon) {
   const nameOf = (c) => (c.meta && daemon.activity(c.meta.id)?.name) ?? (c.title || c.firstPrompt ? displayTitle(c) : 'New session');
   /** @param {Listed} c */
   const ompIdOf = (c) => c.meta?.ompId ?? (c.id || null);
+  /** When its news came, if its user has not read it. @param {Listed} c */
+  const unreadSince = (c) => daemon.unreadSince(ompIdOf(c));
   /** @param {Listed} c */
-  const isUnread = (c) => daemon.unreadSince(ompIdOf(c)) !== null;
+  const isUnread = (c) => unreadSince(c) !== null;
   /** @param {Listed} c */
   const stateOf = (c) => (c.meta ? runningState(daemon.activity(c.meta.id), c.meta, isUnread(c)) : null);
   /** An awake session with no listed journal: a new one nothing was sent to. @param {Listed} c */
   const isEmpty = (c) => c.meta !== null && !sessions.some((s) => s.file === c.file);
   /** Work an awake conversation's agent runs in the background (shells, subagents). @param {Listed} c */
   const workOf = (c) => (c.meta ? (daemon.activity(c.meta.id)?.work ?? 0) : 0);
+  /** The subagents an awake conversation's agent runs now, oldest first. @param {Listed} c */
+  const subagentsOf = (c) => (c.meta && daemon.activity(c.meta.id)?.subagents) || [];
+  /** @param {Listed} c */
+  const isAsking = (c) => stateOf(c) === 'asking';
   /**
-   * Whether its agent is busy, so it is at now: starting, working, asking its user something, or
-   * with work running in the background after its turn.
+   * Whether its agent is busy, so it is beside now: starting, working, asking its user something,
+   * or with work running in the background after its turn.
    * @param {Listed} c
    */
   const isBusy = (c) => {
@@ -167,18 +166,33 @@ function createTimeline(body, ctx, daemon) {
     conversations.find((c) => (task.target.sessionFile ? c.file === task.target.sessionFile : c.meta?.id === task.target.session)) ?? null;
 
   /**
-   * A new label: a state dot and a name, and for a scheduled prompt when it runs and the stem
-   * down to its time.
+   * A new label: a state dot, a name, and a note after it (how long ago its news came, or when
+   * its prompt runs); a conversation's has an × that marks it read.
    * @param {boolean} scheduled
    */
   function newLabel(scheduled) {
-    const chip = el('li', 'timeline-chip');
+    const chip = el(scheduled ? 'li' : 'div', 'timeline-chip');
     chip.tabIndex = 0;
     const dot = el('span', 'timeline-dot');
     dot.setAttribute('aria-hidden', 'true');
-    chip.append(dot, el('span', 'timeline-name'));
-    if (scheduled) chip.append(el('span', 'timeline-when'), el('span', 'timeline-stem'));
+    chip.append(dot, el('span', 'timeline-name'), el('span', 'timeline-note'));
+    if (!scheduled) {
+      const dismiss = button('timeline-dismiss', '×');
+      dismiss.tabIndex = -1;
+      dismiss.setAttribute('aria-label', 'Mark read');
+      dismiss.title = 'Mark read';
+      chip.append(dismiss);
+    }
     return chip;
+  }
+
+  /** A new conversation entry: its label, and under it the subagents its agent runs. */
+  function newEntry() {
+    const entry = el('li', 'timeline-entry');
+    const subagents = el('ul', 'timeline-list timeline-subagents');
+    subagents.setAttribute('aria-label', 'Subagents running');
+    entry.append(newLabel(false), subagents);
+    return entry;
   }
 
   /** Sets `prop` of `node` to `value`, unless it is that already. @template {object} T @param {T} node @param {keyof T} prop @param {unknown} value */
@@ -187,10 +201,11 @@ function createTimeline(body, ctx, daemon) {
   };
 
   /**
-   * Shows conversation `c` in label `chip`: its name, how it is doing, and `classes` besides.
-   * @param {HTMLElement} chip @param {Listed} c @param {string} classes
+   * Shows conversation `c` in label `chip`: its name, how it is doing, its note, and `classes`
+   * besides.
+   * @param {HTMLElement} chip @param {Listed} c @param {string} classes @param {string} note
    */
-  function paint(chip, c, classes) {
+  function paint(chip, c, classes, note) {
     const state = stateOf(c);
     const name = nameOf(c);
     // Dragged, it stays dimmed as it is redrawn.
@@ -198,48 +213,88 @@ function createTimeline(body, ctx, daemon) {
     put(chip, 'className', `timeline-chip ${classes}${state ? ` is-${state}` : ''}${isUnread(c) ? ' is-unread' : ''}${dragged}`);
     if (chip.getAttribute('aria-label') !== name) chip.setAttribute('aria-label', name);
     put(/** @type {HTMLElement} */ (chip.querySelector('.timeline-name')), 'textContent', name);
+    put(/** @type {HTMLElement} */ (chip.querySelector('.timeline-note')), 'textContent', note);
   }
 
   /**
-   * The conversations: idle ones in the past, the least recently active first; busy ones at now,
-   * the one woken first first (so none moves as its agent writes).
+   * The conversations that want looking at: unread idle ones, the least recently active first;
+   * then busy ones, the one woken first first (so none moves as its agent writes), those asking
+   * their user something last, beside now.
    * @param {Listed[]} conversations @param {number} at
    */
   function drawConversations(conversations, at) {
-    const busy = conversations.filter(isBusy).sort((a, b) => (a.meta?.startedAt ?? 0) - (b.meta?.startedAt ?? 0));
+    const busy = conversations
+      .filter(isBusy)
+      .sort((a, b) => Number(isAsking(a)) - Number(isAsking(b)) || (a.meta?.startedAt ?? 0) - (b.meta?.startedAt ?? 0));
     const busyOnes = new Set(busy);
-    const idle = conversations.filter((c) => !busyOnes.has(c));
+    const unread = conversations.filter((c) => {
+      const since = busyOnes.has(c) ? null : unreadSince(c);
+      return since !== null && at - since < UNREAD_SHOWN_MS;
+    });
     const live = new Set();
-    /**
-     * Puts `cs` in `list`, in order. A label in the other list is moved: the past is drawn first,
-     * then now, so one moving either way is where it belongs by the end.
-     * @param {HTMLElement} list @param {Listed[]} cs @param {string} where
-     */
-    const place = (list, cs, where) =>
-      cs.forEach((c, i) => {
-        live.add(c.key);
-        let chip = conversationNodes.get(c.key);
-        if (!chip) conversationNodes.set(c.key, (chip = newLabel(false)));
-        paint(chip, c, where);
-        shown.set(chip, { conversation: c, task: null });
-        if (list.children[i] !== chip) list.insertBefore(chip, list.children[i] ?? null);
-      });
-    place(pastList, idle, 'is-past');
-    place(nowList, busy, 'is-now');
-    for (const [key, chip] of conversationNodes) {
+    let rows = 1;
+    [...unread, ...busy].forEach((c, i) => {
+      live.add(c.key);
+      let entry = conversationNodes.get(c.key);
+      if (!entry) conversationNodes.set(c.key, (entry = newEntry()));
+      const chip = /** @type {HTMLElement} */ (entry.firstElementChild);
+      const asking = isAsking(c);
+      const since = unreadSince(c);
+      const note = asking ? 'needs you' : busyOnes.has(c) || since === null ? '' : ago(Math.max(0, at - since));
+      paint(chip, c, `is-conversation${busyOnes.has(c) ? ' is-busy' : ''}`, note);
+      const running = busyOnes.has(c) && !asking;
+      const ring = chip.querySelector(':scope > .orbit');
+      if (running && !ring) chip.append(orbit());
+      else if (!running) ring?.remove();
+      rows = Math.max(rows, 1 + drawSubagents(/** @type {HTMLElement} */ (entry.lastElementChild), c, at));
+      shown.set(chip, { conversation: c, task: null });
+      if (activeList.children[i] !== entry) activeList.insertBefore(entry, activeList.children[i] ?? null);
+    });
+    for (const [key, entry] of conversationNodes) {
       if (live.has(key)) continue;
-      chip.remove();
+      entry.remove();
       conversationNodes.delete(key);
     }
-    now.classList.toggle('is-busy', busy.length > 0);
-    // The latest stays beside now, unless the user scrolled back to look at older ones; a
-    // conversation newly the latest is shown there either way.
-    const latest = idle.at(-1)?.key ?? null;
-    if (followNow || latest !== shownLatest) past.scrollLeft = past.scrollWidth;
-    shownLatest = latest;
+    root.style.setProperty('--timeline-rows', String(rows));
+    if (followNow) active.scrollLeft = active.scrollWidth;
+    const asking = busy.filter(isAsking).length;
+    return { working: busy.length - asking, asking, unread: unread.length };
   }
 
-  /** @param {Listed[]} conversations @param {number} at */
+  /**
+   * The subagents conversation `c`'s agent runs now, oldest first, each with the light going
+   * round it and how long it has run; past `SUBAGENTS_SHOWN`, how many more. Returns the rows
+   * drawn.
+   * @param {HTMLElement} list @param {Listed} c @param {number} at
+   */
+  function drawSubagents(list, c, at) {
+    const subagents = subagentsOf(c);
+    const listedOnes = subagents.slice(0, SUBAGENTS_SHOWN);
+    const more = subagents.length - listedOnes.length;
+    const key = `${listedOnes.map((s) => `${s.key}\n${s.label}`).join('\n')}\n${more}`;
+    if (list.dataset.key !== key) {
+      list.dataset.key = key;
+      list.replaceChildren(
+        ...listedOnes.map((s) => {
+          const item = el('li', 'timeline-subagent');
+          item.title = s.label;
+          item.append(el('span', 'timeline-subagent-name', s.label), el('span', 'timeline-subagent-time'), orbit());
+          return item;
+        }),
+        ...(more > 0 ? [el('li', 'timeline-subagent is-more', `+${more} more`)] : []),
+      );
+    }
+    listedOnes.forEach((s, i) => {
+      const time = /** @type {HTMLElement} */ (list.children[i].querySelector('.timeline-subagent-time'));
+      put(time, 'textContent', s.startedAt === null ? '' : at - s.startedAt < MINUTE_MS ? '<1m' : elapsed(at - s.startedAt));
+    });
+    return list.children.length;
+  }
+
+  /**
+   * The scheduled prompts, the soonest first, each day's under its heading.
+   * @param {Listed[]} conversations @param {number} at
+   */
   function drawFuture(conversations, at) {
     const tasks = daemon
       .schedule()
@@ -248,68 +303,42 @@ function createTimeline(body, ctx, daemon) {
         return conversation ? [{ task, conversation }] : [];
       })
       .sort((a, b) => a.task.dueAt - b.task.dueAt);
-    const width = future.clientWidth;
 
-    const live = new Set();
-    tasks.forEach(({ task, conversation }, i) => {
-      live.add(task.id);
+    /** @type {HTMLElement[]} */
+    const items = [];
+    const liveTasks = new Set();
+    const liveDays = new Set();
+    for (const { task, conversation } of tasks) {
+      const day = dayLabel(task.dueAt, at);
+      if (!liveDays.has(day)) {
+        liveDays.add(day);
+        let heading = dayNodes.get(day);
+        if (!heading) dayNodes.set(day, (heading = el('li', 'timeline-day', day)));
+        items.push(heading);
+      }
+      liveTasks.add(task.id);
       let chip = futureNodes.get(task.id);
       if (!chip) futureNodes.set(task.id, (chip = newLabel(true)));
-      paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`);
-      const when = whenLabel(task.dueAt, at);
-      put(/** @type {HTMLElement} */ (chip.querySelector('.timeline-when')), 'textContent', task.missedAt === null ? when : `missed · ${when}`);
+      const due = dueLabel(task.dueAt, at);
+      paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`, task.missedAt === null ? due : `missed · ${due}`);
+      chip.title = task.error ? `Last delivery failed: ${task.error}` : task.prompt;
       shown.set(chip, { conversation, task });
-      if (futureList.children[i] !== chip) futureList.insertBefore(chip, futureList.children[i] ?? null);
+      items.push(chip);
+    }
+    items.forEach((item, i) => {
+      if (futureList.children[i] !== item) futureList.insertBefore(item, futureList.children[i] ?? null);
     });
     for (const [id, chip] of futureNodes) {
-      if (live.has(id)) continue;
+      if (liveTasks.has(id)) continue;
       chip.remove();
       futureNodes.delete(id);
     }
-
-    // The scale reaches past the furthest prompt, however far, by as much as its label needs to
-    // start at its time.
-    const furthest = tasks.at(-1);
-    const room = furthest && width > 0 ? (/** @type {HTMLElement} */ (futureNodes.get(furthest.task.id)).offsetWidth + GAP_PX) / width : 0;
-    const span = futureSpan(furthest ? furthest.task.dueAt - at : 0, room);
-    shownSpan = span;
-    axis.replaceChildren(
-      ...ticks(span, width).map((t) => {
-        const tick = el('span', 'timeline-tick', t.label);
-        tick.style.left = `${t.x}px`;
-        return tick;
-      }),
-    );
+    for (const [day, heading] of dayNodes) {
+      if (liveDays.has(day)) continue;
+      heading.remove();
+      dayNodes.delete(day);
+    }
     nothing.hidden = tasks.length > 0;
-
-    // Each label starts at its time, or as near as it fits; a stem joins it to its time on the axis.
-    const placed = tasks.map(({ task }) => {
-      const node = /** @type {HTMLElement} */ (futureNodes.get(task.id));
-      const x = position(task.dueAt - at, span) * width;
-      const w = node.offsetWidth;
-      return { node, x, left: Math.max(0, Math.min(x, width - w)), width: w, height: node.offsetHeight };
-    });
-    const boxes = placed.map((p) => ({ x: p.left, width: p.width }));
-    let packed = pack(boxes, GAP_PX);
-    const needed = Math.max(1, ...packed.map((p) => p.lane + 1));
-    root.style.setProperty('--timeline-lanes', String(needed));
-    // As many lanes as the window is tall enough for (the track grows to `needed`, up to the
-    // window's height); past that, a label goes on past the one in the lane free soonest, its
-    // stem bent back along the axis to its time.
-    const tall = placed[0]?.height ?? 0;
-    const fits = tall ? Math.max(1, Math.floor((futureList.clientHeight + GAP_PX) / (tall + GAP_PX))) : needed;
-    if (needed > fits) packed = pack(boxes, GAP_PX, fits, width);
-    placed.forEach((p, i) => {
-      const { lane, x: left } = packed[i];
-      const rise = lane * (p.height + GAP_PX);
-      p.node.style.left = `${left}px`;
-      p.node.style.bottom = `${rise}px`;
-      // Lower lanes over higher ones' stems.
-      p.node.style.zIndex = String(needed - lane);
-      p.node.style.setProperty('--stem-x', `${Math.max(0, p.x - left)}px`);
-      p.node.style.setProperty('--stem-w', `${Math.max(0, left - p.x)}px`);
-      p.node.style.setProperty('--stem-h', `${rise + GAP_PX}px`);
-    });
     return tasks.length;
   }
 
@@ -317,30 +346,40 @@ function createTimeline(body, ctx, daemon) {
     const at = Date.now();
     const conversations = listed();
     shown = new Map();
-    drawConversations(conversations, at);
+    const { working, asking, unread } = drawConversations(conversations, at);
     const scheduled = drawFuture(conversations, at);
     status.textContent = actionError ?? error ?? '';
-    ctx.setLabel(scheduled ? `${scheduled} scheduled` : null);
+    const counts = [
+      [working, 'working'],
+      [asking, 'need you'],
+      [unread, 'unread'],
+      [scheduled, 'scheduled'],
+    ].filter(([n]) => n);
+    ctx.setLabel(counts.length ? counts.map(([n, what]) => `${n} ${what}`).join(' · ') : null);
     if (editor.editing && !daemon.schedule().some((t) => t.id === editor.editing)) editor.close();
   }
 
   // ── labels: pointing, dragging, clicking ──
   /** @param {EventTarget | null} target */
   const chipAt = (target) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (target)?.closest?.('.timeline-chip'));
+  /** @param {EventTarget | null} target */
+  const isDismiss = (target) => Boolean(/** @type {Element} */ (target)?.closest?.('.timeline-dismiss'));
 
-  past.addEventListener('scroll', () => {
-    followNow = past.scrollLeft + past.clientWidth >= past.scrollWidth - 4;
+  active.addEventListener('scroll', () => {
+    followNow = active.scrollLeft + active.clientWidth >= active.scrollWidth - 4;
   });
-  // A mouse wheel scrolls back through the past.
-  past.addEventListener(
-    'wheel',
-    (event) => {
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      past.scrollLeft += event.deltaY;
-      event.preventDefault();
-    },
-    { passive: false },
-  );
+  // A mouse wheel scrolls along either side.
+  for (const side of [active, future]) {
+    side.addEventListener(
+      'wheel',
+      (event) => {
+        if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+        side.scrollLeft += event.deltaY;
+        event.preventDefault();
+      },
+      { passive: false },
+    );
+  }
 
   /** Shows the conversation as a Sessions row does (a new tab, or the window showing it); that reads it. @param {Listed} c */
   function show(c) {
@@ -384,59 +423,28 @@ function createTimeline(body, ctx, daemon) {
     draw();
   }
 
-  /** Moves a scheduled prompt to run at `dueAt`; as an edit does, that ends its missed or failed mark. @param {ScheduledTask} task @param {number} dueAt */
-  async function reschedule(task, dueAt) {
-    actionError = null;
-    try {
-      await daemon.editScheduled(task.id, { dueAt });
-    } catch (err) {
-      actionError = `Could not move the scheduled prompt: ${errorMessage(err)}`;
-    }
-    draw();
-  }
-
   /**
    * A press on a label, until it is released: past `DRAG_PX`, a drag, its ghost following the
-   * pointer. A scheduled prompt moves along the scale as far as the pointer does from where it was
-   * pressed, its new date and time on the ghost and marked on the axis. Out of the window (its
-   * head included) the ghost says what dropping does: "Delete Task" for a prompt, "Archive
-   * Session" for a conversation. A conversation dropped inside stays as it was; Esc ends any drag
-   * with nothing done.
+   * pointer. Out of the window the ghost says what dropping does: "Delete Task" for a prompt,
+   * "Archive Session" for a conversation. Dropped inside, nothing changes; Esc ends any drag with
+   * nothing done.
    * @param {HTMLElement} chip @param {{ conversation: Listed, task: ScheduledTask | null }} what @param {PointerEvent} event
    */
   function startDrag(chip, { conversation, task }, event) {
     const pane = body.parentElement ?? body;
     const { pointerId, clientX: originX, clientY: originY } = event;
-    // The scale as drawn when the press began, and where on it the prompt was.
-    const span = shownSpan;
-    const from = task ? position(task.dueAt - Date.now(), span) : 0;
     /** @type {HTMLElement | null} */
     let ghost = null;
     let outside = false;
-    /** When a scheduled prompt dropped now runs; null while dropping moves nothing. @type {number | null} */
-    let dueAt = null;
 
     /** @param {number} x @param {number} y */
     function follow(x, y) {
       if (!ghost) return;
       const box = pane.getBoundingClientRect();
       outside = x < box.left || x > box.right || y < box.top || y > box.bottom;
-      const at = Date.now();
-      const width = future.clientWidth;
-      dueAt = null;
-      if (task && !outside && x !== originX && width > 0) {
-        const moved = Math.round((at + offsetAt(from + (x - originX) / width, span)) / MINUTE_MS) * MINUTE_MS;
-        // A minute ahead at the least, so a prompt dropped on now does not run as it lands.
-        dueAt = Math.max(moved, Math.ceil((at + MINUTE_MS) / MINUTE_MS) * MINUTE_MS);
-      }
       ghost.classList.toggle('is-removing', outside);
-      if (outside) ghost.textContent = task ? 'Delete Task' : 'Archive Session';
-      // The time first: a long name is cut short at the ghost's end.
-      else if (task) ghost.textContent = `${runsAt(dueAt ?? task.dueAt)} · ${nameOf(conversation)}`;
-      else ghost.textContent = nameOf(conversation);
+      ghost.textContent = outside ? (task ? 'Delete Task' : 'Archive Session') : nameOf(conversation);
       ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-      mark.hidden = dueAt === null;
-      if (dueAt !== null) mark.style.left = `${position(dueAt - at, span) * width}px`;
     }
 
     /** @param {PointerEvent} e */
@@ -485,10 +493,7 @@ function createTimeline(body, ctx, daemon) {
       ghost.remove();
       document.body.classList.remove('is-dragging');
       chip.classList.remove('is-drag-source');
-      mark.hidden = true;
-      if (!commit) return;
-      if (outside) void (task ? unschedule(task) : archive(conversation));
-      else if (task && dueAt !== null) void reschedule(task, dueAt);
+      if (commit && outside) void (task ? unschedule(task) : archive(conversation));
     }
 
     window.addEventListener('pointermove', onMove, { passive: false });
@@ -501,7 +506,7 @@ function createTimeline(body, ctx, daemon) {
   root.addEventListener('pointerdown', (event) => {
     const chip = chipAt(event.target);
     const what = chip && shown.get(chip);
-    if (event.button !== 0 || !what || drag) return;
+    if (event.button !== 0 || !what || drag || isDismiss(event.target)) return;
     drag = startDrag(chip, what, event);
   });
   /** @param {HTMLElement} chip */
@@ -513,13 +518,22 @@ function createTimeline(body, ctx, daemon) {
   }
   root.addEventListener('click', (event) => {
     const chip = chipAt(event.target);
-    if (chip) activate(chip);
+    if (!chip) return;
+    if (!isDismiss(event.target)) return activate(chip);
+    const what = shown.get(chip);
+    if (what) read(what.conversation);
   });
   root.addEventListener('keydown', (event) => {
     const chip = /** @type {HTMLElement} */ (event.target);
-    if (!chip.classList?.contains('timeline-chip') || (event.key !== 'Enter' && event.key !== ' ')) return;
-    event.preventDefault();
-    activate(chip);
+    if (!chip.classList?.contains('timeline-chip')) return;
+    const what = shown.get(chip);
+    if ((event.key === 'Delete' || event.key === 'Backspace') && what && !what.task && isUnread(what.conversation)) {
+      event.preventDefault();
+      read(what.conversation);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activate(chip);
+    }
   });
 
   /**
@@ -622,8 +636,6 @@ function createTimeline(body, ctx, daemon) {
     if (s === 'open') void load();
   });
   const clock = setInterval(scheduleDraw, CLOCK_MS);
-  const resized = new ResizeObserver(scheduleDraw);
-  resized.observe(future);
 
   draw();
   void load();
@@ -638,7 +650,6 @@ function createTimeline(body, ctx, daemon) {
       offHistory();
       offStatus();
       clearInterval(clock);
-      resized.disconnect();
       cancelAnimationFrame(frame);
       drag?.cancel();
       editor.close();

@@ -22,7 +22,7 @@
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
 import { DeliveryRefused } from './deliver.js';
-import { duration } from '../src/timeline/scale.js';
+import { duration } from '../src/timeline/time.js';
 /** @import { ConversationTarget, ScheduledTask, SessionMeta } from './wire.js' */
 /** @import { HostToolResult, HostTools } from './omp-session.js' */
 
