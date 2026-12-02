@@ -9,9 +9,9 @@
  * work, and the button reads "Update scheduled" until then; pressed again, it cancels. A
  * scheduled update does not reload the page when it is taken: that comes later, maybe mid-draft,
  * so the page offers Reload instead. When the checkout cannot take the update by itself (another
- * branch, local changes or commits, new dependencies), the notice is a static "Update available"
- * whose tooltip says why, with Reload beside it while this page is outdated. Reload never happens
- * by itself: a reload would drop an unsent draft; Update is the user asking for one.
+ * branch, local changes or commits, new dependencies), the notice is a static "Manual update
+ * required" whose tooltip says why, with Reload beside it while this page is outdated. Reload
+ * never happens by itself: a reload would drop an unsent draft; Update is the user asking for one.
  */
 import { button, el } from './dom.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -25,7 +25,7 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
   const root = el('span', 'update-notice');
   const reloadBtn = button('btn btn-accent', 'Reload', () => reload());
   const updateBtn = button('btn btn-accent', 'Update', () => void press());
-  const infoBtn = button('btn update-info', 'Update available');
+  const infoBtn = button('btn update-info', 'Manual update required');
   infoBtn.setAttribute('aria-disabled', 'true');
   root.append(updateBtn, infoBtn, reloadBtn);
 
