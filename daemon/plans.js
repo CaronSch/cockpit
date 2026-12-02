@@ -128,15 +128,27 @@ export function createPlans({ dir, now = Date.now }) {
   /** @type {Set<(ompId: string, plan: Plan | null) => void>} */
   const listeners = new Set();
 
-  /** @param {string} file */
-  function loadPlan(file) {
-    return loadStateFile({
+  /**
+   * The plan kept in `file`; a conversation whose plan moved away (a rewind) keeps `"plan": null`.
+   * @param {string} file
+   */
+  async function loadPlan(file) {
+    // The file holds `{ plan }`, not the plan itself: a state file's `read` answers null for a file
+    // it cannot read, so a stored null plan would read as a broken file and fail every load of it.
+    const stored = await loadStateFile({
       file,
       what: 'a plan file',
-      initial: /** @type {Plan | null} */ (null),
-      read: (data) => (data?.version === VERSION && (data.plan === null || isPlan(data.plan)) ? /** @type {{ plan: Plan | null }} */ (data).plan : null),
-      write: (plan) => ({ version: VERSION, plan }),
+      initial: { plan: /** @type {Plan | null} */ (null) },
+      read: (data) => (data?.version === VERSION && (data.plan === null || isPlan(data.plan)) ? { plan: /** @type {Plan | null} */ (data.plan) } : null),
+      write: ({ plan }) => ({ version: VERSION, plan }),
     });
+    return {
+      get: () => stored.get().plan,
+      /** @param {Plan | null} plan */
+      set: (plan) => (plan === stored.get().plan ? Promise.resolve() : stored.set({ plan })),
+      /** @param {(plan: Plan | null) => void} fn */
+      subscribe: (fn) => stored.subscribe(({ plan }) => fn(plan)),
+    };
   }
 
   /** @param {string} ompId */
@@ -145,10 +157,13 @@ export function createPlans({ dir, now = Date.now }) {
     if (!store) {
       store = loadPlan(join(dir, `${ompId}.json`));
       stores.set(ompId, store);
-      // A file that cannot be read is named again next time, not cached broken.
-      store.catch(() => stores.delete(ompId));
-      // Every change is heard by every page, with the plan as it is now.
-      void store.then((s) => s.subscribe((plan) => listeners.forEach((fn) => fn(ompId, plan))));
+      // A file that cannot be read is named again next time, not cached broken. Every branch off a
+      // load handles its failure: one left unhandled ends the daemon, not just this plan's request.
+      store.then(
+        // Every change is heard by every page, with the plan as it is now.
+        (s) => s.subscribe((plan) => listeners.forEach((fn) => fn(ompId, plan))),
+        () => stores.delete(ompId),
+      );
     }
     return store;
   }

@@ -1060,6 +1060,6 @@ particular, move a capability into "Current state" when it ships.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->
