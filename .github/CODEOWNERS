@@ -1,0 +1,4 @@
+# Only these accounts can approve PRs into main (enforced by the
+# "PR reviews required for main" ruleset). Both also bypass that ruleset,
+# so their own PRs merge without review; everyone else's need one of them.
+* @CaronSch @bennoprice
