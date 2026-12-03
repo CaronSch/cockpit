@@ -1,9 +1,9 @@
 /**
  * Text files named in text the workbench shows (an agent's reply): which files the file window
- * (widgets/file.js) shows, by extension (Markdown, JSON, plain text and common code), and the
- * paths of such files in a run of text or a code span, with the line a `:42` after one names,
- * kept free of the DOM so they can be tested. The daemon reads only such files for the window
- * (daemon/server.js, `/api/text`).
+ * (widgets/file.js) shows, by extension (Markdown, JSON, plain text and common code), the paths
+ * of such files in a run of text or a code span, with the line a `:42` after one names, and the
+ * file a shortened path names in full, kept free of the DOM so they can be tested. The daemon
+ * reads only such files for the window (daemon/server.js, `/api/text`).
  */
 
 /** The extensions of the files shown, lower case, without the dot. */
@@ -70,4 +70,26 @@ export function splitFileRefs(text) {
 export function fileRefOf(code) {
   const parts = splitFileRefs(code.trim());
   return parts.length === 1 && 'path' in parts[0] ? { path: parts[0].path, line: parts[0].line } : null;
+}
+
+/**
+ * `path` as written in text, made absolute: a relative one is in `cwd` (the conversation's
+ * directory), or from home when there is none, as the daemon reads it.
+ * @param {string} path @param {string | null} cwd
+ */
+export const placedPath = (path, cwd) => (/^[~/]/.test(path) || !cwd ? path : `${cwd.replace(/\/$/, '')}/${path.replace(/^\.\//, '')}`);
+
+/**
+ * The file `path` names, as text often shortens one: a bare name, or a path in another checkout
+ * than the conversation's directory (`src/app.js` for a worktree's). That is the first of `files`
+ * (full paths, the likeliest first) ending in it, whole names only; else `path` is placed in `cwd`
+ * (placedPath), as one written in full, or up from it (`../`), always is.
+ * @param {string} path @param {string | null} cwd @param {Iterable<string>} files
+ */
+export function fullPath(path, cwd, files) {
+  if (!/^(?:[~/]|\.\.\/)/.test(path)) {
+    const tail = path.replace(/^\.\//, '');
+    for (const file of files) if (file === tail || file.endsWith(`/${tail}`)) return file;
+  }
+  return placedPath(path, cwd);
 }

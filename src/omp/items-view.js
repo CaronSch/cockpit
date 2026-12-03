@@ -57,6 +57,8 @@ export function renderItem(item, ctx) {
       const node = el('div', `omp-msg omp-assistant${isNarration(item) ? ' is-narration' : ''}`);
       // Names the message for the annotations on its text (annotation-marks.js); every piece of it carries it.
       if (item.at !== null) node.dataset.at = String(item.at);
+      // And for the paths in its text, which name the files its agent worked on nearest it (omp/tool-files.js).
+      node.dataset.key = item.key;
       item.blocks.forEach((block, i) => node.append(renderBlock(block, `${item.key}:${i}`, ctx)));
       if (!item.ended && item.blocks.length === 0) node.append(statusLine('muted', '…'));
       if (item.errorMessage) node.append(statusLine('error', item.errorMessage));
