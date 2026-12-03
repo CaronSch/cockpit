@@ -42,6 +42,9 @@ import subagent from './subagent.js';
  * it stacks there as a tab; with `into`, the middle of a window of `type` shows it instead.
  * `ctx.setUnread(true)` lights the window's border (and its tab's dot, in a stack): it has
  * news its user has not seen.
+ * `ctx.setActivity(activity)` says what the agent behind the window is doing: `'working'` turns
+ * the glyph in its top bar (and on its tab, in a stack), `'asking'` (it waits on its user) turns
+ * it amber; null: neither.
  * `ctx.setLabel(text)` names what the window shows (e.g. the agent window's conversation) in
  * its top bar, beside its type's title (alone, on its tab); null removes the name.
  * `ctx.headActions` is where the window puts controls of its own in that bar, before its close
@@ -63,6 +66,7 @@ import subagent from './subagent.js';
 /** @import { Leaf, LeafParams } from '../layout/grid-model.js' */
 /** @import { DragEndResult } from '../interaction/drag-controller.js' */
 /** @import { Atom } from '../state/atom.js' */
+/** What a window's agent is doing, as its glyph shows it (`ctx.setActivity`). @typedef {'working' | 'asking' | null} WindowActivity */
 /**
  * This screen's windows as a widget may follow them: `windows` in screen order, `used` the id
  * of the window `showWidget` would use for each widget type there is (the one used last),
@@ -84,6 +88,7 @@ import subagent from './subagent.js';
  *   openTab(type: string, params: LeafParams): void,
  *   dragWidget(type: string, params: LeafParams, event: PointerEvent, options?: { label?: string, into?: boolean, onEnd?: (result: DragEndResult) => void }): void,
  *   setUnread(unread: boolean): void,
+ *   setActivity(activity: WindowActivity): void,
  *   setLabel(text: string | null): void,
  *   readonly headActions: HTMLElement,
  *   readonly screen: Pick<Atom<ScreenWindows>, 'get' | 'subscribe'>,

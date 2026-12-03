@@ -1,7 +1,7 @@
 /**
  * Tab strips of stacked windows: the window a stack shows carries, in place of its title, a tab
- * for each window of the stack (its glyph and title, a dot while it is unread), the one shown
- * marked.
+ * for each window of the stack (its glyph, turning while its agent works and amber while it asks;
+ * its title; a dot while it is unread), the one shown marked.
  *
  * The strip lives in the head of the window the stack shows (the others are hidden), in its
  * `.widget-tabs` (`role=tablist`); each tab is a `role=tab` button keyed by its window's id, so a
@@ -13,7 +13,8 @@ import { listStacks } from '../layout/grid-model.js';
 import { button, el } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
 /** @import { Stack, Tree } from '../layout/grid-model.js' */
-/** What a tab shows of its window. @typedef {{ glyph: string, name: string, unread: boolean }} TabFace */
+/** @import { WindowActivity } from '../widgets/registry.js' */
+/** What a tab shows of its window. @typedef {{ glyph: string, name: string, unread: boolean, activity: WindowActivity }} TabFace */
 
 /** The id of the tab naming window `id`. @param {string} id */
 export const tabId = (id) => `tab-${id}`;
@@ -62,6 +63,7 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
     if (glyph.textContent !== face.glyph) glyph.textContent = face.glyph;
     if (name.textContent !== face.name) name.textContent = face.name;
     if (tab.dataset.unread !== String(face.unread)) tab.dataset.unread = String(face.unread);
+    writeAttr(tab, 'data-activity', face.activity);
     writeAttr(tab, 'aria-selected', String(active));
     if (tab.tabIndex !== (active ? 0 : -1)) tab.tabIndex = active ? 0 : -1;
   }
