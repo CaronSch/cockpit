@@ -595,8 +595,7 @@ input[type='radio']:checked {
   padding: 0 8px;
 }
 
-/* Phone access, while on: how it is doing, then sending a phone this Mac's certificate and the
-   QR code it signs in with. */
+/* Phone access, while on: how it is doing, and Set up a phone. */
 .config-phone-panel {
   display: flex;
   flex-direction: column;
@@ -617,39 +616,97 @@ input[type='radio']:checked {
   color: var(--color-danger);
 }
 
-.config-phone-sign-in {
+/* Phone setup (ui/phone-setup.js): a panel over the workbench, on Spotlight's dimmed backdrop.
+   The dialog has no padding of its own, so a click on it is a click outside its body. */
+.phone-setup {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lift);
+  color: var(--color-text);
+}
+
+.phone-setup::backdrop {
+  background: oklch(0% 0 0 / 0.4);
+  backdrop-filter: blur(2px);
+}
+
+.phone-setup-body {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.phone-setup-body p {
+  margin: 0;
+}
+
+.phone-setup-head {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.phone-setup-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.phone-setup-steps,
+.phone-setup-send {
   display: contents;
 }
 
+.phone-setup-step {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.phone-setup-detail {
+  color: var(--color-text-dim);
+  font-size: var(--text-sm);
+}
+
+.phone-setup-state.is-error {
+  color: var(--color-danger);
+}
+
+.phone-setup-warning {
+  color: var(--color-text);
+}
+
 /* Dark modules on light, whatever the theme, as phone cameras read them. */
-.config-phone-qr {
-  width: 10rem;
-  height: 10rem;
-  padding: 6px;
+.phone-setup-qr {
+  width: 12rem;
+  height: 12rem;
+  padding: 8px;
   border-radius: var(--radius-s);
   background: white;
 }
 
-.config-phone-url {
+.phone-setup-url,
+.phone-setup-fingerprint {
   overflow-wrap: anywhere;
   user-select: all;
 }
 
-.config-phone-step {
-  font-weight: 600;
-}
-
-.config-phone-fingerprint {
+.phone-setup-fingerprint {
   font-family: var(--font-code);
-  overflow-wrap: anywhere;
-  user-select: all;
+  font-size: var(--text-sm);
 }
 
-.config-phone-send {
-  display: contents;
-}
-
-.config-phone-devices {
+.phone-setup-devices {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);

@@ -63,22 +63,32 @@ local changes or commits, or new dependencies to install), it shows **Manual upd
 instead, and its tooltip says why.
 
 **Phone.** Read and answer your agents from an Android phone over
-[Tailscale](https://tailscale.com), as an app of its own. Sign in to Tailscale on the Mac and the
-phone with the same account, and in Android's VPN settings turn on **Always-on VPN** and **Block
-connections without VPN** for Tailscale. Then turn on **Phone access** (in Setup or Config) and
-send the phone this Mac's certificate: Cockpit sends it over Tailscale itself (Taildrop), so
-nothing on the way can swap it. Install the `cockpit-phone.crt` the phone receives in Android's
-Settings as a CA certificate (search Settings for "CA certificate"), and check that its SHA-256
-fingerprint, under **Trusted credentials → User**, is the one Config shows. Then scan the QR code
-with the phone's camera to sign in; in Chrome's menu, **Add to home screen → Install** makes the
-page an app. The phone gets the Sessions list and one conversation at a time, live: reply, answer
-questions and approvals, stop the agent. Nothing is hosted: it works while the Mac is awake and
-`bun start` runs, and only your own Tailscale devices get in. The page is HTTPS from a
-certificate authority made for the Mac's Tailscale address alone and dropped once it has signed,
-so it can vouch for nothing else, and nothing about the Mac is published (Tailscale's own
-certificates would list its name publicly). Never go past a certificate warning for that
-address: either the phone lacks this Mac's certificate, or something else is answering for the
-Mac. A new Tailscale address for the Mac means a new certificate to send and install.
+[Tailscale](https://tailscale.com), as an app of its own. The phone gets the Sessions list and
+one conversation at a time, live: reply, answer questions and approvals, stop the agent. Nothing
+is hosted: it works while the Mac is awake and `bun start` runs, and only your own Tailscale
+devices get in. Setting a phone up, once:
+
+1. Sign in to Tailscale on the Mac and in the phone's Tailscale app with the same account. In
+   Android's VPN settings, turn on **Always-on VPN** and **Block connections without VPN** for
+   Tailscale.
+2. Turn on **Phone access** (in Setup or Config). A popup opens with the rest; **Set up a
+   phone**, beside the switch, opens it again.
+3. **Send to** your phone sends it this Mac's certificate over Tailscale itself (Taildrop), so
+   nothing on the way can swap it. The first time, the phone's Tailscale app asks for a folder
+   to keep received files in: open the app and pick or create one inside Downloads (Android
+   refuses Downloads itself). The certificate waits until then.
+4. Search the phone's Settings for "CA certificate" and install `cockpit-phone.crt` from that
+   folder. Check that its SHA-256 fingerprint, under **Trusted credentials → User**, is the one
+   the popup shows.
+5. Scan the popup's QR code with the phone's camera and open it in Chrome, which signs the
+   phone in. In Chrome's menu, **Add to home screen → Install** makes the page an app.
+
+The page is HTTPS from a certificate authority made for the Mac's Tailscale address alone and
+dropped once it has signed, so it can vouch for nothing else, and nothing about the Mac is
+published (Tailscale's own certificates would list its name publicly). Never go past a
+certificate warning for that address: either the phone lacks this Mac's certificate, or
+something else is answering for the Mac. A new Tailscale address for the Mac means a new
+certificate to send and install.
 
 ## Getting started
 
@@ -129,8 +139,8 @@ says whether it is done; **Check again** after fixing one in a terminal.
    them out of your own Chrome.
 4. **GitHub** (optional): whether `gh` is signed in.
 5. **Your phone** (optional): whether Tailscale runs on this Mac; once it does, how to set the
-   phone up and the **Phone access** switch, with sending the certificate and the sign-in QR code
-   (see **Phone** above).
+   phone up and the **Phone access** switch, which opens the popup that sends the certificate
+   and shows the sign-in QR code (see **Phone** above).
 6. **Preferences**: the daemon's switches from Config.
 
 Once omp runs with a model, **Start an agent** opens an Agent window: pick a directory (folders

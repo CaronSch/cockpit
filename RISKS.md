@@ -428,9 +428,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **Going past Chrome's certificate warning undoes HTTPS.** With the Mac's CA installed, a
   network answering for the Mac's address cannot show a valid certificate, so Chrome warns;
   going on anyway hands it the token cookie and the page, whose scripts drive agents that run
-  commands. HSTS cannot forbid that for an IP address. *Response for now:* the README and
-  Config say never to go past that warning, and the always-on VPN keeps the address inside the
-  tunnel.
+  commands. HSTS cannot forbid that for an IP address. *Response for now:* the README and the
+  phone setup say never to go past that warning, and the always-on VPN keeps the address inside
+  the tunnel.
 
 ## When the phone trusts the Mac's CA
 
@@ -445,8 +445,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   tailnet address, where the token file beside it already gives them the daemon itself.
 - **A new tailnet address needs a new certificate.** The daemon issues one for the new
   address, from a new CA: until the phone installs it, Chrome warns on every visit, and the old
-  CA stays in the phone's list. *Response:* send the new one from Config; remove the old CA
-  under Trusted credentials → User.
+  CA stays in the phone's list. *Response:* send the new one from the phone setup (**Set up a
+  phone**); remove the old CA under Trusted credentials → User.
 
 ## When the Mac restarts while away from it
 

@@ -41,6 +41,8 @@ const ROOT = resolve(import.meta.dir, '..');
 const FAKE_OMP = join(ROOT, 'tests/fixtures/fake-omp.js');
 const FAKE_GH = join(ROOT, 'tests/fixtures/fake-gh.js');
 const FAKE_TAILSCALE = join(ROOT, 'tests/fixtures/fake-tailscale.js');
+/** The fake behind a shell script that starts it as its child, as the Mac app's `tailscale` starts the real CLI. */
+const WRAPPED_TAILSCALE = join(ROOT, 'tests/fixtures/wrapped-tailscale.sh');
 const TOKEN = 'a'.repeat(64);
 /** The fake Tailscale's `status --json` while it runs: this Mac at 127.0.0.1, owned by owner@example.com. */
 const RUNNING_TAILSCALE = {
@@ -450,15 +452,15 @@ describe('Phone access', () => {
   }
   /**
    * Another daemon on the suite's sessions with Phone access on (its own settings), serving
-   * `phoneRoot`, whose fake Tailscale runs with `env` added.
-   * @param {{ env?: Record<string, string>, whoisTimeoutMs?: number }} [options]
+   * `phoneRoot`, whose fake Tailscale (or `tailscale`, run in its place) runs with `env` added.
+   * @param {{ env?: Record<string, string>, whoisTimeoutMs?: number, tailscale?: string }} [options]
    */
-  async function phoneDaemon({ env = {}, whoisTimeoutMs } = {}) {
+  async function phoneDaemon({ env = {}, whoisTimeoutMs, tailscale = FAKE_TAILSCALE } = {}) {
     const stateDir = await mkdtemp(join(cwd, 'phone-state-'));
     const own = await loadSettings({ file: join(stateDir, 'settings.json') });
     await own.set({ remote: true });
     const access = createRemoteAccess({
-      tailscale: FAKE_TAILSCALE,
+      tailscale,
       port: 0,
       token: TOKEN,
       settings: own,
@@ -645,6 +647,20 @@ describe('Phone access', () => {
       assert.equal((await call({ daemon: owner.port, name: 'mac.example.ts.net', secure: true, path: '/api/config' })).status, 200);
     } finally {
       await owner.access.stop();
+    }
+  }, 30_000);
+
+  test('a whois hung behind a script, as the Mac app’s `tailscale` is, still refuses at its timeout', async () => {
+    // The script starts the CLI as its child: a timeout that killed only the script left the CLI
+    // holding the output open, and the request waited out the whole hang.
+    const phone = await phoneDaemon({ tailscale: WRAPPED_TAILSCALE, env: { FAKE_TAILSCALE_WHOIS_DELAY_MS: '20000' }, whoisTimeoutMs: 500 });
+    try {
+      const asked = Date.now();
+      assert.equal((await call({ daemon: phone.port, name: 'mac.example.ts.net', secure: true, path: '/phone' })).status, 403);
+      const took = Date.now() - asked;
+      assert.ok(took < 5_000, `refused after ${took} ms, not at its 500 ms timeout`);
+    } finally {
+      await phone.access.stop();
     }
   }, 30_000);
 
