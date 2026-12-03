@@ -58,6 +58,7 @@ import { createPullSuggest } from '../omp/pr-suggest.js';
 import { pullOfUrl } from '../github/pr-refs.js';
 import { attachPullDrag, pullParams } from '../github/pull-window.js';
 import { attachFileRefs } from '../files/file-window.js';
+import { toolFiles } from '../omp/tool-files.js';
 import { awaitedAfter } from '../omp/activity.js';
 import { compactWork, isResponse, promptsAndResponses, responseStarts } from '../omp/visibility.js';
 import { responseTarget } from '../omp/response-nav.js';
@@ -1432,8 +1433,14 @@ function createPane(body, ctx, daemon) {
     // Pull requests the conversation links or refers to (`#123`: of its directory's repository)
     // drag out of the transcript as pull request windows, and a click opens one on GitHub.
     const offPullDrag = attachPullDrag({ root: transcript, ctx, base: () => (cwd() ? { repo: githubRepo, cwd: cwd() } : null), parent: asTarget });
-    // Text files the conversation names (relative ones in its directory) open in a file window.
-    const offFileRefs = attachFileRefs({ root: transcript, ctx, cwd: () => cwd() || null });
+    // Text files the conversation names open in a file window: a shortened path is the file the
+    // agent's tools named nearest the message it is in, else it is in the conversation's directory.
+    const offFileRefs = attachFileRefs({
+      root: transcript,
+      ctx,
+      cwd: () => cwd() || null,
+      files: (ref) => toolFiles(state.items, state.tools, /** @type {HTMLElement | null} */ (ref.closest('.omp-msg'))?.dataset.key, cwd() || null),
+    });
     attachMenu(
       prsBtn,
       async () => {

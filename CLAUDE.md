@@ -616,10 +616,15 @@ What runs today:
 - File windows (the `file` widget): a text file to read and edit (Markdown, JSON, plain text,
   common code: `src/files/file-refs.js` lists the extensions), through the daemon (`GET /api/text`,
   its first 2 MiB; `PUT /api/text` saves). A path to one in an agent window's transcript (absolute, `~/`,
-  relative to the conversation's directory, or a bare name; in text or alone in a code span; a
-  `:42` after it names a line) is marked: a click shows it in the file window this screen used
-  last, or opens one as a tab of the agent window, and a drag places one where it is dropped, or
-  shows it in the file window it is dropped on (`src/files/file-window.js`). So is an Obsidian
+  relative, or a bare name; in text or alone in a code span; a `:42` after it names a line) is
+  marked: a click shows it in the file window this screen used last, or opens one as a tab of the
+  agent window, and a drag places one where it is dropped, or shows it in the file window it is
+  dropped on (`src/files/file-window.js`). Either names the file in full, however the reply
+  shortened its path: a relative path or a bare name is the file the conversation's file tools
+  (omp's `read`, `write`, `edit` and searches) named whose path ends in it, nearest the message it
+  is in (that message's calls and earlier ones, the latest first, then later ones:
+  `src/omp/tool-files.js`), so a file in a worktree beside the conversation's directory opens, not
+  the same name there; else it is in the conversation's directory. So is an Obsidian
   wiki link (`[[note]]`, `[[note#heading|label]]`, an embed `![[note]]`), shown by its label; not
   when `(` follows it (`[[1]](url)` is a link titled `[1]`), a letter or digit precedes it, or a
   space is just inside its brackets (code: `[[ -f "$x" ]]`, `x[["name"]]`, `a[[0, 2]]`). The
@@ -898,7 +903,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/app.js` — Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together.
 - `src/daemon/client.js` — Browser side of the daemon connection: one event stream per page, shared by every widget.
 - `src/files/csv.js` — CSV and TSV as the file window (widgets/file.js) renders them: a table, drawn as an agent reply's Markdown tables are (omp/markdown-dom.js `renderTable`), so it looks and copies the same.
-- `src/files/file-refs.js` — Text files named in text the workbench shows (an agent's reply): which files the file window (widgets/file.js) shows, by extension (Markdown, JSON, plain text and common code), and the paths of such files in a run of text or a code span, with the line a `:42` after one names, kept free of the DOM so they can be tested.
+- `src/files/file-refs.js` — Text files named in text the workbench shows (an agent's reply): which files the file window (widgets/file.js) shows, by extension (Markdown, JSON, plain text and common code), the paths of such files in a run of text or a code span, with the line a `:42` after one names, and the file a shortened path names in full, kept free of the DOM so they can be tested.
 - `src/files/file-window.js` — Opening a file window (widgets/file.js) from text that names a text file, or a note through an Obsidian wiki link (both marked by omp/markdown-dom.js): a click opens it in the file window this screen used last, or as a tab of the window clicked in if there is none; a drag places a new one where it is dropped, or shows it in the file window it is dropped on.
 - `src/github/bugbot.js` — Cursor Bugbot's reviews, read from GitHub as the daemon's watcher (daemon/bugbot.js) finds them, and told to the agent: which review answers a `bugbot go` comment, and its findings as one message, kept free of I/O so they can be tested.
 - `src/github/diff.js` — A pull request's changes as the pull request window shows them: `gh pr diff`'s unified diff parsed into files, their hunks and each line with its numbers in the old and the new file, kept free of the DOM so it can be tested.
@@ -948,6 +953,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/omp/table-copy.js` — Copy control for a rendered Markdown table: a button whose menu copies the table as Markdown, CSV or a PNG image.
 - `src/omp/table-text.js` — Plain-text forms of a parsed Markdown table: a cell's text without its formatting, and the table as CSV.
 - `src/omp/todos.js` — How far along the agent is, from the todo list omp agents keep with their `todo` tool: how many of its tasks are done and which one it is on.
+- `src/omp/tool-files.js` — The files an agent's tool calls named, so a path its replies shorten opens in full (files/file-refs.js `fullPath`): the `path` of omp's file tools (a `;` list, with a read's selector after it, or a hashline header's brackets and tag around it) and the files a hashline `edit` patches (its `[path#TAG]` headers), each made absolute in the conversation's directory as omp resolves them, nearest to one item of the conversation first; kept free of the DOM so they can be tested.
 - `src/omp/transcript.js` — Transcript reducer for one omp session: folds the daemon's SessionEvents into display items plus derived session state, with no DOM.
 - `src/omp/visibility.js` — Which transcript items an agent pane shows: everything, each stretch of work folded into one line (`compactWork`); or only prompts and responses: what the user said and ran, and what the agent finally answered, without the work in between.
 - `src/omp/visuals.js` — Diagrams and charts in agent replies: a closed ```mermaid fence is drawn by Mermaid, a closed ```vega-lite fence (a Vega-Lite spec, JSON) by Vega.
@@ -1075,6 +1081,6 @@ particular, move a capability into "Current state" when it ships.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

@@ -235,6 +235,16 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `src/omp/transcript.js`, `src/omp/todos.js`,
   `src/omp/visibility.js`, `src/widgets/omp.js` and the fake.
 
+- **Shortened paths in replies lean on omp's file tools' arguments.** `src/omp/tool-files.js`
+  finds the files a conversation worked on in its tool calls as 19.4.0's journals have them: the
+  `path` of `read`, `write`, `edit`, `grep`, `glob`, `ast_grep` and `ast_edit` (a `;` list, a read's
+  selector after it, a hashline header's brackets and tag around it), and the `[path#TAG]` headers
+  of a hashline `edit`'s `input`. A change shows up as a shortened path in a reply that opens the
+  conversation directory's file, or is struck through, though the agent worked on one elsewhere.
+  *Response:* re-read omp's `tools/path-utils.ts` (`splitPathAndSel`, the `;` list),
+  `tools/hashline-header-path.ts` and `edit/schemas.ts`, then update `tool-files.js` and
+  `tests/tool-files.test.js`.
+
 - **Messages from outside an agent window lean on `prompt`'s `streamingBehavior`.** The pull
   request window's review, Bugbot's findings and scheduled prompts reach a conversation through the daemon
   (`daemon/deliver.js`) as a `prompt` with `streamingBehavior: 'followUp'`, which omp 18.10.3
