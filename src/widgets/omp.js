@@ -70,14 +70,14 @@ import { linkSubagent, subagentJournal } from '../omp/subagents.js';
 import { whenLabel } from '../timeline/time.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
-import { conversationKey, isRunning, showConversation } from '../sessions/running.js';
+import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
 import { directoryForm } from '../ui/directory-form.js';
 import { familyOf, relatives } from '../omp/fork-family.js';
 import { readDraft, writeDraft } from '../omp/drafts.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
 import * as frame from '../ui/frame.js';
-/** @import { WidgetContext } from './registry.js' */
+/** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { RpcResponse, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -94,7 +94,7 @@ import * as frame from '../ui/frame.js';
  * News the daemon broadcasts about some conversation (daemon/client.js), not always this window's.
  * @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule'} News
  */
-/** A part of the window that news redraws on its own, where the rest need not be. @typedef {'unread' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
+/** A part of the window that news redraws on its own, where the rest need not be. @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** One thing the transcript draws, by key; `rev` says when it must be built again. @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
 /** How often, at most, a window being used tells the daemon so (it keeps the session awake). */
 const SEEN_EVERY_MS = 60_000;
@@ -238,7 +238,7 @@ function createPane(body, ctx, daemon) {
   // What follows is news of any conversation: each window draws only what concerns its own (`heard`).
   // Another window may wake the conversation this one shows: follow it then.
   const offSessions = daemon.onSessions(() => heard('sessions'));
-  // An awake conversation's name, for a tab not shown yet (`drawFace`).
+  // An awake conversation's name, for a tab not shown yet (`drawFace`), and what its agent is doing.
   const offActivity = daemon.onActivity(() => heard('activity'));
 
   // ── unread: a final response or question nobody has looked at (omp/activity.js) ──
@@ -370,9 +370,11 @@ function createPane(body, ctx, daemon) {
       view.destroy();
       view = null;
       ctx.setUnread(false);
+      ctx.setActivity(null);
     }
     // A tab behind another window builds nothing until it is first shown: no journal read, no
-    // transcript drawn. Its tab still says what it shows, and whether it is unread.
+    // transcript drawn. Its tab still says what it shows, whether it is unread, and what its agent
+    // is doing.
     if (!view && !ctx.shown) return drawFace(p);
     ctx.setLabel(p.name);
     if (!view && status !== 'open') {
@@ -394,9 +396,9 @@ function createPane(body, ctx, daemon) {
   }
 
   /**
-   * The face of a tab that has not been shown yet: its conversation's name and whether it is
-   * unread, found without reading the conversation. Its omp id is the awake session's, else
-   * the one its journal's name carries.
+   * The face of a tab that has not been shown yet: its conversation's name, whether it is unread
+   * and what its agent is doing, found without reading the conversation. Its omp id is the awake
+   * session's, else the one its journal's name carries.
    * @param {OmpParams} p
    */
   function drawFace(p) {
@@ -408,6 +410,7 @@ function createPane(body, ctx, daemon) {
     if (name !== p.name) ctx.setParams({ name });
     ctx.setLabel(name);
     ctx.setUnread(daemon.unreadSince(awake?.ompId ?? journalId(p.sessionFile) ?? own?.ompId ?? null) !== null);
+    ctx.setActivity(activityOf(awake));
   }
 
   /** @param {string} status */
@@ -500,6 +503,18 @@ function createPane(body, ctx, daemon) {
   const holding = (file) => (file && daemon.sessions().find((m) => isRunning(m) && m.sessionFile === file)?.id) ?? null;
 
   /**
+   * What the agent of session `meta` is doing, as its window's glyph shows it: at work (starting
+   * or working) or asking its user, as its row in Sessions says (sessions/running.js); asleep or
+   * idle, neither. Work left running after its turn (shells, subagents) counts for neither there.
+   * @param {SessionMeta | null} meta @returns {WindowActivity}
+   */
+  function activityOf(meta) {
+    if (!meta || !isRunning(meta)) return null;
+    const state = runningState(daemon.activity(meta.id), meta, false);
+    return state === 'asking' ? 'asking' : state === 'idle' ? null : 'working';
+  }
+
+  /**
    * The conversation the window's params name: awake (a session's events) or asleep (its
    * journal), and woken by what needs omp.
    * @typedef {{ id: number, root: HTMLElement, shows(p: OmpParams): boolean, concerns(news: News): Part | 'all' | null, update(parts: Set<Part> | null): void, focus(): void, read(): void, seen(): void, destroy(): void }} SessionView
@@ -553,7 +568,6 @@ function createPane(body, ctx, daemon) {
     const modelBtn = toolButton('model…');
     modelBtn.classList.add('omp-model');
     const thinkingBtn = toolButton('think…');
-    const activity = el('span', 'omp-activity');
     // How far through its todo list the agent is, while a turn runs (omp/todos.js).
     const progressEl = el('span', 'omp-progress');
     const progressBar = el('progress');
@@ -573,7 +587,7 @@ function createPane(body, ctx, daemon) {
     const stopBtn = toolButton('Stop', 'omp-stop');
     // Shown only while the session's model has no account signed in to talk to it with.
     const signInBtn = toolButton('Sign in');
-    toolbar.append(cwdEl, modelBtn, thinkingBtn, activity, progressEl, contextEl, costEl, errorBadge, spacer, signInBtn);
+    toolbar.append(cwdEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, errorBadge, spacer, signInBtn);
     // Previous/next response: in a long conversation, steps through the agent's answers.
     const navKey = MAC ? '⌘' : 'Ctrl+';
     const prevBtn = navButton('↑', `Previous response (${navKey}↑)`, () => toResponse('previous'));
@@ -1668,7 +1682,7 @@ function createPane(body, ctx, daemon) {
     let drawnView = '';
     // The daemon's news of this conversation as last drawn or heard, so news of others redraws
     // nothing here (`concerns`): its side questions, decision reviews, annotations and forks,
-    // the session holding it, and since when it is unread.
+    // the session holding it, since when it is unread, and what its agent is doing.
     /** @type {unknown} */
     let drawnAsides = null;
     /** @type {unknown} */
@@ -1682,6 +1696,8 @@ function createPane(body, ctx, daemon) {
     let heardHolding = null;
     /** @type {number | null} */
     let heardUnread = null;
+    /** @type {WindowActivity} */
+    let heardActivity = null;
     /** Stands in for the hidden work of a running turn when only responses show. */
     const workingEl = el('div', 'omp-working');
     workingEl.setAttribute('role', 'status');
@@ -2018,8 +2034,6 @@ function createPane(body, ctx, daemon) {
       const s = state.session;
       setText(modelBtn, s.model ? s.model.name || s.model.id : 'model…');
       setText(thinkingBtn, s.thinkingLevel ? `think: ${s.thinkingLevel}` : 'think…');
-      setText(activity, state.streaming ? 'working' : waking ? 'waking…' : 'idle');
-      activity.classList.toggle('is-streaming', state.streaming);
       const progress = turnProgress(state);
       progressEl.hidden = !progress;
       if (progress) {
@@ -2092,7 +2106,7 @@ function createPane(body, ctx, daemon) {
      * @param {News} news @returns {Part | 'all' | null}
      */
     function concerns(news) {
-      if (!ctx.shown && news !== 'sessions' && news !== 'unread') return null;
+      if (!ctx.shown && news !== 'sessions' && news !== 'unread' && news !== 'activity') return null;
       const id = ompId();
       switch (news) {
         case 'sessions':
@@ -2100,7 +2114,7 @@ function createPane(body, ctx, daemon) {
         case 'unread':
           return daemon.unreadSince(id) !== heardUnread ? 'unread' : null;
         case 'activity':
-          return null; // the session's own events say it all
+          return activityOf(meta()) !== heardActivity ? 'activity' : null;
         case 'decisions':
           return daemon.decisions(id) !== drawnDecisions ? 'transcript' : null;
         case 'asides':
@@ -2118,8 +2132,9 @@ function createPane(body, ctx, daemon) {
 
     /**
      * Draws the window: all of it (`parts` null), or only the parts news changed. Behind another
-     * tab it keeps up with the conversation (the session holding it, its journal, its name and
-     * whether it is unread) but draws nothing: it is drawn in full as it is shown again.
+     * tab it keeps up with the conversation (the session holding it, its journal, its name, whether
+     * it is unread and what its agent is doing) but draws nothing: it is drawn in full as it is
+     * shown again.
      * @param {Set<Part> | null} parts
      */
     function update(parts) {
@@ -2185,6 +2200,8 @@ function createPane(body, ctx, daemon) {
       if (since !== null && since <= readLive) markRead();
       ctx.setUnread(unreadSince() !== null);
       heardUnread = daemon.unreadSince(ompId());
+      heardActivity = activityOf(meta());
+      ctx.setActivity(heardActivity);
     }
 
     /** The window is being used: the session stays awake. */

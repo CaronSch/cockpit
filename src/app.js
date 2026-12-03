@@ -31,7 +31,7 @@ import { openWorkspace } from './workspace/shown.js';
 import { describeWindows, stepFrom } from './workspace/model.js';
 import { WIDGETS, newWidgetLeaf } from './widgets/registry.js';
 /** @import { Leaf, LeafParams, Tree } from './layout/grid-model.js' */
-/** @import { ScreenWindows, TabMatch, WidgetContext, WidgetInstance } from './widgets/registry.js' */
+/** @import { ScreenWindows, TabMatch, WidgetContext, WidgetInstance, WindowActivity } from './widgets/registry.js' */
 /** @import { Layout, Rect } from './layout/compute-layout.js' */
 /** @import { Palette } from './ui/palette.js' */
 /** @import { Workspace } from '../daemon/wire.js' */
@@ -181,7 +181,7 @@ export async function createApp(root) {
     body.id = panelId(leaf.id);
     frameEl.append(head, body);
     /** What the window's tab shows. @type {TabFace} */
-    const face = { glyph: def?.glyph ?? '?', name: title, unread: false };
+    const face = { glyph: def?.glyph ?? '?', name: title, unread: false, activity: null };
     faces.set(leaf.id, face);
 
     /** @type {WidgetContext} */
@@ -209,6 +209,14 @@ export async function createApp(root) {
         if (face.unread === unread) return;
         face.unread = unread;
         frameEl.classList.toggle('is-unread', unread);
+        redrawTabs();
+      },
+      setActivity(/** @type {WindowActivity} */ activity) {
+        if (face.activity === activity) return;
+        face.activity = activity;
+        // The head's glyph turns or goes amber (styles/app.css), as its tab's does.
+        if (activity) glyph.dataset.activity = activity;
+        else delete glyph.dataset.activity;
         redrawTabs();
       },
       setLabel(/** @type {string | null} */ text) {
@@ -322,7 +330,7 @@ export async function createApp(root) {
   const strips = createTabStrips({
     frameElement: (id) => renderer.frameElement(id),
     frameElements: () => renderer.frameElements(),
-    describe: (id) => faces.get(id) ?? { glyph: '?', name: id, unread: false },
+    describe: (id) => faces.get(id) ?? { glyph: '?', name: id, unread: false, activity: null },
   });
   /** The tree on screen (the narrow column's, when narrow), whose stacks' strips are drawn. @type {Tree} */
   let shownTree = null;
@@ -337,7 +345,7 @@ export async function createApp(root) {
     focusTab = null;
   }
   let tabsFrame = 0;
-  /** A window's title or unread mark changed: its tab follows, once per frame. */
+  /** A window's title, unread mark or activity changed: its tab follows, once per frame. */
   function redrawTabs() {
     tabsFrame ||= requestAnimationFrame(() => {
       tabsFrame = 0;

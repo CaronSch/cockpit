@@ -44,7 +44,6 @@ button {
 input[type='radio'],
 .config-setting input,
 .config-setting input::before,
-.omp-activity::before,
 .omp-working::before,
 .omp-chip,
 .timeline-dot,
@@ -1275,6 +1274,34 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
 
 .widget-tab[aria-selected='true'] .widget-tab-glyph {
   opacity: 1;
+}
+
+/* Its agent at work, the glyph turns, in a lone window's head and on its tab (ctx.setActivity). */
+.widget-glyph[data-activity='working'],
+.widget-tab[data-activity='working'] .widget-tab-glyph {
+  animation: glyph-turn 2.4s linear infinite;
+}
+
+/* Its agent asking its user something, the glyph is amber, as Sessions says it. */
+.widget-glyph[data-activity='asking'],
+.widget-tab[data-activity='asking'] .widget-tab-glyph {
+  color: var(--color-warn);
+  opacity: 1;
+}
+
+@keyframes glyph-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* No turning: the glyph lit in full instead, as the shown tab's is. */
+@media (prefers-reduced-motion: reduce) {
+  .widget-glyph[data-activity='working'],
+  .widget-tab[data-activity='working'] .widget-tab-glyph {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 .widget-tab-name {

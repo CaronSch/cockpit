@@ -98,6 +98,8 @@ function mount(type, params) {
     openTab: noop,
     dragWidget: noop,
     setUnread: noop,
+    // No glyph here: the transcript's own Working line says it.
+    setActivity: noop,
     setLabel(text) {
       label.textContent = text ?? '';
     },

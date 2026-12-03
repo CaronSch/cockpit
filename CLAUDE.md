@@ -157,6 +157,11 @@ What runs today:
   head actions and close act on it. A click shows a tab, a middle click or its × closes it, a
   drag along the strip reorders and out of it moves the window (an edge of its own slot
   splits it out); arrows, Home and End move between tabs and show them, Delete closes one.
+  An agent window's glyph, on its tab and in a lone window's head, says what its agent is doing,
+  as its row in Sessions does (`ctx.setActivity`, from the hub's `activity` summary, so a tab
+  never shown yet says it too): it turns while the agent starts or works, and is amber while it
+  asks its user something; work left running after a turn counts for neither, and the toolbar
+  says neither.
   The windows behind stay mounted, hidden and inert, so nothing in them ends or forgets
   its scroll, and out of the page's layout (`content-visibility: hidden`): a widget tells from
   `ctx.shown` and hears `shownChanged()` as it is shown or hidden, and does no work for a window
@@ -961,7 +966,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/phone.js` — The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen, then Back, for a phone reaching the daemon over its owner's tailnet (daemon/remote.js).
 - `src/render/drop-indicator.js` — Landing preview for drag & drop, plus the sash snap guide.
 - `src/render/grid-renderer.js` — Imperative, diffed DOM writer for the grid.
-- `src/render/tab-strip.js` — Tab strips of stacked windows: the window a stack shows carries, in place of its title, a tab for each window of the stack (its glyph and title, a dot while it is unread), the one shown marked.
+- `src/render/tab-strip.js` — Tab strips of stacked windows: the window a stack shows carries, in place of its title, a tab for each window of the stack (its glyph, turning while its agent works and amber while it asks; its title; a dot while it is unread), the one shown marked.
 - `src/scratchpad/blocks.js` — A scratchpad's text as blocks to edit: runs of text, and the images and files it references, kept free of the DOM so the round trip can be tested.
 - `src/scratchpad/store.js` — The page's copy of one scratchpad: every window in the page showing that pad edits this one object, so they agree as you type; it saves to the daemon after a pause and follows what other pages save.
 - `src/sessions/links.js` — Which agent windows show which conversations: on this screen, so the Sessions window can mark its rows and point at their windows; and in a workspace, so it can list only the conversations a workspace shows.
