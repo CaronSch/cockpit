@@ -1139,10 +1139,30 @@ function noteJobs(state, run, details, at) {
   if (at !== null && Array.isArray(details?.message?.receipts)) {
     for (const receipt of details.message.receipts) {
       const id = receipt?.to;
-      if (typeof id === 'string' && RESUMING_OUTCOMES.has(receipt.outcome)) state.jobs.set(id, { id, type: 'task', label: id, toolCallId: run.id, startedAt: run.startedAt ?? at });
+      if (typeof id === 'string' && RESUMING_OUTCOMES.has(receipt.outcome) && startedHere(state, id)) state.jobs.set(id, { id, type: 'task', label: id, toolCallId: run.id, startedAt: run.startedAt ?? at });
     }
   }
   endJobs(state, details?.jobs ?? details?.proc?.jobs, true);
+}
+
+/** The names a task call gave its subagents (`tasks[].name`). @param {unknown} args @returns {string[]} */
+export function taskNames(args) {
+  const tasks = /** @type {any} */ (args)?.tasks;
+  return Array.isArray(tasks) ? tasks.map((/** @type {any} */ t) => t?.name).filter((/** @type {unknown} */ name) => typeof name === 'string' && name !== '') : [];
+}
+
+/**
+ * Whether agent `id` is a subagent this conversation's task calls started (named by its task
+ * call or its job, or in full under the subagent that started it: `<its id>.<name>`). A message
+ * also wakes a peer, another conversation's agent (`agent://<pid>`), which runs in an omp of its own.
+ * @param {Transcript} state @param {string} id
+ */
+function startedHere(state, id) {
+  for (const run of state.tools.values()) {
+    if (run.name !== 'task') continue;
+    if (run.handoff?.job === id || taskNames(run.args).some((name) => id === name || id.endsWith(`.${name}`))) return true;
+  }
+  return false;
 }
 
 /**
