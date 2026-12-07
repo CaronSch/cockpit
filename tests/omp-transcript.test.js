@@ -1,6 +1,6 @@
 import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
-import { IDLE_COMPACTED, IDLE_COMPACTING, addNote, applyEvent, askAnswers, conversationName, createTranscript, needsLogin, seedConversation } from '../src/omp/transcript.js';
+import { addNote, applyEvent, askAnswers, conversationName, createTranscript, needsLogin, seedConversation } from '../src/omp/transcript.js';
 import { CONTINUE_DIRECTIVE, composeAsk, composeSideQuestion } from '../src/omp/message.js';
 import { sentPrompts } from '../src/omp/prompt-history.js';
 import { branchEntry, rewindPoint } from '../src/omp/rewind.js';
@@ -281,32 +281,57 @@ describe('notes', () => {
     assert.ok(state.items[0].kind === 'note' && state.items[0].text === 'Logging in to anthropic…');
   });
 
-  test('a compaction the daemon runs while idle is a note while it runs, then one carrying its summary', () => {
+  test('a compaction the daemon runs while idle is one line, running until omp answers, then sized by the next get_state', () => {
     const result = { summary: 'All of it, briefly.', firstKeptEntryId: 'e1', tokensBefore: 250_000 };
     const state = run([
       sent({ type: 'compact', id: 'ac_9' }),
-      // omp announces every compaction it is asked for; the daemon's notes already say it.
       frame({ type: 'manual_compaction_start' }),
       frame({ type: 'manual_compaction_end', result, aborted: false }),
       frame({ type: 'response', id: 'ac_9', command: 'compact', success: true, data: result }),
+      frame({ type: 'response', id: 'ac_10', command: 'get_state', success: true, data: { contextUsage: { tokens: 31_000, contextWindow: 1e6, percent: 3.1 } } }),
     ]);
-    assert.equal(state.items.length, 2);
-    const [running, done] = state.items;
-    assert.ok(running.kind === 'note' && running.text === IDLE_COMPACTING);
-    assert.ok(done.kind === 'note' && done.text === IDLE_COMPACTED && done.detail === 'All of it, briefly.');
+    assert.deepEqual(
+      state.items.map((i) => i.kind === 'compaction' && [i.cause, i.status, i.tokensBefore, i.tokensAfter, i.summary]),
+      [['idle', 'done', 250_000, 31_000, 'All of it, briefly.']],
+    );
+    assert.equal(state.compacting, null);
   });
 
-  test('a /compact the user typed is a note while it runs, then one carrying its summary', () => {
+  test('omp compacting before it takes a prompt keeps the prompt shown, and in Up, until it adds it after the compaction', () => {
+    const earlier = { role: 'user', content: [{ type: 'text', text: 'earlier question' }], attribution: 'user', timestamp: 1 };
+    const prompt = { role: 'user', content: [{ type: 'text', text: 'huge question' }], attribution: 'user', timestamp: 2 };
     const state = run([
-      sent({ type: 'prompt', message: '/compact', id: 'ac_10' }),
-      frame({ type: 'manual_compaction_start' }),
-      frame({ type: 'manual_compaction_end', result: { summary: 'Long', shortSummary: 'Short' }, aborted: false }),
+      frame({ type: 'response', id: 'ac_1', command: 'get_messages', success: true, data: { messages: [earlier, assistant([{ type: 'text', text: 'earlier answer' }])] } }),
+      frame({ type: 'response', id: 'ac_2', command: 'get_state', success: true, data: { contextUsage: { tokens: 785_000, contextWindow: 1e6, percent: 78.5 } } }),
+      sent({ type: 'prompt', message: 'huge question', id: 'ac_3' }),
+      frame({ type: 'response', id: 'ac_3', command: 'prompt', success: true }),
+      frame({ type: 'auto_compaction_start', reason: 'threshold', action: 'remote' }),
     ]);
-    const notes = state.items.filter((i) => i.kind === 'note');
-    assert.deepEqual(
-      notes.map((n) => [n.text, n.detail]),
-      [['Compacting context…', null], ['Context compacted', 'Short']],
-    );
+    const line = state.items.at(-1);
+    assert.ok(line?.kind === 'compaction' && line.status === 'running' && line.cause === 'limit' && line.tokensBefore === 785_000);
+    assert.deepEqual(state.waiting.map((w) => w.text), ['huge question']);
+    assert.deepEqual(sentPrompts(state.items, state.waiting), ['huge question', 'earlier question'], 'Up brings it back while omp holds it');
+
+    applyEvent(state, frame({ type: 'auto_compaction_end', action: 'remote', result: { summary: 'S', firstKeptEntryId: 'e1', tokensBefore: 785_270 }, aborted: false, willRetry: false }));
+    applyEvent(state, frame({ type: 'agent_start' }));
+    applyEvent(state, frame({ type: 'message_start', message: prompt, messageId: 'msg-1' }));
+    applyEvent(state, frame({ type: 'message_end', message: prompt, messageId: 'msg-1' }));
+    assert.deepEqual(kinds(state), ['user', 'assistant', 'compaction', 'user'], 'everything said before the compaction stays, the prompt after it');
+    assert.deepEqual(state.waiting, []);
+    assert.deepEqual(sentPrompts(state.items, state.waiting), ['huge question', 'earlier question']);
+  });
+
+  test('a compaction omp retries another way after one fails stays one line, as does one read from a journal', () => {
+    const state = run([
+      frame({ type: 'auto_compaction_start', reason: 'overflow', action: 'snapcompact' }),
+      frame({ type: 'auto_compaction_end', action: 'snapcompact', aborted: false, willRetry: false, errorMessage: 'too big; trying the next preferred compaction method.' }),
+      frame({ type: 'auto_compaction_start', reason: 'overflow', action: 'remote' }),
+      frame({ type: 'auto_compaction_end', action: 'remote', result: { summary: 'S', firstKeptEntryId: 'e1', tokensBefore: 9 }, aborted: false, willRetry: true }),
+    ]);
+    assert.deepEqual(state.items.map((i) => i.kind === 'compaction' && [i.cause, i.status, i.error]), [['overflow', 'done', null]]);
+    const asleep = createTranscript();
+    seedConversation(asleep, { messages: [{ role: 'compactionSummary', summary: 'S', tokensBefore: 9, tokensAfter: 3, timestamp: 1 }], title: null, model: null, thinkingLevel: null });
+    assert.ok(asleep.items[0].kind === 'compaction' && asleep.items[0].status === 'done' && asleep.items[0].tokensAfter === 3);
   });
 
   test('the pane can add its own notes', () => {
@@ -466,6 +491,7 @@ describe('derived state', () => {
       model: { provider: 'acme', id: 'model-1', name: 'Model One' },
       thinkingLevel: 'medium',
       contextPercent: 1.5,
+      contextTokens: 10,
       name: 'Fix the login flow',
     });
   });

@@ -48,7 +48,7 @@ function messageOf(entry) {
     case 'branch_summary':
       return entry.summary ? { role: 'branchSummary', summary: entry.summary, fromId: entry.fromId, timestamp: epoch(entry.timestamp) } : null;
     case 'compaction':
-      return { role: 'compactionSummary', summary: entry.summary, shortSummary: entry.shortSummary, tokensBefore: entry.tokensBefore, timestamp: epoch(entry.timestamp) };
+      return { role: 'compactionSummary', summary: entry.summary, shortSummary: entry.shortSummary, tokensBefore: entry.tokensBefore, tokensAfter: entry.tokensAfter, timestamp: epoch(entry.timestamp) };
     default:
       return null;
   }

@@ -79,7 +79,38 @@ import { btwAsked, isContinueDirective } from './message.js';
  * A side question asked with `/btw`, with omp's answer as it streams: outside the conversation,
  * which neither the question nor the answer joins (omp/message.js `btwQuestion`).
  * @typedef {ItemBase & { kind: 'side', question: string } & SideAnswer} SideItem
- * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem} Item
+ * A compaction: a line across the conversation, after which the agent works from a summary of
+ * what came before (`summary`), all of which stays in the transcript above it. See `Compaction`.
+ * @typedef {ItemBase & Compaction} CompactionItem
+ * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem} Item
+ */
+
+/**
+ * Why a compaction ran: omp's own as the context neared its limit (`limit`), overflowed
+ * (`overflow`: omp then retries the request) or a reply was cut short at its length limit
+ * (`incomplete`); a `/compact` the user typed (`asked`); the daemon's while the conversation
+ * was idle (`idle`, daemon/idle-compaction.js); or not known (null: read from history).
+ * @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | null} CompactionCause
+ */
+
+/**
+ * A compaction as it runs and once it ended. `startedAt` and `endedAt` are in daemon time,
+ * live only; `tokensBefore` is the context's size before it (as the last `get_state` said while
+ * it runs, then as omp's result says), `tokensAfter` its size after (the next `get_state`, or
+ * the journal); `error` says why one failed.
+ * @typedef {{
+ *   kind: 'compaction', cause: CompactionCause,
+ *   status: 'running' | 'done' | 'skipped' | 'aborted' | 'failed',
+ *   startedAt: number | null, endedAt: number | null,
+ *   tokensBefore: number | null, tokensAfter: number | null,
+ *   summary: string | null, error: string | null,
+ * }} Compaction
+ */
+
+/**
+ * A prompt the daemon sent omp that omp has taken but not yet added to the conversation: omp
+ * compacts first when the prompt would take the context past its limit, which can take minutes.
+ * @typedef {{ id: string, text: string }} WaitingPrompt
  */
 
 /**
@@ -96,6 +127,7 @@ import { btwAsked, isContinueDirective } from './message.js';
  *   model: { provider: string, id: string, name: string } | null,
  *   thinkingLevel: string | null,
  *   contextPercent: number | null,
+ *   contextTokens: number | null,
  *   name: string | null,
  * }} SessionInfo
  */
@@ -115,6 +147,9 @@ import { btwAsked, isContinueDirective } from './message.js';
  */
 
 /**
+ * `waiting`: the prompts omp holds before adding them to the conversation, oldest first;
+ * `compacting`: the key of the compaction under way, if one is; `sizing`: the key of the one
+ * that just ended, until a `get_state` says how large the context is after it.
  * @typedef {{
  *   items: Item[],
  *   tools: Map<string, ToolRun>,
@@ -142,7 +177,9 @@ import { btwAsked, isContinueDirective } from './message.js';
  *   index: Map<string, Item>,
  *   toolOwner: Map<string, string>,
  *   failedRequests: Set<string>,
- *   idleCompacting: boolean,
+ *   waiting: WaitingPrompt[],
+ *   compacting: string | null,
+ *   sizing: string | null,
  *   counted: Set<string>,
  *   nextKey: number,
  * }} Transcript
@@ -183,7 +220,7 @@ export function createTranscript() {
     jobs: new Map(),
     handoffs: new Map(),
     meta: null,
-    session: { model: null, thinkingLevel: null, contextPercent: null, name: null },
+    session: { model: null, thinkingLevel: null, contextPercent: null, contextTokens: null, name: null },
     dialogs: [],
     sideAnswers: new Map(),
     streaming: false,
@@ -204,7 +241,9 @@ export function createTranscript() {
     index: new Map(),
     toolOwner: new Map(),
     failedRequests: new Set(),
-    idleCompacting: false,
+    waiting: [],
+    compacting: null,
+    sizing: null,
     counted: new Set(),
     nextKey: 0,
   };
@@ -219,19 +258,22 @@ export function applyEvent(state, event) {
     case 'session':
       state.meta = event.meta;
       if (event.meta.status === 'exited' || event.meta.status === 'failed') {
-        // The process is gone: nothing is streaming, no dialog can be answered, no job runs.
+        // The process is gone: nothing is streaming, no dialog can be answered, no job runs,
+        // no prompt is held and no compaction goes on.
         state.streaming = false;
         state.jobs.clear();
         state.dialogs = [];
         state.openUrl = null;
         state.queue = { steering: [], followUp: [] };
+        state.waiting = [];
+        if (state.compacting) endCompaction(state, { aborted: true }, event.at);
       }
       return state;
     case 'frame':
       applyFrame(state, event.frame, event.at);
       return state;
     case 'sent':
-      applySent(state, event.command);
+      applySent(state, event.command, event.at);
       return state;
     case 'stderr':
       addStderr(state, event.line);
@@ -334,7 +376,7 @@ function applyFrame(state, frame, at) {
   if (KNOWN_UNRENDERED.has(type)) return;
   switch (type) {
     case 'response':
-      return applyResponse(state, frame);
+      return applyResponse(state, frame, at);
     case 'agent_start':
       state.streaming = true;
       if (state.todo) state.todo.updatedInTurn = false;
@@ -382,20 +424,17 @@ function applyFrame(state, frame, at) {
       return touchTool(state, run.id);
     }
     case 'auto_compaction_start':
-      return note(state, 'muted', 'compaction', `Compacting context (${frame.reason ?? 'auto'}, ${frame.action ?? 'compact'})…`);
+      // omp's reasons: `overflow`, `incomplete`, and `threshold` (near the limit) or `idle` (its
+      // own idle compaction, which only its terminal UI runs), both `limit` here.
+      return startCompaction(state, frame.reason === 'overflow' || frame.reason === 'incomplete' ? frame.reason : 'limit', at);
     case 'manual_compaction_start':
-      // A `/compact` the user typed. The daemon's idle compaction sends `compact` itself and says
-      // so as it is sent and answered (applySent, applyResponse), so its frames show nothing more.
-      return state.idleCompacting ? undefined : note(state, 'muted', 'compaction', 'Compacting context…');
+      // A `/compact` the user typed, or the daemon's idle compaction, whose line started as it
+      // sent `compact` (applySent).
+      if (!state.compacting) startCompaction(state, 'asked', at);
+      return;
     case 'auto_compaction_end':
-    case 'manual_compaction_end': {
-      if (type === 'manual_compaction_end' && state.idleCompacting) return;
-      if (frame.skipped) return note(state, 'muted', 'compaction', 'Compaction skipped');
-      if (frame.aborted) return note(state, 'warning', 'compaction', 'Compaction aborted');
-      if (frame.errorMessage) return note(state, 'error', 'compaction', `Compaction failed: ${frame.errorMessage}`);
-      const summary = frame.result?.shortSummary ?? frame.result?.summary ?? null;
-      return note(state, 'muted', 'compaction', 'Context compacted', typeof summary === 'string' ? summary : null);
-    }
+    case 'manual_compaction_end':
+      return endCompaction(state, frame, at);
     case 'auto_retry_start': {
       const wait = typeof frame.delayMs === 'number' ? ` in ${Math.round(frame.delayMs / 1000)}s` : '';
       return note(state, 'warning', 'retry', `Retrying (${frame.attempt}/${frame.maxAttempts})${wait}: ${frame.errorMessage ?? ''}`.trim());
@@ -505,22 +544,97 @@ function applyFrame(state, frame, at) {
 /** The id prefix of the daemon's own requests for a title (daemon/omp-session.js), whose answer is folded away. */
 export const TITLE_REQUEST = 'title_';
 
-/** What the transcript says while the daemon compacts the session while it is idle, and once it did. */
-export const IDLE_COMPACTING = 'Compacting while idle, before the prompt cache expires…';
-export const IDLE_COMPACTED = 'Compacted while idle, before the prompt cache expired · turn off in Config';
+/** @param {unknown} value @returns {number | null} */
+const count = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
-/** @param {Transcript} state @param {Record<string, any>} frame */
-function applyResponse(state, frame) {
+/** The compaction under way, if one is. @param {Transcript} state @returns {CompactionItem | null} */
+function runningCompaction(state) {
+  const item = state.compacting ? state.index.get(state.compacting) : undefined;
+  return item?.kind === 'compaction' ? item : null;
+}
+
+/**
+ * A compaction's line, nothing known of it yet but why it ran and how it stands.
+ * @param {CompactionCause} cause @param {Compaction['status']} status @param {number | null} [startedAt] @param {number | null} [tokensBefore]
+ * @returns {Compaction}
+ */
+const compactionLine = (cause, status, startedAt = null, tokensBefore = null) => ({
+  kind: 'compaction',
+  cause,
+  status,
+  startedAt,
+  endedAt: null,
+  tokensBefore,
+  tokensAfter: null,
+  summary: null,
+  error: null,
+});
+
+/**
+ * Starts a compaction's line at `at`, its size so far the context's as `get_state` last said.
+ * omp tries another way when one fails (`auto_compaction_end` with an error, then a new
+ * `auto_compaction_start`): one that starts right after another ended without compacting, with
+ * nothing between them, carries on the same line.
+ * @param {Transcript} state @param {CompactionCause} cause @param {number} at
+ */
+function startCompaction(state, cause, at) {
+  const last = state.items.at(-1);
+  const item =
+    last?.kind === 'compaction' && (last.status === 'failed' || last.status === 'skipped')
+      ? Object.assign(last, { status: /** @type {const} */ ('running'), endedAt: null, error: null })
+      : push(state, compactionLine(cause, 'running', at, state.session.contextTokens));
+  state.compacting = item.key;
+  touch(item);
+}
+
+/**
+ * Ends the compaction under way at `at` as omp's end frame (or the answer to `compact`) says: its
+ * result (omp 19's `CompactionResult`) once it compacted. The next `get_state` says how large the
+ * context is after it. An end with no start is a line of its own.
+ * @param {Transcript} state
+ * @param {{ result?: any, aborted?: unknown, skipped?: unknown, errorMessage?: unknown }} end
+ * @param {number} at
+ */
+function endCompaction(state, { result, aborted, skipped, errorMessage }, at) {
+  const item = runningCompaction(state) ?? /** @type {CompactionItem} */ (push(state, compactionLine(null, 'running')));
+  state.compacting = null;
+  item.endedAt = at;
+  item.status = aborted ? 'aborted' : errorMessage ? 'failed' : skipped || !result ? 'skipped' : 'done';
+  item.error = typeof errorMessage === 'string' ? errorMessage : null;
+  if (item.status === 'done') {
+    item.tokensBefore = count(result.tokensBefore) ?? item.tokensBefore;
+    item.summary = typeof result.summary === 'string' ? result.summary : null;
+    state.sizing = item.key;
+  }
+  touch(item);
+}
+
+/** Forgets prompt `id` held by omp: it was refused, or its turn is over. @param {Transcript} state @param {string | null} id */
+function dropWaiting(state, id) {
+  if (id !== null && state.waiting.some((w) => w.id === id)) state.waiting = state.waiting.filter((w) => w.id !== id);
+}
+
+/** @param {Transcript} state @param {Record<string, any>} frame @param {number} at */
+function applyResponse(state, frame, at) {
   const command = String(frame.command ?? 'command');
   const id = typeof frame.id === 'string' ? frame.id : null;
   if (!frame.success) {
     if (id) state.failedRequests.add(id);
     if (command === 'bash' && finishBash(state, id, null, String(frame.error ?? 'failed'))) return;
     if (command === 'login') state.openUrl = null;
-    if (command === 'compact') state.idleCompacting = false;
+    if (command === 'prompt') dropWaiting(state, id);
+    // The daemon's idle compaction, refused: its line says so (and omp's end frame may have).
+    if (command === 'compact') {
+      if (runningCompaction(state)?.cause === 'idle') endCompaction(state, { errorMessage: String(frame.error ?? 'unknown error') }, at);
+      return;
+    }
     return note(state, 'error', command, `${command} failed: ${frame.error ?? 'unknown error'}`);
   }
   switch (command) {
+    case 'prompt':
+      // A slash command omp ran itself: never a message of the conversation.
+      if (frame.data?.agentInvoked === false) dropWaiting(state, id);
+      return;
     case 'get_state':
       if (frame.data && typeof frame.data === 'object') applyState(state, frame.data);
       return;
@@ -547,14 +661,12 @@ function applyResponse(state, frame) {
     case 'login':
       state.openUrl = null;
       return note(state, 'info', 'login', `Logged in${frame.data?.providerId ? ` to ${frame.data.providerId}` : ''}`);
-    case 'compact': {
+    case 'compact':
       // Only the daemon's idle compaction sends `compact` (daemon/idle-compaction.js); a user's
-      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames. Its short summary,
-      // as there: omp 19's default compaction (snapcompact) summarises as a preamble for the model.
-      state.idleCompacting = false;
-      const summary = frame.data?.shortSummary ?? frame.data?.summary;
-      return note(state, 'muted', 'compaction', IDLE_COMPACTED, typeof summary === 'string' ? summary : null);
-    }
+      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames, as omp 18.19
+      // and later also report this one, which then ended its line already.
+      if (runningCompaction(state)?.cause === 'idle') endCompaction(state, { result: frame.data }, at);
+      return;
     default:
       // Other successful replies are consumed by whoever sent the command.
       return;
@@ -576,19 +688,29 @@ export function needsLogin(state) {
 
 /** @param {Transcript} state @param {Record<string, any>} data */
 function applyState(state, data) {
+  const tokens = count(data.contextUsage?.tokens);
   state.session = {
     model: data.model && typeof data.model === 'object' ? modelInfo(data.model) : null,
     thinkingLevel: typeof data.thinkingLevel === 'string' ? data.thinkingLevel : null,
     contextPercent: typeof data.contextUsage?.percent === 'number' ? data.contextUsage.percent : null,
+    contextTokens: tokens,
     name: typeof data.sessionName === 'string' ? withoutIcons(data.sessionName) || null : null,
   };
   const phases = todoPhases(data.todoPhases);
   if (phases) state.todo = { phases, updatedInTurn: state.todo?.updatedInTurn ?? false };
+  // The daemon asks as a compaction ends: the context's size now is what it left.
+  const compacted = state.sizing ? state.index.get(state.sizing) : undefined;
+  if (compacted?.kind === 'compaction' && tokens !== null) {
+    compacted.tokensAfter = tokens;
+    touch(compacted);
+    state.sizing = null;
+  }
 }
 
 /** @param {Transcript} state @param {Record<string, any>} frame */
 function applyPromptResult(state, frame) {
   const id = typeof frame.id === 'string' ? frame.id : null;
+  dropWaiting(state, id);
   if (frame.status === 'error') {
     const message = String(frame.error?.message ?? 'prompt failed');
     state.lastError = message;
@@ -653,10 +775,18 @@ function applyUiRequest(state, frame) {
 
 // ── Commands the daemon wrote to omp ────────────────────
 
-/** @param {Transcript} state @param {Record<string, any>} command */
-function applySent(state, command) {
-  // The daemon's own request for a title (omp-session.js): its answer is the next command output.
-  if (command?.type === 'prompt') state.titleAsked = typeof command.id === 'string' && command.id.startsWith(TITLE_REQUEST);
+/** @param {Transcript} state @param {Record<string, any>} command @param {number} at */
+function applySent(state, command, at) {
+  if (command?.type === 'prompt') {
+    // The daemon's own request for a title (omp-session.js): its answer is the next command output.
+    state.titleAsked = typeof command.id === 'string' && command.id.startsWith(TITLE_REQUEST);
+    // A prompt is the user's from the moment it goes, though omp adds it to the conversation only
+    // once it starts on it, after any compaction it needs first: until then it waits, shown at the
+    // transcript's end and in Up's history. Not a steer (omp's queue shows those), nor a slash
+    // command, which omp may run itself.
+    const text = typeof command.message === 'string' ? command.message : '';
+    if (typeof command.id === 'string' && !command.streamingBehavior && text.trim() && !text.startsWith('/')) state.waiting.push({ id: command.id, text });
+  }
   if (command?.type === 'bash') {
     push(state, {
       kind: 'bash',
@@ -677,8 +807,7 @@ function applySent(state, command) {
     note(state, 'muted', 'login', `Logging in to ${String(command.providerId ?? 'a provider')}…`);
   } else if (command?.type === 'compact') {
     // Likewise a compaction, which only the daemon's idle compaction sends (see applyResponse).
-    state.idleCompacting = true;
-    note(state, 'muted', 'compaction', IDLE_COMPACTING);
+    startCompaction(state, 'idle', at);
   }
   // Every other command shows up through omp's own frames (messages, responses).
 }
@@ -768,6 +897,9 @@ function applyMessage(state, message, key, final, at = null) {
       item.byAgent = message.attribution === 'agent' || message.synthetic === true || item.continues;
       // When omp took the prompt (its `timestamp`), the same live and in the journal: what names it.
       item.at = typeof message.timestamp === 'number' ? message.timestamp : null;
+      // Live, a prompt that waited (applySent) is in the conversation now.
+      const waited = at === null ? -1 : state.waiting.findIndex((w) => w.text === item.text);
+      if (waited !== -1) state.waiting = state.waiting.toSpliced(waited, 1);
       return touch(item);
     }
     case 'toolResult': {
@@ -805,8 +937,16 @@ function applyMessage(state, message, key, final, at = null) {
       return upsertNote(state, key, 'developer', '', contentText(message.content), false);
     case 'branchSummary':
       return upsertNote(state, key, 'branch', 'Branch summary', String(message.summary ?? ''), false);
-    case 'compactionSummary':
-      return upsertNote(state, key, 'compaction', String(message.shortSummary ?? 'Compaction summary'), String(message.summary ?? ''), false);
+    case 'compactionSummary': {
+      // A compaction in history (a journal, or omp's own answer for its context): how large the
+      // context was before and after it, and the summary.
+      const item = upsert(state, key, () => compactionLine(null, 'done'));
+      if (item.kind !== 'compaction') return unrecognised(state, 'compactionSummary (id clash)', message);
+      item.tokensBefore = count(message.tokensBefore);
+      item.tokensAfter = count(message.tokensAfter);
+      item.summary = typeof message.summary === 'string' ? message.summary : null;
+      return touch(item);
+    }
     case 'fileMention': {
       const files = Array.isArray(message.files) ? message.files.map((/** @type {any} */ f) => String(f?.path ?? '?')) : [];
       return upsertNote(state, key, 'files', `Attached ${files.join(', ')}`, null, false);

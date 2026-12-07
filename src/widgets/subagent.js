@@ -21,6 +21,7 @@
  * Params (persisted with the layout): `file`, the subagent's journal.
  */
 import { el, setText } from '../ui/dom.js';
+import { shortCount } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { renderItem, renderWork } from '../omp/items-view.js';
 import { compactWork, isResponse } from '../omp/visibility.js';
@@ -55,9 +56,6 @@ export default {
     return createSubagentWindow(body, ctx, getDaemon());
   },
 };
-
-/** A count, short: `950`, `12.3k`, `1.2M`. @param {number} n */
-const short = (n) => (n < 1000 ? String(Math.round(n)) : n < 1e6 ? `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`);
 
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
 function createSubagentWindow(body, ctx, daemon) {
@@ -173,7 +171,7 @@ function createSubagentWindow(body, ctx, daemon) {
     setText(modelEl, model ? model.slice(model.indexOf('/') + 1) : '');
     setText(timeEl, info.startedAt === null ? '' : elapsed((info.endedAt ?? Date.now()) - info.startedAt));
     setText(toolsEl, `${info.tools} tool call${info.tools === 1 ? '' : 's'}`);
-    setText(tokensEl, info.tokens ? `${short(info.tokens)} tokens` : '');
+    setText(tokensEl, info.tokens ? `${shortCount(info.tokens)} tokens` : '');
     setText(costEl, info.cost > 0 ? `$${info.cost < 1 ? info.cost.toFixed(3) : info.cost.toFixed(2)}` : '');
   }
 

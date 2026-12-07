@@ -1197,36 +1197,108 @@
   overflow-wrap: anywhere;
 }
 
-/* Compaction (omp near its context's limit, or the daemon while idle): a line across the
-   transcript with what happened in its middle; the summary opens under it. Its head stays dim,
-   opened or not. */
-div.omp-compaction:not(.omp-fold),
-.omp-fold.omp-compaction > .omp-fold-head {
+/* Compaction (items-view.js renderCompaction): a line across the transcript with what happened in
+   its middle. While it runs, a light sweeps in along the line from both sides; once done, its
+   middle opens to the summary the agent works from. */
+.omp-compaction-head,
+.omp-compaction > .omp-fold-head {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   width: 100%;
   max-width: none;
+  margin-block: var(--space-1);
   color: var(--color-text-dim);
   font-size: var(--text-xs);
 }
 
-div.omp-compaction:not(.omp-fold)::before,
-div.omp-compaction:not(.omp-fold)::after,
-.omp-fold.omp-compaction > .omp-fold-head::before,
-.omp-fold.omp-compaction > .omp-fold-head::after {
+.omp-compaction-head::before,
+.omp-compaction-head::after,
+.omp-compaction > .omp-fold-head::before,
+.omp-compaction > .omp-fold-head::after {
   content: '';
   flex: 1;
+  min-width: var(--space-4);
   height: 1px;
+  margin-inline: var(--space-1);
   background: var(--color-line-strong);
 }
 
-.omp-compaction.is-error,
-.omp-compaction.is-warning {
+.omp-compaction.is-running .omp-compaction-head::before,
+.omp-compaction.is-running .omp-compaction-head::after {
+  background: linear-gradient(90deg, var(--color-line-strong) 35%, var(--color-accent) 50%, var(--color-line-strong) 65%) 0 0 / 300% 100%;
+  animation: omp-compaction-in 2.2s linear infinite;
+}
+
+.omp-compaction.is-running .omp-compaction-head::after {
+  animation-direction: reverse;
+}
+
+@keyframes omp-compaction-in {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omp-compaction.is-running .omp-compaction-head::before,
+  .omp-compaction.is-running .omp-compaction-head::after {
+    animation: none;
+  }
+}
+
+.omp-compaction-title {
+  flex: none;
+}
+
+.omp-compaction.is-running .omp-compaction-title {
+  color: var(--color-text);
+}
+
+.omp-compaction-facts {
+  flex: none;
+  color: var(--color-text-faint);
+  font-family: var(--font-code);
+  font-variant-numeric: tabular-nums;
+}
+
+.omp-compaction-facts::before {
+  content: '·';
+  margin-inline-end: var(--space-2);
+  font-family: var(--font-ui);
+}
+
+.omp-compaction.is-failed .omp-compaction-title {
   color: var(--color-danger);
 }
 
+.omp-compaction.is-skipped,
+.omp-compaction.is-aborted {
+  opacity: 0.75;
+}
+
+.omp-compaction > .omp-fold-body {
+  margin-inline: auto;
+  width: min(100%, 72ch);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-m);
+  background: var(--color-inset);
+}
+
+.omp-compaction-caption {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
 .omp-compaction-summary {
+  color: var(--color-text-dim);
+}
+
+.omp-compaction-error {
   color: var(--color-text-dim);
   white-space: pre-wrap;
 }
@@ -1789,6 +1861,17 @@ img.omp-form-image,
   color: var(--color-text-dim);
   font-size: var(--text-2xs);
   font-weight: 500;
+}
+
+/* A prompt sent that omp has yet to start on: its label shows only once the wait is felt. */
+.omp-user.is-sent .omp-pending-label {
+  animation: omp-pending-late 0.3s 0.8s both;
+}
+
+@keyframes omp-pending-late {
+  from {
+    opacity: 0;
+  }
 }
 
 .omp-pending-cancel {
