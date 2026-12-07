@@ -170,8 +170,8 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   /** @type {PromiseWithResolvers<void>} */
   const closed = Promise.withResolvers();
   let named = false;
-  /** The id of the history asked for at setup, once asked. @type {string | null} */
-  let historyId = null;
+  /** The history asked for last, and the journal holding all of it: at setup the one resumed or forked, after a rewind the one omp moved to. @type {{ id: string, file: string } | null} */
+  let history = null;
 
   /** @param {Partial<SessionMeta>} patch */
   const update = (patch) => {
@@ -213,21 +213,26 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   }
 
   /**
-   * Puts the whole conversation in omp's answer to the history asked for at setup: omp answers
-   * with its context, which a compaction cut down to a summary and the latest messages, while
-   * the window should show everything said. The journal has it all (`conversation.js`); read
-   * at once, so the answer keeps its place in the log. Unreadable, omp's answer stands.
-   * @param {Record<string, any>} frame
+   * Puts the whole conversation in omp's answer to the history asked for: omp answers with its
+   * context, which a compaction cut down to a summary and the latest messages, while the window
+   * should show everything said. The journal has it all (`conversation.js`); read at once, so the
+   * answer keeps its place in the log. Unreadable, omp's answer stands.
+   * @param {Record<string, any>} frame @param {string} file
    */
-  function withWholeHistory(frame) {
-    const file = resume ?? fork;
-    if (!file) return;
+  function withWholeHistory(frame, file) {
     /** @type {Record<string, any>[] | undefined} */
     let messages;
     try {
       messages = conversationOf(file, readFileSync(file, 'utf8'))?.messages;
     } catch {}
     if (messages?.length) frame.data = { ...frame.data, messages };
+  }
+
+  /** Asks omp for the conversation, which journal `file` holds whole. @param {string} file */
+  function askHistory(file) {
+    const sent = send(HISTORY_COMMAND);
+    history = { id: sent.id, file };
+    return sent.response;
   }
 
   /** @param {import('./frame-decoder.js').Decoded} decoded */
@@ -237,18 +242,20 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
       return;
     }
     const { frame } = decoded;
-    if (frame.type === 'response' && frame.id === historyId && frame.success === true) withWholeHistory(frame);
+    if (history && frame.type === 'response' && frame.id === history.id && frame.success === true) withWholeHistory(frame, history.file);
     emit({ kind: 'frame', frame });
     if (frame.type === 'ready' && meta.status === 'starting') void setup();
     if (frame.type === 'host_tool_call' && typeof frame.id === 'string') void runHostTool(frame);
     // Every window shows the session's state from the log: the daemon asks for it again
     // whenever it changes, once for all of them.
-    if (meta.status === 'ready' && changesState(frame)) send({ type: 'get_state' }).response.catch(() => {});
+    const stateAsked = meta.status === 'ready' && changesState(frame) ? send({ type: 'get_state' }).response : null;
+    stateAsked?.catch(() => {});
     if (meta.status === 'ready' && frame.type === 'response' && frame.success === true && LOGIN_CHANGING_COMMANDS.has(frame.command)) {
       send({ type: 'get_login_providers' }).response.catch(() => {});
     }
+    // After a rewind, once `get_state` names the journal omp moved the conversation to.
     if (meta.status === 'ready' && frame.type === 'response' && frame.success === true && frame.command === 'branch') {
-      send(HISTORY_COMMAND).response.catch(() => {});
+      void stateAsked?.then(() => (meta.sessionFile ? askHistory(meta.sessionFile) : undefined)).catch(() => {});
     }
     if (frame.type === 'response' && frame.command === 'get_state' && frame.success) {
       const file = frame.data?.sessionFile;
@@ -335,12 +342,10 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     // A refused setup command leaves its failure in the log; the session still works on
     // the protocol omp does support, so it becomes ready either way.
     const tools = hostTools.tools.length ? [{ type: 'set_host_tools', tools: hostTools.tools }] : [];
-    const commands = [...SETUP_COMMANDS, ...tools, ...(resume || fork ? [HISTORY_COMMAND] : [])];
-    for (const command of commands) {
-      const sent = send(command);
-      if (command === HISTORY_COMMAND) historyId = sent.id;
-      await sent.response.catch(() => {});
-    }
+    const commands = [...SETUP_COMMANDS, ...tools];
+    for (const command of commands) await send(command).response.catch(() => {});
+    const from = resume ?? fork;
+    if (from) await askHistory(from).catch(() => {});
     if (!finished) update({ status: 'ready' });
   }
 

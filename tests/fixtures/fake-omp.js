@@ -36,6 +36,11 @@
  *   reply is aborted before it says anything (no content), as omp journals one
  * - contains "long": the reply's usage is that of a 250K-token conversation read from a
  *   one-hour prompt cache entry (`cttl.ephemeral1h`), as Anthropic's are reported
+ * - contains "huge": before it takes the prompt, compacts the conversation, as omp 19 does when a
+ *   prompt would take it past its threshold (`auto_compaction_start`, a few seconds, then
+ *   `auto_compaction_end` with omp 19.4.8's `CompactionResult`; then the prompt shows and runs), and
+ *   writes the compaction to the journal as omp does, with the tokens it left (`tokensAfter`), which
+ *   `get_state` reports from then on
  * - `compact`: answers with a summary in omp 18.12.6's `CompactionResult` shape (from its source),
  *   between `manual_compaction_start` and `manual_compaction_end`, as omp 18.19 announces one
  * - contains "style": says whether its system prompt carries the rules "I have ADHD" adds
@@ -194,9 +199,9 @@ const real = (dir) => {
 };
 /** Where this fake may write journals: the temp folders, never a real omp's sessions. */
 const WRITABLE = [tmpdir(), '/tmp'].map(real);
-// It rewrites the journal it resumes in a shape of its own (no ids, no compactions), so pointed
-// at a real conversation (a preview's layout naming one) it would destroy it: refuse, as omp
-// refuses a journal it cannot read, before anything is written.
+// It rewrites the journal it resumes in a shape of its own (no ids), so pointed at a real
+// conversation (a preview's layout naming one) it would destroy it: refuse, as omp refuses a
+// journal it cannot read, before anything is written.
 const inTemp = (/** @type {string} */ file) => {
   const dir = real(dirname(file));
   return WRITABLE.some((temp) => dir === temp || dir.startsWith(temp + sep));
@@ -232,8 +237,16 @@ let parentSession = forkedFrom ? (sourceHeader?.id ?? null) : null;
 
 /** @type {Record<string, any>[]} */
 const messages = source.filter((entry) => entry.type === 'message').map((entry) => entry.message);
-/** How many of them a compaction in the journal left out of the context, which `get_messages` answers with, as omp's does. */
-const compacted = source.slice(0, source.findLastIndex((entry) => entry.type === 'compaction') + 1).filter((entry) => entry.type === 'message').length;
+/**
+ * The journal's compactions, each with how many messages came before it, kept where they were when
+ * it is written: flat, as the fake writes every entry (with ids, the daemon would read it as a tree).
+ * @type {Array<{ at: number, entry: Record<string, any> }>}
+ */
+const compactions = source.flatMap(({ id: _id, parentId: _parent, ...entry }, i) => (entry.type === 'compaction' ? [{ at: source.slice(0, i).filter((e) => e.type === 'message').length, entry }] : []));
+/** How many messages the latest compaction left out of the context, which `get_messages` answers with, as omp's does. */
+let compacted = compactions.at(-1)?.at ?? 0;
+/** The context's size, as `get_state` reports it. */
+let contextUsage = { tokens: 120, contextWindow: 1000, percent: 12 };
 let model = { provider: 'fake', id: 'fake-model', name: 'Fake Model' };
 let thinkingLevel = 'off';
 let msgCounter = 0;
@@ -242,15 +255,14 @@ let sessionName = source.find((entry) => entry.type === 'title')?.title || null;
 /** @type {Map<string, (answer: Record<string, any>) => void>} */
 const dialogs = new Map();
 
-/** Rewrites this session's journal: a title line, the header, then one line per message. */
+/** Rewrites this session's journal: a title line, the header, then one line per message, its compactions among them. */
 function persist() {
   if (!resumed && !parentSession && !messages.some((m) => m.role === 'assistant')) return;
   const header = { type: 'session', version: 3, id: sessionId, timestamp: startedAt, cwd };
-  const lines = [
-    { type: 'title', v: 1, title: sessionName ?? '' },
-    parentSession ? { ...header, parentSession } : header,
-    ...messages.map((message) => ({ type: 'message', message })),
-  ];
+  /** @type {Record<string, any>[]} */
+  const entries = messages.map((message) => ({ type: 'message', message }));
+  for (const { at, entry } of compactions.toReversed()) entries.splice(at, 0, entry);
+  const lines = [{ type: 'title', v: 1, title: sessionName ?? '' }, parentSession ? { ...header, parentSession } : header, ...entries];
   mkdirSync(dirname(sessionFile), { recursive: true });
   writeFileSync(sessionFile, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
 }
@@ -494,8 +506,30 @@ function formRefusal(data) {
   return null;
 }
 
+/**
+ * omp 19's compaction before a prompt that would take the context past its threshold
+ * (`runPrePromptCompactionIfNeeded`): announced before the prompt shows (omp has taken it, but
+ * neither started the agent nor added it to the conversation), done by the provider (`remote`)
+ * over a while, then the prompt goes on as usual. Shapes from omp 19.4.8's source.
+ */
+async function compactFirst() {
+  out({ type: 'auto_compaction_start', reason: 'threshold', action: 'remote' });
+  await Bun.sleep(COMPACTION_MS);
+  const summary = '## Goal\nCarry on with what the user asked, after a long conversation.\n\n## Progress\n- The user and the agent talked at length.';
+  const result = { summary, shortSummary: 'Remote compaction', firstKeptEntryId: entryId(messages.length - 1), tokensBefore: 785_270, details: { readFiles: ['src/app.js'], modifiedFiles: [] } };
+  compactions.push({ at: messages.length, entry: { type: 'compaction', timestamp: new Date().toISOString(), ...result, tokensAfter: 81_222, method: 'remote' } });
+  compacted = messages.length;
+  contextUsage = { tokens: 81_222, contextWindow: 1_000_000, percent: 8.1 };
+  persist();
+  out({ type: 'auto_compaction_end', action: 'remote', result, aborted: false, willRetry: false });
+}
+
+/** How long `compactFirst` takes: omp's remote compaction of a long conversation takes a minute or more. */
+const COMPACTION_MS = 4000;
+
 /** @param {string | undefined} id @param {string} text */
 async function runPrompt(id, text) {
+  if (/huge/.test(text)) await compactFirst();
   const firstMessage = messages.length;
   out({ type: 'agent_start' });
   out({ type: 'turn_start' });
@@ -705,7 +739,7 @@ lines.on('line', (line) => {
         isSettled: true,
         queuedMessages: { steering: [], followUp: [], liveSteered: 0 },
         messageCount: messages.length,
-        contextUsage: { tokens: 120, contextWindow: 1000, percent: 12 },
+        contextUsage,
         goal: null,
         todoPhases,
       });
@@ -723,6 +757,8 @@ lines.on('line', (line) => {
       if (at === -1) return out({ id, type: 'response', command: type, success: false, error: `Entry ${cmd.entryId} not found` });
       const text = String(messages[at].content?.[0]?.text ?? '');
       messages.splice(at);
+      while ((compactions.at(-1)?.at ?? 0) > at) compactions.pop();
+      compacted = compactions.at(-1)?.at ?? 0;
       // A new journal beside the old one, which keeps the path before the rewind.
       parentSession = sessionFile;
       sessionId = randomUUID();

@@ -14,7 +14,7 @@
  * - errors (every `error` note: a failed prompt, command, attachment, exhausted retries)
  *   and how a prompt ended (`prompt` notes: failed or aborted)
  * - slash-command output (`command` notes): the answer to what the user typed
- * - compaction (`compaction` notes): from there on the agent works from a summary of what
+ * - compactions (`compaction` items): from there on the agent works from a summary of what
  *   came before, whether omp compacted near its context's limit or the daemon while idle
  * - unrecognised items: the pane cannot tell work from answer in what it does not know,
  *   and never hides it (CLAUDE.md, Invariants)
@@ -68,8 +68,9 @@ export function promptsAndResponses(items, streaming) {
       case 'note':
         if (item.level === 'error' || NOTE_SOURCES.has(item.source)) shown.push(item);
         break;
-      // A `/btw` is the user's own question and its answer.
+      // A `/btw` is the user's own question and its answer; a compaction, a mark across the conversation.
       case 'side':
+      case 'compaction':
         shown.push(item);
         break;
       case 'tool':
@@ -80,7 +81,7 @@ export function promptsAndResponses(items, streaming) {
 }
 
 /** Notes that belong to the conversation, not to the work: see the module comment. */
-const NOTE_SOURCES = new Set(['files', 'prompt', 'command', 'compaction']);
+const NOTE_SOURCES = new Set(['files', 'prompt', 'command']);
 
 /**
  * Whether an assistant message is a response (see the module comment): the pane's
