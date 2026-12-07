@@ -150,10 +150,12 @@ const ASK_OPENING = 'About this part of our conversation:';
 
 /**
  * A side question about `quote`, for omp's `btw`: answered from the session's context, kept
- * out of it.
- * @param {string} quote @param {string} question
+ * out of it. `from` says where the quote is from when it is not the conversation itself (a
+ * subagent's work, a shell's output: another window asking), after the quote, so the question
+ * still opens as every question about a quote does (`btwAsked`).
+ * @param {string} quote @param {string} question @param {string | null} [from]
  */
-export const composeAsk = (quote, question) => `${ASK_OPENING}\n\n${asQuote(quote)}\n\n${question.trim()}\n\n${ANSWER_BRIEFLY}`;
+export const composeAsk = (quote, question, from = null) => `${ASK_OPENING}\n\n${asQuote(quote)}\n\n${from ? `${from}\n\n` : ''}${question.trim()}\n\n${ANSWER_BRIEFLY}`;
 
 /**
  * A side question on its own (`/btw <question>`), or a follow-up in a side topic (omp replays the

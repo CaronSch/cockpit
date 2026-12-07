@@ -15,11 +15,12 @@
  * starting a copy of another journal, and `prompt` while a fork waits to send the message it
  * was dragged off another pane's Send with. What the pane shows follows the app's settings
  * (ui/settings.js), the same in every agent window. Each turn's decision review, when the
- * daemon made one (daemon/decisions.js), shows where the turn ends (omp/decisions.js). The
- * conversation's plan, while its agent keeps one (daemon/plans.js), shows as a Plan line at the
- * foot of the transcript, with how far its steps are and the one under way: a click shows it in a
- * Plan window (widgets/plan.js) as a tab here, or brings forward the one showing it; a drag places
- * one where it is dropped.
+ * daemon made one (daemon/decisions.js), shows where the turn ends (omp/decisions.js). At the
+ * foot of the transcript, lines of chips say what goes with the conversation: the shells and
+ * subagents running now, the prompts scheduled for it, and its plan while its agent keeps one
+ * (daemon/plans.js), with how far its steps are and the one under way. A chip opens what it names
+ * in a window of its own (ui/window-link.js): a click shows it as a tab here, or brings forward
+ * the window showing it; a drag places one where it is dropped.
  *
  * A window behind another tab of its stack builds nothing until it is first shown (no journal
  * read, no transcript), its tab kept saying what it shows and whether it is unread; once
@@ -38,7 +39,7 @@
  */
 import { button, el, setText, svg } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
-import { orbit } from '../ui/orbit.js';
+import { linkWindow } from '../ui/window-link.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
@@ -46,9 +47,11 @@ import { addAsides, addNote, applyEvent, conversationName, createTranscript, nee
 import { renderItem, renderPending, renderResponseMark, renderReview, renderWork } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, btwQuestion, composeAsk, composeSideQuestion, forkPrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { pickTip, renderWelcome } from '../omp/welcome.js';
 import { attachSelectionPopup } from '../omp/selection-popup.js';
+import { btwQuestions } from '../omp/side-questions.js';
+import { untilReady } from '../omp/conversation-follow.js';
 import { attachAnnotationMarks } from '../omp/annotation-marks.js';
 import { attachDragHighlight } from '../omp/drag-highlight.js';
 import { createSuggestions } from '../omp/suggestions.js';
@@ -65,9 +68,11 @@ import { responseTarget } from '../omp/response-nav.js';
 import { placeReviews } from '../omp/decisions.js';
 import { coldAt } from '../omp/cold.js';
 import { todoProgress, turnProgress } from '../omp/todos.js';
-import { elapsed, runningWork } from '../omp/running-work.js';
-import { linkSubagent, subagentJournal } from '../omp/subagents.js';
+import { runningWork } from '../omp/running-work.js';
+import { runningChips, tickChips } from '../omp/running-chips.js';
+import { subagentJournal } from '../omp/subagents.js';
 import { whenLabel } from '../timeline/time.js';
+import { linkScheduled, scheduledName } from '../timeline/scheduled-window.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
@@ -799,21 +804,12 @@ function createPane(body, ctx, daemon) {
     planLine.hidden = true;
     const planChip = button('omp-chip is-plan');
     planLine.append(el('span', 'omp-label', 'Plan'), planChip);
-    /** The params of a Plan window showing this conversation's plan. */
-    const planParams = () => ({ ompId: ompId(), name: daemon.plan(ompId())?.title ?? null });
-    // A drag places a Plan window where it is dropped; a click is not a drag (drag-controller.js).
-    planChip.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || ompId() === null) return;
-      event.preventDefault();
-      ctx.dragWidget('plan', planParams(), event, { label: planParams().name ?? 'Plan' });
-    });
-    planChip.addEventListener('click', () => {
-      const id = ompId();
-      if (id === null) return;
-      // The Plan window showing it comes forward; else one opens as a tab here.
-      const showing = ctx.screen.get().windows.some((w) => w.widget === 'plan' && w.params?.ompId === id);
-      if (showing) ctx.showInTab('plan', planParams(), { same: (p) => p.ompId === id, blank: () => false });
-      else ctx.openTab('plan', planParams());
+    // A click shows the plan in a Plan window, a drag places one (ui/window-link.js).
+    linkWindow(planChip, ctx, {
+      type: 'plan',
+      params: () => (ompId() === null ? null : { ompId: ompId(), name: daemon.plan(ompId())?.title ?? null }),
+      same: (shown, wanted) => shown.ompId === wanted.ompId,
+      label: (wanted) => (typeof wanted.name === 'string' ? wanted.name : 'Plan'),
     });
     const suggestions = createSuggestions();
     const composer = createComposer({
@@ -880,22 +876,7 @@ function createPane(body, ctx, daemon) {
         draft.focus();
       },
       // Side questions go to omp's `btw`: answered from the session's context, never added to it.
-      ask: {
-        async send(quote, question, topic) {
-          const command = topic === undefined ? { type: 'btw', question: composeAsk(quote, question) } : { type: 'btw', question: composeSideQuestion(question), recordId: topic };
-          try {
-            const res = await daemon.rpc(await wake(), command);
-            const record = res.success ? res.data?.record : null;
-            if (typeof record?.id !== 'string') return { error: res.error ?? 'The agent did not take the question.' };
-            // omp's record is the topic's first turn; the question just taken is its newest.
-            return { id: record.id, turn: Array.isArray(record.followUps) ? record.followUps.length : 0 };
-          } catch (err) {
-            return { error: errorMessage(err) };
-          }
-        },
-        answers: (id) => state.sideAnswers.get(id),
-        cancel: (id) => void (session && daemon.rpc(session, { type: 'btw_cancel', recordId: id }).catch(() => {})),
-      },
+      ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
     node.append(toolbar, strip, loginStrip, banner, topWrap, transcript, jumpWrap, dialogs, running, scheduled, planLine, suggestions.root, composer.root);
@@ -1010,7 +991,7 @@ function createPane(body, ctx, daemon) {
         const running = own && isRunning(own) ? own.id : holding(file);
         const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace })).id;
         if (id !== session) follow(id);
-        await untilReady(id);
+        await untilReady(daemon, id);
         return id;
       })().finally(() => {
         waking = null;
@@ -1019,21 +1000,6 @@ function createPane(body, ctx, daemon) {
       schedule();
       return waking;
     }
-
-    /** Resolves once session `id` is ready; rejects if it ends first. @param {string} id @returns {Promise<void>} */
-    const untilReady = (id) =>
-      new Promise((resolve, reject) => {
-        let settled = false;
-        let off = () => {};
-        off = daemon.subscribe(id, (event) => {
-          if (settled || event.kind !== 'session' || event.meta.status === 'starting') return;
-          settled = true;
-          off();
-          if (event.meta.status === 'ready') resolve();
-          else reject(new Error(event.meta.error ?? 'The agent exited before it was ready'));
-        });
-        if (settled) off(); // settled during the synchronous replay, before `off` was assigned
-      });
 
     // ── commands ──
     /**
@@ -1867,18 +1833,13 @@ function createPane(body, ctx, daemon) {
      */
     function drawRunning() {
       const work = runningWork(state);
-      const key = JSON.stringify([work, file]);
+      const key = JSON.stringify([work, file, session]);
       if (key === runningKey) return;
       runningKey = key;
       running.replaceChildren(
-        ...work.map((w) => {
-          const cls = `omp-chip is-running${w.background ? ' is-background' : ''}`;
-          const c = w.agent && file ? button(`${cls} is-link`) : el('span', cls);
-          if (w.agent && file) linkSubagent(c, ctx, subagentJournal(file, w.agent));
-          const time = el('span', 'omp-chip-time');
-          if (w.startedAt !== null) time.dataset.since = String(w.startedAt);
-          c.append(el('span', 'omp-chip-kind', w.kind), el('span', 'omp-chip-text', w.label), time, orbit());
-          return c;
+        ...runningChips(work, ctx, {
+          subagent: (agent) => (file ? subagentJournal(file, agent) : null),
+          shell: (w) => ({ sessionFile: file, session, subagent: null, call: w.call, name: w.label }),
         }),
       );
       running.hidden = work.length === 0;
@@ -1890,11 +1851,7 @@ function createPane(body, ctx, daemon) {
       }
     }
     function tickRunning() {
-      if (!ctx.shown) return; // drawn again as it is shown
-      for (const time of running.querySelectorAll('.omp-chip-time')) {
-        const since = Number(/** @type {HTMLElement} */ (time).dataset.since);
-        time.textContent = since ? elapsed(Date.now() - since) : '';
-      }
+      if (ctx.shown) tickChips(running); // else drawn again as it is shown
     }
 
     /** The prompts scheduled for this conversation, soonest first, and what the Scheduled line says of each. */
@@ -1911,6 +1868,7 @@ function createPane(body, ctx, daemon) {
     /**
      * The prompts scheduled for this conversation (its agent's `schedule` tool), soonest first,
      * each with when it runs and an × that removes it: it never runs, and nothing wakes the agent.
+     * A click on one shows it in a Scheduled prompt window, to read whole and edit; a drag places one.
      */
     function drawScheduled() {
       const { tasks, shown, key } = scheduledNow();
@@ -1921,6 +1879,10 @@ function createPane(body, ctx, daemon) {
         ...tasks.map((t, i) => {
           const { when, missed, failed } = shown[i];
           const c = el('span', `omp-chip is-scheduled${missed ? ' is-missed' : ''}${failed ? ' is-failed' : ''}`);
+          const open = button('omp-chip-open');
+          open.append(el('span', 'omp-chip-kind', missed ? `missed · ${when}` : when), el('span', 'omp-chip-text', t.prompt));
+          linkScheduled(open, ctx, t);
+          open.setAttribute('aria-label', `Prompt scheduled for ${when}: ${scheduledName(t.prompt)}. Opens it to read and edit`);
           const remove = button('omp-chip-remove', '', () => {
             remove.disabled = true;
             daemon.unschedule(t.id).catch((err) => {
@@ -1931,7 +1893,7 @@ function createPane(body, ctx, daemon) {
           });
           remove.append(crossIcon());
           remove.setAttribute('aria-label', `Remove the prompt scheduled for ${when}`);
-          c.append(el('span', 'omp-chip-kind', missed ? `missed · ${when}` : when), el('span', 'omp-chip-text', t.prompt), remove);
+          c.append(open, remove);
           return c;
         }),
       );

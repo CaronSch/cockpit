@@ -235,6 +235,22 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `src/omp/transcript.js`, `src/omp/todos.js`,
   `src/omp/visibility.js`, `src/widgets/omp.js` and the fake.
 
+- **The Shell command window leans on omp's shell tools and job reports.** `src/widgets/shell.js`
+  shows a `bash` call's `command` and `cwd` and an `eval` call's `code` and `language` (19.4.0's
+  arguments), its output from `tool_execution_update`'s `partialResult` (all of it so far) and its
+  result; for a call handed off (`details.async.jobId` on its result), what its job printed from
+  the `async-result` message that names the job (`details.jobs[].jobId`, the text between
+  `<system-notice>` tags) or from a `wait`'s or `proc://`'s record of it (`id`, `status`,
+  `resultText`), as 19.4.0's journals have them (`src/omp/transcript.js` `handoff`). Job ids start
+  from `bg_1` again within a conversation, so a job is matched to the latest call it was handed
+  off from. Not checked live on 19.4.0: that a job's progress frames go on after its call has
+  ended (this file's note on the fake says so), and what they carry for a long output (all of it,
+  or its tail). A subagent's shell shows no output until it ends: its journal holds none. A change
+  shows up as a window with no command, a background shell that stays "Running in the background"
+  or "Stopped" after it ended, or one whose output is another job's. *Response:* run a short and
+  a backgrounded shell in a session, compare the frames and the journal with `noteJobs` and
+  `endJobs`, and update them and the fake.
+
 - **Shortened paths in replies lean on omp's file tools' arguments.** `src/omp/tool-files.js`
   finds the files a conversation worked on in its tool calls as 19.4.0's journals have them: the
   `path` of `read`, `write`, `edit`, `grep`, `glob`, `ast_grep` and `ast_edit` (a `;` list, a read's

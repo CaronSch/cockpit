@@ -10,6 +10,8 @@
  * - run in a folder whose name has "slow-start": takes 1.5 s to come up
  * - starts with "say:": replies with the rest of the prompt, verbatim (a diagram, a chart…)
  * - contains "tool": a bash tool call with live output, then a reply
+ * - contains "countdown": a bash tool call that takes three seconds and prints a line every half
+ *   second, each progress frame carrying all of it so far, then a reply
  * - contains "ask": an `ask` tool call, its form sent whole as omp 19 sends one, in a `form`
  *   request (context with a list and a table, a radio group, a checkbox group, a number); the reply
  *   names the database answered, a reply of the wrong shape fails the call as omp's check does, and
@@ -376,6 +378,19 @@ async function hostToolCall(name, args) {
 
 const toolCall = () => runTool('bash', { command: 'echo hi' }, 'Running echo', { content: [{ type: 'text', text: 'hi\n' }], details: {} });
 
+/** A shell call that takes a while and prints as it goes: each progress frame carries its output so far, as omp's do. */
+async function countdownCall() {
+  const args = { command: 'for i in 5 4 3 2 1 0; do echo "T-$i"; sleep 0.5; done', cwd: process.cwd() };
+  const toolCallId = startTool('bash', args, 'Counting down');
+  let text = '';
+  for (let i = 5; i >= 0; i--) {
+    text += `T-${i}\n`;
+    out({ type: 'tool_execution_update', toolCallId, toolName: 'bash', args, partialResult: { content: [{ type: 'text', text }], details: {} } });
+    await Bun.sleep(500);
+  }
+  endTool(toolCallId, 'bash', { content: [{ type: 'text', text }], details: {} }, false);
+}
+
 /**
  * A shell call omp backgrounds as a job, as omp 18.12 does with a long one: its result says so
  * (`details.async`), and the job's output comes as an `async-result` message once it ends,
@@ -500,6 +515,7 @@ async function runPrompt(id, text) {
   if (/garble/.test(text)) process.stdout.write('this line is not json\n');
   if (/prefill/.test(text)) out({ type: 'extension_ui_request', id: `ui-${Date.now()}-e`, method: 'set_editor_text', text: 'Prefilled by the agent' });
   if (/tool/.test(text)) toolCall();
+  if (/countdown/.test(text)) await countdownCall();
   if (/todo/.test(text)) todoCall();
   if (/background/.test(text)) backgroundCall();
   if (/spawn/.test(text)) spawnCall();

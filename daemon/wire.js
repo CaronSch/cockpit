@@ -284,8 +284,9 @@
  */
 /**
  * A subagent's conversation as GET /api/subagent answers: `conversation.messages` are those from
- * the `from`-th on, of `count` in all.
- * @typedef {{ subagent: SubagentState, from: number, count: number, conversation: Conversation }} SubagentView
+ * the `from`-th on, of `count` in all; `root` is the journal of the conversation it works in (its
+ * parent's, or its parent's parent's, and so on), whose agent a window asks about it.
+ * @typedef {{ subagent: SubagentState, root: string, from: number, count: number, conversation: Conversation }} SubagentView
  */
 
 /**

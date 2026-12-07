@@ -29,11 +29,22 @@ import { btwAsked, isContinueDirective } from './message.js';
  */
 
 /**
- * A tool call's execution, shown as one card. Keyed by tool call id in `state.tools`.
+ * The background job a tool call was handed off to (`details.async` on its result, which then
+ * comes at once): omp's id for the job, how it ended (omp's status: `completed`, `failed`,
+ * `cancelled`; null until omp says) and what it printed, as omp delivered it to the agent (an
+ * `async-result` message) or a `wait` or `proc://` reported it (null: neither said).
+ * `state.handoffs` names, by job id, the call whose job has not been reported ended.
+ * @typedef {{ job: string, ended: string | null, result: string | null }} Handoff
+ */
+
+/**
+ * A tool call's execution, shown as one card. Keyed by tool call id in `state.tools`. A call
+ * handed off (`handoff`) has its result at once and goes on in the background: `output` is then
+ * what its job has printed so far (omp reports a job's progress after its call has ended).
  * @typedef {{
  *   id: string, name: string, args: unknown, intent: string | null,
  *   status: 'pending' | 'running' | 'ok' | 'error',
- *   output: string, result: string | null, startedAt: number | null,
+ *   output: string, result: string | null, startedAt: number | null, handoff: Handoff | null,
  * }} ToolRun
  */
 
@@ -108,6 +119,7 @@ import { btwAsked, isContinueDirective } from './message.js';
  *   items: Item[],
  *   tools: Map<string, ToolRun>,
  *   jobs: Map<string, Job>,
+ *   handoffs: Map<string, string>,
  *   meta: SessionMeta | null,
  *   session: SessionInfo,
  *   dialogs: Dialog[],
@@ -169,6 +181,7 @@ export function createTranscript() {
     items: [],
     tools: new Map(),
     jobs: new Map(),
+    handoffs: new Map(),
     meta: null,
     session: { model: null, thinkingLevel: null, contextPercent: null, name: null },
     dialogs: [],
@@ -786,7 +799,7 @@ function applyMessage(state, message, key, final, at = null) {
     }
     case 'custom':
     case 'hookMessage':
-      if (final && message.customType === 'async-result') endJobs(state, message.details?.jobs, false);
+      if (final && message.customType === 'async-result') endJobs(state, message.details?.jobs, false, withoutNotice(contentText(message.content)));
       return upsertNote(state, key, String(message.customType ?? role), '', contentText(message.content), message.display === false);
     case 'developer':
       return upsertNote(state, key, 'developer', '', contentText(message.content), false);
@@ -948,7 +961,7 @@ function ensureTool(state, id, name) {
   if (typeof id !== 'string' || !id) return null;
   let run = state.tools.get(id);
   if (!run) {
-    run = { id, name: typeof name === 'string' ? name : '', args: null, intent: null, status: 'pending', output: '', result: null, startedAt: null };
+    run = { id, name: typeof name === 'string' ? name : '', args: null, intent: null, status: 'pending', output: '', result: null, startedAt: null, handoff: null };
     state.tools.set(id, run);
   } else if (!run.name && typeof name === 'string') {
     run.name = name;
@@ -964,11 +977,16 @@ function ensureTool(state, id, name) {
 /**
  * The jobs a tool result tells of: those its call started (they went on in the background),
  * parked subagents a message set going again (a `write` to `agent://`), and those it reports ended (a `wait`'s `jobs`, or a read or write of `proc://`'s, such as a
- * job cancelled).
+ * job cancelled). Which job a call was handed off to is kept whenever it was (`handoff`); that
+ * it runs now (`state.jobs`) only live.
  * @param {Transcript} state @param {ToolRun} run @param {any} details @param {number | null} at
  */
 function noteJobs(state, run, details, at) {
   const job = details?.async;
+  if (job?.state === 'running' && typeof job.jobId === 'string') {
+    run.handoff = { job: job.jobId, ended: null, result: null };
+    state.handoffs.set(job.jobId, run.id);
+  }
   if (at !== null && job?.state === 'running' && typeof job.jobId === 'string') {
     // A call starting several names only the first here, and all of them in `progress`; its intent is theirs together.
     const spawned = Array.isArray(details.progress) ? details.progress.map((/** @type {any} */ p) => p?.id).filter((/** @type {unknown} */ id) => typeof id === 'string') : [];
@@ -992,15 +1010,28 @@ function noteJobs(state, run, details, at) {
  * `byStatus` only those whose status is no longer `running`. A subagent's record also names
  * its agent (`agentId`, or `agentUrlId` in a `wait`'s or `proc://`'s), which is how a subagent
  * a message revived is known here: omp runs the revival as a job of its own (`<agent>-2`).
- * @param {Transcript} state @param {unknown} jobs @param {boolean} byStatus
+ * The call each was handed off from keeps how it ended and what it printed: the record's own
+ * `resultText` (a `wait`'s), else `delivered`, the message that brought it (an `async-result`).
+ * omp numbers a conversation's jobs from one again (`bg_1`), so a job is its call's only until
+ * it is reported ended.
+ * @param {Transcript} state @param {unknown} jobs @param {boolean} byStatus @param {string | null} [delivered]
  */
-function endJobs(state, jobs, byStatus) {
+function endJobs(state, jobs, byStatus, delivered = null) {
   if (!Array.isArray(jobs)) return;
   for (const job of jobs) {
     if (byStatus && job?.status === 'running') continue;
-    for (const id of [job?.jobId ?? job?.id, job?.agentId ?? job?.agentUrlId]) if (typeof id === 'string') state.jobs.delete(id);
+    const id = job?.jobId ?? job?.id;
+    for (const name of [id, job?.agentId ?? job?.agentUrlId]) if (typeof name === 'string') state.jobs.delete(name);
+    const run = typeof id === 'string' ? state.tools.get(state.handoffs.get(id) ?? '') : undefined;
+    if (!run?.handoff) continue;
+    state.handoffs.delete(id);
+    run.handoff = { job: id, ended: typeof job.status === 'string' ? job.status : 'ended', result: typeof job.resultText === 'string' ? job.resultText : delivered };
+    touchTool(state, run.id);
   }
 }
+
+/** A message omp wrote for the agent, without the `<system-notice>` tags it wraps one in. @param {string} text */
+const withoutNotice = (text) => text.replace(/^<system-notice>\n?/, '').replace(/\n?<\/system-notice>\s*$/, '');
 
 /** A shell call's command, else nothing. @param {unknown} args @returns {string | null} */
 const argsSummaryText = (args) => {
@@ -1014,7 +1045,7 @@ function registerToolCalls(state, item) {
     if (block.kind !== 'toolCall' || !block.id) continue;
     let run = state.tools.get(block.id);
     if (!run) {
-      run = { id: block.id, name: block.name, args: block.args, intent: block.intent, status: 'pending', output: '', result: null, startedAt: null };
+      run = { id: block.id, name: block.name, args: block.args, intent: block.intent, status: 'pending', output: '', result: null, startedAt: null, handoff: null };
       state.tools.set(block.id, run);
     } else {
       if (block.name) run.name = block.name;

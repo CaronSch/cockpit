@@ -14,6 +14,10 @@
  * (daemon/annotations.js), which keeps its text highlighted (annotation-marks.js): `open` shows
  * the same box again for it, the comment in its field to edit (emptied, it goes), or the
  * questions with their answers, a field for another and Remove.
+ *
+ * A window with nowhere to send a comment offers Ask alone (no `onComment`), and one whose
+ * transcript is drawn again as its agent works, or grows (a subagent's work, a shell's output),
+ * gives the box a place of its own (`dock`) where no redraw takes it away.
  */
 import { button, el } from '../ui/dom.js';
 import { autosize } from '../ui/autosize.js';
@@ -71,19 +75,21 @@ const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
  * @param {{
  *   host: HTMLElement,
  *   transcript: HTMLElement,
- *   onComment: (quote: string, comment: string, cite: string | null, anchor: Anchor | null) => void,
+ *   onComment?: (quote: string, comment: string, cite: string | null, anchor: Anchor | null) => void,
  *   ask: SideQuestions | QueuedQuestions,
  *   cite?: (range: Range) => string | null,
  *   listDir?: ListDir,
  *   annotations?: AnnotationStore,
+ *   dock?: HTMLElement,
  * }} options `host`: the positioned element the buttons float in; `transcript`: where selections
  * count, and where the box goes; `cite` says where a selection is, for the comment or question
  * on it (e.g. a file and its lines); `listDir`, if given, lists the folders `@` paths typed in
  * the box name, to suggest their entries; `annotations` keeps comments (with `anchor`, handed to
- * `onComment`) and questions, and edits them.
+ * `onComment`) and questions, and edits them; without `onComment`, only Ask is offered; `dock`,
+ * if given, is where the box goes instead of into the transcript.
  * Call `refresh()` whenever the session's state changes, so a shown thread keeps up.
  */
-export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations }) {
+export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations, dock }) {
   const queued = 'queue' in ask ? ask : null;
   const side = 'queue' in ask ? null : ask;
   const pop = el('div', 'omp-quote-pop');
@@ -196,11 +202,13 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   }
 
   /**
-   * Where the box goes for a selection ending at `node`: after the block it ends in, or at the
-   * end of the transcript's entry holding it (never between entries, which the window places).
+   * Where the box goes for a selection ending at `node`: in the window's dock if it has one, else
+   * after the block it ends in, or at the end of the transcript's entry holding it (never
+   * between entries, which the window places).
    * @param {Node} node @returns {{ below: Element } | { inside: Element } | null}
    */
   function spot(node) {
+    if (dock) return { inside: dock };
     const start = node instanceof Element ? node : node.parentElement;
     const block = start?.closest(BLOCK);
     if (block && transcript.contains(block)) {
@@ -253,7 +261,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     quoteCite = cite(found.range);
     quoteAnchor = annotations?.anchor(found.range, found.text) ?? null;
     pop.replaceChildren(
-      actionButton('Comment', 'c', () => openBox(found.at, 'comment')),
+      ...(onComment ? [actionButton('Comment', 'c', () => openBox(found.at, 'comment'))] : []),
       actionButton('Ask', 'a', () => openBox(found.at, 'ask')),
     );
     mode = 'buttons';
@@ -304,7 +312,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       if (!text) return;
       document.getSelection()?.removeAllRanges();
       if (action === 'comment') {
-        onComment(quote, text, quoteCite, quoteAnchor);
+        onComment?.(quote, text, quoteCite, quoteAnchor);
         close();
       } else if (queued) {
         queued.queue(quote, text, quoteCite);
@@ -548,6 +556,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     refresh() {
       drawThread?.();
     },
+    /** Takes the buttons or the box down, as Esc does: what they were about is no longer shown. */
+    close,
     destroy() {
       close();
       document.removeEventListener('pointerdown', onPointerDown, true);
