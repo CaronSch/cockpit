@@ -4,6 +4,7 @@
  * parent's, named by its id (daemon/subagents.js); a subagent's own subagents are named after it
  * (`<its id>.<name>`), the main agent's by the name its task call gave them.
  */
+import { linkWindow } from '../ui/window-link.js';
 import { contentText } from './transcript.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
 
@@ -33,23 +34,12 @@ export function parentOf(id) {
 export const childId = (self, name) => (self === null || name.startsWith(`${self}.`) ? name : `${self}.${name}`);
 
 /**
- * Has `chip` show subagent journal `file` in a Subagent window, as the Plan chip shows a plan: a
- * click brings forward the window showing it, else opens one as a tab of this window; a drag
- * places one where it is dropped (a click is not a drag: drag-controller.js).
+ * Has `chip` show subagent journal `file` in a Subagent window (ui/window-link.js): a click shows
+ * it as a tab, a drag places it.
  * @param {HTMLElement} chip @param {WidgetContext} ctx @param {string} file
  */
 export function linkSubagent(chip, ctx, file) {
-  const params = { file };
-  chip.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    ctx.dragWidget('subagent', params, event, { label: subagentId(file) });
-  });
-  chip.addEventListener('click', () => {
-    const showing = ctx.screen.get().windows.some((w) => w.widget === 'subagent' && w.params?.file === file);
-    if (showing) ctx.showInTab('subagent', params, { same: (p) => p.file === file, blank: () => false });
-    else ctx.openTab('subagent', params);
-  });
+  linkWindow(chip, ctx, { type: 'subagent', params: () => ({ file }), same: (shown) => shown.file === file, label: () => subagentId(file) });
   chip.setAttribute('aria-label', `Subagent ${subagentId(file)}: follow its work`);
 }
 

@@ -169,6 +169,21 @@ describe('tool cards', () => {
     applyEvent(state, frame({ type: 'message_end', message: delivery, messageId: 'd1' }));
     assert.deepEqual([...state.jobs.keys()], ['Beta']);
   });
+
+  test('a shell handed off keeps what its job printed, though omp numbers a conversation’s jobs from one again', () => {
+    // Shaped like omp 19.4's journals: a `bash` backgrounded as `bg_1`, its output delivered once
+    // it ended; then another `bg_1`, which a `wait` reports. Read from a journal, as asleep.
+    /** @param {string} id */
+    const started = (id) => ({ role: 'toolResult', toolCallId: id, toolName: 'bash', content: [{ type: 'text', text: '[backgrounded as bg_1]' }], details: { async: { state: 'running', jobId: 'bg_1', type: 'bash' } }, isError: false, timestamp: 2 });
+    const delivery = { role: 'custom', customType: 'async-result', content: '<system-notice>\nBackground job bg_1 (make) has completed.\nbuilt\n</system-notice>', display: true, attribution: 'agent', timestamp: 3,
+      details: { jobs: [{ jobId: 'bg_1', type: 'bash', status: 'completed', label: 'make', durationMs: 9 }] } };
+    const waited = { role: 'toolResult', toolCallId: 'w', toolName: 'wait', content: [{ type: 'text', text: '## Completed (1)' }], isError: false, timestamp: 5,
+      details: { op: 'wait', jobs: [{ id: 'bg_1', type: 'bash', status: 'failed', label: 'make test', resultText: '1 failed' }] } };
+    const state = createTranscript();
+    seedConversation(state, { messages: [started('a'), delivery, started('b'), waited], title: null, model: null, thinkingLevel: null });
+    assert.deepEqual(state.tools.get('a')?.handoff, { job: 'bg_1', ended: 'completed', result: 'Background job bg_1 (make) has completed.\nbuilt' });
+    assert.deepEqual(state.tools.get('b')?.handoff, { job: 'bg_1', ended: 'failed', result: '1 failed' });
+  });
 });
 
 describe('frames the pane does not know', () => {

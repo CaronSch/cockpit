@@ -1,0 +1,87 @@
+/* shell command window: a shell command an agent runs, and its output, read only
+   (widgets/shell.js). Its frame is the agent window's (omp.css); its head says how it stands. */
+
+.shell-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.shell-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  align-self: center;
+  background: currentColor;
+}
+
+.shell-status.is-running {
+  color: var(--color-accent);
+}
+
+.shell-status.is-done {
+  color: var(--color-ok);
+}
+
+.shell-status.is-failed {
+  color: var(--color-danger);
+}
+
+.shell-status.is-stopped {
+  color: var(--color-text-faint);
+}
+
+.shell-tool {
+  color: var(--color-text);
+  font-family: var(--font-code);
+}
+
+/* The command over its output: one scroll for both, so a long output reads as a terminal's. */
+.shell-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.shell-empty {
+  margin: auto;
+  text-align: center;
+}
+
+.shell-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.shell-intent,
+.shell-where,
+.shell-note {
+  margin: 0;
+}
+
+.shell-where,
+.shell-note {
+  font-size: var(--text-xs);
+}
+
+.shell-pre {
+  margin: 0;
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-xs) / 1.5 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.shell-command {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--color-inset);
+}

@@ -64,7 +64,7 @@ export function conversationAbove(file, isConversation) {
  * all, and how it stands. `awake`: whether its conversation's omp is running, without which
  * nothing of it is.
  * @param {string} file @param {Record<string, any>[]} entries @param {number} from @param {boolean} awake
- * @returns {SubagentView | null} null without a session header
+ * @returns {Omit<SubagentView, 'root'> | null} null without a session header
  */
 export function subagentOf(file, entries, from, awake) {
   const conversation = conversationOfEntries(file, entries);
@@ -169,7 +169,7 @@ export function createSubagents({ isConversation, isAwake, pollMs = POLL_MS }) {
         });
       const view = subagentOf(path, journalEntries(text), from, isAwake(conversation));
       if (!view) throw new JournalRefused(404, `not a session journal: ${path}`);
-      return view;
+      return { ...view, root: conversation };
     },
     /**
      * Calls `fn` whenever subagent journal `file` (checked: `journal`) changes or appears, until

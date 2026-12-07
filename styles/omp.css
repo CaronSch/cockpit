@@ -1830,10 +1830,29 @@ img.omp-form-image,
   border-radius: 8px;
 }
 
-/* A prompt scheduled for this conversation: when it runs, the prompt, and an × that removes it. */
+/* A prompt scheduled for this conversation: when it runs and the prompt, which a click opens in a
+   Scheduled prompt window (a drag places one), and an × that removes it. */
 .omp-chip.is-scheduled {
   max-width: min(100%, 48ch);
   padding-right: 3px;
+}
+
+.omp-chip-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.omp-chip.is-scheduled:has(.omp-chip-open:is(:hover, :focus-visible)) {
+  background: var(--color-hover);
 }
 
 .omp-chip-remove {
@@ -1874,7 +1893,8 @@ img.omp-form-image,
   border-color: var(--color-danger);
 }
 
-/* A subagent running now: a click follows its work in a Subagent window, a drag places one. */
+/* A subagent or a shell running now: a click shows it in a window of its own (a subagent's work,
+   a shell's command and output), a drag places one. */
 .omp-chip.is-link {
   background: none;
   color: inherit;
@@ -2242,6 +2262,21 @@ img.omp-form-image,
   font-family: var(--font-ui);
   white-space: normal;
   transition: border-color var(--duration-fast);
+}
+
+/* A window whose transcript is drawn again as its agent works, or grows (a subagent's work, a
+   shell's output), keeps the box at its foot instead, where the message box would be. */
+.omp-quote-dock {
+  flex: none;
+  padding: 0 var(--space-2);
+}
+
+.omp-quote-dock:empty {
+  display: none;
+}
+
+.omp-quote-dock > .omp-quote-panel {
+  margin: var(--space-2) 0;
 }
 
 .omp-quote-panel:focus-within {

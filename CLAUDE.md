@@ -321,11 +321,14 @@ What runs today:
   calls the turn waits on, and the background jobs omp handed them off to (a
   result's `details.async` and `progress`, or a subagent a message revived, ended by an `async-result` message, a `wait` or `proc://`
   naming the job or, for a subagent, its agent: omp runs a revival as a job of its own, `<agent>-2`), which
-  run on after the turn and keep the session awake; Sessions counts them per row. A subagent's chip
-  follows its work in a Subagent window (below): a click shows it as a tab of the agent window (or
-  brings forward the one showing it), a drag places one where it is dropped. A Scheduled
+  run on after the turn and keep the session awake; Sessions counts them per row. Each chip opens a
+  window of its own, as a tab of the agent window with a click (or bringing forward the one that
+  shows it already) and placed where it is dropped with a drag (`src/ui/window-link.js`,
+  `src/omp/running-chips.js`): a subagent's follows its work in a Subagent window, a shell's shows
+  its command and output in a Shell command window (both below). A Scheduled
   line under it lists the prompts scheduled for the conversation (its agent's `schedule` tool,
-  below), each with when it runs, and an × that removes it (it never runs, and nothing wakes the agent); a missed one says so. A Plan line under that shows the conversation's
+  below), each with when it runs, and an × that removes it (it never runs, and nothing wakes the agent); a missed one says so;
+  a click on one shows it in a Scheduled prompt window (below), to read whole and edit, and a drag places one. A Plan line under that shows the conversation's
   plan while its agent keeps one (below): how many of its steps are done, its title and the step under
   way; a click shows it in a Plan window as a tab of the agent window (or brings forward the one
   showing it), a drag places one where it is dropped. A Markdown table in a reply has a Copy button (on
@@ -539,7 +542,18 @@ What runs today:
   /api/schedule/:id`; archived as Sessions' Archive does); one dropped inside stays as it was,
   and Esc ends any drag with nothing done. A click on a conversation shows it (which reads it);
   on a scheduled prompt it edits its prompt and time in place (`PATCH /api/schedule/:id`; saved
-  or moved, it is no longer missed). Only a failure is written under the row.
+  or moved, it is no longer missed). Only a failure is written under the row. A scheduled prompt
+  also opens in a window of its own, the Scheduled prompt window (the `scheduled` widget), from its
+  chip in an agent window's Scheduled line: when it runs (a date and time field, and how long
+  until then) over its whole text, both editable, with Save (⌘S or ⌘↵), Revert and Delete in the
+  window's head, shown as a file window shows them (Save and Revert only while something is
+  edited, the tab's name marked `•`). A save is the same `PATCH`, so the Timeline and every
+  Scheduled line show it at once; a change made elsewhere meanwhile (the Timeline's editor) shows
+  in the fields their user has not edited, and an edited field keeps the edit. A time left as it
+  was keeps the prompt's exact time (the field holds minutes); one that has passed is refused.
+  Once the prompt has run or was removed the window says so and keeps its last text, read only.
+  From the palette it lists every scheduled prompt, the soonest first, to pick one (**All
+  scheduled** goes back to the list). The phone shows the chips but opens no such window.
 - Plans and the Plan window (the `plan` widget), while Config's *Plans* switch is on (the daemon's
   `plans` setting; off, an omp launched then is neither asked to keep a plan nor given the tool, a
   running one takes the change up as it does the ADHD switch, and agent windows show no Plan line).
@@ -577,8 +591,34 @@ What runs today:
   first (no awake session of the daemon holds that conversation, and subagents run inside it).
   Then its agent kind, model, how long it has run, its tool calls, the tokens its requests worked
   through (sent, written to the cache and answered, as omp counts them) and the cost. While it
-  runs, a Running line lists the shells and subagents it runs itself, each subagent's chip opening
-  that one as a tab beside it. The phone shows the chips but opens no Subagent window.
+  runs, a Running line lists the shells and subagents it runs itself, each chip opening that one
+  as a tab beside it (a Subagent window, or a Shell command window). Selected text offers **Ask**
+  alone (there is no message box to take a comment): a side question about what the subagent is
+  doing or why, answered by its conversation's agent, since nothing can prompt a subagent (omp's
+  `btw` on the conversation the daemon names as the journal's `root`, woken if it sleeps, the
+  question saying which subagent the quote is from and where its journal is: `src/omp/side-questions.js`,
+  `src/omp/conversation-follow.js`). The agent answers from what it knows of the subagent: the work
+  it handed out and what came back, not each step. The box sits at the window's foot (the
+  selection popup's `dock`), not in the transcript, which is drawn again as the subagent works; the
+  question and its answer join no conversation and are not kept. The phone shows the chips but
+  opens no Subagent window.
+- Shell command windows (the `shell` widget): a shell an agent runs (`bash`, or `eval`'s code),
+  read only. The window shows the agent's intent, the command and where it runs, then its output,
+  live while it runs (omp's progress frames, each all of it so far; text added to its end is
+  added, so a selection in what came before stays) and whole once it has ended, following the
+  foot while its reader is there. Its head says how it stands: Running with how long; Running in
+  the background with the job omp handed it off to; Done, Failed or Cancelled; or Stopped (cut
+  short with its turn, or its session ended before the job reported). A call handed off answers
+  at once, so its output is what its job prints after (omp reports a job's progress after its call
+  has ended), then what omp delivered to the agent once it ended (the `async-result` message, or a
+  `wait`'s or `proc://`'s report: the transcript keeps it on the call, `handoff`, by the job's id
+  until it is reported ended, as omp numbers a conversation's jobs from one again). The call is
+  read from its conversation as an agent window reads it (the session's events while awake, else
+  the journal: `src/omp/conversation-follow.js`), so a window kept in a layout still shows it after
+  a reload or a sleep; a subagent's shell is read from the subagent's journal, which holds a call's
+  output only once it has ended. **Ask** on selected text works as in a Subagent window, the
+  question saying which command the quote is from. Opened from a shell's chip in the Running line
+  of an agent window or a Subagent window; the phone shows the chips but opens no such window.
 - Nothing pops up on hover but the top bar's Config, workspace and + Widget menus (`src/ui/hover-menu.js`:
   open while pointed at, pinned by a click) and a window's whole name where its tab or title cuts it short
   (`src/ui/full-name.js`): no tooltips (no `title` attributes), and no other
@@ -931,6 +971,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/omp/code-copy.js` — A fenced code block as rendered Markdown shows it, with a Copy button in its top-right corner that copies the code itself (the fence's contents, not its language label).
 - `src/omp/cold.js` — When an agent window dims: its conversation has been quiet past the point at which idle compaction (daemon/idle-compaction.js) compacts a long one, 54 minutes after the last model request, so its prompt cache is about to expire and the next message reads the conversation in full.
 - `src/omp/composer.js` — The agent pane's message box: a draft that starts one line high and grows with its text up to half the pane, cards for what goes with the next message (comments on quoted transcript text, files), and the Send button.
+- `src/omp/conversation-follow.js` — A conversation followed by a window that is not its agent window: one showing a part of it (a shell command its agent runs: widgets/shell.js), or asking its agent a side question about something else (a subagent's work: widgets/subagent.js).
 - `src/omp/decisions.js` — Decisions an agent took without its user: what of a turn the reviewer reads, what it is asked and how its answer becomes at most five one-sentence decisions, and where each review shows in the transcript, kept free of the DOM and of I/O so they can be tested (the daemon runs the reviewer: daemon/decisions.js).
 - `src/omp/dialogs-view.js` — Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form); each one answers through a single `respond(payload)` call.
 - `src/omp/drafts.js` — Unsent messages, one per conversation: what is in an agent window's message box (its text, and its comment and file cards) waits while the window shows another conversation, or the page reloads, and is back when the conversation is shown again (in any window of this browser).
@@ -950,9 +991,12 @@ particular, move a capability into "Current state" when it ships.
 - `src/omp/recent-dirs.js` — The directories an agent window's setup screen offers to start in: those of the user's conversations, most recently active first, so the few repositories they work in are a click away instead of typed again; kept free of the DOM so they can be tested.
 - `src/omp/response-nav.js` — Where an agent pane's previous/next response buttons (⌘↑ / ⌘↓) scroll its transcript: the arithmetic, kept apart from the DOM.
 - `src/omp/rewind.js` — Rewinding an omp conversation to one of the user's prompts, as omp's `/branch` does: what the rewind sets aside, and which of omp's entries the prompt is.
+- `src/omp/running-chips.js` — The Running line at the foot of an agent window and of a subagent window: a chip for each shell and subagent running now (running-work.js), with how long it has run and a light going round its outline.
 - `src/omp/running-work.js` — What an agent has running now, for the agent window's Running line and the Sessions list: the shells and subagents its turn is waiting on, and its background jobs (omp/transcript.js `jobs`), which go on after their tool call has returned, even once the turn has ended.
 - `src/omp/selection-popup.js` — Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons appear at the end of the selection; C and A press them while they show.
 - `src/omp/selection-watch.js` — One `selectionchange` listener for every agent window: a change reaches only the windows whose transcript the selection touches, and once more those it has just left (to take down what they showed for it), so a caret moving in one window's message box runs nothing in the others.
+- `src/omp/side-questions.js` — Side questions about selected text, through omp's `btw` (selection-popup.js `SideQuestions`): answered from the conversation's context and never added to it.
+- `src/omp/subagent-follow.js` — A subagent followed from its journal (daemon/subagents.js), for the windows that show its work or a part of it (widgets/subagent.js, widgets/shell.js): its transcript and how it stands, read again each time the daemon says the journal changed, only the messages not read yet (omp's journal holds a message once it is whole).
 - `src/omp/subagents.js` — Subagents as omp names them, what agents say to them, and the chips that open one in a Subagent window (widgets/subagent.js).
 - `src/omp/suggestions.js` — The suggestion list above the agent pane's message box (slash commands, `@` file entries), driven from the draft's keys so focus never leaves it.
 - `src/omp/table-copy.js` — Copy control for a rendered Markdown table: a button whose menu copies the table as Markdown, CSV or a PNG image.
@@ -975,6 +1019,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/sessions/running.js` — Conversations as the Sessions window lists them, kept free of the DOM so they can be tested: every journal with the session holding it while one is awake, how each is doing, and what an agent window is given to show one.
 - `src/sessions/snippet.js` — The passage a search matched, as a line of DOM, shared by the Sessions window and Spotlight; and whether a conversation's name holds a word the search matched.
 - `src/state/atom.js` — Tiny observable cell: get/set/subscribe.
+- `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) as other windows open it: what one is called, its settings for a prompt, and the controls that show a prompt in one (the agent window's Scheduled line).
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested: when a scheduled prompt runs (the daemon's schedule tool says it the same way), which day it falls on, how long ago something happened, and a moment as a `datetime-local` field holds it.
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
 - `src/ui/click-focus.js` — Click-to-focus, as in a terminal: a plain click on a window's own surface puts the caret at the end of its main text box, while clicks on controls, in boxes of their own, and those that end a text selection do what they did before.
@@ -996,6 +1041,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/ui/settings.js` — App-wide settings, picked in the top bar's Config menu and kept per browser.
 - `src/ui/spotlight.js` — Spotlight: a floating search over every conversation, as macOS's.
 - `src/ui/update-notice.js` — The top bar's update notice: Update while Cockpit's checkout is behind the newest `main` on GitHub (daemon/updates.js), else Reload while the daemon serves other UI files than this page loaded (see daemon/ui-files.js), so a tab left open never runs stale code unknowingly.
+- `src/ui/window-link.js` — A control that shows something in a window of its own, as the chips at the foot of an agent window do (its plan, a subagent, a scheduled prompt, a shell command): a click brings forward the window on this screen that shows it already, else opens one as a tab of this window; a drag places one where it is dropped (a click is not a drag: drag-controller.js).
 - `src/ui/word-snap.js` — Grows a selection out to whole words once it spans more than one, as Google Docs does, so a rough drag still quotes clean text, while a selection inside one word stays exactly as made.
 - `src/ui/workspace-switcher.js` — The workspace switcher in the top bar: the workspace this window shows, and a menu, open while the pointer rests on it (hover-menu.js), of every workspace with what it holds; a click on one shows it in this window instead.
 - `src/ui/zoom.js` — Text size for the whole app, picked in the top bar (− 100% +; the percentage resets it) and kept per browser.
@@ -1004,10 +1050,12 @@ particular, move a capability into "Current state" when it ships.
 - `src/widgets/omp.js` — The agent pane: a conversation with an omp coding agent in a chosen directory, through the daemon, rendered from omp's structured event stream.
 - `src/widgets/plan.js` — An agent's plan for a large task, live beside the conversation it is for (daemon/plans.js): the goal and approach the agent wrote, its steps (its todo list) ticked off as they finish, and the decisions it took along the way and why, the newest first.
 - `src/widgets/registry.js` — Widgets the palette can add, keyed by type.
+- `src/widgets/scheduled.js` — A prompt an agent scheduled for its conversation (daemon/schedule.js), to read whole and edit before it runs: its text, and the date and time it runs at.
 - `src/widgets/scratchpad.js` — Notes beside the agents: text with screenshots and files in it, filling its window.
 - `src/widgets/sessions.js` — omp conversations, one list, sortable and narrowed to a directory.
 - `src/widgets/setup.js` — Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window: omp installed, a model provider signed in (omp's own `omp login`, run by the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, GitHub's CLI for pull request windows, the phone (optional: Phone access over Tailscale, offered once Tailscale runs here) and the daemon's switches.
-- `src/widgets/subagent.js` — A subagent at work, followed live from its journal (daemon/subagents.js), read only: the assignment its parent gave it and what agents wrote to it since, each as a prompt from that agent (`Main → Reviewer`); each step it takes, folded as an agent window folds work; and each answer it handed back (`Reviewer → Main`).
+- `src/widgets/shell.js` — A shell command an agent runs, read only: the command (or the code, for `eval`), where it runs, and its output as it comes, live while it runs and whole once it has ended.
+- `src/widgets/subagent.js` — A subagent at work, followed live from its journal (omp/subagent-follow.js), read only: the assignment its parent gave it and what agents wrote to it since, each as a prompt from that agent (`Main → Reviewer`); each step it takes, folded as an agent window folds work; and each answer it handed back (`Reviewer → Main`).
 - `src/widgets/terminal.js` — A terminal: the user's login shell in a directory, shown as a terminal app shows it (xterm.js).
 - `src/widgets/timeline.js` — A timeline of the agents, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon: valid ids and names, the name a new one gets, which one a step to the left or right goes to, how one is described, and another window's save of one taken up without disturbing the windows it left as they were.
@@ -1066,8 +1114,10 @@ particular, move a capability into "Current state" when it ships.
 - `terminal` — Terminal: A shell in a directory; closing its window ends it
 - `sessions` — Sessions: Agent conversations: click or drag one to show it in an agent window
 - `timeline` — Timeline: Conversations with news to read, agents at work and their subagents, and the prompts they scheduled: drag a label out to archive or delete it
+- `scheduled` — Scheduled prompt: A prompt an agent scheduled, to read and edit: its text, and when it runs. Opened from its chip in an agent window
 - `plan` — Plan: An agent’s plan for a large task, live: its steps as they finish, and the decisions it took along the way and why
 - `subagent` — Subagent: A subagent at work, live: what it was asked, each step it takes and what it answers. Opened from its chip in an agent window
+- `shell` — Shell command: A shell command an agent runs, live and read only: the command and its output. Opened from its chip in an agent window
 - `scratchpad` — Notes: Notes with screenshots and files; each new window starts a fresh page
 - `github` — Pull request: Review a GitHub pull request beside its agent: comment, ask, and send it all back
 - `file` — File: Read and edit a text file (Markdown, CSV, JSON, text, code); a path in an agent’s reply opens one with a click

@@ -6,8 +6,9 @@
 /** @import { Transcript } from './transcript.js' */
 
 /**
- * `agent`: for a subagent, what its job or task call named it (omp/subagents.js `childId`), else null.
- * @typedef {{ key: string, kind: string, label: string, agent: string | null, startedAt: number | null, background: boolean }} Work
+ * `agent`: for a subagent, what its job or task call named it (omp/subagents.js `childId`), else
+ * null. `call`: the tool call that runs it, or handed it off to the job that does.
+ * @typedef {{ key: string, kind: string, label: string, agent: string | null, call: string, startedAt: number | null, background: boolean }} Work
  */
 
 /** What each tool runs, by its name or its job's type: tools not listed are not shown. @type {Readonly<Record<string, string>>} */
@@ -29,13 +30,13 @@ export function runningWork(state) {
       const label = run.intent ?? (typeof command === 'string' ? command : run.name);
       // A task call waited on runs each of its subagents: one chip each, as their jobs would have.
       const names = kind === 'subagent' ? taskNames(run.args) : [];
-      if (names.length > 1) for (const name of names) work.push({ key: `${run.id}:${name}`, kind, label: name, agent: name, startedAt: run.startedAt, background: false });
-      else work.push({ key: run.id, kind, label, agent: names[0] ?? null, startedAt: run.startedAt, background: false });
+      if (names.length > 1) for (const name of names) work.push({ key: `${run.id}:${name}`, kind, label: name, agent: name, call: run.id, startedAt: run.startedAt, background: false });
+      else work.push({ key: run.id, kind, label, agent: names[0] ?? null, call: run.id, startedAt: run.startedAt, background: false });
     }
   }
   for (const job of state.jobs.values()) {
     const kind = KINDS[job.type] ?? job.type;
-    work.push({ key: job.id, kind, label: job.label, agent: kind === 'subagent' ? job.id : null, startedAt: job.startedAt, background: true });
+    work.push({ key: job.id, kind, label: job.label, agent: kind === 'subagent' ? job.id : null, call: job.toolCallId, startedAt: job.startedAt, background: true });
   }
   return work.sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
 }
