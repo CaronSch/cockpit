@@ -205,11 +205,22 @@ What runs today:
   breaks said but not enforced, and a `<booldeck>`'s cards each Yes, No or skipped; Esc does not dismiss
   a form: `src/omp/form-view.js`), steer or stop
   a running turn, and carry on a conversation whatever became of its omp (asleep,
-  a daemon restart). Compaction draws a line across the transcript, in every view (*Only
-  prompts and responses* too), with what happened in its middle and the summary a click away:
-  omp's own near its context's limit or on a `/compact` the user types ("Compacting context…",
-  "Context compacted") and the daemon's while idle ("Compacting while idle…", "Compacted while
-  idle, before the prompt cache expired"); the toolbar's context use is read again once one ends.
+  a daemon restart). Compaction is one line across the transcript, in every view (*Only
+  prompts and responses* too), never a reset of it: everything said before stays above it, and
+  Up still recalls it. omp's own near its context's limit (or after it overflowed) or on a
+  `/compact` the user types ("Compacting context…", "Context compacted") and the daemon's while
+  idle ("Compacting while idle…", "Compacted while idle, before the prompt cache expired") look
+  the same (`renderCompaction` in `src/omp/items-view.js`): while it runs a spinner, the context's
+  size and how long it has run, a light sweeping in along the line from both sides (omp reports
+  no more progress than that); once done, how far it shrank the context (`785k → 81k tokens`,
+  the after from the next `get_state`, or the journal), the summary the agent now works from a
+  click away; one omp retried another way stays one line, one that failed says why a click away.
+  A prompt omp holds before adding it to the conversation (omp 19 compacts first when the prompt
+  would take the context past its limit, which can take minutes) ends the transcript dimmed,
+  "Sends once the context is compacted", and is in Up's history (`waiting` in
+  `src/omp/transcript.js`); the session counts as working while one runs, and does not sleep.
+  After a rewind, as on waking, the daemon answers its history request with the whole journal
+  (`daemon/omp-session.js`), not omp's compacted context. The toolbar's context use is read again once one ends.
   Past that cutoff (54 minutes after
   the last request, or the user's last prompt), any conversation, however long and whether
   compaction is on or not, dims its window until it is used again (anything in it focused) or
@@ -986,7 +997,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/omp/fork-family.js` — Reads the daemon's fork registry (daemon/forks.js: each fork's omp id → the conversation it was forked from, and its title) for one conversation: what it was forked from and its own forks, which the agent pane's Forks menu lists, and the family it belongs to, which colours the windows of related conversations alike.
 - `src/omp/form-view.js` — An omp `form` request drawn whole (the `ask` tool's question, read by html-form.js): its text, lists, tables, code and pictures as the agent laid them out, every field a control that keeps its answer until Submit, a free-text Other under each radio and checkbox group, and the cards of a `<booldeck>` each answered Yes, No or left skipped.
 - `src/omp/html-form.js` — The HTML `<form>` an omp `form` request carries (the `ask` tool's question), read as omp reads it, and the data a filled-in one submits.
-- `src/omp/items-view.js` — DOM for one transcript item of the agent pane (messages, tool cards, shell runs, notes, unrecognised frames), a stretch of folded work (visibility.js `compactWork`), and a turn's decision review, built from text nodes only.
+- `src/omp/items-view.js` — DOM for one transcript item of the agent pane (messages, tool cards, shell runs, notes, compactions, unrecognised frames), a stretch of folded work (visibility.js `compactWork`), and a turn's decision review, built from text nodes only.
 - `src/omp/markdown-dom.js` — Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML).
 - `src/omp/markdown.js` — Safe markdown subset for agent text: parses into a small block/inline tree, never HTML.
 - `src/omp/message.js` — Builds what the agent pane sends from what the user wrote: the prompt (comments on quoted parts of earlier replies, the draft, then files), `!` shell commands, `/fork <prompt>` (a prompt for a new fork of the conversation), `/new` and `/archive` (a new conversation in its place), `/research <question>` (the prompt that starts deep research), and side questions: about a quote, or on their own (`/btw <question>`).
@@ -1030,7 +1041,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/ui/context-menu.js` — A small menu of actions on one thing, as a right-click, the ContextMenu key or Shift+F10 opens it: a native popover at the pointer or beside the control, whose items the arrow keys move between; Enter or a click runs one, and Esc or a click elsewhere closes it.
 - `src/ui/directory-form.js` — The form a window starts something in a directory from (an agent, a shell): a Directory field that suggests folders as the path is typed, a start button, and under them the directories of the latest conversations, each a click from starting there.
 - `src/ui/dom.js` — Element construction helpers: elements, SVG elements, buttons that never submit a form, text that keeps a selection, and file-drag checks.
-- `src/ui/format.js` — Text formatters shared across the UI: error messages, home-relative paths and JSON dumps, with no DOM.
+- `src/ui/format.js` — Text formatters shared across the UI: error messages, home-relative paths, JSON dumps and counts, with no DOM.
 - `src/ui/frame.js` — One animation frame for every window that draws: first each window's drawing (DOM writes), then the layout reads they asked for (`measure`), then the writes those reads decided.
 - `src/ui/full-name.js` — A window's whole name while the pointer rests on it, where its tab (or its head's title) cuts it short: a quiet label under it, after a short pause, gone as the pointer leaves, presses or drags.
 - `src/ui/hover-menu.js` — Top bar menus that open while the pointer rests on their button (Config, workspaces, + Widget): the menu follows the pointer, closing a moment after it leaves, and a click on the button or in the menu pins it open (a login under way, a widget dragged out of it, never closes under the user).

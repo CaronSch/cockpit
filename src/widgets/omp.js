@@ -44,7 +44,7 @@ import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
 import { addAsides, addNote, applyEvent, conversationName, createTranscript, needsLogin, seedConversation } from '../omp/transcript.js';
-import { renderItem, renderPending, renderResponseMark, renderReview, renderWork } from '../omp/items-view.js';
+import { renderItem, renderPending, renderResponseMark, renderReview, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
@@ -898,14 +898,14 @@ function createPane(body, ctx, daemon) {
     const forkable = () => Boolean(file) && saved();
     /**
      * A new conversation nothing was said in yet: a session of its own (not a journal being read,
-     * resumed or forked), with no prompt, reply or `!` run, and nothing queued to send.
+     * resumed or forked), with no prompt, reply or `!` run, and nothing sent or queued to send.
      */
     const fresh = () =>
       session !== null &&
       !meta()?.resume &&
       !meta()?.fork &&
       !state.items.some((i) => i.kind === 'user' || i.kind === 'assistant' || i.kind === 'bash') &&
-      state.queue.steering.length + state.queue.followUp.length === 0;
+      state.waiting.length + state.queue.steering.length + state.queue.followUp.length === 0;
     /** The welcome card's tip (omp/welcome.js), one per window's view of a conversation. */
     const tip = pickTip();
 
@@ -1581,7 +1581,7 @@ function createPane(body, ctx, daemon) {
       draft.focus();
     }
 
-    const history = createPromptHistory(() => sentPrompts(state.items));
+    const history = createPromptHistory(() => sentPrompts(state.items, state.waiting));
     draft.addEventListener('input', updateSuggestions);
     draft.addEventListener('keydown', (e) => {
       // An open suggestion list takes the arrows, Tab and Enter first; closed, Up and Down
@@ -1641,6 +1641,8 @@ function createPane(body, ctx, daemon) {
     let planKey = '';
     /** Ticks the Running line's times while it shows. @type {ReturnType<typeof setInterval> | null} */
     let runningTimer = null;
+    /** Ticks a running compaction's time in the transcript while one runs. @type {ReturnType<typeof setInterval> | undefined} */
+    let compactionTimer;
     let stripKey = '';
     let bannerKey = '';
     let loginKey = '';
@@ -1745,7 +1747,12 @@ function createPane(body, ctx, daemon) {
         );
       });
       for (const review of reviews.get(shown.items.length) ?? []) entries.push(review);
-      // What omp holds to send later ends the transcript, as the prompts they will be.
+      // What was sent and omp has yet to add to the conversation (it compacts first), then what
+      // omp holds to send later, end the transcript, as the prompts they will be.
+      for (const { id, text } of state.waiting) {
+        const which = state.compacting ? 'compacting' : 'sending';
+        entries.push({ key: `waiting:${id}`, rev: `${which}:${text}`, render: () => renderPending(text, which, isContinueDirective(text), null) });
+      }
       for (const which of /** @type {const} */ (['steering', 'followUp'])) {
         state.queue[which].forEach((text, i) => {
           const cancel = () => void rpc({ type: 'remove_queued_message', message: text, queue: which });
@@ -1791,6 +1798,7 @@ function createPane(body, ctx, daemon) {
         workingEl.remove();
       }
       transcript.classList.toggle('is-streaming', state.streaming);
+      tickCompaction();
       drawRewind();
       drawMarks();
       if (partial) schedule('transcript');
@@ -1852,6 +1860,15 @@ function createPane(body, ctx, daemon) {
     }
     function tickRunning() {
       if (ctx.shown) tickChips(running); // else drawn again as it is shown
+    }
+
+    /** While a compaction runs, says how long it has run, again each second (items-view.js `tickCompactions`). */
+    function tickCompaction() {
+      if (state.compacting && !compactionTimer) compactionTimer = setInterval(() => ctx.shown && tickCompactions(transcript), 1000);
+      else if (!state.compacting && compactionTimer) {
+        clearInterval(compactionTimer);
+        compactionTimer = undefined;
+      }
     }
 
     /** The prompts scheduled for this conversation, soonest first, and what the Scheduled line says of each. */
@@ -2202,6 +2219,7 @@ function createPane(body, ctx, daemon) {
         closed = true;
         unsubscribe();
         if (runningTimer) clearInterval(runningTimer);
+        clearInterval(compactionTimer);
         ctx.headActions.replaceChildren();
         ctx.setFamily(null);
         ctx.headActions.removeEventListener('keydown', onNavKey);

@@ -83,7 +83,7 @@ const SWEEP_MS = 30_000;
 const summarize = (transcript) => {
   const work = runningWork(transcript);
   return {
-    working: transcript.streaming,
+    working: transcript.streaming || transcript.compacting !== null,
     asking: transcript.dialogs.length > 0,
     work: work.length,
     subagents: work.filter((w) => w.kind === 'subagent').map(({ key, label, startedAt }) => ({ key, label, startedAt })),

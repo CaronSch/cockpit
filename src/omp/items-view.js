@@ -1,15 +1,15 @@
 /**
  * DOM for one transcript item of the agent pane (messages, tool cards, shell runs, notes,
- * unrecognised frames), a stretch of folded work (visibility.js `compactWork`), and a turn's
- * decision review, built from text nodes only.
+ * compactions, unrecognised frames), a stretch of folded work (visibility.js `compactWork`), and a
+ * turn's decision review, built from text nodes only.
  */
 import { button, el } from '../ui/dom.js';
-import { json } from '../ui/format.js';
+import { json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
 import { splitAttachments } from './message.js';
 import { isNarration } from './visibility.js';
-/** @import { Block, Item, ToolRun } from './transcript.js' */
+/** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
 /** @import { WorkItem } from './visibility.js' */
 
@@ -85,13 +85,6 @@ export function renderItem(item, ctx) {
     case 'note': {
       // A slash command's multi-line output is the answer to what was asked: show it open.
       if (item.source === 'command' && item.detail) return el('pre', 'omp-pre omp-command-output', item.detail);
-      // Compaction marks a line across the conversation: above it, what the agent now has as a
-      // summary (a click shows it), whether omp compacted near its context's limit or the daemon
-      // while idle.
-      if (item.source === 'compaction') {
-        const cls = `omp-compaction is-${item.level}`;
-        return item.detail ? collapsible(ctx, item.key, cls, [item.text], () => [el('div', 'omp-compaction-summary', item.detail ?? '')]) : el('div', cls, item.text);
-      }
       const cls = `omp-note is-${item.level}${item.hidden ? ' is-hidden' : ''}`;
       const label = [item.source, item.text].filter(Boolean).join(': ');
       const [firstLine, ...moreLines] = label.split('\n');
@@ -119,7 +112,97 @@ export function renderItem(item, ctx) {
       else if (item.status === 'cancelled' || item.status === 'interrupted') node.append(statusLine('muted', item.answer ? 'Stopped.' : 'Stopped before it answered.'));
       return node;
     }
+    case 'compaction':
+      return renderCompaction(item, ctx);
   }
+}
+
+/** What the daemon's idle compaction (daemon/idle-compaction.js) says while it runs, and once it did. */
+export const IDLE_COMPACTING = 'Compacting while idle, before the prompt cache expires…';
+export const IDLE_COMPACTED = 'Compacted while idle, before the prompt cache expired · turn off in Config';
+
+/**
+ * What a compaction's line says while it runs and once it compacted, by why it ran; one read
+ * from history (no cause) says what one near the limit does.
+ * @type {Record<NonNullable<CompactionCause>, [string, string]>}
+ */
+const COMPACTION_SAYS = {
+  limit: ['Compacting context…', 'Context compacted'],
+  overflow: ['Context overflowed · compacting…', 'Context compacted'],
+  incomplete: ['Reply cut short · compacting…', 'Context compacted'],
+  asked: ['Compacting context…', 'Context compacted'],
+  idle: [IDLE_COMPACTING, IDLE_COMPACTED],
+};
+
+/** How long something ran, to the second: `42s`, `1m 20s`, `1h 5m`. @param {number} ms */
+function took(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+/**
+ * A compaction: a line across the transcript, what happened in its middle. While it runs, a
+ * light sweeps in along the line from both sides, and the middle says how large the context is
+ * and how long it has run (`tickCompactions` keeps that current: omp reports nothing more until
+ * it is done). Once done, how far it shrank the context, the summary the agent now works from a
+ * click away; one that failed says why a click away.
+ * @param {CompactionItem} item @param {ItemContext} ctx @returns {HTMLElement}
+ */
+function renderCompaction(item, ctx) {
+  const [running, compacted] = COMPACTION_SAYS[item.cause ?? 'limit'];
+  const cls = `omp-compaction is-${item.status}`;
+  /** @param {Node[]} head @param {(() => Node[]) | null} [body] */
+  const line = (head, body = null) => {
+    if (body) return collapsible(ctx, item.key, cls, head, body);
+    const row = el('div', 'omp-compaction-head');
+    row.append(...head);
+    const node = el('div', cls);
+    node.append(row);
+    return node;
+  };
+  const title = (/** @type {string} */ text) => el('span', 'omp-compaction-title', text);
+  const facts = (/** @type {string} */ text) => el('span', 'omp-compaction-facts', text);
+  const { tokensBefore: before, tokensAfter: after, startedAt, endedAt, summary, error } = item;
+  switch (item.status) {
+    case 'running': {
+      const head = [...spinnerIf('running'), title(running)];
+      if (before !== null) head.push(facts(`${shortCount(before)} tokens`));
+      if (startedAt !== null) {
+        const time = el('span', 'omp-compaction-facts omp-compaction-time', took(Date.now() - startedAt));
+        time.dataset.since = String(startedAt);
+        head.push(time);
+      }
+      return line(head);
+    }
+    case 'done': {
+      const head = [title(compacted)];
+      if (before !== null) head.push(facts(after !== null ? `${shortCount(before)} → ${shortCount(after)} tokens` : `${shortCount(before)} tokens`));
+      if (!summary) return line(head);
+      return line(head, () => {
+        const caption = ['Summary of the earlier conversation, which the agent works from now'];
+        if (startedAt !== null && endedAt !== null) caption.push(`took ${took(endedAt - startedAt)}`);
+        const text = el('div', 'omp-md omp-compaction-summary');
+        text.append(renderMarkdown(summary));
+        return [el('div', 'omp-compaction-caption', caption.join(' · ')), text];
+      });
+    }
+    case 'failed':
+      return line([title('Compaction failed')], error ? () => [el('div', 'omp-compaction-error', error)] : null);
+    case 'aborted':
+      return line([title('Compaction stopped')]);
+    case 'skipped':
+      return line([title('Compaction skipped')]);
+  }
+}
+
+/**
+ * Says again how long each compaction running under `root` has run.
+ * @param {ParentNode} root
+ */
+export function tickCompactions(root) {
+  for (const time of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('.omp-compaction-time'))) time.textContent = took(Date.now() - Number(time.dataset.since));
 }
 
 /** A prompt's text, the files it was sent with as themselves (images as thumbnails), not as their paths. @param {string} message @param {number} [images] */
@@ -136,18 +219,27 @@ function promptBody(message, images = 0) {
   return body;
 }
 
+/** What a prompt not yet in the conversation says of when it goes. */
+const PENDING_SAYS = {
+  steering: 'Pending · next step',
+  followUp: 'Pending · after this turn',
+  sending: 'Sending…',
+  compacting: 'Sends once the context is compacted',
+};
+
 /**
- * A prompt omp holds to send later, at the end of the transcript, as the prompt it will be,
- * dimmed, with when it goes and Cancel beside it: a steer reaches the agent at its next step,
- * a follow-up once the turn ends. A continue reads as the `.` it was sent as.
- * @param {string} text @param {'steering' | 'followUp'} which @param {boolean} continues @param {() => void} cancel
+ * A prompt not yet in the conversation, at the end of the transcript, as the prompt it will be,
+ * dimmed, with when it goes beside it: one omp holds to send later (a steer reaches the agent at
+ * its next step, a follow-up once the turn ends; Cancel takes it back), or one sent that omp has
+ * yet to start on (`sending`, `compacting`: omp compacts the conversation first). A continue
+ * reads as the `.` it was sent as.
+ * @param {string} text @param {keyof typeof PENDING_SAYS} which @param {boolean} continues @param {(() => void) | null} cancel
  */
 export function renderPending(text, which, continues, cancel) {
-  const node = el('div', 'omp-msg omp-user is-pending');
+  const node = el('div', `omp-msg omp-user is-pending${cancel ? '' : ' is-sent'}`);
   const side = el('div', 'omp-pending-side');
-  const label = el('span', 'omp-pending-label', which === 'steering' ? 'Pending · next step' : 'Pending · after this turn');
-  const remove = button('omp-pending-cancel', 'Cancel', cancel);
-  side.append(label, remove);
+  side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
+  if (cancel) side.append(button('omp-pending-cancel', 'Cancel', cancel));
   node.append(continues ? el('div', 'omp-md', '. (continue)') : promptBody(text), side);
   return node;
 }

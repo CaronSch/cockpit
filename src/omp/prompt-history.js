@@ -6,20 +6,24 @@
  * the caret is on the box's first line, Down forward while it is on the last, and Down past the
  * newest empties the box again. Any other change to the text ends browsing and keeps the text.
  */
-/** @import { Item } from './transcript.js' */
+import { isContinueDirective } from './message.js';
+/** @import { Item, WaitingPrompt } from './transcript.js' */
 
 /**
  * What the user sent, newest first, a repeat in a row once: their prompts (not messages omp
- * injected) and their `!` commands.
- * @param {readonly Item[]} items @returns {string[]}
+ * injected, nor a `.` sent to carry on), their `!` commands, and the prompts omp holds before
+ * adding them to the conversation (it compacts first), the newest.
+ * @param {readonly Item[]} items @param {readonly WaitingPrompt[]} [waiting] @returns {string[]}
  */
-export function sentPrompts(items) {
+export function sentPrompts(items, waiting = []) {
   /** @type {string[]} */
   const sent = [];
-  for (const item of items) {
-    const text = item.kind === 'user' && !item.byAgent ? item.text : item.kind === 'bash' && item.language === 'bash' ? `!${item.command}` : null;
+  /** @param {string | null} text */
+  const add = (text) => {
     if (text?.trim() && text !== sent.at(-1)) sent.push(text);
-  }
+  };
+  for (const item of items) add(item.kind === 'user' && !item.byAgent ? item.text : item.kind === 'bash' && item.language === 'bash' ? `!${item.command}` : null);
+  for (const prompt of waiting) add(isContinueDirective(prompt.text) ? null : prompt.text);
   return sent.reverse();
 }
 
