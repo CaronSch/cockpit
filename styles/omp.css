@@ -643,6 +643,11 @@
   }
 }
 
+/* Drawn again as the transcript scrolls: the boxes jump to the lines now in view. */
+.omp-highlight.is-jumping .omp-highlight-line {
+  transition: none;
+}
+
 /* Items keep their natural height; the transcript scrolls instead. Without this, items
    that scroll themselves (overflow: auto, e.g. <pre>) are squeezed to nothing. */
 .omp-transcript > * {
