@@ -12,8 +12,11 @@
  * The window fits its height. Unread conversations, those asking, and each day's prompts stack
  * down as many rows as it holds (as many as the longest of them needs, at most), then go on in
  * another column; the rows of labels are centred in the window, whatever runs under them.
- * Subagents hang under their conversation in the room left below, as many as fit, the last
- * saying how many more there are; in a window one row tall, none is listed.
+ * Those at work go side by side while the left side keeps within its share of the window's
+ * width; past it they stack too, down the fewest rows that bring it back within, and rows the
+ * window is too short for are cut off. Subagents hang under their conversation in the room left
+ * below (none under one with another at work below it), as many as fit, the last saying how
+ * many more there are; in a window one row tall, none is listed.
  *
  * A label is the start of its conversation's name; pointing at it shows the whole. An unread one
  * is ringed in blue until it is read, here or anywhere; its × marks it read without showing it.
@@ -69,11 +72,11 @@ function createTimeline(body, ctx, daemon) {
   const track = el('div', 'timeline-track');
   const active = el('div', 'timeline-active');
   const activeList = el('div', 'timeline-side timeline-active-list');
-  // Unread conversations stacked; those at work side by side, each with its subagents under it;
-  // those asking their user something stacked, beside now.
+  // Unread conversations stacked; those at work side by side, each with its subagents under it,
+  // until `layout` stacks them; those asking their user something stacked, beside now.
   const unreadStack = el('ol', 'timeline-list timeline-stack');
   unreadStack.setAttribute('aria-label', 'Conversations with news to read, the least recently active first');
-  const workingList = el('ol', 'timeline-list timeline-working');
+  const workingList = el('ol', 'timeline-list timeline-stack timeline-working');
   workingList.setAttribute('aria-label', 'Conversations whose agents are at work');
   const askingStack = el('ol', 'timeline-list timeline-stack');
   askingStack.setAttribute('aria-label', 'Conversations whose agents ask you something');
@@ -366,9 +369,12 @@ function createTimeline(body, ctx, daemon) {
   }
 
   /**
-   * Fits the labels to the window's height: as many rows as it holds, up to the `tallest` stack,
-   * their middle at the window's; under each conversation at work, as many of its subagents as
-   * there is room for below, the last row saying how many more there are when not all fit.
+   * Fits the labels to the window: as many rows as it is tall enough for, up to the `tallest`
+   * stack, their middle at the window's. Those at work go side by side while the left side keeps
+   * within its share of the width; past it they stack down the fewest rows that bring it back
+   * within, more than the window holds if it takes that (the lowest are then cut off). Under
+   * each conversation at work with none below it, as many of its subagents as there is room for,
+   * the last row saying how many more there are when not all fit.
    * @param {number} tallest
    */
   function layout(tallest) {
@@ -377,22 +383,31 @@ function createTimeline(body, ctx, daemon) {
     const gap = parseFloat(style.getPropertyValue('--timeline-row-gap')) || 0;
     const height = track.clientHeight;
     const fit = Math.max(1, Math.floor((height - 2 * EDGE_PX + gap) / (row + gap)));
-    const rows = Math.min(fit, Math.max(1, tallest));
-    const block = rows * (row + gap) - gap;
-    root.style.setProperty('--timeline-rows', String(rows));
-    root.style.setProperty('--timeline-top', `${Math.max(EDGE_PX, Math.floor((height - block) / 2))}px`);
     const bottom = track.getBoundingClientRect().bottom - EDGE_PX;
-    for (const entry of workingList.children) {
-      const list = /** @type {HTMLElement} */ (entry.lastElementChild);
-      const items = /** @type {HTMLElement[]} */ ([...list.children]);
-      const more = items.pop();
-      if (!more) continue;
-      const top = /** @type {HTMLElement} */ (entry.firstElementChild).getBoundingClientRect().bottom + gap;
-      const room = Math.max(0, Math.floor((bottom - top + gap) / (row + gap)));
-      const listed = items.length <= room ? items.length : Math.max(0, room - 1);
-      items.forEach((item, i) => put(item, 'hidden', i >= listed));
-      put(more, 'hidden', listed === items.length || room === 0);
-      put(more, 'textContent', `+${items.length - listed} more`);
+    const entries = [...workingList.children];
+    // Every draw starts side by side again, so they unstack as soon as there is room. Each row
+    // more is laid out and measured: which subagents are listed changes how wide a column is.
+    for (let stacked = 1; ; stacked += 1) {
+      const rows = Math.min(fit, Math.max(1, tallest, stacked));
+      const block = rows * (row + gap) - gap;
+      root.style.setProperty('--timeline-rows', String(rows));
+      root.style.setProperty('--timeline-working-rows', String(stacked));
+      root.style.setProperty('--timeline-top', `${Math.max(EDGE_PX, Math.floor((height - block) / 2))}px`);
+      entries.forEach((entry, i) => {
+        const list = /** @type {HTMLElement} */ (entry.lastElementChild);
+        const items = /** @type {HTMLElement[]} */ ([...list.children]);
+        const more = items.pop();
+        if (!more) return;
+        // Only the lowest of a column has room under it: the others have the next label there.
+        const lowest = (i + 1) % stacked === 0 || i === entries.length - 1;
+        const top = /** @type {HTMLElement} */ (entry.firstElementChild).getBoundingClientRect().bottom + gap;
+        const room = lowest ? Math.max(0, Math.floor((bottom - top + gap) / (row + gap))) : 0;
+        const listed = items.length <= room ? items.length : Math.max(0, room - 1);
+        items.forEach((item, n) => put(item, 'hidden', n >= listed));
+        put(more, 'hidden', listed === items.length || room === 0);
+        put(more, 'textContent', `+${items.length - listed} more`);
+      });
+      if (stacked >= entries.length || active.scrollWidth <= active.clientWidth) break;
     }
   }
 
@@ -423,6 +438,11 @@ function createTimeline(body, ctx, daemon) {
 
   active.addEventListener('scroll', () => {
     followNow = active.scrollLeft + active.clientWidth >= active.scrollWidth - 4;
+  });
+  // Focus on a label cut off below the window's edge scrolls it into view: back once it leaves,
+  // as nothing else scrolls this way.
+  active.addEventListener('focusout', () => {
+    active.scrollTop = 0;
   });
   // A mouse wheel scrolls along either side.
   for (const side of [active, future]) {

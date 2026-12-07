@@ -2,8 +2,9 @@
    (unread ones, then those at work with their running subagents under them, then those asking
    their user something); right of it, scheduled prompts under the day each runs. Labels stack
    in as many rows as the window holds (timeline.js sets `--timeline-rows`), wrapping into more
-   columns; the rows of labels are centred in the window (`--timeline-top`), and subagents hang
-   below them as far as there is room. */
+   columns; those at work stack only once the left side runs past its share of the window
+   (`--timeline-working-rows`). The rows of labels are centred in the window (`--timeline-top`),
+   and subagents hang below them as far as there is room. */
 
 .widget-body:has(> .timeline) {
   padding: 0 var(--space-2);
@@ -14,6 +15,7 @@
   --timeline-chip-h: 22px;
   --timeline-row-gap: 4px;
   --timeline-rows: 1;
+  --timeline-working-rows: 1;
   --timeline-top: 4px;
   /* The rows of labels, from the first's top to the last's bottom. */
   --timeline-block: calc(var(--timeline-rows) * (var(--timeline-chip-h) + var(--timeline-row-gap)) - var(--timeline-row-gap));
@@ -72,8 +74,7 @@
   justify-items: start;
 }
 
-.timeline-stack:empty,
-.timeline-working:empty {
+.timeline-stack:empty {
   display: none;
 }
 
@@ -84,7 +85,10 @@
   mask-image: linear-gradient(to right, transparent, #000 var(--space-4));
 }
 
+/* Never narrower than its labels: with more than its share of the window holds, the side
+   scrolls. Shrunk instead, a stack's column closes up and its labels lie over the next one's. */
 .timeline-active-list {
+  flex: none;
   margin-left: auto;
   padding-left: var(--space-4);
 }
@@ -96,11 +100,11 @@
   white-space: nowrap;
 }
 
-/* Those at work side by side, each with its subagents under it. */
+/* Those at work, each with its subagents under it: side by side (one row) until timeline.js
+   stacks them, then down `--timeline-working-rows` rows, however many the window holds: those
+   below its edge are cut off. */
 .timeline-working {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-1);
+  grid-template-rows: repeat(var(--timeline-working-rows), var(--timeline-chip-h));
 }
 
 /* A conversation: its label, and its running subagents under it. */
@@ -108,7 +112,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--timeline-row-gap);
-  min-width: 0;
 }
 
 .timeline-subagents {

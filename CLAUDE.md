@@ -525,8 +525,12 @@ What runs today:
   the light and how long it has run. The window fits its height (`layout` in the widget): the
   unread ones, those asking, and each day's prompts stack down as many rows as the window holds
   (as many as the longest needs, at most; a CSS grid flowing into more columns), and those rows
-  of labels are centred in the window whatever hangs below them; subagents take the room left
-  below their conversation, as many as fit, the last row saying how many more (none in a window
+  of labels are centred in the window whatever hangs below them; those at work go side by side
+  while the left side keeps within its share of the width (55%), and past it stack down the
+  fewest rows that bring it back within (`--timeline-working-rows`, found by laying each out;
+  rows the window is too short for are cut off, never run over the unread ones); subagents take
+  the room left below their conversation (none under one with another at work below it), as
+  many as fit, the last row saying how many more (none in a window
   one row tall). Both sides scroll sideways, older ones fading out at the left edge, and the
   strip keeps the latest beside now until the user scrolls back. Right of now, the scheduled
   prompts, the soonest first, one label each (the conversation, then when: `in
