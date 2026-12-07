@@ -170,6 +170,14 @@ describe('tool cards', () => {
     assert.deepEqual([...state.jobs.keys()], ['Beta']);
   });
 
+  test('a message waking a peer, another conversation’s agent, is not a subagent at work', () => {
+    // Shaped like omp 19.4's: `write agent://77838` to the agent of another omp, which it woke.
+    const details = { message: { op: 'send', from: 'Main', to: '77838', receipts: [{ to: '77838', outcome: 'woken' }], toLabel: 'Searchers stalling on memory pressure' } };
+    const message = { role: 'toolResult', toolCallId: 'ask', toolName: 'write', content: [{ type: 'text', text: 'Delivered to 77838.' }], details, isError: false, timestamp: 2 };
+    const state = run([frame({ type: 'message_end', message, messageId: 'r_ask' })]);
+    assert.deepEqual([...state.jobs.keys()], []);
+  });
+
   test('a shell handed off keeps what its job printed, though omp numbers a conversation’s jobs from one again', () => {
     // Shaped like omp 19.4's journals: a `bash` backgrounded as `bg_1`, its output delivered once
     // it ended; then another `bg_1`, which a `wait` reports. Read from a journal, as asleep.

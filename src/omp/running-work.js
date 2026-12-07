@@ -4,6 +4,7 @@
  * `jobs`), which go on after their tool call has returned, even once the turn has ended.
  */
 /** @import { Transcript } from './transcript.js' */
+import { taskNames } from './transcript.js';
 
 /**
  * `agent`: for a subagent, what its job or task call named it (omp/subagents.js `childId`), else
@@ -39,12 +40,6 @@ export function runningWork(state) {
     work.push({ key: job.id, kind, label: job.label, agent: kind === 'subagent' ? job.id : null, call: job.toolCallId, startedAt: job.startedAt, background: true });
   }
   return work.sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
-}
-
-/** The names a task call gave its subagents (`tasks[].name`). @param {unknown} args @returns {string[]} */
-function taskNames(args) {
-  const tasks = /** @type {any} */ (args)?.tasks;
-  return Array.isArray(tasks) ? tasks.map((/** @type {any} */ t) => t?.name).filter((/** @type {unknown} */ name) => typeof name === 'string' && name !== '') : [];
 }
 
 /** How long something has run, short: `45s`, `3m`, `1h 5m`. @param {number} ms */
