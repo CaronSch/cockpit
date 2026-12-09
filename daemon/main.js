@@ -54,6 +54,7 @@ import { loadOrigins } from './origins.js';
 import { loadPins } from './pins.js';
 import { createForker, loadForks } from './forks.js';
 import { nameFork } from './fork-title.js';
+import { suggestReply } from './reply-suggestion.js';
 import { loadPhoneTls } from './phone-tls.js';
 import { loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
@@ -216,6 +217,7 @@ const daemon = createDaemon({
   remote,
   terminals,
   ask: (question) => askAgent(question, { ompPath, history }),
+  suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath }),
   restart,
   updates,
   token,

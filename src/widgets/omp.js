@@ -43,7 +43,7 @@ import { linkWindow } from '../ui/window-link.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
-import { addAsides, addNote, applyEvent, conversationName, createTranscript, needsLogin, seedConversation } from '../omp/transcript.js';
+import { addAsides, addNote, applyEvent, conversationName, createTranscript, handsTurnBack, needsLogin, seedConversation } from '../omp/transcript.js';
 import { renderItem, renderPending, renderResponseMark, renderReview, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
@@ -565,6 +565,13 @@ function createPane(body, ctx, daemon) {
     }
     /** omp's last request to fill the box that was carried out (none is, from replayed history). */
     let editorSeen = 0;
+    /**
+     * The message the user may send next, suggested as the agent handed its turn back
+     * (daemon/reply-suggestion.js), and the item the conversation ended on then (`lastSaid`): the
+     * empty box shows it greyed while the conversation still ends there, and Tab takes it.
+     * @type {{ after: string, text: string } | null}
+     */
+    let suggestion = null;
     /** @type {Set<string>} */
     const openDetails = new Set();
 
@@ -1006,6 +1013,8 @@ function createPane(body, ctx, daemon) {
         // looking at it again.
         if (!live || daemon.replayed(event)) editorSeen = Math.max(editorSeen, target.editorText?.seq ?? 0);
         else if (reading()) readLive = awaitedAfter(readLive, event);
+        // A turn handed back live, not replayed, gets a suggested reply.
+        if (live && !daemon.replayed(event) && target === state && event.kind === 'frame' && event.frame.type === 'agent_end' && handsTurnBack(event.frame)) suggestNext();
         schedule();
       });
       live = true;
@@ -1643,6 +1652,38 @@ function createPane(body, ctx, daemon) {
       draft.focus();
     }
 
+    /**
+     * The key of the conversation's last item, past the notes (the title the daemon asks omp for
+     * after a first turn, say) and side questions that land after a turn without moving it on.
+     */
+    const lastSaid = () => state.items.findLast((i) => i.kind !== 'note' && i.kind !== 'side')?.key;
+    /** The suggested reply, while the conversation still ends where it did when it was suggested. */
+    const offered = () => (suggestion && !state.streaming && suggestion.after === lastSaid() ? suggestion.text : null);
+
+    /**
+     * Asks for a suggested reply to the turn just handed back, from the user's three latest
+     * prompts and the agent's text since the last; none while a draft is being typed.
+     */
+    function suggestNext() {
+      suggestion = null;
+      const after = lastSaid();
+      const start = state.items.findLastIndex((i) => i.kind === 'user' && !i.byAgent);
+      const reply = state.items
+        .slice(start + 1)
+        .flatMap((i) => (i.kind === 'assistant' ? i.blocks.flatMap((b) => (b.kind === 'text' && b.text.trim() ? [b.text.trim()] : [])) : []))
+        .join('\n\n');
+      if (!after || !reply || draft.value) return;
+      const prompts = state.items.flatMap((i) => (i.kind === 'user' && !i.byAgent ? [i.text] : [])).slice(-3);
+      daemon.suggestReply(prompts, reply).then(
+        (text) => {
+          if (!text || lastSaid() !== after) return;
+          suggestion = { after, text };
+          schedule();
+        },
+        () => {},
+      );
+    }
+
     const history = createPromptHistory(() => sentPrompts(state.items, state.waiting));
     draft.addEventListener('input', updateSuggestions);
     draft.addEventListener('keydown', (e) => {
@@ -1650,6 +1691,13 @@ function createPane(body, ctx, daemon) {
       // step through what was sent, as in omp's own editor (omp/prompt-history.js).
       if (e.isComposing || suggestions.key(e)) return;
       const plain = !(e.shiftKey || e.altKey || e.metaKey || e.ctrlKey);
+      // Tab in the empty box takes the suggested reply, before it would indent.
+      const offer = e.key === 'Tab' && plain && !draft.value ? offered() : null;
+      if (offer) {
+        e.preventDefault();
+        composer.setText(offer);
+        return;
+      }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && plain && draft.selectionStart === draft.selectionEnd) {
         const older = e.key === 'ArrowUp';
         const text = history.step(older ? 'older' : 'newer', draft.value, draft.selectionStart);
@@ -1670,6 +1718,11 @@ function createPane(body, ctx, daemon) {
         if (suggestions.open) hideSuggestions();
         else if (rewind) undoRewind();
         else if (state.streaming) void stop();
+        // Dismissed, so Esc then Tab leaves the box here too (ui/indent.js).
+        else if (offered()) {
+          suggestion = null;
+          drawComposer();
+        }
       }
     });
     sendBtn.addEventListener('click', () => void send());
@@ -2115,7 +2168,7 @@ function createPane(body, ctx, daemon) {
     function drawComposer() {
       // The message waits in the box while the conversation wakes; it goes once omp is up.
       composer.root.classList.toggle('is-waking', waking !== null);
-      draft.placeholder = state.streaming ? 'Steer the agent… (Esc stops)' : 'Message the agent… (@ files, # pull requests, / commands, ! shell)';
+      draft.placeholder = state.streaming ? 'Steer the agent… (Esc stops)' : (offered() ?? 'Message the agent… (@ files, # pull requests, / commands, ! shell)');
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);

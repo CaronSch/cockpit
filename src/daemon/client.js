@@ -108,6 +108,7 @@ export class DaemonError extends Error {
  *   changeSettings(patch: Partial<DaemonSettings>): Promise<void>,
  *   history(query?: string, options?: { archived?: boolean }): Promise<PastSession[]>,
  *   ask(question: string): Promise<{ answer: string, sessions: PastSession[] }>,
+ *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
  *   conversation(file: string): Promise<Conversation>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
  *   watchSubagent(file: string, fn: () => void): () => void,
@@ -909,6 +910,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return body.sessions;
     },
     ask: (question) => request('/api/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+    async suggestReply(prompts, reply) {
+      const body = await request('/api/reply-suggestion', { method: 'POST', body: JSON.stringify({ prompts, reply }) });
+      return body.text;
+    },
     conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}`),
     subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
     /** Has `fn` hear when subagent journal `file` changed: once as it starts, then with each change; again after a reconnect, or when another window of this page starts watching it. */
