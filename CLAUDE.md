@@ -778,6 +778,30 @@ What runs today:
   reading it; a history replayed after `subscribe` (the phone's stream reopening) counts as
   history, so an old `set_editor_text` never fills the box. JSON answers of 64 KiB or more are
   gzipped for a client that accepts it.
+- Stats (the top bar's chart icon, `src/ui/stats.js`): how hooked the user is, in a modal dialog
+  floating over the workbench as Spotlight does (by the owner's choice, not a grid widget; Esc or
+  a click outside closes it). An addiction score for fun (`src/stats/derive.js` `addiction`), then
+  groups by who acts on whom (You → Agents, Agents → You, Agents → Models, Agents → Tools, You →
+  Cockpit, You → Phone), when (a calendar of 26 weeks, a weekday × hour punch card, streaks) and
+  where (projects, costliest conversations), and records; each group names its source, and a tile
+  Cockpit counted itself is marked ◦. Charts are SVG of the app's own (`src/stats/charts.js`, no
+  Vega): nothing pops up, so each card's caption names what the pointer is on. It asks `GET
+  /api/stats` as it opens and every 15 s while open and the page is visible; closed, nothing runs.
+  Two sources (`daemon/stats.js`): the daemon's counts, from the day it began counting, in total and
+  per local day for 400 days (`~/.cockpit/stats.json`, written at most once a minute and as the
+  daemon stops; a count is a map update): every API answer that is not an error by method and
+  route (`GET /api/stream`), the phone's again under `phone:`, each command windows send an agent
+  by kind (`rpc:prompt`, `rpc:steer`, `rpc:branch`…), sessions launched and ended, dialogs
+  agents opened, windows new to every workspace by widget, time agents worked and waited on their
+  user, news read and how long it waited, and peaks (`max:`); and omp's journals, all time, read
+  by a worker (`daemon/stats-journals.js`) so the daemon's thread never parses them: each journal
+  read on from where the last look stopped, what it held kept in `~/.cockpit/stats-journals.json`
+  (a cold first look at 1.7 GB takes seconds, later ones tens of milliseconds), every entry counted
+  once by its id and time (forks and rewinds copy their source's entries, and forking copies the
+  subagent journals whole), prompts only from conversations' own journals, a turn's time as the
+  agent's active time (waits capped at 30 min), and Cockpit's records (annotations, `/btw`
+  answers, plans, decision reviews, forks) as the state directory holds them. The worker ends three
+  minutes after the last report. Costs are omp's own estimate in each request's `usage`.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
@@ -1054,6 +1078,8 @@ particular, move a capability into "Current state" when it ships.
 - `src/sessions/running.js` — Conversations as the Sessions window lists them, kept free of the DOM so they can be tested: every journal with the session holding it while one is awake, how each is doing, and what an agent window is given to show one.
 - `src/sessions/snippet.js` — The passage a search matched, as a line of DOM, shared by the Sessions window and Spotlight; and whether a conversation's name holds a word the search matched.
 - `src/state/atom.js` — Tiny observable cell: get/set/subscribe.
+- `src/stats/charts.js` — Charts for the Stats window (ui/stats.js): columns (stacked or not), bars, a donut, a gauge, a calendar and a punch card, drawn as SVG or plain boxes in the theme's colours; nothing pops up, so each chart's card names what the pointer is on in its caption.
+- `src/stats/derive.js` — The arithmetic behind the Stats window (ui/stats.js), kept free of the DOM so it can be tested: local days, streaks, the addiction score, and money, token and time amounts said briefly.
 - `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) as other windows open it: what one is called, its settings for a prompt, and the controls that show a prompt in one (the agent window's Scheduled line).
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested: when a scheduled prompt runs (the daemon's schedule tool says it the same way), which day it falls on, how long ago something happened, and a moment as a `datetime-local` field holds it.
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
@@ -1076,6 +1102,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/ui/recap-card.js` — A conversation's recap (daemon/recaps.js) drawn into a card: its whole name, then Goal, Approach and Now, a sentence each, and how long ago it was written.
 - `src/ui/settings.js` — App-wide settings, picked in the top bar's Config menu and kept per browser.
 - `src/ui/spotlight.js` — Spotlight: a floating search over every conversation, as macOS's.
+- `src/ui/stats.js` — Stats: how hooked the user is on their agents, in a window floating over the workbench, opened from the top bar.
 - `src/ui/update-notice.js` — The top bar's update notice: Update while Cockpit's checkout is behind the newest `main` on GitHub (daemon/updates.js), else Reload while the daemon serves other UI files than this page loaded (see daemon/ui-files.js), so a tab left open never runs stale code unknowingly.
 - `src/ui/window-link.js` — A control that shows something in a window of its own, as the chips at the foot of an agent window do (its plan, a subagent, a scheduled prompt, a shell command): a click brings forward the window on this screen that shows it already, else opens one as a tab of this window; a drag places one where it is dropped (a click is not a drag: drag-controller.js).
 - `src/ui/word-snap.js` — Grows a selection out to whole words once it spans more than one, as Google Docs does, so a rough drag still quotes clean text, while a selection inside one word stays exactly as made.
@@ -1136,6 +1163,8 @@ particular, move a capability into "Current state" when it ships.
 - `daemon/setup.js` — Setup (the Setup window, src/widgets/setup.js): what this machine needs before a first agent can start, and what Phone access would need, checked whenever the window asks, and omp's own `omp login` run for the window, so a model provider can be signed in to from the browser.
 - `daemon/sleep.js` — When the daemon puts a session to sleep: ends its omp process, as nobody needs it running.
 - `daemon/state-file.js` — A value the daemon keeps in one small JSON file in the state directory (unread marks, pins, settings): read once as the daemon starts, written whole after every change (write-then-rename, one write at a time, so a crash mid-write leaves the old value, never half of the new one), and every change heard by its subscribers.
+- `daemon/stats-journals.js` — What omp's journals say the agents did, for Stats (stats.js, src/ui/stats.js): every prompt, model request, tool call, subagent and compaction in every journal, omp's own and the archive's, each counted once.
+- `daemon/stats.js` — Stats: how hard the user leans on their agents, for the top bar's Stats window (src/ui/stats.js): what Cockpit sees happen, counted as it happens, and what omp's journals say, read by a worker (stats-journals.js).
 - `daemon/subagents.js` — What an agent's subagents are doing, for the Subagent window (src/widgets/subagent.js), read from their journals.
 - `daemon/terminals.js` — Terminals: shells the daemon runs in pseudo-terminals for the Terminal window (src/widgets/terminal.js), each the user's login shell in a directory, running whatever becomes of the windows that show it.
 - `daemon/token.js` — The daemon's access token: random, created once, kept owner-only in the state directory so a browser stays signed in across daemon restarts.
@@ -1174,6 +1203,6 @@ particular, move a capability into "Current state" when it ships.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

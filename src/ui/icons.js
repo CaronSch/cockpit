@@ -50,3 +50,6 @@ export const folderIcon = () => icon('M2 4.5v8h12V6H7.5L6 4.5z', 16);
 
 /** A page with its corner folded: a file entry in a list of paths. */
 export const fileIcon = () => icon('M4 2h5.5L12.5 5v9H4zM9.5 2v3h3', 16);
+
+/** Four bars of a chart: Stats. */
+export const statsIcon = () => icon('M3 13.5V9M6.5 13.5V3.5M10 13.5V7M13.5 13.5V5', 16);

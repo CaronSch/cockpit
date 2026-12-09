@@ -374,6 +374,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   re-read only files whose size or mtime changed. *Threshold detail:* the first
   Sessions listing takes over a second. *Response:* read only each file's head
   and a bounded tail, or persist the summaries across restarts.
+- **Stats' journal cache grows with the history.** `stats-journals.json` keeps a few numbers per
+  prompt, request and event of every journal (12.7 MB for 1.7 GB of journals), which the worker
+  reads whole as it starts and holds while it lives. *Threshold detail:* the cache passes 200 MB,
+  or the Stats window's first look after three idle minutes takes over a second. *Response:* fold
+  journals untouched for a month into per-day sums, keeping only their entry keys for de-duplication.
 
 ## When `~/.cockpit` passes 1 GB
 

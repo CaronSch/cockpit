@@ -22,6 +22,7 @@ import { RemoteRefused } from './remote.js';
 import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
+import { commandKind } from './stats.js';
 import { REPO } from '../src/github/pr-refs.js';
 import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
 import { PAD_ID } from '../src/scratchpad/blocks.js';
@@ -57,6 +58,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { RecapState, RecapsStore } from './recaps.js' */
 /** @import { LoginState, Setup } from './setup.js' */
 /** @import { Terminals } from './terminals.js' */
+/** @import { Stats } from './stats.js' */
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @typedef {(req: BunRequest, server: Server<undefined>) => Response | Promise<Response>} Handler */
 /**
@@ -276,14 +278,14 @@ function errorResponse(err) {
 export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, stats: Stats, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, setup, remote, terminals, ask, suggestReply, restart, updates, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, setup, remote, terminals, ask, suggestReply, restart, updates, stats, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
@@ -498,6 +500,18 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       );
     };
 
+    /** Counts `key` for stats.js, and again under `phone:` when the phone asked. @param {string} key */
+    const tally = (key) => {
+      stats.count(key);
+      if (listener.remote) stats.count(`phone:${key}`);
+    };
+    /** `handler`, its answers counted by method and route unless they are errors. @param {string} path @param {Handler} handler @returns {Handler} */
+    const counted = (path, handler) => async (req, srv) => {
+      const res = await handler(req, srv);
+      if (res.status < 400) tally(`${req.method} ${path}`);
+      return res;
+    };
+
     /** @type {Record<string, Handler>} */
     const routes = {
         '/api/stream': api({ GET: stream }),
@@ -510,6 +524,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           },
         }),
         '/api/config': api({ GET: () => json(config) }),
+        '/api/stats': api({ GET: async () => json(await stats.report()) }),
         '/api/ui': api({ GET: async () => json({ version: await uiVersion.current() }) }),
         '/api/history': api({
           GET: async (req) => {
@@ -595,7 +610,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/plans/:id': api({ GET: async (req) => json({ plan: await plans.plan(ompIdOf(req)) }) }),
         '/api/annotations/:id': api({
           GET: async (req) => json({ annotations: await annotations.list(ompIdOf(req)) }),
-          POST: async (req) => json({ annotation: await annotations.add(ompIdOf(req), await readJson(req)) }, 201),
+          POST: async (req) => {
+            const annotation = await annotations.add(ompIdOf(req), await readJson(req));
+            tally(`annotation:${annotation.kind}`);
+            return json({ annotation }, 201);
+          },
         }),
         '/api/annotations/:id/:annotation': api({
           PATCH: async (req) => json({ annotation: await annotations.update(ompIdOf(req), req.params.annotation, await readJson(req)) }),
@@ -782,6 +801,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             // the browser's six connections per host.
             const { id, response } = session.command(command);
             response.catch(() => {});
+            tally(`rpc:${commandKind(command)}`);
             return json({ id }, 202);
           },
         }),
@@ -975,7 +995,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       port: listener.port,
       ...(listener.tls ? { tls: listener.tls } : {}),
       maxRequestBodySize: MAX_BODY_BYTES,
-      routes: Object.fromEntries(Object.entries(routes).map(([path, handler]) => [path, gated(handler)])),
+      routes: Object.fromEntries(Object.entries(routes).map(([path, handler]) => [path, gated(counted(path, handler))])),
       fetch: gated(async (req, srv) => {
         if (!isAllowedHost(req.headers.get('host'), names(srv))) return text('unexpected Host header', 403);
         if (req.method !== 'GET' && req.method !== 'HEAD') return text('method not allowed', 405);
