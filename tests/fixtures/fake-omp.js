@@ -79,8 +79,11 @@
  * two decisions, one with a list mark the daemon takes off; one containing "reviewer fails"
  * fails as a provider error would; any other, NONE. Asked to title a fork (daemon/fork-title.js's
  * system prompt), it answers `"Forked: <the fork's first prompt>".` (quoted and closed, as a
- * model might), or fails for a prompt containing "untitled". Asked for a suggested reply
- * (daemon/reply-suggestion.js's system prompt), it answers `"Looks good, go ahead."` (quoted).
+ * model might), or fails for a prompt containing "untitled". Asked for a recap (daemon/recaps.js's
+ * system prompt), it names the user's last message as the goal and says whether the agent still
+ * works, its lines wrapped as a model might wrap them; it fails for one containing "recap fails".
+ * Asked for a suggested reply (daemon/reply-suggestion.js's system prompt), it answers
+ * `"Looks good, go ahead."` (quoted).
  *
  * `models --json` and `login [provider]` stand in for omp's own, as Setup runs them
  * (daemon/setup.js): the models of the providers signed in (see `signedIn`), and a terminal login
@@ -165,6 +168,15 @@ if (args.includes('-p')) {
   }
   if (args[args.indexOf('--system-prompt') + 1]?.startsWith('You predict the next message')) {
     console.log('"Looks good, go ahead."');
+    process.exit(0);
+  }
+  if (args[args.indexOf('--system-prompt') + 1]?.startsWith('You remind a developer')) {
+    if (turn.includes('recap fails')) {
+      process.stderr.write('Error: 529 overloaded\n');
+      process.exit(1);
+    }
+    const asked = [...turn.matchAll(/\[user, (?:first message|later)\]\n(.*)/g)].map((m) => m[1]);
+    console.log(`Here is the recap:\n**Goal:** ${asked.at(-1)}\n- Approach: echo it back.\nNow: ${turn.includes('still working') ? 'working' : 'done'}.`);
     process.exit(0);
   }
   // Spotlight's Ask (daemon/ask.js): the conversation in index.tsv sharing the most words with

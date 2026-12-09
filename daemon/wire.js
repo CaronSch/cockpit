@@ -46,6 +46,9 @@
  *                                      under way included (see `decisions.js`); 404 for an id that is not one
  *   GET    /api/asides/:ompId          → { asides: Aside[] }: the conversation's `/btw` side questions, kept
  *                                      once answered (see `asides.js`); 404 for an id that is not one
+ *   POST   /api/recaps/:ompId          { file } → 204: the conversation, read from its journal `file`, is being
+ *                                      recapped (see `recaps.js`; a `recap` event says when it is done); 400 for
+ *                                      a journal of another conversation, 409 for one with no message of the user's yet
  *   GET    /api/plans                  → { plans: PlanSummary[] }: every conversation's plan, most recently
  *                                      changed first (see `plans.js`; agents keep them with their `plan` tool)
  *   GET    /api/plans/:ompId           → { plan: Plan | null }: the conversation's plan, null for none; 404
@@ -190,10 +193,10 @@
  * events up to it that follow are a replay), how many events that replay holds (`replay`, so a
  * page can draw once it has them all), session list, unread conversations, forks, settings, Bugbot watches,
  * scheduled prompts, the Setup window's login, UI version, awake sessions' activity, Phone access, the
- * terminals running and the connection's own `stream` id. A session event of 64 KiB or more (a
+ * terminals running, every conversation's recap and the connection's own `stream` id. A session event of 64 KiB or more (a
  * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
  * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
- * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `plan`, `annotations`, `settings`,
+ * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `recap`, `plan`, `annotations`, `settings`,
  * `bugbot`, `schedule`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
  * GET /api/history, GET /api/decisions/:ompId, GET /api/plans/:ompId and GET /api/annotations/:ompId instead, its `hello` carries the rest, and it
  * watches its terminals and subagents again (their scrollback, or the journal read again, is their replay).
@@ -207,6 +210,7 @@
 /** @import { LoginState } from './setup.js' */
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @import { Aside } from './asides.js' */
+/** @import { RecapState, Recaps } from './recaps.js' */
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
 
@@ -318,9 +322,9 @@
  * `omp login`, null if none ran since the daemon started (see `setup.js`). `activity` holds
  * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`);
  * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`).
- * `terminals` are the terminals running (`terminals.js`); `stream` names this connection, for
- * watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, stream: string }} HelloEvent
+ * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
+ * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**
@@ -378,6 +382,7 @@
 
 /** Sent to every page after a conversation's decision reviews changed (one started or ended), with all of them. @typedef {{ kind: 'decisions', ompId: string, reviews: Reviews }} DecisionsEvent */
 /** Sent to every page after a conversation's kept `/btw` side questions changed, with all of them. @typedef {{ kind: 'asides', ompId: string, asides: Aside[] }} AsidesEvent */
+/** Sent to every page after a conversation's recap changed (one started, ended or moved with a rewind). @typedef {{ kind: 'recap', ompId: string, state: RecapState }} RecapEvent */
 
 /** Sent to every page after a conversation's plan changed (its text, a decision, its todo list), with the whole plan (null: moved away by a rewind). @typedef {{ kind: 'plan', ompId: string, plan: Plan | null }} PlanEvent */
 
@@ -407,7 +412,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle

@@ -82,6 +82,8 @@ import { readDraft, writeDraft } from '../omp/drafts.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
 import * as frame from '../ui/frame.js';
+import { openOnHover } from '../ui/hover-menu.js';
+import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { RpcResponse, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
@@ -97,7 +99,7 @@ import * as frame from '../ui/frame.js';
 /** @typedef {{ label: string, detail?: string, current?: boolean, pick: () => void, drag?: (event: PointerEvent, close: () => void) => void }} MenuEntry */
 /**
  * News the daemon broadcasts about some conversation (daemon/client.js), not always this window's.
- * @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule'} News
+ * @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps'} News
  */
 /** A part of the window that news redraws on its own, where the rest need not be. @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** One thing the transcript draws, by key; `rev` says when it must be built again. @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
@@ -260,6 +262,8 @@ function createPane(body, ctx, daemon) {
   const offDaemonSettings = daemon.onSettings(() => heard('plan'));
   // Forks started or moved (daemon/forks.js): the Forks count, and which windows are related.
   const offForks = daemon.onForks(() => heard('forks'));
+  // Recaps (daemon/recaps.js): the Recap button's card, for this conversation's.
+  const offRecaps = daemon.onRecaps(() => heard('recaps'));
   // Prompts agents scheduled (daemon/schedule.js): the Scheduled line, for this conversation's.
   const offSchedule = daemon.onSchedule(() => heard('schedule'));
   // Plans agents keep (daemon/plans.js): the Plan line, for this conversation's.
@@ -596,6 +600,18 @@ function createPane(body, ctx, daemon) {
     // The conversation's forks and the one it was forked from; forks start from `/fork <prompt>`
     // (a new tab) or by dragging Send onto the grid (where it is dropped).
     const forksBtn = toolButton('Forks', 'omp-forks');
+    // What the conversation is for, in three sentences (daemon/recaps.js): a card under the
+    // button while it is pointed at, pinned open by a click.
+    const recapBtn = toolButton('Recap', 'omp-recap');
+    const recapCard = el('div', 'recap-card omp-recap-card');
+    recapCard.popover = 'auto';
+    recapBtn.popoverTargetElement = recapCard;
+    openOnHover({ toggle: recapBtn, menu: recapCard });
+    recapCard.addEventListener('toggle', (event) => {
+      if (/** @type {ToggleEvent} */ (event).newState === 'open') drawRecapCard();
+    });
+    /** Why the last Recap asked for here was refused, until the next. @type {string | null} */
+    let recapFailed = null;
     const prsBtn = toolButton('PRs', 'omp-prs');
     prsBtn.hidden = true; // until GitHub says the directory is in a repository
     const stopBtn = toolButton('Stop', 'omp-stop');
@@ -607,7 +623,7 @@ function createPane(body, ctx, daemon) {
     const prevBtn = navButton('↑', `Previous response (${navKey}↑)`, () => toResponse('previous'));
     const nextBtn = navButton('↓', `Next response (${navKey}↓)`, () => toResponse('next'));
     // The conversation's own controls go in the window's top bar, for as long as it is shown.
-    ctx.headActions.replaceChildren(prevBtn, nextBtn, forksBtn, prsBtn, stopBtn);
+    ctx.headActions.replaceChildren(prevBtn, nextBtn, forksBtn, recapBtn, recapCard, prsBtn, stopBtn);
 
     const strip = el('div', 'omp-strip');
     const loginStrip = el('div', 'omp-login');
@@ -1787,6 +1803,8 @@ function createPane(body, ctx, daemon) {
     /** @type {unknown} */
     let drawnAnnotations = null;
     let forksKey = '';
+    /** The recap state the Recap button was last drawn from. @type {import('../../daemon/recaps.js').RecapState | null | undefined} */
+    let drawnRecap;
     /** @type {unknown} */
     let heardMeta = null;
     /** @type {string | null} */
@@ -2169,6 +2187,27 @@ function createPane(body, ctx, daemon) {
       forksKey = forks.key;
       setText(forksBtn, forks.count ? `Forks ${forks.count}` : 'Forks');
       ctx.setFamily(forks.family);
+      drawRecapCard();
+    }
+
+    /** The Recap button (busy while one is written) and, while open, its card. */
+    function drawRecapCard() {
+      const id = ompId();
+      drawnRecap = daemon.recap(id);
+      recapBtn.classList.toggle('is-pending', drawnRecap?.pending === true);
+      if (!recapCard.matches(':popover-open')) return;
+      const journal = file;
+      const onRecap =
+        id && journal
+          ? () => {
+              recapFailed = null;
+              daemon.requestRecap(id, journal).catch((err) => {
+                recapFailed = errorMessage(err);
+                drawRecapCard();
+              });
+            }
+          : null;
+      drawRecap(recapCard, { name: conversationName(state) ?? params().name ?? null, state: drawnRecap, now: Date.now(), failed: recapFailed, onRecap });
     }
 
     /** How many forks the conversation has, and the family of related ones it belongs to (omp/fork-family.js). */
@@ -2241,6 +2280,8 @@ function createPane(body, ctx, daemon) {
           return planNow().key !== planKey ? 'plan' : null;
         case 'forks':
           return forksNow().key !== forksKey ? 'toolbar' : null;
+        case 'recaps':
+          return daemon.recap(id) !== drawnRecap ? 'toolbar' : null;
         case 'schedule':
           return scheduledNow().key !== scheduledKey ? 'scheduled' : null;
       }
@@ -2408,6 +2449,7 @@ function createPane(body, ctx, daemon) {
       offAsides();
       offDaemonSettings();
       offForks();
+      offRecaps();
       offSchedule();
       offPlans();
       offAnnotations();

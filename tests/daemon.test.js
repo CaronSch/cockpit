@@ -28,6 +28,7 @@ import { askReviewer, createDecisionReviews } from '../daemon/decisions.js';
 import { createPlans } from '../daemon/plans.js';
 import { createAnnotations } from '../daemon/annotations.js';
 import { createAsides } from '../daemon/asides.js';
+import { askRecap, loadRecaps } from '../daemon/recaps.js';
 import { askAgent } from '../daemon/ask.js';
 import { suggestReply } from '../daemon/reply-suggestion.js';
 import { createSetup } from '../daemon/setup.js';
@@ -76,6 +77,8 @@ let bugbot;
 let schedule;
 /** @type {import('../daemon/decisions.js').DecisionReviews} */
 let decisions;
+/** @type {import('../daemon/recaps.js').RecapsStore} */
+let recaps;
 /** @type {import('../daemon/setup.js').Setup} */
 let setup;
 /** Phone access of the suite's daemon, on the fake Tailscale. @type {RemoteAccess} */
@@ -208,7 +211,7 @@ async function rpc(id, command) {
 
 /** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
 const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
+  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
 
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
@@ -221,11 +224,15 @@ beforeAll(async () => {
     on: () => settings.all().decisionReview,
     ask: (turn) => askReviewer(turn, { ompPath: FAKE_OMP }),
   });
+  recaps = await loadRecaps({ file: join(cwd, 'state', 'recaps.json'), ask: (input) => askRecap(input, { ompPath: FAKE_OMP }) });
   hub = createHub({
     ompPath: FAKE_OMP,
     unread,
     onRewoundId: (from, to) => void forks.moved(from, to),
-    onTurnEnded: decisions.turnEnded,
+    onTurnEnded: (transcript) => {
+      decisions.turnEnded(transcript);
+      recaps.turnEnded(transcript);
+    },
     launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule) }),
   });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { ompPath: FAKE_OMP }) });
@@ -259,6 +266,7 @@ beforeAll(async () => {
     plans: createPlans({ dir: join(cwd, 'state', 'plans') }),
     annotations: createAnnotations({ dir: join(cwd, 'state', 'annotations') }),
     asides: createAsides({ dir: join(cwd, 'state', 'asides') }),
+    recaps,
     settings,
     history,
     github,
@@ -708,6 +716,79 @@ describe('Phone access', () => {
       await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
       await switchRemote(false);
     }
+  });
+});
+
+describe('recaps', () => {
+  /**
+   * The next recap of conversation `ompId` that is written (or fails), as a page hears it.
+   * @param {string} ompId @returns {Promise<import('../daemon/recaps.js').RecapState>}
+   */
+  const nextRecap = (ompId) =>
+    new Promise((resolve) => {
+      let started = false;
+      const off = recaps.subscribe((id, state) => {
+        if (id !== ompId) return;
+        if (state.pending) started = true;
+        else if (started) {
+          off();
+          resolve(state);
+        }
+      });
+    });
+
+  /** A conversation listed in omp's sessions, of `said` (the user's messages, each answered). @param {string} id @param {string[]} said */
+  async function plant(id, said) {
+    const file = join(cwd, 'omp-sessions', `proj-${id}`, `${id}.jsonl`);
+    await mkdir(dirname(file), { recursive: true });
+    const entries = [
+      { type: 'session', version: 3, id, timestamp: '2026-12-02T10:00:00.000Z', cwd },
+      ...said.flatMap((text, i) => [
+        { type: 'message', timestamp: '2026-12-02T10:00:01.000Z', message: { role: 'user', content: text, timestamp: 1_000 + i } },
+        { type: 'message', timestamp: '2026-12-02T10:00:02.000Z', message: { role: 'assistant', content: [{ type: 'text', text: `On it: ${text}` }], stopReason: 'stop' } },
+      ]),
+    ];
+    await writeFile(file, entries.map((e) => `${JSON.stringify(e)}\n`).join(''));
+    return file;
+  }
+
+  test('an agent handing its turn back has its conversation recapped from what the user asked', async () => {
+    const created = await call({ method: 'POST', path: '/api/sessions', body: { cwd } });
+    const id = created.json.session.id;
+    await waitForStatus(id, 'ready');
+    const ompId = hub.get(id)?.meta().ompId;
+    assert.ok(ompId);
+    const recapped = nextRecap(ompId);
+    await rpc(id, { type: 'prompt', message: 'Make the build faster' });
+    const state = await recapped;
+    assert.equal(state.error, null);
+    assert.deepEqual(state.recap && [state.recap.goal, state.recap.approach, state.recap.now], ['Make the build faster', 'echo it back.', 'done.']);
+    assert.deepEqual(recaps.all()[ompId], state);
+    await call({ method: 'DELETE', path: `/api/sessions/${id}` });
+  });
+
+  test('POST /api/recaps/:ompId recaps a conversation from its journal, steered by its latest message', async () => {
+    const file = await plant('recap-asleep', ['Speed up the build', 'Only the test step, leave lint alone']);
+    const recapped = nextRecap('recap-asleep');
+    const res = await call({ method: 'POST', path: '/api/recaps/recap-asleep', body: { file } });
+    assert.equal(res.status, 204);
+    assert.equal((await recapped).recap?.goal, 'Only the test step, leave lint alone');
+    // Another conversation's journal is refused: a recap is kept under the id it names.
+    assert.equal((await call({ method: 'POST', path: '/api/recaps/someone-else', body: { file } })).status, 400);
+  });
+
+  test('a recap that fails says why and keeps the one before it', async () => {
+    const file = await plant('recap-flaky', ['Tidy the docs']);
+    let recapped = nextRecap('recap-flaky');
+    await call({ method: 'POST', path: '/api/recaps/recap-flaky', body: { file } });
+    const before = (await recapped).recap;
+    assert.equal(before?.goal, 'Tidy the docs');
+    await plant('recap-flaky', ['Tidy the docs', 'recap fails here']);
+    recapped = nextRecap('recap-flaky');
+    await call({ method: 'POST', path: '/api/recaps/recap-flaky', body: { file } });
+    const after = await recapped;
+    assert.match(after.error ?? '', /529 overloaded/);
+    assert.deepEqual(after.recap, before);
   });
 });
 

@@ -236,7 +236,13 @@ What runs today:
   the rest comes in above it without moving what is in view (`drawTranscript`; ⌘↑ / ⌘↓ draw it whole first);
   folded work and tool rows are a button and a body built when first opened, not `<details>`,
   and one `selectionchange` listener serves every window (`src/omp/selection-watch.js`). A pane shows one conversation at a time: **Forks**
-  sits in the window's title bar (`ctx.headActions`); Esc in the message box stops a turn (the phone, with no Esc, keeps a **Stop** button).
+  sits in the window's title bar (`ctx.headActions`), and so does **Recap**: a card under it while pointed at (pinned by a click)
+  with the conversation's whole name and its recap, the goal as the user's latest steering leaves it, the agent's approach and
+  where it stands, a sentence each, and **Recap again**. The daemon writes a recap each time an agent hands its turn back, and on
+  request from the journal (`daemon/recaps.js`, `~/.cockpit/recaps.json`, every conversation's in the `hello`, `recap` events,
+  moved with a rewind): a one-shot `omp -p` on omp's `smol` model, as the decision reviewer is, reading the user's own messages
+  (the first and the latest that fit), the agent's todo list and its last two replies, never the whole conversation, so a recap
+  costs a few thousand tokens and neither wakes a session nor keeps its `btw` busy. Esc in the message box stops a turn (the phone, with no Esc, keeps a **Stop** button).
   The transcript follows new output, but no further than where the message it ends with starts, when that is
   the agent's own (a response, or one still coming in, with none of its work after it): a reply longer than the
   window keeps its start at the top, read from there while the rest comes in below (`pin`, `ending`). Where the
@@ -496,7 +502,9 @@ What runs today:
   starts no omp. The conversation in the agent window this screen used last has its row filled
   with a near-white bar at its left edge, and one shown in another agent window here a grey bar (an unread one's bar stays indigo); pointing at a row
   outlines its windows, and pointing at an agent window lights its row (`ctx.screen`,
-  `ctx.outline`; `src/sessions/links.js`). Waking a journal a session already
+  `ctx.outline`; `src/sessions/links.js`). Resting the pointer on a row half a second shows its recap card under it (as the
+  agent window's Recap shows it, `src/ui/recap-card.js`; it also names the conversation whole, which the row may cut short);
+  the pointer passes through the card, so moving on down the list shows the next row's. The row's menu has **Recap**, which opens it and recaps the conversation afresh. Waking a journal a session already
   holds gets that session: the daemon never starts a second omp on one. A
   workspace menu (with more than one workspace, each with its count) narrows a window to the
   conversations started in one workspace, open in a window or not: an agent window says which
@@ -1065,6 +1073,7 @@ particular, move a capability into "Current state" when it ships.
 - `src/ui/palette.js` — "Add widget" palette.
 - `src/ui/phone-setup.js` — Phone setup: a popup over the workbench (a modal <dialog>, as Spotlight is) that takes a phone in while Phone access is on, in two steps.
 - `src/ui/prefs.js` — Per-browser preferences in localStorage.
+- `src/ui/recap-card.js` — A conversation's recap (daemon/recaps.js) drawn into a card: its whole name, then Goal, Approach and Now, a sentence each, and how long ago it was written.
 - `src/ui/settings.js` — App-wide settings, picked in the top bar's Config menu and kept per browser.
 - `src/ui/spotlight.js` — Spotlight: a floating search over every conversation, as macOS's.
 - `src/ui/update-notice.js` — The top bar's update notice: Update while Cockpit's checkout is behind the newest `main` on GitHub (daemon/updates.js), else Reload while the daemon serves other UI files than this page loaded (see daemon/ui-files.js), so a tab left open never runs stale code unknowingly.
@@ -1113,6 +1122,7 @@ particular, move a capability into "Current state" when it ships.
 - `daemon/phone-tls.js` — The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address, signed by a certificate authority of this Mac's own, which the phone installs once.
 - `daemon/pins.js` — Which omp conversations the user pinned to the top of the Sessions list: kept in one small file in the state directory, so a pin outlives windows, browsers, daemon restarts and the session itself.
 - `daemon/plans.js` — Plans: for a large task, an agent keeps a plan its user watches live beside the conversation (the Plan window, src/widgets/plan.js, and the Plan line at the foot of the agent window): the goal and approach, the steps, and a log of the decisions it took along the way and why.
+- `daemon/recaps.js` — Recaps: what a conversation is for, in three sentences (the goal as the user's latest steering leaves it, the agent's approach, and where it stands now), so a user running many agents finds their way back into one whose title no longer says it.
 - `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback (server.js), over HTTPS, behind a whois gate.
 - `daemon/reply-suggestion.js` — A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, greyed in the empty message box, and Tab takes it (src/widgets/omp.js), as omp's own composer predictions do in its terminal UI.
 - `daemon/research/gatherer-guard.js` — The guard on deep research's subagents: an omp extension, in the package every omp the daemon launches is given (`-e daemon/research`, omp-session.js), which omp also loads into each subagent, telling it which agent it serves (`ctx.agent`).
@@ -1164,6 +1174,6 @@ particular, move a capability into "Current state" when it ships.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->
