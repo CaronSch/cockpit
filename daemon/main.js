@@ -16,7 +16,7 @@
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
  * (which conversation each fork came from), settings.json, bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled), decisions/
- * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
+ * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
  * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from) and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
@@ -35,6 +35,7 @@ import { askReviewer, createDecisionReviews } from './decisions.js';
 import { createPlans, planTools, withPlans } from './plans.js';
 import { createAnnotations } from './annotations.js';
 import { createAsides } from './asides.js';
+import { askRecap, loadRecaps } from './recaps.js';
 import { askAgent } from './ask.js';
 import { createDelivery } from './deliver.js';
 import { createGithub } from './github.js';
@@ -110,6 +111,7 @@ const decisions = createDecisionReviews({
 const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
 const asides = createAsides({ dir: join(stateDir, 'asides') });
+const recaps = await loadRecaps({ file: join(stateDir, 'recaps.json'), ask: (input) => askRecap(input, { ompPath }) }).catch(unreadable);
 const hub = createHub({
   ompPath,
   unread,
@@ -134,9 +136,14 @@ const hub = createHub({
     void plans.moved(from, to).catch((err) => console.error(`[daemon] could not move the plan of conversation ${from}:`, err));
     void annotations.moved(from, to).catch((err) => console.error(`[daemon] could not move the annotations of conversation ${from}:`, err));
     void asides.moved(from, to).catch((err) => console.error(`[daemon] could not move the side questions of conversation ${from}:`, err));
+    void recaps.moved(from, to).catch((err) => console.error(`[daemon] could not move the recap of conversation ${from}:`, err));
     void origins.moved(from, to);
   },
-  onTurnEnded: decisions.turnEnded,
+  // Each turn handed back is reviewed for decisions (when on) and the conversation recapped.
+  onTurnEnded: (transcript) => {
+    decisions.turnEnded(transcript);
+    recaps.turnEnded(transcript);
+  },
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
   // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
   // to every agent's system prompt; the browser choice, its environment. An agent's shell also
@@ -207,6 +214,7 @@ const daemon = createDaemon({
   plans,
   annotations,
   asides,
+  recaps,
   settings,
   github,
   delivery,

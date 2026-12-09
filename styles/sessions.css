@@ -254,3 +254,12 @@
 .sessions-item.is-pinned .sessions-pin {
   color: var(--color-text);
 }
+
+/* A row's recap card (ui/recap-card.js), under the row the pointer rests on: the pointer passes
+   through it to the rows it covers, so moving on down the list shows theirs. */
+.sessions-recap:popover-open {
+  position-area: bottom span-right;
+  position-try-fallbacks: top span-right;
+  margin: 2px 0 0 var(--space-3);
+  pointer-events: none;
+}

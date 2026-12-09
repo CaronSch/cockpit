@@ -1544,6 +1544,57 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   pointer-events: none;
 }
 
+/* A conversation's recap (ui/recap-card.js): under a Sessions row the pointer rests on, or under an
+   agent window's Recap; each places it (sessions.css, omp.css). */
+.recap-card:popover-open {
+  width: min(24rem, calc(100vw - 16px));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-lift);
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-sm) / 1.45 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+.recap-name {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+}
+
+.recap-lines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+
+.recap-lines dt {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  line-height: 1.7;
+}
+
+.recap-lines dd {
+  margin: 0;
+}
+
+.recap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.recap-error {
+  margin: var(--space-1) 0 0;
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+}
+
 /* A manual popover, so it stays above the top bar's menus (which a drag can drop into). */
 .drag-ghost {
   position: fixed;
