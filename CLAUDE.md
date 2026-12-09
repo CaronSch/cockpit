@@ -321,9 +321,14 @@ What runs today:
   (not on a control, in a dialog omp asked for, or ending a text selection) puts the caret
   at its end without scrolling, as in a terminal (`src/ui/click-focus.js`); Tab indents by two spaces as in a code
   editor (every selected line; Shift+Tab, or Backspace in the leading spaces, outdents; Cmd/Ctrl+Z undoes it) unless a
-  suggestion list is open, and Esc then Tab leaves the box (`src/ui/indent.js`); Up
+  suggestion list is open or the empty box offers a suggested reply (below), and Esc then Tab leaves the box (`src/ui/indent.js`); Up
   in an empty box steps back through the conversation's prompts and `!` commands
-  (Down forward), as omp's own editor does; the box's unsent message (its text, comment
+  (Down forward), as omp's own editor does; once the agent hands its turn back, the empty box shows the
+  message the user may send next as its greyed placeholder, as omp's composer predictions do, and Tab (on a
+  touch screen, a tap on the grey text; a tap beside it only puts the caret in the box) puts it
+  in the box (Esc dismisses it; it is gone once the conversation moves on): a one-shot omp on omp's `smol`
+  model, thinking off, reads the user's three latest prompts and the turn's text (`daemon/reply-suggestion.js`,
+  asked by the window as it sees the turn end live; none while a draft is being typed); the box's unsent message (its text, comment
   cards and stored files) is kept per conversation and browser (`src/omp/drafts.js`,
   localStorage), so it waits while the window shows another conversation or the page
   reloads; a line starting with `!` runs
@@ -1119,6 +1124,7 @@ particular, move a capability into "Current state" when it ships.
 - `daemon/plans.js` — Plans: for a large task, an agent keeps a plan its user watches live beside the conversation (the Plan window, src/widgets/plan.js, and the Plan line at the foot of the agent window): the goal and approach, the steps, and a log of the decisions it took along the way and why.
 - `daemon/recaps.js` — Recaps: what a conversation is for, in three sentences (the goal as the user's latest steering leaves it, the agent's approach, and where it stands now), so a user running many agents finds their way back into one whose title no longer says it.
 - `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback (server.js), over HTTPS, behind a whois gate.
+- `daemon/reply-suggestion.js` — A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, greyed in the empty message box, and Tab takes it (src/widgets/omp.js), as omp's own composer predictions do in its terminal UI.
 - `daemon/research/gatherer-guard.js` — The guard on deep research's subagents: an omp extension, in the package every omp the daemon launches is given (`-e daemon/research`, omp-session.js), which omp also loads into each subagent, telling it which agent it serves (`ctx.agent`).
 - `daemon/research/skills/cockpit-research/quote-check.js` — The quote check of a deep research run (`/research`, the cockpit-research skill beside this file): every finding in the run's notes names a page and quotes it, and this looks for each quoted passage on its page, read again, so that the report cites only what its sources say.
 - `daemon/restart.js` — Restarting the daemon from the inside (`bun run restart`, scripts/restart.js), so an agent working on the workbench itself can take up its own changes and carry on afterwards.

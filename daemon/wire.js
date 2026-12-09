@@ -14,6 +14,9 @@
  *   POST   /api/ask                    { question } → { answer, sessions: PastSession[] }: an agent
  *                                      reads the conversations and answers, naming those that do
  *                                      (`ask.js`)
+ *   POST   /api/reply-suggestion       { prompts, reply } → { text: string | null }: the message the user
+ *                                      may send next, after their latest prompts (oldest first) and
+ *                                      the agent's turn; null when there is no guess (`reply-suggestion.js`)
  *   POST   /api/history/archive        { file } → { file }: the journal (with its folder) moved from omp's
  *                                      sessions into the archive; a session writing it goes to sleep
  *                                      first, 409 while its agent works

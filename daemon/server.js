@@ -35,6 +35,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Updates } from './updates.js' */
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
 /** Asks an agent a question about the conversations (ask.js `askAgent`). @typedef {(question: string) => Promise<{ answer: string, sessions: PastSession[] }>} Ask */
+/** Suggests the message the user may send next (reply-suggestion.js `suggestReply`). @typedef {(prompts: string[], reply: string) => Promise<string | null>} SuggestReply */
 /** @typedef {ReturnType<typeof import('./scratchpad.js').createScratchpads>} Scratchpads */
 /** @typedef {ReturnType<typeof import('./attachments.js').createAttachments>} Attachments */
 /** @import { Workspaces } from './workspace.js' */
@@ -275,14 +276,14 @@ function errorResponse(err) {
 export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, restart: () => void, updates: Updates, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, setup, remote, terminals, ask, restart, updates, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, setup, remote, terminals, ask, suggestReply, restart, updates, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
@@ -521,6 +522,15 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const question = (await readJson(req))?.question;
             if (typeof question !== 'string' || !question.trim()) throw new HttpError(400, 'expected { question: string }');
             return json(await ask(question.trim()));
+          },
+        }),
+        '/api/reply-suggestion': api({
+          POST: async (req) => {
+            const { prompts, reply } = (await readJson(req)) ?? {};
+            if (!Array.isArray(prompts) || !prompts.every((p) => typeof p === 'string') || typeof reply !== 'string' || !reply.trim()) {
+              throw new HttpError(400, 'expected { prompts: string[], reply: string }');
+            }
+            return json({ text: await suggestReply(prompts, reply) });
           },
         }),
         '/api/history/archive': api({

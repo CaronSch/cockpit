@@ -30,6 +30,7 @@ import { createAnnotations } from '../daemon/annotations.js';
 import { createAsides } from '../daemon/asides.js';
 import { askRecap, loadRecaps } from '../daemon/recaps.js';
 import { askAgent } from '../daemon/ask.js';
+import { suggestReply } from '../daemon/reply-suggestion.js';
 import { createSetup } from '../daemon/setup.js';
 import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
@@ -276,6 +277,7 @@ beforeAll(async () => {
     remote,
     terminals,
     ask: (question) => askAgent(question, { ompPath: FAKE_OMP, history }),
+    suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath: FAKE_OMP }),
     restart: () => restarts++,
     // A temporary directory is no git checkout: never an update to offer.
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),

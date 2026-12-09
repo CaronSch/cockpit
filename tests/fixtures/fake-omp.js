@@ -82,6 +82,8 @@
  * model might), or fails for a prompt containing "untitled". Asked for a recap (daemon/recaps.js's
  * system prompt), it names the user's last message as the goal and says whether the agent still
  * works, its lines wrapped as a model might wrap them; it fails for one containing "recap fails".
+ * Asked for a suggested reply (daemon/reply-suggestion.js's system prompt), it answers
+ * `"Looks good, go ahead."` (quoted).
  *
  * `models --json` and `login [provider]` stand in for omp's own, as Setup runs them
  * (daemon/setup.js): the models of the providers signed in (see `signedIn`), and a terminal login
@@ -162,6 +164,10 @@ if (args.includes('-p')) {
     const prompt = turn.split('First message in the fork:\n')[1] ?? '';
     if (prompt.includes('untitled')) process.exit(1);
     console.log(`"Forked: ${prompt.split('\n')[0]}".`);
+    process.exit(0);
+  }
+  if (args[args.indexOf('--system-prompt') + 1]?.startsWith('You predict the next message')) {
+    console.log('"Looks good, go ahead."');
     process.exit(0);
   }
   if (args[args.indexOf('--system-prompt') + 1]?.startsWith('You remind a developer')) {
