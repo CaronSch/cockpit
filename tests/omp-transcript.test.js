@@ -192,6 +192,24 @@ describe('tool cards', () => {
     assert.deepEqual(state.tools.get('a')?.handoff, { job: 'bg_1', ended: 'completed', result: 'Background job bg_1 (make) has completed.\nbuilt' });
     assert.deepEqual(state.tools.get('b')?.handoff, { job: 'bg_1', ended: 'failed', result: '1 failed' });
   });
+
+  test('a shell its agent cancelled from another shell ends with its job’s last progress', () => {
+    // Shaped like omp 19.4's frames: `bash` backgrounded as `python3-watch-2`, then cancelled by
+    // `cat /dev/null > proc://python3-watch-2/kill` in a later `bash`, whose result carries no
+    // `proc` jobs, and no `async-result` follows. Only the job's last progress says it ended.
+    const async = (/** @type {string} */ state) => ({ async: { state, jobId: 'python3-watch-2', type: 'bash' } });
+    const handedOff = { role: 'toolResult', toolCallId: 'watch', toolName: 'bash', content: [{ type: 'text', text: '[backgrounded as python3-watch-2]' }], details: async('running'), isError: false, timestamp: 2 };
+    const state = run([
+      frame({ type: 'tool_execution_start', toolCallId: 'watch', toolName: 'bash', args: { command: 'python3 -u watch_cap.py' } }),
+      frame({ type: 'message_end', message: handedOff, messageId: 'r_watch' }),
+    ]);
+    assert.deepEqual([...state.jobs.keys()], ['python3-watch-2']);
+    applyEvent(state, frame({ type: 'tool_execution_update', toolCallId: 'watch', toolName: 'bash', partialResult: { content: [{ type: 'text', text: 'polling\n' }], details: async('running') } }));
+    assert.deepEqual([...state.jobs.keys()], ['python3-watch-2']);
+    applyEvent(state, frame({ type: 'tool_execution_update', toolCallId: 'watch', toolName: 'bash', partialResult: { content: [{ type: 'text', text: '[cancelled]\n' }], details: async('cancelled') } }));
+    assert.deepEqual([...state.jobs.keys()], []);
+    assert.deepEqual(state.tools.get('watch')?.handoff, { job: 'python3-watch-2', ended: 'cancelled', result: '[cancelled]\n' });
+  });
 });
 
 describe('frames the pane does not know', () => {

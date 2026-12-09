@@ -404,6 +404,7 @@ function applyFrame(state, frame, at) {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
       run.output = contentText(frame.partialResult?.content);
+      endHandedOff(state, run, frame.partialResult?.details?.async);
       return touchTool(state, run.id);
     }
     case 'tool_stream_update': {
@@ -1143,6 +1144,25 @@ function noteJobs(state, run, details, at) {
     }
   }
   endJobs(state, details?.jobs ?? details?.proc?.jobs, true);
+}
+
+/** omp's states for a job that has ended (`details.async.state`). */
+const JOB_ENDED = new Set(['completed', 'failed', 'cancelled']);
+
+/**
+ * Ends the jobs call `run` was handed off to when its progress says its job ended
+ * (`details.async` in an ended state): omp's last progress frame for a handed-off call, which
+ * comes however the job ended. It is the only word of a job cancelled from a shell
+ * (`> proc://<job>/kill` inside a `bash` command), which no `async-result` delivers and whose
+ * call's result names no `proc` jobs, so without it such a job would show running for good.
+ * Every job the call started ends with it (a `task` starting several names only the first).
+ * @param {Transcript} state @param {ToolRun} run @param {any} job
+ */
+function endHandedOff(state, run, job) {
+  if (!JOB_ENDED.has(job?.state) || typeof job.jobId !== 'string') return;
+  const ended = [{ jobId: job.jobId, status: job.state }];
+  for (const other of state.jobs.values()) if (other.toolCallId === run.id && other.id !== job.jobId) ended.push({ jobId: other.id, status: job.state });
+  endJobs(state, ended, false, run.output);
 }
 
 /** The names a task call gave its subagents (`tasks[].name`). @param {unknown} args @returns {string[]} */
