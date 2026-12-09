@@ -227,7 +227,8 @@ What runs today:
   works again (`src/omp/cold.js`, the cutoff from `DaemonConfig`). What the agent says on its way
   (narration: a message that went on to call tools) shows dimmer than a response, and a response
   after tool calls or narration starts under a faint **Response** label and hairline, so the answer
-  stands apart from the work (`src/omp/visibility.js` `isNarration`, `responseStarts`). Agent windows draw in one shared
+  stands apart from the work (`src/omp/visibility.js` `isNarration`, `responseStarts`; a message still coming in after
+  work has the mark's room, unseen, so the mark showing as it ends moves no text). Agent windows draw in one shared
   animation frame (`src/ui/frame.js`: every window's draws, then the layout reads, then the writes that need them, so
   the page is laid out once a frame), and news about one conversation redraws only the windows showing it, and only
   the part it changes, newest first: a draw builds at least the latest 60 items, then stops after 8 ms and leaves the
@@ -236,7 +237,13 @@ What runs today:
   folded work and tool rows are a button and a body built when first opened, not `<details>`,
   and one `selectionchange` listener serves every window (`src/omp/selection-watch.js`). A pane shows one conversation at a time: **Forks**
   sits in the window's title bar (`ctx.headActions`); Esc in the message box stops a turn (the phone, with no Esc, keeps a **Stop** button).
-  Scrolled up, a small round arrow at the transcript's foot goes back to the latest, its ring
+  The transcript follows new output, but no further than where the message it ends with starts, when that is
+  the agent's own (a response, or one still coming in, with none of its work after it): a reply longer than the
+  window keeps its start at the top, read from there while the rest comes in below (`pin`, `ending`). Where the
+  transcript is says what it does next (`locate`): at that start or at the bottom it follows, anywhere else it stays;
+  gone on to the bottom, it follows the reply's end; and a prompt sent shows as it lands, from wherever the reply
+  was read to (`followEnd`).
+  With its bottom out of view, a small round arrow at the transcript's foot goes to the latest, its ring
   spinning in the accent while the agent works (`drawJump` in `src/widgets/omp.js`). Its twin,
   pointing up at the transcript's head, goes back to where the latest response starts (its
   **Response** mark) while that start is scrolled past and the turn is over. It is offered for a response
@@ -245,8 +252,8 @@ What runs today:
   away for that response (`drawTop`). Pressing it is not coming into the window, so it does not read it first.
   **⌘↑** and **⌘↓** (Ctrl elsewhere, anywhere in the window, the message box; on the phone, its **↑** and **↓** buttons)
   put the agent's previous or next response (as *Only prompts and responses* counts them)
-  at the top of the transcript, else its very top or its bottom, which follows new output again
-  (`src/omp/response-nav.js`).
+  at the top of the transcript (where following holds one, so the next press moves on), else its very top or
+  its bottom, which follows new output again (`src/omp/response-nav.js`).
   A **+** after the window's title (or its stack's tabs; registry.js `newTab`) opens another agent window there as a
   tab, in the same directory unless the setup screen's Directory is changed, while the one shown before carries on. The
   toolbar keeps to one line (the directory gives way first). Another provider or account is

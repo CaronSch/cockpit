@@ -63,7 +63,7 @@ import { attachPullDrag, pullParams } from '../github/pull-window.js';
 import { attachFileRefs } from '../files/file-window.js';
 import { toolFiles } from '../omp/tool-files.js';
 import { awaitedAfter } from '../omp/activity.js';
-import { compactWork, isResponse, promptsAndResponses, responseStarts } from '../omp/visibility.js';
+import { compactWork, isNarration, isResponse, promptsAndResponses, responseStarts } from '../omp/visibility.js';
 import { responseTarget } from '../omp/response-nav.js';
 import { placeReviews } from '../omp/decisions.js';
 import { coldAt } from '../omp/cold.js';
@@ -105,8 +105,10 @@ import * as frame from '../ui/frame.js';
 const SEEN_EVERY_MS = 60_000;
 const MAX_SUGGESTIONS = 8;
 const BOTTOM_SLACK_PX = 24;
-/** Room left above a response's start when the arrow at the transcript's head goes back to it. */
+/** Room left above a message's start where the transcript puts it at its top (held there, the arrow back to it, ⌘↑ / ⌘↓). */
 const TOP_SLACK_PX = 12;
+/** How near to where following holds the transcript it counts as being there. */
+const HOLD_SLACK_PX = 4;
 /** How long a jump (to the latest, to a response's start) takes, whatever the distance. */
 const JUMP_MS = 150;
 /**
@@ -606,15 +608,50 @@ function createPane(body, ctx, daemon) {
     const transcript = el('div', 'omp-transcript');
     transcript.setAttribute('role', 'log');
     transcript.setAttribute('aria-live', 'polite');
-    // Follow new output only while the reader is at the bottom; scrolling up stops it.
-    let stickToBottom = true;
+    // The transcript follows new output, but no further than where the message it ends with
+    // starts, when that is the agent's own (a response, or one still coming in): its start stays
+    // at the top, read from there while the rest comes in below. Scrolling away stops it.
+    let following = true;
+    /** The message the transcript ends with, if the agent's and not narration (drawTranscript). @type {string | null} */
+    let ending = null;
+    /** The ending message the reader went on from, to the bottom: following it is following its end. @type {string | null} */
+    let released = null;
+    /** Whether the transcript's bottom is in view, as last measured (`locate`, `pin`). */
+    let atBottom = true;
+    /** Where a message drawn starts: its Response mark, else its first line. @param {string} key */
+    const startOf = (key) => (drawn.get(`response:${key}`) ?? drawn.get(key))?.node ?? null;
+    /** How far `at` is below the transcript's top edge (negative: scrolled past). @param {HTMLElement} at */
+    const below = (at) => at.getBoundingClientRect().top - transcript.getBoundingClientRect().top - transcript.clientTop;
+    const bottom = () => transcript.scrollHeight - transcript.clientHeight;
+    /** The scroll position with the ending message's start at the top, or the bottom if that is less far; null without one. */
+    function holdAt() {
+      const at = ending ? startOf(ending) : null;
+      return at?.isConnected ? Math.max(0, Math.min(bottom(), transcript.scrollTop + below(at) - TOP_SLACK_PX)) : null;
+    }
+    /**
+     * Where the transcript is says what it does next: at the ending message's start or at the
+     * bottom it follows new output, anywhere else it stays. Read from the position, not from who
+     * moved it, so a scroll the browser makes itself (keeping what is in view where it was as
+     * older items come in above) changes nothing.
+     */
+    function locate() {
+      const top = transcript.scrollTop;
+      const hold = holdAt();
+      const atHold = hold !== null && Math.abs(top - hold) < HOLD_SLACK_PX;
+      atBottom = bottom() - top < BOTTOM_SLACK_PX;
+      following = atHold || atBottom;
+      // Both, where the message fits above the bottom: which of the two it follows stays as it was.
+      if (atBottom && !atHold) released = ending;
+      else if (atHold && !atBottom) released = null;
+    }
     transcript.addEventListener('scroll', () => {
-      stickToBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < BOTTOM_SLACK_PX;
+      locate();
       drawJump();
       drawTop(false);
     });
-    // Scrolled up, a small arrow at the transcript's foot goes back to the latest; its ring spins
-    // while the agent works (the window's outline says when it is done or asks).
+    // With its bottom out of view (scrolled up, or held at a response's start), a small arrow at
+    // the transcript's foot goes to the latest; its ring spins while the agent works (the
+    // window's outline says when it is done or asks).
     const jump = button('omp-jump', '', jumpToLatest);
     /**
      * Scrolls the transcript to `target()` in a quick glide (JUMP_MS, easing out; at once if the
@@ -636,21 +673,19 @@ function createPane(body, ctx, daemon) {
       requestAnimationFrame(step);
     }
     function jumpToLatest() {
-      glide(
-        () => transcript.scrollHeight - transcript.clientHeight,
-        () => {
-          stickToBottom = true; // follows new output again
-          drawJump();
-        },
-      );
+      following = false; // the glide moves it, until it lands
+      glide(bottom, () => {
+        locate(); // at the bottom: follows new output again, past the start it was held at
+        drawJump();
+      });
     }
     jump.append(jumpIcon());
     const jumpWrap = el('div', 'omp-jump-wrap');
     jumpWrap.hidden = true;
     jumpWrap.append(jump);
     function drawJump() {
-      jumpWrap.hidden = stickToBottom;
-      if (stickToBottom) return;
+      jumpWrap.hidden = atBottom;
+      if (atBottom) return;
       jump.classList.toggle('is-working', state.streaming);
       jump.setAttribute('aria-label', jump.title);
     }
@@ -658,8 +693,9 @@ function createPane(body, ctx, daemon) {
     /** The keys of the responses as drawn (drawTranscript), in order, for ⌘↑ / ⌘↓ (toResponse). @type {string[]} */
     let responses = [];
 
-    // A long response followed down to its end leaves its start far above: a small arrow at the
-    // transcript's head goes back there while that start is scrolled past. It is offered for a
+    // A long response is held at its start, but going on to its end (the arrow at the foot, the
+    // scrollbar) or the agent working on after it leaves that start far above: a small arrow at
+    // the transcript's head goes back there while it is scrolled past. It is offered for a
     // response that ended in this window, watched or not, and for one still unread; a click on it
     // (which reads the conversation), typing in the window or scrolling the transcript takes it away.
     /** The key of the latest turn's response as drawn (drawTranscript), if it has one. @type {string | null} */
@@ -683,10 +719,8 @@ function createPane(body, ctx, daemon) {
     const topWrap = el('div', 'omp-jump-wrap omp-jump-wrap-top');
     topWrap.hidden = true;
     topWrap.append(topBtn);
-    /** Where the latest response starts: its Response mark, else its first line. */
-    const responseStart = () => (lastResponse ? (drawn.get(`response:${lastResponse}`) ?? drawn.get(lastResponse))?.node : null) ?? null;
-    /** How far the response's start is below the transcript's top edge (negative: scrolled past). @param {HTMLElement} at */
-    const below = (at) => at.getBoundingClientRect().top - transcript.getBoundingClientRect().top - transcript.clientTop;
+    /** Where the latest response starts. */
+    const responseStart = () => (lastResponse ? startOf(lastResponse) : null);
     /**
      * Offers the arrow for the latest response, and shows it while that start is scrolled past,
      * measured once every window has drawn (ui/frame.js): after the transcript is pinned
@@ -720,32 +754,59 @@ function createPane(body, ctx, daemon) {
       takeTop();
       markRead();
       if (!at?.isConnected) return;
-      stickToBottom = false; // reading from the start: new output no longer pulls it down
+      following = false; // the glide moves it; landed on a response the transcript ends with, it is held there
       glide(
         () => transcript.scrollTop + below(at) - TOP_SLACK_PX,
-        () => drawJump(),
+        () => {
+          locate();
+          drawJump();
+        },
       );
     }
-    /** Follows new output: reading the transcript's height lays the page out if a draw changed it. */
-    const pinToBottom = () => {
-      if (stickToBottom && ctx.shown) transcript.scrollTop = transcript.scrollHeight;
+    /**
+     * Follows new output: the transcript at its bottom, or less far down, where the message it
+     * ends with starts. Reading the transcript's height lays the page out if a draw changed it.
+     */
+    const pin = () => {
+      if (!following || !ctx.shown) return;
+      const hold = ending === released ? null : holdAt();
+      transcript.scrollTop = hold ?? transcript.scrollHeight;
+      atBottom = hold === null || bottom() - hold < BOTTOM_SLACK_PX;
     };
     /**
+     * What the user sends shows as it lands: the transcript follows its end again, from wherever
+     * it was read to, past the start it was held at.
+     */
+    function followEnd() {
+      following = true;
+      released = ending;
+      frame.measure(settle);
+    }
+    /**
      * After a draw, once every window has drawn (ui/frame.js), so the page is laid out once for
-     * them all: the transcript pinned to its bottom while it follows new output (a scroll, which
-     * lays nothing out again), then the arrow to the response's start placed.
+     * them all: the transcript pinned while it follows new output (a scroll, which lays nothing
+     * out again), then its two arrows placed, the one to the latest if the pin changed whether
+     * the bottom is in view.
      */
     function settle() {
       if (!ctx.shown) return;
-      pinToBottom();
-      return placeTop();
+      pin();
+      const top = placeTop();
+      if (jumpWrap.hidden === atBottom) return top;
+      return () => {
+        top?.();
+        drawJump();
+      };
     }
     // Heights keep changing after a draw: the dialogs and composer below resize the transcript,
     // and the latest item grows as it streams, or as its fonts, images and diagrams come in.
     // Re-pin whenever one moves. Only the transcript's box and its last item are watched (an
     // older item seldom changes, and watching thousands costs every frame), and an image coming
     // in anywhere re-pins too.
-    const resizes = new ResizeObserver(pinToBottom);
+    const resizes = new ResizeObserver(() => {
+      pin();
+      if (jumpWrap.hidden !== atBottom) drawJump();
+    });
     resizes.observe(transcript);
     transcript.addEventListener('load', () => frame.measure(settle), { capture: true });
     /** The last item drawn, watched by `resizes`. @type {Element | null} */
@@ -759,8 +820,8 @@ function createPane(body, ctx, daemon) {
     }
     /**
      * Scrolls the transcript so the previous or next response starts at its top, or to its very
-     * top or bottom when there is none (omp/response-nav.js). Going up stops following new
-     * output at once, before the next draw re-pins; reaching the bottom follows it again. It counts
+     * top or bottom when there is none (omp/response-nav.js). Where that leaves it says whether it
+     * follows new output (`locate`), at once, before the next draw re-pins. It counts
      * every response, so a transcript still coming in is drawn whole first, what was in view kept
      * where it was.
      * @param {'previous' | 'next'} direction
@@ -776,13 +837,13 @@ function createPane(body, ctx, daemon) {
       /** @type {number[]} */
       const tops = [];
       for (const key of responses) {
-        const at = drawn.get(key)?.node;
-        if (at?.isConnected) tops.push(at.getBoundingClientRect().top - origin);
+        const at = startOf(key);
+        if (at?.isConnected) tops.push(at.getBoundingClientRect().top - origin - TOP_SLACK_PX);
       }
-      const max = transcript.scrollHeight - transcript.clientHeight;
+      const max = bottom();
       const target = responseTarget(tops, transcript.scrollTop, max, direction);
-      stickToBottom = target >= max;
-      transcript.scrollTop = stickToBottom ? transcript.scrollHeight : target;
+      transcript.scrollTop = target >= max ? transcript.scrollHeight : target;
+      locate();
     }
     // ⌘↑ / ⌘↓ (Ctrl elsewhere) anywhere in the window, the message box too, where they would
     // move its caret to the start or end; an open suggestion list keeps its arrows.
@@ -1128,6 +1189,9 @@ function createPane(body, ctx, daemon) {
     }
 
     async function send() {
+      // A bare `!` names no command: leave it in the box rather than run nothing.
+      if (shellCommand(draft.value) === '') return;
+      followEnd();
       // `/fork <prompt>` is the workbench's: a fork of this conversation, in a new tab.
       const forking = forkPrompt(draft.value);
       if (forking !== null) return forkInTab(forking);
@@ -1147,8 +1211,6 @@ function createPane(body, ctx, daemon) {
       }
       // `/command` and `!shell` go as typed; comments and attachments wait for the next prompt.
       const command = research === null && isCommand(draft.value);
-      // A bare `!` names no command: leave it in the box rather than run nothing.
-      if (shellCommand(draft.value) === '') return;
       // A file dropped a moment ago may still be on its way to the daemon: send it too.
       if (!command) await composer.settled();
       // Asleep, the message waits in the box while the conversation wakes, then goes.
@@ -1706,16 +1768,22 @@ function createPane(body, ctx, daemon) {
       const liveWork = state.streaming && last?.kind === 'work' ? last.key : null;
       /** @type {{ items: Array<import('../omp/transcript.js').Item | import('../omp/visibility.js').WorkItem>, working: { steps: number } | null }} */
       const shown = folded ? { items: folded, working: state.streaming && last?.kind === 'user' ? { steps: 0 } : null } : promptsAndResponses(state.items, state.streaming);
-      // Every response, for ⌘↑ / ⌘↓ (toResponse), and the latest turn's, for the arrow back to its
-      // start (drawTop).
+      // Every response, for ⌘↑ / ⌘↓ (toResponse); the latest turn's, for the arrow back to its
+      // start (drawTop); and the message the transcript ends with, held at its start (pin): a
+      // response or one still coming in, with none of the agent's work after it. What only omp
+      // adds after it (a note, a compaction, a message injected) leaves it the ending one.
       responses = [];
       lastResponse = null;
+      ending = null;
       for (const item of shown.items) {
-        if (item.kind === 'user' && !item.byAgent) lastResponse = null;
-        else if (item.kind === 'assistant' && isResponse(item)) {
-          responses.push(item.key);
-          lastResponse = item.key;
-        }
+        if (item.kind === 'user' && !item.byAgent) lastResponse = ending = null;
+        else if (item.kind === 'assistant') {
+          if (isResponse(item)) {
+            responses.push(item.key);
+            lastResponse = item.key;
+          }
+          ending = isNarration(item) ? null : item.key;
+        } else if (item.kind === 'work' && item.parts.some((part) => part.kind !== 'note')) ending = null;
       }
       const live = new Set();
       const itemCtx = { tools: state.tools, open: openDetails };
@@ -1731,15 +1799,17 @@ function createPane(body, ctx, daemon) {
         here.push({ key: `review:${at}`, rev: JSON.stringify(review), render: () => renderReview(review) });
         reviews.set(index, here);
       }
-      // A response after the agent's work starts under a quiet mark, so the answer stands apart.
-      const starts = responseStarts(shown.items);
+      // A response after the agent's work starts under a quiet mark, so the answer stands apart;
+      // a message still coming in after it has the mark's room, the mark itself if it ends as one.
+      const starts = responseStarts(shown.items, state.streaming);
       /** @type {Entry[]} */
       const entries = [];
       // A new conversation, nothing said in it yet, opens on the welcome card, as omp's TUI does.
       if (fresh()) entries.push({ key: 'welcome', rev: version ?? '', render: () => renderWelcome(tip, version) });
       shown.items.forEach((item, i) => {
         for (const review of reviews.get(i) ?? []) entries.push(review);
-        if (starts.has(item.key)) entries.push({ key: `response:${item.key}`, rev: '', render: renderResponseMark });
+        const start = starts.get(item.key);
+        if (start) entries.push({ key: `response:${item.key}`, rev: start, render: () => renderResponseMark(start === 'coming') });
         entries.push(
           item.kind === 'work'
             ? { key: item.key, rev: item.key === liveWork ? `${item.rev}:live` : item.rev, render: () => renderWork(item, itemCtx, item.key === liveWork) }

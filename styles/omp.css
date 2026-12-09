@@ -516,8 +516,8 @@
   color: var(--color-code);
 }
 
-/* Back to the latest (omp.js `drawJump`): a small round arrow over the transcript's foot, shown
-   once scrolled up; drawn as SVG (track and arrow), so both are smooth and centred. While the
+/* On to the latest (omp.js `drawJump`): a small round arrow over the transcript's foot, shown
+   while its bottom is out of view; drawn as SVG (track and arrow), so both are smooth and centred. While the
    agent works an arc of the accent spins round its track: a pseudo-element turned by `transform`,
    which the compositor animates without the main thread (an SVG's `rotate` would repaint). */
 .omp-jump-wrap {
@@ -545,7 +545,7 @@
 }
 
 /* Back to the start of the latest response (omp.js `drawTop`): the same arrow, pointing up, over
-   the transcript's head, while the response is unread and its start is scrolled past. */
+   the transcript's head, while that start is scrolled past. */
 .omp-jump-top {
   top: var(--space-2);
   bottom: auto;
@@ -677,6 +677,12 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   user-select: none;
+}
+
+/* A message still coming in, which may yet be a response: the mark's room, so its text stays put
+   when the mark shows. */
+.omp-response-mark.is-coming {
+  visibility: hidden;
 }
 
 .omp-response-mark::after {
