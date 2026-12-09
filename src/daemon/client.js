@@ -6,7 +6,7 @@
  * one that was open all along. When the daemon restarts, its sessions are gone: buffers are cleared and
  * `onReset` listeners fire before any event from the new daemon is delivered.
  *
- * It keeps which conversations are unread (daemon/unread.js), pinned (daemon/pins.js) and forked from which (daemon/forks.js), the daemon's settings
+ * It keeps which conversations are unread (daemon/unread.js), pinned (daemon/pins.js), forked from which (daemon/forks.js) and recapped how (daemon/recaps.js), the daemon's settings
  * (daemon/settings.js), its Bugbot watches (daemon/bugbot.js), the prompts agents scheduled (daemon/schedule.js), how each awake session is doing (`activity`) and whether
  * Phone access is on (`remote`), as the daemon last said: every window reads them here, so all of
  * them, and every page, agree. So are the decision reviews (daemon/decisions.js), plans (daemon/plans.js) and annotations (daemon/annotations.js) of the conversations windows show,
@@ -50,6 +50,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { DaemonSettings } from '../../daemon/settings.js' */
 /** @import { Reviews } from '../omp/decisions.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
+/** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
@@ -91,6 +92,9 @@ export class DaemonError extends Error {
  *   pin(ompId: string, pinned: boolean): Promise<void>,
  *   forks(): Forks,
  *   onForks(fn: () => void): () => void,
+ *   recap(ompId: string | null): RecapState | null,
+ *   onRecaps(fn: () => void): () => void,
+ *   requestRecap(ompId: string, file: string): Promise<void>,
  *   decisions(ompId: string | null): Reviews | null,
  *   onDecisions(fn: () => void): () => void,
  *   asides(ompId: string | null): Aside[] | null,
@@ -289,6 +293,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     forks = next;
     for (const fn of forksListeners) fn();
   };
+  /** Every conversation's recap, by omp id (daemon/recaps.js). @type {Recaps} */
+  let recaps = {};
+  /** @type {Set<() => void>} */
+  const recapsListeners = new Set();
+  /** @param {Recaps} next */
+  const setRecaps = (next) => {
+    recaps = next;
+    for (const fn of recapsListeners) fn();
+  };
   /** Null until the daemon first says. @type {DaemonSettings | null} */
   let settings = null;
   /** @type {Set<() => void>} */
@@ -478,6 +491,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (hello.workspaces) setWorkspaces(hello.workspaces);
     setOrigins(hello.origins ?? {});
     setForks(hello.forks);
+    // A daemon from before recaps says nothing: none known.
+    setRecaps(hello.recaps ?? {});
     setSettings(hello.settings);
     setWatches(hello.bugbot);
     setScheduled(hello.schedule);
@@ -518,6 +533,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'workspaces') return setWorkspaces(event.workspaces);
     if (event.kind === 'origins') return setOrigins(event.origins);
     if (event.kind === 'forks') return setForks(event.forks);
+    if (event.kind === 'recap') return setRecaps({ ...recaps, [event.ompId]: event.state });
     if (event.kind === 'settings') return setSettings(event.settings);
     if (event.kind === 'bugbot') return setWatches(event.watches);
     if (event.kind === 'schedule') return setScheduled(event.tasks);
@@ -804,6 +820,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     onForks(fn) {
       forksListeners.add(fn);
       return () => forksListeners.delete(fn);
+    },
+    /** How conversation `ompId` was last recapped, or null if it never was. */
+    recap: (ompId) => (ompId !== null && Object.hasOwn(recaps, ompId) ? recaps[ompId] : null),
+    onRecaps(fn) {
+      recapsListeners.add(fn);
+      return () => recapsListeners.delete(fn);
+    },
+    async requestRecap(ompId, file) {
+      await request(`/api/recaps/${encodeURIComponent(ompId)}`, { method: 'POST', body: JSON.stringify({ file }) });
     },
     /** Conversation `ompId`'s decision reviews; null until the daemon has said (asking it, if no one has). */
     decisions(ompId) {

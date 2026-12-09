@@ -355,6 +355,18 @@
   min-width: 9rem;
 }
 
+/* The Recap button's card (ui/recap-card.js): under it, as the top bar's menus are. */
+.omp-recap-card:popover-open {
+  position-area: bottom span-left;
+  position-try-fallbacks: bottom span-right;
+  margin: 4px 0 0;
+}
+
+/* While a recap is being written. */
+.omp-recap.is-pending {
+  color: var(--color-accent);
+}
+
 .omp-menu-list {
   min-height: 0;
   overflow: auto;
