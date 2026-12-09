@@ -318,7 +318,8 @@ What runs today:
   suggestion list is open or the empty box offers a suggested reply (below), and Esc then Tab leaves the box (`src/ui/indent.js`); Up
   in an empty box steps back through the conversation's prompts and `!` commands
   (Down forward), as omp's own editor does; once the agent hands its turn back, the empty box shows the
-  message the user may send next as its greyed placeholder, as omp's composer predictions do, and Tab puts it
+  message the user may send next as its greyed placeholder, as omp's composer predictions do, and Tab (on a
+  touch screen, a tap on the grey text; a tap beside it only puts the caret in the box) puts it
   in the box (Esc dismisses it; it is gone once the conversation moves on): a one-shot omp on omp's `smol`
   model, thinking off, reads the user's three latest prompts and the turn's text (`daemon/reply-suggestion.js`,
   asked by the window as it sees the turn end live; none while a draft is being typed); the box's unsent message (its text, comment

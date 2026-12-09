@@ -1725,6 +1725,20 @@ function createPane(body, ctx, daemon) {
         }
       }
     });
+    // A touch screen has no Tab: a tap on the grey suggestion takes it, and a tap beside it only
+    // puts the caret in the box, to type something else.
+    draft.addEventListener('click', (e) => {
+      const offer = coarse.matches && !draft.value ? offered() : null;
+      if (offer && e.offsetX <= suggestionEnd(offer)) composer.setText(offer);
+    });
+    /** Where the grey `text` ends in the empty box, from its left edge: the box's padding, then the text in its font. @param {string} text */
+    function suggestionEnd(text) {
+      const style = getComputedStyle(draft);
+      const measure = document.createElement('canvas').getContext('2d');
+      if (!measure) return Infinity;
+      measure.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return parseFloat(style.paddingLeft) + measure.measureText(text).width;
+    }
     sendBtn.addEventListener('click', () => void send());
     // Dragging Send sends the message in a fork instead: a new window, placed where it is
     // dropped, continuing a copy of this conversation (named anew by its first prompt, by the
