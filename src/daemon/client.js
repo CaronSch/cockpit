@@ -52,6 +52,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { Aside } from '../../daemon/asides.js' */
 /** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
+/** @import { StatsReport } from '../../daemon/stats.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
 /** @typedef {{ ok: true, rev: string } | { ok: false, current: Scratchpad }} ScratchpadSave */
@@ -136,6 +137,7 @@ export class DaemonError extends Error {
  *   origins(): Origins,
  *   onOrigins(fn: () => void): () => void,
  *   config(): Promise<DaemonConfig>,
+ *   stats(): Promise<StatsReport>,
  *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
@@ -1048,6 +1050,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       });
       return config;
     },
+    stats: () => request('/api/stats'),
     async createSession({ cwd, resume, fork, prompt, workspace }) {
       const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace }) });
       // The stream may have told of the session already, and newer: its answer is the oldest news.

@@ -17,7 +17,7 @@
  * (which conversation each fork came from), settings.json, bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
- * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from) and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
+ * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
  * COCKPIT_IDLE_COMPACT_MIN_TOKENS (from what size idle compaction applies, see
@@ -62,6 +62,7 @@ import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
 import { createUpdates } from './updates.js';
+import { loadStats } from './stats.js';
 import pkg from '../package.json' with { type: 'json' };
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -99,7 +100,9 @@ const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
 const settings = await loadSettings({ file: join(stateDir, 'settings.json') }).catch(unreadable);
 const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
-const history = createHistory({ root: ompSessions, archive: join(stateDir, 'archive', 'sessions') });
+const archivedSessions = join(stateDir, 'archive', 'sessions');
+const history = createHistory({ root: ompSessions, archive: archivedSessions });
+const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
 const sleepAfter = Number(process.env.COCKPIT_SLEEP_AFTER_MS);
 const compactAfter = Number(process.env.COCKPIT_IDLE_COMPACT_AFTER_MS);
 const idleCompactAfterMs = compactAfter > 0 ? compactAfter : IDLE_COMPACT_AFTER_MS;
@@ -169,6 +172,7 @@ hub.subscribe((event) => {
   const ompId = hub.get(event.session)?.meta().ompId;
   if (ompId) void asides.heard(ompId, /** @type {Record<string, any>} */ (event.frame).record).catch((err) => console.error(`[daemon] could not keep a side question of conversation ${ompId}:`, err));
 });
+stats.follow({ hub, workspaces, unread });
 const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { ompPath }) });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
 const bugbotPoll = Number(process.env.COCKPIT_BUGBOT_POLL_MS);
@@ -228,6 +232,7 @@ const daemon = createDaemon({
   suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath }),
   restart,
   updates,
+  stats,
   token,
   root: ROOT,
   config: {
@@ -271,6 +276,8 @@ async function shutdown(successor = false) {
   void remote.stop();
   setup.login.cancel();
   await Promise.all([hub.closeAll(), terminals.closeAll()]);
+  // After the sessions: their ends and the time they worked are counted as they close.
+  await stats.close();
   if (successor) startSuccessor(stateDir);
   process.exit(0);
 }

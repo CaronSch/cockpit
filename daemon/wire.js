@@ -8,6 +8,8 @@
  *
  *   GET    /api/config                 → DaemonConfig
  *   GET    /api/ui                     → { version }: the UI files' version now (see `ui-files.js`)
+ *   GET    /api/stats                  → StatsReport: what the daemon counted, and what omp's journals say,
+ *                                      read by a worker (`stats.js`; the first read of many takes seconds)
  *   GET    /api/history?q=words&archived=1 → { sessions: PastSession[] } (unordered; with `q`, the
  *                                      ones it finds, best first, each with its `match`: see
  *                                      `search.js`; `archived=1` lists the archived sessions instead)

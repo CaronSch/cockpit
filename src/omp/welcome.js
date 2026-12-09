@@ -23,12 +23,12 @@ export const TIPS = [
   'In a GitHub repository, `#` suggests pull requests to mention; PRs in the title bar opens one beside the agent',
   'Paste a screenshot or drop a file into the message box and it goes with your next prompt',
   '⌘K opens Spotlight: search every conversation, or ask in plain words where something was said',
+  'The chart icon in the top bar shows how hooked you are: tokens, spend, models, streaks and when you prompt, from every conversation',
   'Agents can schedule a check for later with their `schedule` tool; the Timeline window shows what is coming',
   'The + after a window’s title opens another agent in the same directory, as a tab',
   'Drop a window on another window’s middle to stack them as tabs; drag a tab out to split it off again',
   'A window dims once its conversation has been quiet 54 minutes: its prompt cache is about to expire',
   'Pin a conversation in Sessions (☆) to keep it at the top; Archive hides one, and View → Archived sessions brings it back',
-  'The Processes window lists what your agents left running, who started each and why, and stops leftovers',
   'Tab indents in the message box, as in a code editor; Esc then Tab leaves it',
 ];
 
