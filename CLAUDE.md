@@ -337,7 +337,7 @@ What runs today:
   without a list shows none. A line of chips above the message box lists the shells
   and subagents running now with how long each has run, a light circling each chip's outline (`omp/running-work.js`): the
   calls the turn waits on, and the background jobs omp handed them off to (a
-  result's `details.async` and `progress`, or a subagent a message revived, ended by an `async-result` message, a `wait` or `proc://`
+  result's `details.async` and `progress`, or a subagent a message revived, ended by the job's last progress (`details.async` in an ended state, the only word of one cancelled from a shell), an `async-result` message, a `wait` or `proc://`
   naming the job or, for a subagent, its agent: omp runs a revival as a job of its own, `<agent>-2`), which
   run on after the turn and keep the session awake; Sessions counts them per row. Each chip opens a
   window of its own, as a tab of the agent window with a click (or bringing forward the one that
