@@ -442,7 +442,9 @@ const clip = (text) => (text.length > 120 ? `${text.slice(0, 119)}…` : text).r
 /**
  * Where a response starts after the agent's work (visibility.js `responseStarts`): a quiet
  * label and a hairline across the transcript, so the answer stands apart from what led to it.
+ * `coming`, for a message still coming in that may yet be one: the mark's room, nothing shown.
+ * @param {boolean} [coming]
  */
-export function renderResponseMark() {
-  return el('div', 'omp-response-mark', 'Response');
+export function renderResponseMark(coming = false) {
+  return el('div', coming ? 'omp-response-mark is-coming' : 'omp-response-mark', 'Response');
 }

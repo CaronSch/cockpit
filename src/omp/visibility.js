@@ -101,12 +101,16 @@ export const isNarration = (item) => item.ended && item.stopReason === 'toolUse'
  * The responses the transcript marks where they start: those with text that come after tool
  * calls or narration since the user's last prompt, where the eye cannot tell otherwise where the
  * answer begins. A response straight after the prompt, or after thinking alone, needs no mark.
+ * A message still coming in after such work may yet be a response: it is `coming`, and gets the
+ * mark's room without the mark, so that a mark arriving as it ends does not push down text being
+ * read (the pane holds a long reply where it starts).
  * @param {ReadonlyArray<Item | WorkItem>} items as shown (compactWork's, or promptsAndResponses')
- * @returns {Set<string>} their keys
+ * @param {boolean} streaming whether the agent is still running its turn (transcript `streaming`)
+ * @returns {Map<string, 'here' | 'coming'>} by their keys
  */
-export function responseStarts(items) {
-  /** @type {Set<string>} */
-  const keys = new Set();
+export function responseStarts(items, streaming) {
+  /** @type {Map<string, 'here' | 'coming'>} */
+  const starts = new Map();
   let worked = false;
   for (const item of items) {
     if (item.kind === 'user') {
@@ -116,13 +120,13 @@ export function responseStarts(items) {
       if (item.parts.some((p) => p.kind === 'tool' || (p.kind === 'assistant' && p.blocks.some((b) => b.kind === 'toolCall')))) worked = true;
     } else if (item.kind === 'assistant') {
       if (isNarration(item)) worked = true;
-      else if (isResponse(item) && item.blocks.some((b) => b.kind === 'text' && b.text.trim() !== '')) {
-        if (worked) keys.add(item.key);
+      else if ((isResponse(item) || (streaming && !item.ended)) && item.blocks.some((b) => b.kind === 'text' && b.text.trim() !== '')) {
+        if (worked) starts.set(item.key, item.ended ? 'here' : 'coming');
         worked = false;
       }
     }
   }
-  return keys;
+  return starts;
 }
 
 /**
