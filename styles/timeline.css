@@ -1,6 +1,6 @@
 /* Timeline window, split by a line at now: left of it, the conversations that want looking at
-   (unread ones, then those at work with their running subagents under them, then those asking
-   their user something); right of it, scheduled prompts under the day each runs. Labels stack
+   (unread ones, then those at work with their running subagents under them, then the problems
+   agents reported, then those asking their user something); right of it, scheduled prompts under the day each runs. Labels stack
    in as many rows as the window holds (timeline.js sets `--timeline-rows`), wrapping into more
    columns; those at work stack only once the left side runs past its share of the window
    (`--timeline-working-rows`). The rows of labels are centred in the window (`--timeline-top`),
@@ -78,7 +78,7 @@
   display: none;
 }
 
-/* ── left of now: unread conversations, then those at work, then those asking ── */
+/* ── left of now: unread conversations, then those at work, then reports, then those asking ── */
 .timeline-active {
   flex: 0 1 auto;
   max-width: 55%;
@@ -355,6 +355,32 @@
 }
 
 .timeline-chip.is-unread:not(.is-busy):is(:hover, :focus-visible) .timeline-note {
+  display: none;
+}
+
+/* A problem an agent reported: marked as a failed delivery is, the start of its text after the
+   conversation's name; its × dismisses it, in place of its note while pointed at. */
+.timeline-chip.is-report {
+  border-color: var(--color-danger);
+  color: var(--color-text);
+}
+
+.timeline-chip.is-report .timeline-dot {
+  background: var(--color-danger);
+}
+
+.timeline-report-text {
+  max-width: 28ch;
+  overflow: hidden;
+  color: var(--color-text-dim);
+  text-overflow: ellipsis;
+}
+
+.timeline-chip.is-report:is(:hover, :focus-visible) .timeline-dismiss {
+  display: grid;
+}
+
+.timeline-chip.is-report:is(:hover, :focus-visible) .timeline-note {
   display: none;
 }
 

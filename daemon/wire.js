@@ -144,6 +144,8 @@
  *   DELETE /api/schedule/:id           → 204: the user deleted it; both 404 for one that is not
  *                                      scheduled, 409 while it is being sent (see `schedule.js`; agents
  *                                      schedule them with their `schedule` tool)
+ *   DELETE /api/problems/:id           → 204: the user dismissed a problem an agent reported (see
+ *                                      `problems.js`); 404 for one that is not kept
  *   GET    /api/github/pulls?cwd=dir, or ?repo=owner/name → PullList: the pull requests of the
  *                                      GitHub repository `dir` (as `cwd` above) is in, or of the one
  *                                      named, newest first, or why there are none to list (`gh`
@@ -194,12 +196,12 @@
  * on every connection is a `hello` carrying the current boot id, the newest event's seq (the
  * events up to it that follow are a replay), how many events that replay holds (`replay`, so a
  * page can draw once it has them all), session list, unread conversations, forks, settings, Bugbot watches,
- * scheduled prompts, the Setup window's login, UI version, awake sessions' activity, Phone access, the
+ * scheduled prompts, problems agents reported, the Setup window's login, UI version, awake sessions' activity, Phone access, the
  * terminals running, every conversation's recap and the connection's own `stream` id. A session event of 64 KiB or more (a
  * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
  * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
  * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `recap`, `plan`, `annotations`, `settings`,
- * `bugbot`, `schedule`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
+ * `bugbot`, `schedule`, `problems`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
  * GET /api/history, GET /api/decisions/:ompId, GET /api/plans/:ompId and GET /api/annotations/:ompId instead, its `hello` carries the rest, and it
  * watches its terminals and subagents again (their scrollback, or the journal read again, is their replay).
  */
@@ -320,13 +322,13 @@
  * `pinned` holds the pinned conversations' omp ids; `forks` every fork: the conversation it
  * came from and its title (see `forks.js`). `settings` are the daemon's (see `settings.js`).
  * `bugbot` holds the Bugbot reviews watched for (see `bugbot.js`); `schedule` the prompts agents
- * scheduled (see `schedule.js`); `login` the Setup window's
+ * scheduled (see `schedule.js`); `problems` the problems agents reported (see `problems.js`); `login` the Setup window's
  * `omp login`, null if none ran since the daemon started (see `setup.js`). `activity` holds
  * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`);
  * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**
@@ -396,6 +398,8 @@
 
 /** Sent to every page after a prompt was scheduled, changed, sent or deleted, with all of them. @typedef {{ kind: 'schedule', tasks: ScheduledTask[] }} ScheduleEvent */
 
+/** Sent to every page after a problem was reported or dismissed, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
+
 /** Sent to every page as the Setup window's `omp login` starts, prints, is answered or ends. @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
 
 /**
@@ -414,7 +418,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
@@ -497,6 +501,12 @@
  * was first due, for one missed while the daemon was off or the Mac slept and moved to later;
  * `error`: why its last delivery failed, retried at `dueAt`. Null when neither.
  * @typedef {{ id: string, target: ConversationTarget, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null }} ScheduledTask
+ */
+
+/**
+ * A problem an agent reported with its task or its environment (`text`, see `problems.js`), from
+ * conversation `target`, at `createdAt` (epoch milliseconds); kept until its user dismisses it.
+ * @typedef {{ id: string, target: ConversationTarget, text: string, createdAt: number }} ProblemReport
  */
 
 export {};

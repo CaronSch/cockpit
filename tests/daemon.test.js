@@ -24,6 +24,7 @@ import { createGithub } from '../daemon/github.js';
 import { createDelivery } from '../daemon/deliver.js';
 import { loadBugbot } from '../daemon/bugbot.js';
 import { loadSchedule, scheduleTools } from '../daemon/schedule.js';
+import { loadProblems } from '../daemon/problems.js';
 import { askReviewer, createDecisionReviews } from '../daemon/decisions.js';
 import { createPlans } from '../daemon/plans.js';
 import { createAnnotations } from '../daemon/annotations.js';
@@ -212,7 +213,7 @@ async function rpc(id, command) {
 
 /** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
 const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
+  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'problems' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
 
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
@@ -242,6 +243,7 @@ beforeAll(async () => {
   delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
   bugbot = await loadBugbot({ file: join(cwd, 'state', 'bugbot.json'), github, delivery, pollMs: 100 });
   schedule = await loadSchedule({ file: join(cwd, 'state', 'schedule.json'), deliver: delivery.deliver, archivedFrom: (file) => history.archivedFrom(file) });
+  const problems = await loadProblems({ file: join(cwd, 'state', 'problems.json') });
   // Setup's fake omp keeps who is signed in in a file of the suite's own, with nobody to start with.
   setup = createSetup({ ompPath: FAKE_OMP, ghPath: FAKE_GH, tailscalePath: FAKE_TAILSCALE, env: { ...process.env, FAKE_OMP_AUTH: join(cwd, 'fake-omp-auth') } });
   tailscaleStatus = join(cwd, 'tailscale-status.json');
@@ -274,6 +276,7 @@ beforeAll(async () => {
     delivery,
     bugbot,
     schedule,
+    problems,
     setup,
     remote,
     terminals,

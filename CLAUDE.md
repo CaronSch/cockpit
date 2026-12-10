@@ -58,8 +58,8 @@ Planned capabilities:
   and with the `PI_BROWSER_*` variables the Agents’ browser setting picks (`daemon/browser.js`).
   Every omp is also given the daemon's own tools (omp's RPC host tools: `set_host_tools` as it is
   set up, `host_tool_call` answered with `host_tool_result`; `HostTools` in
-  `daemon/omp-session.js`, several joined by `allHostTools`): the `schedule` tool (`daemon/schedule.js`) and the
-  `plan` tool (`daemon/plans.js`), and what deep research runs on (`-e daemon/research`, an omp extension
+  `daemon/omp-session.js`, several joined by `allHostTools`): the `schedule` tool (`daemon/schedule.js`), the
+  `report_problem` tool (`daemon/problems.js`) and the `plan` tool (`daemon/plans.js`), and what deep research runs on (`-e daemon/research`, an omp extension
   package: the `cockpit-research` skill, the `research-gatherer` subagent and the guard on it; `/research`,
   below). omp is the `omp` on PATH, else `~/.local/bin/omp` (where omp's
   installer puts it without adding it to PATH), unless `--omp` says otherwise. Prefer Bun's own
@@ -589,6 +589,10 @@ What runs today:
   Once the prompt has run or was removed the window says so and keeps its last text, read only.
   From the palette it lists every scheduled prompt, the soonest first, to pick one (**All
   scheduled** goes back to the list). The phone shows the chips but opens no such window.
+- Every agent also has a `report_problem` tool (`daemon/problems.js`): run unattended (from a
+  scheduled prompt, say), an agent meets problems nobody watching would see, such as a missing
+  file, a failing login or a silent tool. Its reports stay on the Timeline, left of now beside
+  those that need you, until their user dismisses them.
 - Plans and the Plan window (the `plan` widget), while Config's *Plans* switch is on (the daemon's
   `plans` setting; off, an omp launched then is neither asked to keep a plan nor given the tool, a
   running one takes the change up as it does the ADHD switch, and agent windows show no Plan line).
@@ -1149,6 +1153,7 @@ particular, move a capability into "Current state" when it ships.
 - `daemon/phone-tls.js` — The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address, signed by a certificate authority of this Mac's own, which the phone installs once.
 - `daemon/pins.js` — Which omp conversations the user pinned to the top of the Sessions list: kept in one small file in the state directory, so a pin outlives windows, browsers, daemon restarts and the session itself.
 - `daemon/plans.js` — Plans: for a large task, an agent keeps a plan its user watches live beside the conversation (the Plan window, src/widgets/plan.js, and the Plan line at the foot of the agent window): the goal and approach, the steps, and a log of the decisions it took along the way and why.
+- `daemon/problems.js` — Problems agents report: through the `report_problem` tool the daemon gives every omp it launches (omp's RPC host tools: omp-session.js `HostTools`), an agent tells its user about a problem with its task or its environment it cannot fix itself (a missing file, a login that fails, a tool that returns nothing).
 - `daemon/recaps.js` — Recaps: what a conversation is for, in three sentences (the goal as the user's latest steering leaves it, the agent's approach, and where it stands now), so a user running many agents finds their way back into one whose title no longer says it.
 - `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback (server.js), over HTTPS, behind a whois gate.
 - `daemon/reply-suggestion.js` — A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, greyed in the empty message box, and Tab takes it (src/widgets/omp.js), as omp's own composer predictions do in its terminal UI.
@@ -1180,7 +1185,7 @@ particular, move a capability into "Current state" when it ships.
 - `omp` — Agent: Chat with a coding agent in a directory
 - `terminal` — Terminal: A shell in a directory; closing its window ends it
 - `sessions` — Sessions: Agent conversations: click or drag one to show it in an agent window
-- `timeline` — Timeline: Conversations with news to read, agents at work and their subagents, and the prompts they scheduled: drag a label out to archive or delete it
+- `timeline` — Timeline: Conversations with news to read, agents at work and their subagents, the problems they reported, and the prompts they scheduled: drag a label out to archive, dismiss or delete it
 - `scheduled` — Scheduled prompt: A prompt an agent scheduled, to read and edit: its text, and when it runs. Opened from its chip in an agent window
 - `plan` — Plan: An agent’s plan for a large task, live: its steps as they finish, and the decisions it took along the way and why
 - `subagent` — Subagent: A subagent at work, live: what it was asked, each step it takes and what it answers. Opened from its chip in an agent window

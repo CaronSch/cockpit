@@ -269,8 +269,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   a review refused mid-turn ("Agent is already processing") or one that interrupts the turn.
   *Response:* re-read `session/agent-session.ts` (`prompt`) and update `deliver.js`.
 
-- **Scheduled prompts lean on omp's RPC host tools.** Every agent's `schedule` tool is a host tool
-  (`daemon/schedule.js`, `daemon/omp-session.js`): sent with `set_host_tools` as the session is set
+- **Scheduled prompts and reported problems lean on omp's RPC host tools.** Every agent's `schedule`
+  and `report_problem` tools are host tools (`daemon/schedule.js`, `daemon/problems.js`,
+  `daemon/omp-session.js`): sent with `set_host_tools` as the session is set
   up (`loadMode: 'essential'`, so it is in the agent's own tools rather than behind tool discovery),
   called through `host_tool_call` (`id`, `toolCallId`, `toolName`, `arguments`) and answered with
   `host_tool_result` (`{ content, details }`, `isError`), as omp 18.10.3's `modes/rpc/host-tools.ts`
