@@ -47,11 +47,12 @@ const isStatsFile = (data) => data?.version === VERSION && Number.isFinite(data.
 
 /**
  * What kind of command a window sent an agent (POST /api/sessions/:id/rpc): a prompt by how it
- * went (`prompt`, `steer`, `followUp`, `continue` for a `.`, `slash` for a slash command), else
- * omp's command type.
+ * went (`prompt`, `steer`, `followUp`, `continue` for a `.`, `slash` for a slash command), a shell
+ * window's progress guess (`guess`, the workbench's own `btw`), else omp's command type.
  * @param {Record<string, unknown>} command
  */
 export function commandKind(command) {
+  if (command.guess === true) return 'guess';
   if (command.type !== 'prompt') return String(command.type);
   const text = typeof command.message === 'string' ? command.message : '';
   if (isContinueDirective(text)) return 'continue';

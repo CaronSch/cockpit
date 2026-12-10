@@ -293,6 +293,10 @@
 .omp-progress progress {
   width: 56px;
   height: 5px;
+}
+
+/* Every bar in an agent window or one of its kin: the toolbar's todo progress, a shell's guess. */
+.omp progress {
   border: 0;
   border-radius: 3px;
   background: var(--color-line);
@@ -300,15 +304,15 @@
   overflow: hidden;
 }
 
-.omp-progress progress::-webkit-progress-bar {
+.omp progress::-webkit-progress-bar {
   background: var(--color-line);
 }
 
-.omp-progress progress::-webkit-progress-value {
+.omp progress::-webkit-progress-value {
   background: var(--color-accent);
 }
 
-.omp-progress progress::-moz-progress-bar {
+.omp progress::-moz-progress-bar {
   background: var(--color-accent);
 }
 

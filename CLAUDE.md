@@ -191,8 +191,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   (`daemon/connectors.js`); on the default model with read-only tools, for up to its timeout,
   Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
   session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
-  and Ask side questions, which read the conversation's own context, and on deep research's
-  gatherers.
+  and Ask side questions, which read the conversation's own context, on a running shell
+  command's progress guesses, side questions too, asked every 15 s to 5 min while a Shell command
+  window shows it (`src/omp/shell-progress.js`), and on deep research's gatherers.
 - Setup (the `setup` widget, `daemon/setup.js`): what a machine needs before a first agent,
   and the choices worth making first. Only omp and a signed-in provider hold it up; until
   they check out, an empty screen gets a Setup window (`src/app.js` `offerSetup`).
@@ -497,6 +498,7 @@ each line of it is paid for in every session.
 - `src/omp/running-work.js` — What an agent has running now, for the agent window's Running line and the Sessions list
 - `src/omp/selection-popup.js` — Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons appear at the end of the selection
 - `src/omp/selection-watch.js` — One `selectionchange` listener for every agent window
+- `src/omp/shell-progress.js` — How far along a running shell command is, as its agent guesses
 - `src/omp/side-questions.js` — Side questions about selected text, through omp's `btw`
 - `src/omp/subagent-follow.js` — A subagent followed from its journal (daemon/subagents.js), for the windows that show its work or a part of it
 - `src/omp/subagents.js` — Subagents as omp names them, what agents say to them, and the chips that open one in a Subagent window
