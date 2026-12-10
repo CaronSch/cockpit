@@ -3,7 +3,10 @@
  * (omp's RPC host tools: omp-session.js `HostTools`), an agent tells its user about a problem with
  * its task or its environment it cannot fix itself (a missing file, a login that fails, a tool
  * that returns nothing). Run unattended, from a scheduled prompt say, such a problem would
- * otherwise go unseen. Each report stays on every page's Timeline until its user dismisses it.
+ * otherwise go unseen. Each report stays on every page's Timeline until its user dismisses it, or
+ * until its agent withdraws it once the problem is gone (the tool's `withdraw`, which reaches only
+ * the reports of the agent's own conversation): a report left up after the agent got past it
+ * reads as a problem still open.
  *
  * The reports are kept in one small file in the state directory (state-file.js), so they outlive
  * a daemon restart, each by its conversation's omp id, as plans are, and moved with a rewind.
@@ -29,6 +32,9 @@ export class ProblemRefused extends Error {
   }
 }
 
+/** @param {string} message @returns {HostToolResult} */
+const refused = (message) => ({ text: message, isError: true });
+
 /**
  * The tool every omp the daemon launches is given: its description is all the agent knows of it.
  * Essential, so it sits in the agent's own tools rather than behind tool discovery.
@@ -42,13 +48,16 @@ const PROBLEM_TOOL = Object.freeze({
     'Examples: a file or service that is missing, a credential or login that does not work, a tool that fails or returns nothing without an error, the workbench itself misbehaving. ' +
     'Say what the problem is, what you tried, and what it blocks. ' +
     'It is not for questions (use the ask tool) and not for your final answer. ' +
-    'After reporting, carry on with whatever the problem does not block.',
+    'After reporting, carry on with whatever the problem does not block. ' +
+    "A report stays on the user's Timeline until they dismiss it, so once its problem is gone (you got past it, the user fixed it, or it no longer blocks anything), withdraw it by the id `report` gave it.",
   parameters: {
     type: 'object',
     properties: {
+      op: { type: 'string', enum: ['report', 'withdraw'], description: 'report (with problem), or withdraw (with id) once the problem is gone' },
       problem: { type: 'string', description: `The problem, what you tried, and what it blocks, in a few plain sentences (at most ${MAX_PROBLEM_CHARS} characters)` },
+      id: { type: 'string', description: 'The report to withdraw, as report named it' },
     },
-    required: ['problem'],
+    required: ['op'],
     additionalProperties: false,
   },
   loadMode: 'essential',
@@ -80,14 +89,36 @@ export async function loadProblems({ file }) {
      */
     async call(meta, args) {
       const ompId = meta.ompId;
-      if (!ompId || !OMP_ID.test(ompId)) return { text: 'Nothing reported: this conversation has no id yet. Try again in a moment.', isError: true };
-      const text = typeof args.problem === 'string' ? args.problem.trim() : '';
-      if (!text) return { text: 'Nothing reported: `problem` is empty.', isError: true };
-      if (text.length > MAX_PROBLEM_CHARS) return { text: `Nothing reported: \`problem\` is longer than ${MAX_PROBLEM_CHARS} characters; say it in a few sentences.`, isError: true };
-      /** @type {ProblemReport} */
-      const report = { id: randomBytes(4).toString('hex'), ompId, text, createdAt: Date.now() };
-      await store.set([...store.get(), report]);
-      return { text: "Reported: it is on the user's Timeline until they dismiss it. Carry on with whatever it does not block.", details: { report } };
+      if (!ompId || !OMP_ID.test(ompId)) return refused('This conversation has no id yet: try again in a moment.');
+      switch (args.op) {
+        case 'report': {
+          const text = typeof args.problem === 'string' ? args.problem.trim() : '';
+          if (!text) return refused('Nothing reported: `problem` is empty.');
+          if (text.length > MAX_PROBLEM_CHARS) return refused(`Nothing reported: \`problem\` is longer than ${MAX_PROBLEM_CHARS} characters; say it in a few sentences.`);
+          /** @type {ProblemReport} */
+          const report = { id: randomBytes(4).toString('hex'), ompId, text, createdAt: Date.now() };
+          await store.set([...store.get(), report]);
+          return {
+            text: `Reported ${report.id}: it is on the user's Timeline until they dismiss it or you withdraw it. Carry on with whatever it does not block.`,
+            details: { op: 'report', report },
+          };
+        }
+        case 'withdraw': {
+          const id = typeof args.id === 'string' ? args.id.trim() : '';
+          const mine = store.get().filter((r) => r.ompId === ompId);
+          const report = mine.find((r) => r.id === id);
+          if (!report) {
+            const listed = mine.length
+              ? ["This conversation's reports on the Timeline:", ...mine.map((r) => `- ${r.id}: ${r.text.split('\n')[0]}`)]
+              : ['This conversation has none on the Timeline: the user may have dismissed it.'];
+            return refused([id ? `Nothing withdrawn: ${id} is not a report of this conversation on the Timeline.` : 'Nothing withdrawn: `id` is empty.', ...listed].join('\n'));
+          }
+          await store.set(store.get().filter((r) => r.id !== report.id));
+          return { text: `Withdrew ${report.id}: it is off the user's Timeline.`, details: { op: 'withdraw', report } };
+        }
+        default:
+          return refused('`op` must be report or withdraw.');
+      }
     },
     /** The user dismissed report `id`. @param {string} id */
     async dismiss(id) {
@@ -113,5 +144,5 @@ export async function loadProblems({ file }) {
  */
 export const problemTools = (problems) => ({
   tools: [PROBLEM_TOOL],
-  call: (meta, name, args) => (name === PROBLEM_TOOL.name ? problems.call(meta, args) : Promise.resolve({ text: `No such tool: ${name}.`, isError: true })),
+  call: (meta, name, args) => (name === PROBLEM_TOOL.name ? problems.call(meta, args) : Promise.resolve(refused(`No such tool: ${name}.`))),
 });

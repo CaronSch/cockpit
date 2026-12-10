@@ -530,7 +530,7 @@
 /**
  * A problem an agent reported with its task or its environment (`text`, see `problems.js`), from
  * the conversation omp knows as `ompId`, at `createdAt` (epoch milliseconds); kept until its user
- * dismisses it.
+ * dismisses it or its agent withdraws it.
  * @typedef {{ id: string, ompId: string, text: string, createdAt: number }} ProblemReport
  */
 
