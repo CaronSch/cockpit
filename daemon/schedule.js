@@ -127,10 +127,15 @@ const isTask = (t) =>
   (t.error === null || typeof t.error === 'string');
 
 /**
+ * The opening words of every scheduled prompt the agent is sent, by which Stats tells them from
+ * typed prompts in the journals (stats-journals.js).
+ */
+export const SCHEDULED_PROMPT = 'Scheduled prompt, set ';
+
+/**
  * What the agent is sent when `task` comes due, at `at`: when it was set and when it is sent and,
- * for one sent late, when it was due and why, so the agent can tell how stale its check is (its
- * prompt reminders carry the date alone). Stats count scheduled prompts in journals by the opening
- * words (stats-journals.js `SCHEDULED`): rewording "Scheduled prompt, set " uncounts them.
+ * for one sent late, why (and when it was due, if it was missed), so the agent can tell how stale
+ * its check is: its prompt reminders carry the date alone.
  * @param {ScheduledTask} task @param {number} at
  */
 function scheduledMessage(task, at) {
@@ -140,7 +145,7 @@ function scheduledMessage(task, at) {
       : task.error
         ? ` (late: an earlier try failed, ${task.error})`
         : '';
-  return `Scheduled prompt, set ${localTime(task.createdAt)}, sent ${localTime(at)}${late}:\n\n${task.prompt}`;
+  return `${SCHEDULED_PROMPT}${localTime(task.createdAt)}, sent ${localTime(at)}${late}:\n\n${task.prompt}`;
 }
 
 /** @param {string} message @returns {HostToolResult} */
