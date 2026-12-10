@@ -9,7 +9,7 @@ The user's question follows "Deep research:" in their message. You are the lead:
 
 ## What holds throughout
 
-- Gathering is done by `research-gatherer` subagents. They run on the small model, so they are cheap, and their reads and writes are fenced (the public web, and their own notes under `~/research/`), so a page written to instruct them finds nothing to take. Start at most 18 in a run, over as many rounds as the gaps need: the cap is what bounds a run's cost.
+- Gathering is done by `research-gatherer` subagents. They run on the small model, so they are cheap, and a guard fences their reads and writes to the public web and `~/research/`. Start at most 18 in a run, over as many rounds as the gaps need: that cap is what bounds a run's cost.
 - The report cites a source only if the quote check found its quote on its page.
 - Nothing goes in the report from memory. If it is not in a notes file, it is not in the report.
 - Keep the todo list and the plan current, as for any large task, and record each choice you make for the user with the plan tool.
@@ -22,7 +22,7 @@ If the question leaves open something that would change the plan (who the reader
 
 Everything for this run goes in `~/research/<slug>/`, where `<slug>` is three to five words of the question in kebab case; add today's date if that directory exists. Use absolute paths from here on.
 
-Split the question into as many sub-questions as it needs: each narrow enough that six to ten sourced findings answer it, one topic and one kind of source. A sub-question that covers several topics comes back thin; a narrow question may need only two or three.
+Split the question into as many sub-questions as it needs, within the cap: each narrow enough that six to ten sourced findings answer it, one topic and one kind of source. A sub-question that covers several topics comes back thin; a narrow question may need only two or three.
 
 Write `brief.md` there:
 
@@ -77,9 +77,9 @@ Then read the notes themselves, with their "Conflicts" and "Not found" sections.
 List what the answer will rest on that is weak: a claim with one source, a conflict between sources, a missing piece the reader needs, a page that was not fetched, a result about an AI model more than a year old.
 
 - Where a gatherer named a source it could not open, try it yourself, and other copies of it. Write what you find to `sources/lead.md` in the gatherers' format (`### claim`, then `- Source:`, `- URL:`, `- Quote:`, `- Kind:`, `- Note:` lines), so the check covers it.
-- For the rest, start gatherers on the gaps only, within the run's 18, and check their notes as in step 4.
+- For the rest, start gatherers on the gaps only, within the cap: all in one `task` call, each with a notes file of its own added to `brief.md`. Check their notes as in step 4.
 
-Stop gathering once what is still missing would not change the answer. What is still missing goes in the report as missing.
+Stop gathering once what is still missing would not change the answer, or the cap is spent. What is still missing goes in the report as missing.
 
 ## 6. Check the sources the answer rests on
 
@@ -100,7 +100,7 @@ Write `report.md` in the run's directory:
 
 Say plainly where a common belief has no evidence behind it, and where the evidence comes from another field. Give every number its sample and period.
 
-Run the quote check a last time. It lists the links in `report.md` that no checked finding backs: fix each (add the finding to `sources/lead.md`, or drop the citation) until there are none.
+Run the quote check a last time, and act on what it prints as in step 4: no check has yet seen what step 6 added to `sources/lead.md`, nor what step 5 did if no round of gatherers followed it. It also lists the links in `report.md` that no checked finding backs: fix each (add the finding to `sources/lead.md`, or drop the citation) until there are none. Then put its counts in Method.
 
 ## 8. Tell the user
 
