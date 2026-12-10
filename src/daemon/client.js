@@ -7,7 +7,7 @@
  * `onReset` listeners fire before any event from the new daemon is delivered.
  *
  * It keeps which conversations are unread (daemon/unread.js), pinned (daemon/pins.js), forked from which (daemon/forks.js) and recapped how (daemon/recaps.js), the daemon's settings
- * (daemon/settings.js), its Bugbot watches (daemon/bugbot.js), the prompts agents scheduled (daemon/schedule.js), how each awake session is doing (`activity`) and whether
+ * (daemon/settings.js), its Bugbot watches (daemon/bugbot.js), the prompts agents scheduled (daemon/schedule.js), the problems they reported (daemon/problems.js), how each awake session is doing (`activity`) and whether
  * Phone access is on (`remote`), as the daemon last said: every window reads them here, so all of
  * them, and every page, agree. So are the decision reviews (daemon/decisions.js), plans (daemon/plans.js) and annotations (daemon/annotations.js) of the conversations windows show,
  * asked for when a window first shows one, and again after a reconnect.
@@ -41,7 +41,7 @@
  * on a new connection); the window then reads what is new over HTTP.
  */
 import { withoutSpent } from '../omp/event-log.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -166,6 +166,9 @@ export class DaemonError extends Error {
  *   onSchedule(fn: () => void): () => void,
  *   editScheduled(id: string, patch: { prompt?: string, dueAt?: number }): Promise<ScheduledTask>,
  *   unschedule(id: string): Promise<void>,
+ *   problems(): readonly ProblemReport[],
+ *   onProblems(fn: () => void): () => void,
+ *   dismissProblem(id: string): Promise<void>,
  *   setup(): Promise<SetupStatus>,
  *   login(): LoginState | null,
  *   onLogin(fn: () => void): () => void,
@@ -331,6 +334,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const setScheduled = (next) => {
     scheduled = next;
     for (const fn of scheduleListeners) fn();
+  };
+  /** @type {readonly ProblemReport[]} */
+  let problems = [];
+  /** @type {Set<() => void>} */
+  const problemListeners = new Set();
+  /** @param {readonly ProblemReport[]} next */
+  const setProblems = (next) => {
+    problems = next;
+    for (const fn of problemListeners) fn();
   };
   /** @type {LoginState | null} */
   let login = null;
@@ -499,6 +511,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setSettings(hello.settings);
     setWatches(hello.bugbot);
     setScheduled(hello.schedule);
+    setProblems(hello.problems);
     setLogin(hello.login);
     activities = new Map(Object.entries(hello.activity));
     activityChanged();
@@ -540,6 +553,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'settings') return setSettings(event.settings);
     if (event.kind === 'bugbot') return setWatches(event.watches);
     if (event.kind === 'schedule') return setScheduled(event.tasks);
+    if (event.kind === 'problems') return setProblems(event.reports);
     if (event.kind === 'login') return setLogin(event.login);
     if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
     if (event.kind === 'update') return setUpdate(event.update);
@@ -1101,6 +1115,14 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     editScheduled: (id, patch) => request(`/api/schedule/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
     async unschedule(id) {
       await request(`/api/schedule/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    problems: () => problems,
+    onProblems(fn) {
+      problemListeners.add(fn);
+      return () => problemListeners.delete(fn);
+    },
+    async dismissProblem(id) {
+      await request(`/api/problems/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
     setup: () => request('/api/setup'),
     login: () => login,

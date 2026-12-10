@@ -45,7 +45,7 @@
  *   between `manual_compaction_start` and `manual_compaction_end`, as omp 18.19 announces one
  * - contains "style": says whether its system prompt carries the rules "I have ADHD" adds
  *   (daemon/adhd.js): "Writing in ADHD mode." or "Writing as usual."
- * - `schedule <JSON>`, `plan <JSON>`: calls the host's `schedule` or `plan` tool (the daemon's, given
+ * - `schedule <JSON>`, `plan <JSON>`, `report_problem <JSON>`: calls the host's tool of that name (the daemon's, given
  *   by `set_host_tools`) with that JSON as its arguments, as omp runs a host tool (`host_tool_call`,
  *   answered by `host_tool_result`; frame shapes from omp 18.10.3's source), then replies with its answer
  * - `/rename [title]`: like omp's builtin, names the session (with no title, from the first
@@ -578,7 +578,7 @@ async function runPrompt(id, text) {
     toolCall();
     await Bun.sleep(1500);
   }
-  const hostTool = /^(schedule|plan) (\{.*\})$/s.exec(text);
+  const hostTool = /^(schedule|plan|report_problem) (\{.*\})$/s.exec(text);
   if (hostTool) {
     streamAssistant(await hostToolCall(hostTool[1], JSON.parse(hostTool[2])));
   } else if (text.startsWith('say:')) {

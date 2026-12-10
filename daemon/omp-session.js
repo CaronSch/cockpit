@@ -15,9 +15,10 @@
  * prompt that says something.
  *
  * The daemon gives the agent tools of its own (omp's RPC host tools, `HostTools`: the
- * `schedule` tool, schedule.js, and the `plan` tool, plans.js), which omp asks the daemon to run
- * when the agent calls one. And it gives omp what `/research` runs on (research/): the skill saying
- * how deep research is done, the subagent the searching is handed to, and the guard on it.
+ * `schedule` tool, schedule.js, the `report_problem` tool, problems.js, and the `plan` tool,
+ * plans.js), which omp asks the daemon to run when the agent calls one. And it gives omp what
+ * `/research` runs on (research/): the skill saying how deep research is done, the subagent the
+ * searching is handed to, and the guard on it.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -144,7 +145,7 @@ export const allHostTools = (...providers) => ({
  * How an omp is launched, for the life of the process: `appendSystemPrompt` is appended to its
  * system prompt (the workbench's own, with whatever the daemon's settings add: plans.js, adhd.js),
  * `env` is added to the daemon's environment for it (browser.js), and `hostTools` are the
- * daemon's tools it is given (schedule.js, and plans.js while plans are on).
+ * daemon's tools it is given (schedule.js and problems.js, and plans.js while plans are on).
  * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools }} LaunchWith
  */
 

@@ -15,7 +15,7 @@
  * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
  * (which conversation each fork came from), settings.json, bugbot.json (the Bugbot reviews watched for), schedule.json
- * (the prompts agents scheduled), decisions/
+ * (the prompts agents scheduled), problems.json (the problems agents reported), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
  * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
@@ -31,6 +31,7 @@ import { parseArgs } from 'node:util';
 import { JournalRefused, createHistory } from './history.js';
 import { loadBugbot, BUGBOT_POLL_MS } from './bugbot.js';
 import { loadSchedule, scheduleTools } from './schedule.js';
+import { loadProblems, problemTools } from './problems.js';
 import { askReviewer, createDecisionReviews } from './decisions.js';
 import { createPlans, planTools, withPlans } from './plans.js';
 import { createAnnotations } from './annotations.js';
@@ -112,6 +113,7 @@ const decisions = createDecisionReviews({
   on: () => settings.all().decisionReview,
   ask: (turn) => askReviewer(turn, { ompPath }),
 });
+const problems = await loadProblems({ file: join(stateDir, 'problems.json') }).catch(unreadable);
 const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
 const asides = createAsides({ dir: join(stateDir, 'asides') });
@@ -134,13 +136,14 @@ const hub = createHub({
       if (!(err instanceof JournalRefused && err.status === 400)) console.error(`[daemon] could not archive the journal a rewind left (${file}):`, err);
     });
   },
-  // A rewound conversation goes on under a new id: its forks are still its forks, its plan its plan, its annotations and side questions its own.
+  // A rewound conversation goes on under a new id: its forks are still its forks, its plan its plan, its annotations, side questions and reported problems its own.
   onRewoundId: (from, to) => {
     void forks.moved(from, to);
     void plans.moved(from, to).catch((err) => console.error(`[daemon] could not move the plan of conversation ${from}:`, err));
     void annotations.moved(from, to).catch((err) => console.error(`[daemon] could not move the annotations of conversation ${from}:`, err));
     void asides.moved(from, to).catch((err) => console.error(`[daemon] could not move the side questions of conversation ${from}:`, err));
     void recaps.moved(from, to).catch((err) => console.error(`[daemon] could not move the recap of conversation ${from}:`, err));
+    void problems.moved(from, to).catch((err) => console.error(`[daemon] could not move the reported problems of conversation ${from}:`, err));
     void origins.moved(from, to);
   },
   // Each turn handed back is reviewed for decisions (when on) and the conversation recapped.
@@ -152,13 +155,13 @@ const hub = createHub({
   // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
   // to every agent's system prompt; the browser choice, its environment. An agent's shell also
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
-  // prompts for its own conversation.
+  // prompts for its own conversation and report problems to its user.
   launchWith: () => {
     const { plans: planning, adhd, browser } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
-      hostTools: planning ? allHostTools(scheduleTools(() => schedule), planTools(() => plans)) : scheduleTools(() => schedule),
+      hostTools: allHostTools(scheduleTools(() => schedule), problemTools(problems), ...(planning ? [planTools(() => plans)] : [])),
     };
   },
 });
@@ -225,6 +228,7 @@ const daemon = createDaemon({
   delivery,
   bugbot,
   schedule,
+  problems,
   setup,
   remote,
   terminals,

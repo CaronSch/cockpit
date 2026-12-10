@@ -21,13 +21,18 @@ const ASK_TIMEOUT_MS = 180_000;
 /** How many conversations an answer may name. */
 const MAX_NAMED = 5;
 
-const ASK_SYSTEM_PROMPT =
+/**
+ * What the agent is told to do, and that it is stopped after `timeoutMs`.
+ * @param {number} timeoutMs
+ */
+const askSystemPrompt = (timeoutMs) =>
   "You find things in the user's past conversations with coding agents. Your working directory holds index.tsv: one line per conversation, " +
   'tab-separated: journal path, title, directory, last active (YYYY-MM-DD), first prompt. Each journal is a JSONL file of the whole conversation: ' +
   "the user's prompts, the agent's replies, its tool calls and their output. Use grep and read on the journals in the index to answer the " +
   "user's question from what the conversations say; do not guess. Then answer in Markdown, in at most five sentences, saying what was found " +
   `and when. End with one line for each conversation that answers it, best first, at most ${MAX_NAMED}: CONVERSATION: <journal path, exactly as in the index>. ` +
-  'If none does, say so and name none.';
+  'If none does, say so and name none. ' +
+  `You are stopped after ${Math.round(timeoutMs / 1000)} seconds and the question then fails, so answer with what you have found before then.`;
 
 /** A field of index.tsv: one line, no tabs. @param {string | null} value */
 const field = (value) => (value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
@@ -66,7 +71,7 @@ export async function askAgent(question, { ompPath, history, timeoutMs = ASK_TIM
   try {
     await writeFile(join(dir, 'index.tsv'), indexOf(sessions));
     const proc = Bun.spawn(
-      [ompPath, '-p', '--no-session', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--tools', 'read,grep,glob', '--auto-approve', '--thinking', 'low', '--system-prompt', ASK_SYSTEM_PROMPT, question],
+      [ompPath, '-p', '--no-session', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--tools', 'read,grep,glob', '--auto-approve', '--thinking', 'low', '--system-prompt', askSystemPrompt(timeoutMs), question],
       { cwd: dir, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
     );
     const [output, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
