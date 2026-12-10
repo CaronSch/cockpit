@@ -61,9 +61,11 @@ Each entry gives: what goes wrong, and the planned response once the threshold i
   started at a median 48.5K tokens (108 sessions in 14 days, most in projects with instructions of
   their own); in a checkout without any, 32K. Measured as the median first request of every
   session started on this machine in the last 14 days (omp's journals and Cockpit's archive),
-  forks and rewinds left out. *Response:* find what grew (a recent session's first request
-  against an older one's: skills, MCP servers, memory, the appended prompt), cut it or turn it
-  off for the projects that do not use it, and raise this number only with the owner.
+  forks and rewinds left out. *Response:* compare the projects' own medians first (two weeks
+  spent mostly in a project with long instructions of its own raise it with nothing grown); then
+  find what grew (a recent session's first request against an older one's: skills, MCP servers,
+  memory, the appended prompt), cut it or turn it off for the projects that do not use it, and
+  raise this number only with the owner.
 
 ## When omp is upgraded past 19.4.0
 

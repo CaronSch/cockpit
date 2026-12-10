@@ -9,20 +9,23 @@
  *
  * It finds omp, `gh`, Tailscale, the state directory and omp's session journals from COCKPIT_OMP,
  * COCKPIT_GH, COCKPIT_TAILSCALE, COCKPIT_STATE_DIR and COCKPIT_OMP_SESSIONS, else the defaults
- * daemon/main.js uses: a daemon started with `--omp`, `--gh` or `--tailscale` is not followed.
+ * daemon/main.js uses (with the archive in the state directory, as there): a daemon started with
+ * `--omp`, `--gh` or `--tailscale` is not followed.
  */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { measureRisks } from '../daemon/risks.js';
 
 const ROOT = resolve(import.meta.dir, '..');
+const stateDir = process.env.COCKPIT_STATE_DIR ?? join(homedir(), '.cockpit');
+const ompSessions = process.env.COCKPIT_OMP_SESSIONS ?? join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.omp', 'agent'), 'sessions');
 const results = await measureRisks({
   risks: join(ROOT, 'RISKS.md'),
   ompPath: process.env.COCKPIT_OMP ?? (Bun.which('omp') ? 'omp' : join(homedir(), '.local', 'bin', 'omp')),
   ghPath: process.env.COCKPIT_GH ?? 'gh',
   tailscalePath: process.env.COCKPIT_TAILSCALE ?? 'tailscale',
-  stateDir: process.env.COCKPIT_STATE_DIR ?? join(homedir(), '.cockpit'),
-  sessionsRoot: process.env.COCKPIT_OMP_SESSIONS ?? join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.omp', 'agent'), 'sessions'),
+  stateDir,
+  sessionRoots: [ompSessions, join(stateDir, 'archive', 'sessions')],
 });
 for (const { heading, measured } of results) {
   if (!measured) console.log(`${heading}: not measured here`);

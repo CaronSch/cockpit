@@ -25,9 +25,9 @@ const SESSIONS_WITHIN_MS = 14 * 24 * 60 * 60 * 1000;
 const JOURNAL_HEAD_BYTES = 256 * 1024;
 
 /**
- * Where omp, `gh` and Tailscale are, the state directory (its `archive/sessions` holds the
- * journals Cockpit archived) and omp's session journals.
- * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, stateDir: string, sessionsRoot: string }} Places
+ * Where omp, `gh` and Tailscale are, the state directory, and the directories holding session
+ * journals: omp's own and the archive Cockpit moves them to.
+ * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, stateDir: string, sessionRoots: string[] }} Places
  */
 
 /** A threshold measured: the line to show and whether it is crossed. @typedef {{ line: string, crossed: boolean }} Measure */
@@ -70,13 +70,12 @@ async function sizeOf(dir) {
  */
 async function sessionStart(path) {
   const head = await Bun.file(path).slice(0, JOURNAL_HEAD_BYTES).text().catch(() => '');
-  let started = false;
   try {
+    // omp writes the `session` record before any message, forks' copied entries included.
     for (const line of head.split('\n')) {
       if (line.startsWith('{"type":"session"')) {
         if (JSON.parse(line).parentSession) return null;
-        started = true;
-      } else if (started && line.startsWith('{"type":"message"') && line.includes('"role":"assistant"')) {
+      } else if (line.startsWith('{"type":"message"') && line.includes('"role":"assistant"')) {
         const usage = JSON.parse(line).message?.usage;
         const tokens = (usage?.input ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0);
         if (tokens > 0) return tokens;
@@ -96,10 +95,10 @@ async function sessionStart(path) {
  * A journal's name starts with when its session started (`2026-12-09T18-38-17-038Z_<id>.jsonl`).
  * @param {Places} places
  */
-async function sessionsStart({ sessionsRoot, stateDir }) {
+async function sessionsStart({ sessionRoots }) {
   const now = Date.now();
   const starts = [];
-  for (const root of [sessionsRoot, join(stateDir, 'archive', 'sessions')]) {
+  for (const root of sessionRoots) {
     const folders = await readdir(root, { withFileTypes: true }).catch(() => []);
     for (const folder of folders.filter((f) => f.isDirectory())) {
       const names = await readdir(join(root, folder.name)).catch(() => []);
@@ -140,7 +139,7 @@ const THRESHOLDS = [
     measure: async (limit, p) => {
       // omp keeps a role as `provider/model`, a thinking level after `:` once chosen in its model
       // selector, and fallbacks after `,`: the model is the first one's name alone.
-      const model = (await ompDefaultModel(p.ompPath))?.split(',')[0].trim().split('/').at(-1)?.replace(/[:@].*$/, '');
+      const model = (await ompDefaultModel(p.ompPath))?.split(',')[0].trim().replace(/[:@].*$/, '').split('/').at(-1);
       if (!model) return null;
       return { line: `default model ${model}: ${model === limit ? 'the one' : 'not the one'} the instructions were weighed for`, crossed: model !== limit };
     },

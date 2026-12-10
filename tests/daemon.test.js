@@ -287,7 +287,7 @@ beforeAll(async () => {
     // A temporary directory is no git checkout: never an update to offer.
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),
     // Never started: nothing measured, nothing crossed.
-    risks: createRisks({ risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', stateDir: join(cwd, 'state'), sessionsRoot: join(cwd, 'omp-sessions') }),
+    risks: createRisks({ risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] }),
     stats: await loadStats({ file: join(cwd, 'state', 'stats.json'), roots: [join(cwd, 'omp-sessions')], stateDir: join(cwd, 'state') }),
     scratchpads: createScratchpads({ dir: join(cwd, 'state', 'scratchpads') }),
     attachments: createAttachments({ dir: join(cwd, 'state', 'attachments') }),
