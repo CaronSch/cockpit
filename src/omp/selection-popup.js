@@ -566,6 +566,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       if (!side || drafted() || running()) return;
       close();
       quote = about;
+      quoteCite = null;
+      quoteAnchor = null;
       preview = shown;
       openBox({ inside: dock ?? transcript }, 'ask');
     },

@@ -191,8 +191,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   (`daemon/connectors.js`); on the default model with read-only tools, for up to its timeout,
   Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
   session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
-  and Ask side questions, which read the conversation's own context, and on deep research's
-  gatherers.
+  and Ask side questions, which read the conversation's own context, on a running shell
+  command's progress guesses, side questions too, asked every 15 s to 5 min while a Shell command
+  window shows it (`src/omp/shell-progress.js`), and on deep research's gatherers.
 - Setup (the `setup` widget, `daemon/setup.js`): what a machine needs before a first agent,
   and the choices worth making first. Only omp and a signed-in provider hold it up; until
   they check out, an empty screen gets a Setup window (`src/app.js` `offerSetup`).
@@ -212,7 +213,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   journal every 300 ms instead of watching the folder: Bun's recursive watch drops paths that
   deep, and the journal may not exist yet when the window opens.
 - Shell command windows (the `shell` widget, `src/omp/conversation-follow.js`): a shell an agent
-  runs, read only, from the conversation's events while awake or its journal while not.
+  runs, read only, from the conversation's events while awake or its journal while not. Ask
+  there is about the whole command; the progress bar is its agent's guess, which every side
+  question the page asks cancels first, as omp answers one at a time (`makeWay`).
 - Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`), a name cut short
   (`src/ui/full-name.js`) and a conversation's recap card (the Agent window's Recap, a Sessions
   row): no `title` tooltips, though a few older controls still have one. Controls named only by

@@ -102,24 +102,6 @@
 .shell-progress-bar {
   width: 100%;
   height: 6px;
-  border: 0;
-  border-radius: 3px;
-  background: var(--color-line);
-  appearance: none;
-  overflow: hidden;
-}
-
-.shell-progress-bar::-webkit-progress-bar {
-  background: var(--color-line);
-}
-
-.shell-progress-bar::-webkit-progress-value {
-  background: var(--color-accent);
-  transition: width var(--duration-fast);
-}
-
-.shell-progress-bar::-moz-progress-bar {
-  background: var(--color-accent);
 }
 
 /* Ask about the whole command, at the window's foot where an agent window's message box is. */

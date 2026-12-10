@@ -5,30 +5,23 @@
  * command runs on: every 15 s for its first two minutes, every minute until it has run fifteen,
  * then every five. An answer that is not a number from 0 to 100 leaves the last guess standing.
  *
- * omp answers one side question at a time: a guess on its way when the user asks a question of
- * their own is cancelled first (`yieldTo`), and a guess that finds another question running is
- * asked again at the next turn. A sleeping conversation is never woken for a guess, and a window
- * not shown asks none: its next draw asks.
+ * omp answers one side question at a time and refuses a second: every side question the user
+ * asks in this page first makes way (`makeWay`), cancelling a guess on its way in that session,
+ * and a guess that finds another question running is asked again at the next turn. A sleeping
+ * conversation is never woken for a guess, and a window not shown asks none: its next draw asks.
  */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { SideAnswer } from './transcript.js' */
 
-/** How long after a guess the next is asked: until the command has run `[0]` ms, every `[1]` ms. */
-const PACE = /** @type {const} */ ([
-  [2 * 60_000, 15_000],
-  [15 * 60_000, 60_000],
-  [Infinity, 5 * 60_000],
-]);
-
 /** The wait before the next guess, the command having run `ran` ms. @param {number} ran */
-const nextIn = (ran) => (PACE.find(([until]) => ran < until) ?? PACE[PACE.length - 1])[1];
+const nextIn = (ran) => (ran < 2 * 60_000 ? 15_000 : ran < 15 * 60_000 ? 60_000 : 5 * 60_000);
 
 /**
  * The percentage answer `text` gives: a lone number from 0 to 100, with `%` or `~` if the model
  * adds them; null for anything else (prose may hold numbers that are no percentage).
  * @param {string} text
  */
-export function percentOf(text) {
+function percentOf(text) {
   const match = /^[~≈]?\s*(\d{1,3}(?:\.\d+)?)\s*%?\.?$/.exec(text.trim());
   const value = match ? Number(match[1]) : NaN;
   return value >= 0 && value <= 100 ? Math.round(value) : null;
@@ -41,19 +34,35 @@ export function percentOf(text) {
  */
 
 /**
+ * The page's guessers while they track a command: `holds` says whether one has a guess on its
+ * way in a session, `yieldTo` cancels it.
+ * @type {Set<{ holds: (session: string) => boolean, yieldTo: () => Promise<void> }>}
+ */
+const guessers = new Set();
+
+/**
+ * Makes way for a side question the user asks in `session`: cancels any guess on its way there,
+ * resolving once omp has heard, and puts off the next. @param {string} session
+ */
+export const makeWay = (session) =>
+  Promise.all(
+    [...guessers].filter((guesser) => guesser.holds(session)).map((guesser) => guesser.yieldTo()),
+  );
+
+/**
  * @param {{
  *   daemon: DaemonClient,
  *   session: () => string | null,
  *   answers: (id: string) => SideAnswer[] | undefined,
  *   shown: () => boolean,
- *   onChange: () => void,
+ *   question: () => string,
  * }} options `session`: the one holding the conversation now, if any; `answers`: a topic's
  *   answers so far, as the conversation's transcript has them; `shown`: whether the window is;
- *   `onChange`: a guess came in.
+ *   `question`: the side question to ask about the command as it is now.
  */
-export function shellProgress({ daemon, session, answers, shown, onChange }) {
-  /** The command guessed about: when it started, and the side question to ask for it now. @type {{ since: number, question: () => string } | null} */
-  let tracked = null;
+export function shellProgress({ daemon, session, answers, shown, question }) {
+  /** When the command guessed about started (epoch ms), while one is tracked. @type {number | null} */
+  let since = null;
   /** The latest guess, and when it came. @type {{ percent: number, at: number } | null} */
   let guess = null;
   /** The guess on its way. @type {Pending | null} */
@@ -64,18 +73,17 @@ export function shellProgress({ daemon, session, answers, shown, onChange }) {
   /** Asks again once the command's pace says. */
   function later() {
     clearTimeout(timer);
-    if (!tracked) return;
+    if (since === null) return;
     timer = setTimeout(() => {
       timer = 0;
       if (shown()) ask();
-    }, nextIn(Date.now() - tracked.since));
+    }, nextIn(Date.now() - since));
   }
 
   function ask() {
     const held = session();
-    if (!tracked || !held) return later();
-    /** omp's id for the guess's topic once it has taken it; null if it did not. */
-    const taken = daemon.rpc(held, { type: 'btw', question: tracked.question() }).then(
+    if (since === null || !held) return later();
+    const taken = daemon.rpc(held, { type: 'btw', question: question() }).then(
       (res) => (res.success && typeof res.data?.record?.id === 'string' ? res.data.record.id : null),
       () => null,
     );
@@ -104,21 +112,33 @@ export function shellProgress({ daemon, session, answers, shown, onChange }) {
     return was.taken.then((id) => (id ? daemon.rpc(was.session, { type: 'btw_cancel', recordId: id }).then(() => {}, () => {}) : undefined));
   }
 
+  const guesser = {
+    /** @param {string} held */
+    holds: (held) => pending?.session === held,
+    yieldTo() {
+      const cancelled = drop();
+      // The timer is set before omp hears, so no draw meanwhile asks again ahead of the user.
+      later();
+      return cancelled;
+    },
+  };
+
   return {
     /**
-     * Keeps guessing about a command running since `since` (epoch ms), with `question`, the
-     * side question for it as it is now. Called with every draw while it runs.
-     * @param {number} since @param {() => string} question
+     * Keeps guessing about the command, running since `started` (epoch ms). Called with every
+     * draw while it runs. @param {number} started
      */
-    track(since, question) {
-      tracked = { since, question };
+    track(started) {
+      since = started;
+      guessers.add(guesser);
       if (!timer && !pending) ask();
     },
-    /** Stops guessing: the command is no longer shown running. */
+    /** Stops guessing: the command is no longer shown running, or the window is gone. */
     stop() {
-      if (!tracked) return;
+      if (since === null) return;
+      guessers.delete(guesser);
       void drop();
-      tracked = null;
+      since = null;
       guess = null;
     },
     /** The latest guess, if any. */
@@ -131,20 +151,8 @@ export function shellProgress({ daemon, session, answers, shown, onChange }) {
       if (!answer || answer.status === 'running') return;
       pending = null;
       const percent = answer.status === 'complete' ? percentOf(answer.answer) : null;
-      if (percent !== null) {
-        guess = { percent, at: Date.now() };
-        onChange();
-      }
+      if (percent !== null) guess = { percent, at: Date.now() };
       later();
-    },
-    /** Makes way for a question of the user's: cancels the guess on its way, and waits a turn before the next. */
-    async yieldTo() {
-      await drop();
-      later();
-    },
-    destroy() {
-      void drop();
-      tracked = null;
     },
   };
 }

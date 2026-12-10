@@ -205,22 +205,6 @@ function createShellWindow(body, ctx, daemon) {
     return `(The quote is from a shell command ${who}, or from its output${which}.)${ends}`;
   }
 
-  const progress = shellProgress({
-    daemon,
-    session: conversation.session,
-    answers: (id) => conversation.transcript().sideAnswers.get(id),
-    shown: () => ctx.shown,
-    onChange: schedule,
-  });
-  /** The side question a progress guess asks, about the command as it is now. */
-  function progressQuestion() {
-    const found = run();
-    const printed = found ? printedBy(found) : '';
-    const line = found ? asked(commandOf(found).command) : '';
-    const ran = since === null ? '' : `, still running after ${elapsed(Date.now() - since)}`;
-    return composeProbe(printed ? tail(printed) : '(It has printed nothing yet.)', PROGRESS_QUESTION, `(The quote is the latest output of a shell command you ran in this conversation${ran}: \`${line}\`.)`);
-  }
-
   const questions = btwQuestions({
     daemon,
     wake: conversation.wake,
@@ -228,17 +212,17 @@ function createShellWindow(body, ctx, daemon) {
     answers: (id) => conversation.transcript().sideAnswers.get(id),
     from: askedFrom,
   });
-  const popup = attachSelectionPopup({
-    host: session,
-    transcript: view,
-    dock,
-    ask: {
-      ...questions,
-      // omp answers one side question at a time: the user's goes before a progress guess.
-      async send(quote, question, topic) {
-        await progress.yieldTo();
-        return questions.send(quote, question, topic);
-      },
+  const popup = attachSelectionPopup({ host: session, transcript: view, dock, ask: questions });
+  const progress = shellProgress({
+    daemon,
+    session: conversation.session,
+    answers: questions.answers,
+    shown: () => ctx.shown,
+    // About the whole command, as Ask is, with how long it has run.
+    question: () => {
+      const found = run();
+      const ran = since === null ? '' : `It has run for ${elapsed(Date.now() - since)}. `;
+      return composeProbe(found ? commandOf(found).command : '', `${ran}${PROGRESS_QUESTION}`, askedFrom());
     },
   });
 
@@ -361,7 +345,7 @@ function createShellWindow(body, ctx, daemon) {
     const live = stands.kind === 'running';
     // A subagent's command has no guess: its output is read only once it has ended.
     const guessFrom = live && !shown.subagent ? since : null;
-    if (guessFrom !== null) progress.track(guessFrom, progressQuestion);
+    if (guessFrom !== null) progress.track(guessFrom);
     else progress.stop();
     progressEl.hidden = guessFrom === null;
     drawProgress();
@@ -387,7 +371,7 @@ function createShellWindow(body, ctx, daemon) {
       cancelAnimationFrame(frame);
       clearInterval(tick);
       popup.destroy();
-      progress.destroy();
+      progress.stop();
       conversation.destroy();
       sub.destroy();
     },
