@@ -126,8 +126,22 @@ const isTask = (t) =>
   (t.missedAt === null || Number.isFinite(t.missedAt)) &&
   (t.error === null || typeof t.error === 'string');
 
-/** What the agent is sent when `task` comes due. @param {ScheduledTask} task */
-const scheduledMessage = (task) => `Scheduled prompt, set ${localTime(task.createdAt)}:\n\n${task.prompt}`;
+/**
+ * What the agent is sent when `task` comes due, at `at`: when it was set and when it is sent and,
+ * for one sent late, when it was due and why, so the agent can tell how stale its check is (its
+ * prompt reminders carry the date alone). Stats count scheduled prompts in journals by the opening
+ * words (stats-journals.js `SCHEDULED`): rewording "Scheduled prompt, set " uncounts them.
+ * @param {ScheduledTask} task @param {number} at
+ */
+function scheduledMessage(task, at) {
+  const late =
+    task.missedAt !== null
+      ? ` (late: due ${localTime(task.missedAt)}, when the daemon was off, the Mac asleep or the conversation archived)`
+      : task.error
+        ? ` (late: an earlier try failed, ${task.error})`
+        : '';
+  return `Scheduled prompt, set ${localTime(task.createdAt)}, sent ${localTime(at)}${late}:\n\n${task.prompt}`;
+}
 
 /** @param {string} message @returns {HostToolResult} */
 const refused = (message) => ({ text: message, isError: true });
@@ -181,7 +195,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
   async function run(task) {
     running.add(task.id);
     try {
-      await deliver(task.target, scheduledMessage(task));
+      await deliver(task.target, scheduledMessage(task, now()));
       await drop(task.id);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
