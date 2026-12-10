@@ -357,6 +357,9 @@ telemetry views, cmux-parity features beyond the above.
     stand-in for omp, and the guard on deep research's gatherers), and a few pure modules (the
     layout, Markdown, the transcript reducer, omp's frame decoder, the quote check)
   - `bun run claude-md:check`
+- Measure a larger change to this file (a section rewritten, added or cut) before merging it:
+  `bun run context-eval origin/main` has agents on both versions answer the same questions about
+  the code (paid model calls) and prints whether they still answer right, and at what cost.
 - Tests are kept few on purpose. Write one only when it has a clear purpose worth its upkeep: it
   guards something that would be dangerous or costly to break without noticing (the security
   checks, data on disk), or pins down tricky pure logic that is easy to get subtly wrong. Never
@@ -624,6 +627,7 @@ each line of it is paid for in every session.
 - `bun run start` — `bun daemon/main.js`
 - `bun run restart` — `bun scripts/restart.js`
 - `bun run risks` — `bun scripts/risks.js`
+- `bun run context-eval` — `bun scripts/context-eval.js`
 - `bun run test` — `bun test`
 - `bun run test:coverage` — `bun test --coverage`
 - `bun run typecheck` — `tsc -p .`
