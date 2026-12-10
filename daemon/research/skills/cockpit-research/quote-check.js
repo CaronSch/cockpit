@@ -4,7 +4,7 @@
  * quoted passage on its page, read again, so that the report cites only what its sources say.
  *
  * The agent leading the research imports it in its `eval` tool and calls `quoteCheck` with the
- * run's directory and its own read tool, after each wave of gatherers and again once the report
+ * run's directory and its own read tool, after each round of gatherers and again once the report
  * is written. Reading through the agent's tool gives a page as a gatherer saw it (PDFs converted),
  * whole from one fetch: the rest of a long page is read from what omp kept of that fetch. The
  * check reads the notes in `sources/*.md` (findings as research-gatherer.md has them written: a
