@@ -109,13 +109,15 @@ export class SessionNotRunning extends Error {}
 /**
  * `command` throws SessionNotRunning unless the session is ready; otherwise it returns the
  * id the daemon gave the request (omp echoes it on its response frame) and the response.
- * `sideQuestion` does the same for a `btw`, which omp answers one at a time: one marked `guess`
- * (a shell command's progress guess, src/omp/shell-progress.js) is anybody's to take over, so
- * any other first cancels the guess omp is answering, from whichever page or window it came.
+ * `sideQuestion` does the same for a `btw`, which omp answers one at a time, refusing a second
+ * with an error every window shows. One marked `guess` (a shell command's progress guess,
+ * src/omp/shell-progress.js) is anybody's to take over: any other first cancels the guess omp is
+ * answering, from whichever page or window it came, and a guess is not sent at all (null) while
+ * another side question is on its way or being answered.
  * @typedef {{
  *   meta(): SessionMeta,
  *   command(command: Record<string, unknown>): { id: string, response: Promise<RpcResponse> },
- *   sideQuestion(command: Record<string, unknown>): Promise<{ id: string, response: Promise<RpcResponse> }>,
+ *   sideQuestion(command: Record<string, unknown>): Promise<{ id: string, response: Promise<RpcResponse> } | null>,
  *   respondUi(response: Record<string, unknown>): void,
  *   close(): Promise<void>,
  * }} OmpSession
@@ -182,6 +184,10 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   let history = null;
   /** The last progress guess sent: resolves with omp's id for its topic, or null if omp did not take it. @type {Promise<string | null> | null} */
   let guess = null;
+  /** Side questions sent and not answered yet, or making way to be sent. */
+  let asking = 0;
+  /** The side topics omp is answering now, as its `btw_record` frames say. @type {Set<string>} */
+  const answering = new Set();
 
   /** @param {Partial<SessionMeta>} patch */
   const update = (patch) => {
@@ -256,6 +262,12 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     const { frame } = decoded;
     if (history && frame.type === 'response' && frame.id === history.id && frame.success === true) withWholeHistory(frame, history.file);
     emit({ kind: 'frame', frame });
+    if (frame.type === 'btw_record' && typeof frame.record?.id === 'string') {
+      // A topic's newest turn is the one omp answers.
+      const turns = [frame.record, ...(Array.isArray(frame.record.followUps) ? frame.record.followUps : [])];
+      if (turns.at(-1)?.status === 'running') answering.add(frame.record.id);
+      else answering.delete(frame.record.id);
+    }
     if (frame.type === 'ready' && meta.status === 'starting') void setup();
     if (frame.type === 'host_tool_call' && typeof frame.id === 'string') void runHostTool(frame);
     // Every window shows the session's state from the log: the daemon asks for it again
@@ -331,6 +343,17 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     return { id: frame.id, response: response.promise };
   }
 
+  /** Sends side question `command`, counted in `asking` until omp answers it. @param {Record<string, unknown>} command */
+  function ask(command) {
+    const sent = send(command);
+    asking++;
+    const answered = () => {
+      asking--;
+    };
+    sent.response.then(answered, answered);
+    return sent;
+  }
+
   /**
    * Runs the daemon's tool the agent called, and gives omp its answer; a tool that throws is a
    * refused call, its message the agent's to read.
@@ -370,23 +393,26 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     async sideQuestion({ guess: guessing, ...command }) {
       if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
       if (guessing) {
-        const sent = send(command);
-        const was = guess;
-        // A guess omp refused (another was running: two windows guess) leaves the one it runs.
-        guess = sent.response
-          .then(
-            (res) => (res.success && typeof res.data?.record?.id === 'string' ? res.data.record.id : null),
-            () => null,
-          )
-          .then(async (id) => id ?? (was && (await was)));
+        // omp would refuse it, with an error every window of the conversation shows: it waits its turn.
+        if (asking || answering.size) return null;
+        const sent = ask(command);
+        guess = sent.response.then(
+          (res) => (res.success && typeof res.data?.record?.id === 'string' ? res.data.record.id : null),
+          () => null,
+        );
         return sent;
       }
       const held = guess;
       guess = null;
-      // `btw_cancel` overtakes omp's command queue; one for a guess already over cancels nothing.
-      const recordId = held && (await held);
-      if (recordId) await send({ type: 'btw_cancel', recordId }).response.catch(() => {});
-      return send(command);
+      asking++; // no guess goes ahead of this question while it makes way
+      try {
+        // `btw_cancel` overtakes omp's command queue; one for a guess already over cancels nothing.
+        const recordId = await held;
+        if (recordId) await send({ type: 'btw_cancel', recordId }).response.catch(() => {});
+      } finally {
+        asking--;
+      }
+      return ask(command);
     },
     respondUi(response) {
       if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);

@@ -91,7 +91,8 @@
  *                                      the command; omp's response frame, carrying it, arrives on
  *                                      the stream. A `btw` with `guess: true` is a shell's progress
  *                                      guess (the flag never reaches omp): any other `btw` cancels
- *                                      it first (omp-session.js `sideQuestion`)
+ *                                      it first, and it is refused (409) while another side question
+ *                                      is on its way or answered (omp-session.js `sideQuestion`)
  *   POST   /api/sessions/:id/ui        omp `extension_ui_response` → 204
  *   GET    /api/files?dir=path         → DirListing: the folder `dir` names (relative to home,
  *                                      `~/…` or absolute, as `cwd` above), or 404

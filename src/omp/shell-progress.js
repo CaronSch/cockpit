@@ -6,8 +6,9 @@
  * then every five. An answer that is not a number from 0 to 100 leaves the last guess standing.
  *
  * omp answers one side question at a time and refuses a second. A guess is sent marked `guess`,
- * so the daemon cancels it before any other side question, from any page (omp-session.js
- * `sideQuestion`); a guess that finds another question running is asked again at the next turn.
+ * so the daemon cancels it before any other side question, from any page, and refuses it while
+ * another is on its way or answered (omp-session.js `sideQuestion`): it is asked again at the
+ * next turn.
  * A sleeping conversation is never woken for a guess, and a window not shown, or in a browser tab
  * not shown, asks none: its next draw asks.
  */
