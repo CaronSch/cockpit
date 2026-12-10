@@ -19,8 +19,8 @@ import { ompDefaultModel, ompVersion } from './setup.js';
 
 /** How often the daemon measures again. */
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
-/** How far back a session counts for how many tokens sessions start with. */
-const SESSIONS_WITHIN_MS = 14 * 24 * 60 * 60 * 1000;
+/** How many days back a session counts for how many tokens sessions start with. */
+const SESSIONS_WITHIN_DAYS = 14;
 /** Enough of a journal for its header and its first model request, past a long first prompt. */
 const JOURNAL_HEAD_BYTES = 256 * 1024;
 
@@ -89,7 +89,7 @@ async function sessionStart(path) {
 
 /**
  * The median number of tokens the sessions on this machine started in the last
- * `SESSIONS_WITHIN_MS` began with, in omp's journals and those Cockpit archived, and how many
+ * `SESSIONS_WITHIN_DAYS` began with, in omp's journals and those Cockpit archived, and how many
  * there were. Everything without a budget of its own is the same for every project (omp's
  * prompt and tools, skills, MCP servers, global instructions, memory), so every session counts.
  * A journal's name starts with when its session started (`2026-12-09T18-38-17-038Z_<id>.jsonl`).
@@ -104,7 +104,7 @@ async function sessionsStart({ sessionRoots }) {
       const names = await readdir(join(root, folder.name)).catch(() => []);
       for (const name of names) {
         const at = Date.parse(name.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z/, 'T$1:$2:$3.$4Z'));
-        if (!name.endsWith('.jsonl') || !(now - at < SESSIONS_WITHIN_MS)) continue;
+        if (!name.endsWith('.jsonl') || !(now - at < SESSIONS_WITHIN_DAYS * 864e5)) continue;
         const tokens = await sessionStart(join(root, folder.name, name));
         if (tokens !== null) starts.push(tokens);
       }
@@ -149,8 +149,8 @@ const THRESHOLDS = [
     heading: /^## (When agent sessions on this machine start above (\d+)K tokens)$/m,
     measure: async (limit, p) => {
       const { median, count } = await sessionsStart(p);
-      if (median === null) return { line: 'no agent sessions in the last 14 days', crossed: false };
-      return { line: `agent sessions start at ${Math.round(median / 1000)}K tokens (median of ${count} in 14 days), of ${limit}K`, crossed: median > Number(limit) * 1000 };
+      if (median === null) return { line: `no agent sessions in the last ${SESSIONS_WITHIN_DAYS} days`, crossed: false };
+      return { line: `agent sessions start at ${Math.round(median / 1000)}K tokens (median of ${count} in ${SESSIONS_WITHIN_DAYS} days), of ${limit}K`, crossed: median > Number(limit) * 1000 };
     },
   },
 ];
@@ -158,15 +158,16 @@ const THRESHOLDS = [
 /**
  * Every measurable threshold in RISKS.md, measured: its heading, the heading's line (1-based),
  * and the measure, or null when there is nothing to measure here. A threshold that cannot be
- * measured (its heading gone, a reading that failed) counts as crossed, saying why: a check that
- * went quiet is how a threshold is crossed unnoticed.
+ * measured (RISKS.md unreadable, its heading gone, a reading that failed) counts as crossed,
+ * saying why: a check that went quiet is how a threshold is crossed unnoticed.
  * @param {Places} places
  */
 export async function measureRisks(places) {
-  const text = await Bun.file(places.risks).text();
+  const read = Bun.file(places.risks).text();
   return Promise.all(
     THRESHOLDS.map(async ({ name, heading, measure }) => {
       try {
+        const text = await read;
         const found = heading.exec(text);
         if (!found) throw new Error(`RISKS.md has no heading matching ${heading}: keep the measured headings' form, or update daemon/risks.js with it`);
         const at = text.slice(0, found.index).split('\n').length;
@@ -180,7 +181,7 @@ export async function measureRisks(places) {
 
 /**
  * The crossed thresholds, kept current for the top bar: measured as the daemon starts and every
- * day. RISKS.md unreadable is logged and leaves the last result.
+ * day.
  * @param {Places} places
  */
 export function createRisks(places) {
@@ -192,16 +193,12 @@ export function createRisks(places) {
   let timer;
 
   async function check() {
-    try {
-      const next = (await measureRisks(places))
-        .filter((r) => r.measured?.crossed)
-        .map((r) => ({ name: r.name, line: /** @type {Measure} */ (r.measured).line, file: places.risks, at: r.at }));
-      if (JSON.stringify(next) === JSON.stringify(crossed)) return;
-      crossed = next;
-      for (const fn of listeners) fn(crossed);
-    } catch (err) {
-      console.error('[risks] could not read RISKS.md:', err);
-    }
+    const next = (await measureRisks(places))
+      .filter((r) => r.measured?.crossed)
+      .map((r) => ({ name: r.name, line: /** @type {Measure} */ (r.measured).line, file: places.risks, at: r.at }));
+    if (JSON.stringify(next) === JSON.stringify(crossed)) return;
+    crossed = next;
+    for (const fn of listeners) fn(crossed);
   }
 
   return {
@@ -218,7 +215,6 @@ export function createRisks(places) {
     },
     stop() {
       clearInterval(timer);
-      timer = undefined;
     },
   };
 }

@@ -74,10 +74,10 @@ export async function ompVersion(ompPath, env = process.env) {
 
 /**
  * The model omp starts agents on (`omp config get modelRoles`'s `default`, `anthropic/claude-…`),
- * or null if omp does not run or names none. @param {string} ompPath @param {Env} [env]
+ * or null if omp does not run or names none. @param {string} ompPath
  */
-export async function ompDefaultModel(ompPath, env = process.env) {
-  const result = await run([ompPath, 'config', 'get', 'modelRoles', '--json'], env);
+export async function ompDefaultModel(ompPath) {
+  const result = await run([ompPath, 'config', 'get', 'modelRoles', '--json'], process.env);
   if (result?.code !== 0) return null;
   try {
     const model = JSON.parse(result.out).value?.default;

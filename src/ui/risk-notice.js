@@ -9,9 +9,10 @@ import { button } from './dom.js';
 
 /** @param {{ daemon: DaemonClient, open: (path: string, line: number) => void }} options */
 export function createRiskNotice({ daemon, open }) {
+  // Shown only while a threshold is crossed (render), so there is a first one to open.
   const root = button('btn risk-notice', '', () => {
-    const first = daemon.risks()[0];
-    if (first) open(first.file, first.at);
+    const [first] = daemon.risks();
+    open(first.file, first.at);
   });
 
   function render() {
