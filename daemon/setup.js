@@ -73,6 +73,21 @@ export async function ompVersion(ompPath, env = process.env) {
 }
 
 /**
+ * The model omp starts agents on (`omp config get modelRoles`'s `default`, `anthropic/claude-…`),
+ * or null if omp does not run or names none. @param {string} ompPath
+ */
+export async function ompDefaultModel(ompPath) {
+  const result = await run([ompPath, 'config', 'get', 'modelRoles', '--json'], process.env);
+  if (result?.code !== 0) return null;
+  try {
+    const model = JSON.parse(result.out).value?.default;
+    return typeof model === 'string' ? model : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The oldest omp Cockpit supports: the one it was checked against, live (RISKS.md). omp 19.1.0 was
  * the first to send the `ask` tool's form whole (a `form` request), which an Agent window draws as
  * one card, but no omp between it and this one ran against Cockpit. An older omp may ask a question

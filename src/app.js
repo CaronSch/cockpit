@@ -17,6 +17,7 @@ import { createDragController } from './interaction/drag-controller.js';
 import { createPalette } from './ui/palette.js';
 import { createWorkspaceSwitcher } from './ui/workspace-switcher.js';
 import { createUpdateNotice } from './ui/update-notice.js';
+import { createRiskNotice } from './ui/risk-notice.js';
 import { createNotifier } from './sessions/notify.js';
 import { sessionLinks } from './sessions/links.js';
 import { createZoomControl } from './ui/zoom.js';
@@ -694,6 +695,8 @@ export async function createApp(root) {
     show: (params) => showWidget('omp', params),
   });
   query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier }).root);
+  // Shown only while a threshold in RISKS.md the daemon measures is crossed.
+  query(root, '.topbar-actions').prepend(createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root);
   // Shown only while this page runs older UI files than the daemon serves.
   query(root, '.topbar-actions').prepend(createUpdateNotice({ daemon }).root);
 
