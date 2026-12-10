@@ -1,7 +1,7 @@
 /**
- * Cursor Bugbot's reviews, read from GitHub as the daemon's watcher (daemon/bugbot.js) finds
- * them, and told to the agent: which review answers a `bugbot go` comment, and its findings as
- * one message, kept free of I/O so they can be tested.
+ * Parsing Cursor Bugbot's reviews, kept free of I/O so it can be tested: which review answers a
+ * `bugbot go` comment, and its findings as one message to the agent, for the daemon's watcher
+ * (daemon/bugbot.js), which reads them from GitHub.
  *
  * Bugbot reviews as the `cursor[bot]` user: a review whose body is marked
  * `<!-- BUGBOT_REVIEW -->` (one it later replaced is also marked `BUGBOT_REVIEW_STALE`) and

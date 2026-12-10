@@ -18,11 +18,11 @@ const BEGIN = '<!-- BEGIN GENERATED: scripts/update-claude-md.js — do not edit
 const END = '<!-- END GENERATED -->';
 /**
  * CLAUDE.md's size limit, in bytes. The file is in every agent session's context, so each line is
- * paid for in every session; past this, `--check` (and so CI) fails. Raise it only in a commit that
- * says why the new text could not live in the code's own comments.
+ * paid for in every session; past this, `--check` (and so CI) fails. Raising it is the owner's
+ * call, asked with the cut that was tried, as a crossed threshold in RISKS.md is.
  */
 const BUDGET = 64_000;
-/** Where a module's summary may end: a colon, a semicolon, a dash, ", so" or an opening parenthesis. */
+/** Where a module's summary may end, outside any parenthesis: a colon, a semicolon, a dash, ", so" or an opening parenthesis. */
 const CLAUSE_END = /:\s|;\s| — |, so | \(/g;
 /** A clause shorter than this is too short to say what the module is for ("Annotations"), so the cut waits for a later one. */
 const CLAUSE_MIN = 40;
@@ -51,7 +51,10 @@ function moduleSummary(source) {
       .replace(/\s+/g, ' ')
       .trim();
     const sentence = text.match(/^.*?\.(?=\s|$)/)?.[0] ?? text;
-    for (const end of sentence.matchAll(CLAUSE_END)) if (end.index >= CLAUSE_MIN) return sentence.slice(0, end.index);
+    for (const end of sentence.matchAll(CLAUSE_END)) {
+      const clause = sentence.slice(0, end.index);
+      if (end.index >= CLAUSE_MIN && clause.split('(').length === clause.split(')').length) return clause;
+    }
     return sentence;
   }
   return null;
@@ -79,7 +82,7 @@ async function generate() {
   return [
     BEGIN,
     '',
-    '### Modules (`src/` browser, `daemon/` local daemon; each module\'s opening clause)',
+    '### Modules (`src/` browser, `daemon/` local daemon)',
     '',
     ...modules,
     '',
@@ -111,12 +114,11 @@ const next = doc.slice(0, start) + (await generate()) + doc.slice(stop + END.len
 const size = Buffer.byteLength(next);
 const over = size > BUDGET;
 const sizeLine = `CLAUDE.md is ${(size / 1000).toFixed(1)} KB of its ${BUDGET / 1000} KB budget`;
+if (over) console.error(`[update-claude-md] ${sizeLine}: cut what the code already tells; raising BUDGET is the owner's call`);
 if (process.argv.includes('--check')) {
   if (next !== doc) console.error('[update-claude-md] CLAUDE.md is stale; run: bun run claude-md');
-  if (over) console.error(`[update-claude-md] ${sizeLine}: cut what the code already tells, or raise BUDGET in scripts/update-claude-md.js saying why`);
-  else console.log(`[update-claude-md] ${sizeLine}`);
+  if (!over) console.log(`[update-claude-md] ${sizeLine}`);
   if (next !== doc || over) process.exit(1);
-} else {
-  if (next !== doc) await Bun.write(DOC, next);
-  if (over) console.error(`[update-claude-md] ${sizeLine}; bun run claude-md:check will fail`);
+} else if (next !== doc) {
+  await Bun.write(DOC, next);
 }

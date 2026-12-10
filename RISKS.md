@@ -3,7 +3,7 @@
 Risks that do not bite at the current stage, filed under the threshold at which
 they do. Policy is in `CLAUDE.md` ("How we decide"). In short: read the section
 whose threshold a change approaches (omp's, the largest, in the part for what you
-change). `bun run risks` measures the version and size
+change, or whole when omp itself is upgraded). `bun run risks` measures the version and size
 thresholds on this machine, reading their numbers from the headings below, so keep
 those headings' form. A crossed threshold is raised with the owner before other
 work. A fixed risk is deleted from this file.
@@ -292,7 +292,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   failed` note in every agent window, or an agent whose schedule calls never answer. *Response:*
   re-read those files and `tools/essential-tools.ts`, then update `omp-session.js` and the fake.
 
-### One-shot `omp -p` runs and extensions: Ask, decision reviews, deep research
+### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research
 
 - **Spotlight's Ask leans on `omp -p` with `--tools` and `--auto-approve`.** `daemon/ask.js` runs
   `omp -p --no-session … --tools read,grep,find --auto-approve --thinking low` in a temporary

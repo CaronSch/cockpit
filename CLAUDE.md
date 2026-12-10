@@ -315,8 +315,7 @@ telemetry views, cmux-parity features beyond the above.
   but its settings: closing it ends nothing, but for a terminal's shell, which its user closes
   with it, as in a terminal app (the widget's `closed`, run only when its user closes it).
 - Every module opens with a `/** … */` comment whose first sentence says what it
-  is for, and whose opening clause alone still does: the module map below quotes the sentence
-  only up to its first colon, semicolon, dash or parenthesis past the 40th character.
+  is for, and whose opening clause alone still does: the module map below quotes only that.
 
 ## Working here
 
@@ -428,20 +427,18 @@ the invariants and constraints, and how to work here. A change that alters one o
 it **in the same commit**: a shipped capability gets a line in "Current state" for what its code cannot tell. What a module
 does in detail (its controls, layout, labels, keys) belongs in the module's own leading comment
 (the map below quotes its opening clause), not here: this file is in every agent's context, so
-each line of it is paid for in every session. `bun run claude-md:check`, which CI runs, fails
-once the file passes its budget (`BUDGET` in the script); raise that only in a commit that says
-why the new text could not live in the code.
+each line of it is paid for in every session.
 
 <!-- BEGIN GENERATED: scripts/update-claude-md.js — do not edit by hand -->
 
-### Modules (`src/` browser, `daemon/` local daemon; each module's opening clause)
+### Modules (`src/` browser, `daemon/` local daemon)
 
 - `src/app.js` — Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together.
 - `src/daemon/client.js` — Browser side of the daemon connection: one event stream per page, shared by every widget.
 - `src/files/csv.js` — CSV and TSV as the file window (widgets/file.js) renders them
 - `src/files/file-refs.js` — Text files named in text the workbench shows
 - `src/files/file-window.js` — Opening a file window (widgets/file.js) from text that names a text file, or a note through an Obsidian wiki link
-- `src/github/bugbot.js` — Cursor Bugbot's reviews, read from GitHub as the daemon's watcher
+- `src/github/bugbot.js` — Parsing Cursor Bugbot's reviews, kept free of I/O so it can be tested
 - `src/github/diff.js` — A pull request's changes as the pull request window shows them
 - `src/github/pr-mention.js` — `#` pull request mentions typed in the agent pane's message box
 - `src/github/pr-refs.js` — Pull requests named in text the workbench shows
@@ -470,7 +467,7 @@ why the new text could not live in the code.
 - `src/omp/event-log.js` — What of a session's events a later window still needs
 - `src/omp/file-mention.js` — Paths typed in the agent pane, as `@` file mentions in its draft or plainly in its Directory field
 - `src/omp/file-suggest.js` — Path suggestions in the agent pane's text boxes
-- `src/omp/fork-family.js` — Reads the daemon's fork registry (daemon/forks.js
+- `src/omp/fork-family.js` — Reads the daemon's fork registry (daemon/forks.js: each fork's omp id → the conversation it was forked from, and its title) for one conversation
 - `src/omp/form-view.js` — An omp `form` request drawn whole (the `ask` tool's question, read by html-form.js)
 - `src/omp/html-form.js` — The HTML `<form>` an omp `form` request carries
 - `src/omp/items-view.js` — DOM for one transcript item of the agent pane
@@ -480,7 +477,7 @@ why the new text could not live in the code.
 - `src/omp/pr-suggest.js` — Pull request suggestions in the agent pane's message box
 - `src/omp/prompt-history.js` — Up and Down in the agent pane's message box step through what was sent in its conversation, as omp's own editor and a shell do
 - `src/omp/recent-dirs.js` — The directories an agent window's setup screen offers to start in
-- `src/omp/response-nav.js` — Where an agent pane's previous/next response buttons
+- `src/omp/response-nav.js` — The arithmetic of an agent pane's previous/next response buttons
 - `src/omp/rewind.js` — Rewinding an omp conversation to one of the user's prompts, as omp's `/branch` does
 - `src/omp/running-chips.js` — The Running line at the foot of an agent window and of a subagent window
 - `src/omp/running-work.js` — What an agent has running now, for the agent window's Running line and the Sessions list
@@ -521,7 +518,7 @@ why the new text could not live in the code.
 - `src/ui/dom.js` — Element construction helpers: elements, SVG elements, buttons that never submit a form, text that keeps a selection, and file-drag checks.
 - `src/ui/format.js` — Text formatters shared across the UI: error messages, home-relative paths, JSON dumps and counts, with no DOM.
 - `src/ui/frame.js` — One animation frame for every window that draws
-- `src/ui/full-name.js` — A window's whole name while the pointer rests on it, where its tab
+- `src/ui/full-name.js` — A window's whole name while the pointer rests on it, where its tab or its head's title cuts it short
 - `src/ui/hover-menu.js` — Top bar menus that open while the pointer rests on their button
 - `src/ui/icons.js` — The small line icons buttons show in place of words
 - `src/ui/image-viewer.js` — An image viewer over the workbench: a click on an image
@@ -561,12 +558,12 @@ why the new text could not live in the code.
 - `daemon/ask.js` — Asking an agent where something was said
 - `daemon/attachments.js` — Files attached to omp prompts: stored where omp can read them, one folder per day
 - `daemon/browser.js` — Which browser agents drive (settings.js `browser`, picked in Setup or Config)
-- `daemon/bugbot.js` — Bugbot reviews asked for from the pull request window
+- `daemon/bugbot.js` — Watching for the Bugbot reviews asked for from the pull request window
 - `daemon/clock.js` — The daemon's clock for the times it stamps on events and unread marks
 - `daemon/conversation.js` — A conversation read from its journal, for a window to show while no omp process holds it
 - `daemon/decisions.js` — Decision reviews: once the user turns them on in Config, every turn an agent hands back is read by a small model, which lists the decisions the agent took without its user
 - `daemon/deliver.js` — Sends a message to a conversation from outside its agent window
-- `daemon/files.js` — Folder listings for path suggestions (the agent pane's `@` file mentions, its Directory field)
+- `daemon/files.js` — The file window's text files and the folder listings for path suggestions
 - `daemon/fork-title.js` — A fork's own title: omp copies the title of the conversation it forks, and its title model names a conversation from its opening request
 - `daemon/forks.js` — Forks: conversations the workbench started from a copy of another
 - `daemon/frame-decoder.js` — Decodes omp's stdout: newline-delimited JSON frames, with protocol-v2 `rpc_chunk` sequences reassembled into the one frame they carry.
