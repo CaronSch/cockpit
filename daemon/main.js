@@ -236,9 +236,8 @@ hub.onActivity(() => updates.activityChanged());
 // one shows in the top bar while Risk notices is on, until its user dismisses it.
 const risks = await loadRisks(
   { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionRoots: [ompSessions, archivedSessions] },
-  { file: join(stateDir, 'risks-seen.json'), enabled: () => settings.all().riskNotice },
+  { file: join(stateDir, 'risks-seen.json') },
 ).catch(unreadable);
-settings.subscribe(() => risks.enabledChanged());
 const daemon = createDaemon({
   hub,
   history,

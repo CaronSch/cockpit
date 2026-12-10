@@ -179,8 +179,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   - The daemon's switches (`daemon/settings.js`, the same for every browser): idle compaction,
     decision reviews, plans, *I have ADHD* (`daemon/adhd.js`), which browser agents drive
     (`daemon/browser.js`), Phone access and Risk notices: a crossed RISKS.md threshold in the top
-    bar, off by default, as only who develops Cockpit can act on it; its user may dismiss one
-    until what it measured moves on (`daemon/risks.js`). omp fixes its system prompt, environment and tools
+    bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp fixes its system prompt, environment and tools
     as it starts, so a change reaches a running conversation by putting it to sleep once idle
     (`launchWith`, `daemon/hub.js`). Accounts runs the daemon's `omp login`; the rest of Config
     is per browser (`src/ui/settings.js`).

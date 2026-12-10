@@ -664,7 +664,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/settings': api({
           PUT: async (req) => {
             const patch = await readJson(req);
-            if (!isSettingsPatch(patch)) throw new HttpError(400, "expected some of { idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: 'isolated' | 'relay' | 'omp', setupDone: boolean, remote: boolean, riskNotice: boolean }");
+            if (!isSettingsPatch(patch)) throw new HttpError(400, "expected some of the daemon's settings (daemon/settings.js), each with a value it may take");
             // The phone must not lock itself out (or anyone in): Phone access is switched on the Mac.
             if (listener.remote && Object.hasOwn(patch, 'remote')) throw new HttpError(403, 'Phone access is switched on the Mac');
             await settings.set(patch);

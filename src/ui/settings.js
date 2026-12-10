@@ -68,7 +68,7 @@ export const DAEMON_SETTINGS = [
   {
     key: 'riskNotice',
     label: 'Risk notices',
-    detail: 'For developing Cockpit: say when omp, gh or another tool it relies on was updated past what RISKS.md was checked with',
+    detail: 'For developing Cockpit: say when a threshold in RISKS.md is crossed (tool versions, ~/.cockpit size, default model, session size)',
   },
 ];
 

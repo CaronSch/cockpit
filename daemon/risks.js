@@ -13,10 +13,12 @@
  * crossed, not as a skipped check.
  *
  * Only who develops Cockpit can act on a crossed threshold, so the top bar shows them only while
- * the *Risk notices* setting is on (settings.js `riskNotice`). Its user may also dismiss them
- * without changing RISKS.md: a dismissed threshold stays quiet until what it measured moves on
- * (`seen`: a newer version, another model, another gigabyte or ten thousand tokens more). Kept in
- * `<file>` (state-file.js): `{ version: 1, seen: { [name]: seen } }`.
+ * the *Risk notices* setting is on (settings.js `riskNotice`, src/ui/risk-notice.js). Its user may
+ * also dismiss them without changing RISKS.md: a dismissed threshold stays out of the top bar
+ * until what it measured moves on (`seen`: a newer version, another model, another gigabyte or
+ * ten thousand tokens more). Only the top bar: `bun run risks` reports every crossed threshold,
+ * for an agent changing what it covers. Kept in `<file>` (state-file.js):
+ * `{ version: 1, seen: { [name]: seen } }`.
  */
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -191,21 +193,23 @@ export async function measureRisks(places) {
   );
 }
 
+const SEEN_VERSION = 1;
+
 /** @param {any} seen parsed untrusted JSON @returns {seen is Record<string, string>} */
 const isSeen = (seen) => Boolean(seen) && typeof seen === 'object' && !Array.isArray(seen) && Object.values(seen).every((s) => typeof s === 'string');
 
 /**
- * The crossed thresholds to show in the top bar, kept current: measured as the daemon starts and
- * every day, none while `enabled` says no, and none its user dismissed until it moves on.
- * @param {Places} places @param {{ file: string, enabled: () => boolean }} options
+ * The crossed thresholds for the top bar, kept current: measured as the daemon starts and every
+ * day, less those its user dismissed until they move on.
+ * @param {Places} places @param {{ file: string }} options
  */
-export async function loadRisks(places, { file, enabled }) {
+export async function loadRisks(places, { file }) {
   const dismissed = await loadStateFile({
     file,
     what: 'a dismissed-risks file',
     initial: /** @type {Record<string, string>} */ ({}),
-    read: (data) => (data?.version === 1 && isSeen(data.seen) ? data.seen : null),
-    write: (seen) => ({ version: 1, seen }),
+    read: (data) => (data?.version === SEEN_VERSION && isSeen(data.seen) ? data.seen : null),
+    write: (seen) => ({ version: SEEN_VERSION, seen }),
   });
   /** Every threshold crossed, as last measured, and what dismissing it covers. @type {Array<RiskNotice & { seen: string }>} */
   let crossed = [];
@@ -218,7 +222,7 @@ export async function loadRisks(places, { file, enabled }) {
 
   function publish() {
     const seen = dismissed.get();
-    const next = enabled() ? crossed.filter((r) => seen[r.name] !== r.seen).map(({ seen: _, ...notice }) => notice) : [];
+    const next = crossed.filter((r) => seen[r.name] !== r.seen).map(({ seen: _, ...notice }) => notice);
     if (JSON.stringify(next) === JSON.stringify(shown)) return;
     shown = next;
     for (const fn of listeners) fn(shown);
@@ -242,8 +246,6 @@ export async function loadRisks(places, { file, enabled }) {
       await dismissed.set({ ...dismissed.get(), ...Object.fromEntries(crossed.map((r) => [r.name, r.seen])) });
       publish();
     },
-    /** Shows or hides the notices, as `enabled` says now. */
-    enabledChanged: publish,
     start() {
       void check();
       timer = setInterval(() => void check(), CHECK_EVERY_MS);

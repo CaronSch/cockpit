@@ -291,7 +291,7 @@ beforeAll(async () => {
     // Never started: nothing measured, nothing crossed.
     risks: await loadRisks(
       { risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] },
-      { file: join(cwd, 'state', 'risks-seen.json'), enabled: () => true },
+      { file: join(cwd, 'state', 'risks-seen.json') },
     ),
     stats,
     connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats }),
