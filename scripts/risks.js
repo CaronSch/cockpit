@@ -11,8 +11,8 @@
  * It reads the numbers from RISKS.md's headings, so after checking Cockpit against a newer omp,
  * raising the version in that heading is the whole update. A heading it cannot find stops it with
  * an error rather than skipping the check. It finds omp, `gh`, Tailscale and the state directory
- * as daemon/main.js does: COCKPIT_OMP, COCKPIT_GH, COCKPIT_TAILSCALE and COCKPIT_STATE_DIR, else
- * the defaults.
+ * from COCKPIT_OMP, COCKPIT_GH, COCKPIT_TAILSCALE and COCKPIT_STATE_DIR, else the defaults
+ * daemon/main.js uses: a daemon started with `--omp`, `--gh` or `--tailscale` is not followed.
  */
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -24,17 +24,6 @@ const ompPath = process.env.COCKPIT_OMP ?? (Bun.which('omp') ? 'omp' : join(home
 const ghPath = process.env.COCKPIT_GH ?? 'gh';
 const tailscalePath = process.env.COCKPIT_TAILSCALE ?? 'tailscale';
 const stateDir = process.env.COCKPIT_STATE_DIR ?? join(homedir(), '.cockpit');
-
-/** The first line `argv` printed, or null if it does not run. @param {string[]} argv */
-async function firstLine(argv) {
-  try {
-    const proc = Bun.spawn(argv, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' });
-    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return code === 0 ? out.trim().split('\n')[0] : null;
-  } catch {
-    return null;
-  }
-}
 
 /** The dotted numbers in `text` (`omp/19.4.9` → [19, 4, 9]), or null. @param {string | null} text */
 const versionOf = (text) => /\d+(?:\.\d+)+/.exec(text ?? '')?.[0].split('.').map(Number) ?? null;
@@ -65,9 +54,10 @@ async function sizeOf(dir) {
  * @type {Array<{ heading: RegExp, measure: (limit: string) => Promise<{ line: string, crossed: boolean } | null> }>}
  */
 const THRESHOLDS = [
+  // setup.js's `<path> --version`, which omp, `gh` and Tailscale all answer with their version first.
   { heading: /^## (When omp is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit) => versionPast('omp', ompVersion(ompPath), limit) },
-  { heading: /^## (When `gh` is upgraded past (\d+(?:\.\d+)+).*)$/m, measure: (limit) => versionPast('gh', firstLine([ghPath, '--version']), limit) },
-  { heading: /^## (When Tailscale is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit) => versionPast('Tailscale', firstLine([tailscalePath, 'version']), limit) },
+  { heading: /^## (When `gh` is upgraded past (\d+(?:\.\d+)+).*)$/m, measure: (limit) => versionPast('gh', ompVersion(ghPath), limit) },
+  { heading: /^## (When Tailscale is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit) => versionPast('Tailscale', ompVersion(tailscalePath), limit) },
   {
     heading: /^## (When `~\/\.cockpit` passes (\d+) GB)$/m,
     measure: async (limit) => {
