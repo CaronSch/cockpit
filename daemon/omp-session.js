@@ -109,9 +109,13 @@ export class SessionNotRunning extends Error {}
 /**
  * `command` throws SessionNotRunning unless the session is ready; otherwise it returns the
  * id the daemon gave the request (omp echoes it on its response frame) and the response.
+ * `sideQuestion` does the same for a `btw`, which omp answers one at a time: one marked `guess`
+ * (a shell command's progress guess, src/omp/shell-progress.js) is anybody's to take over, so
+ * any other first cancels the guess omp is answering, from whichever page or window it came.
  * @typedef {{
  *   meta(): SessionMeta,
  *   command(command: Record<string, unknown>): { id: string, response: Promise<RpcResponse> },
+ *   sideQuestion(command: Record<string, unknown>): Promise<{ id: string, response: Promise<RpcResponse> }>,
  *   respondUi(response: Record<string, unknown>): void,
  *   close(): Promise<void>,
  * }} OmpSession
@@ -176,6 +180,8 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   let named = false;
   /** The history asked for last, and the journal holding all of it: at setup the one resumed or forked, after a rewind the one omp moved to. @type {{ id: string, file: string } | null} */
   let history = null;
+  /** The last progress guess sent: resolves with omp's id for its topic, or null if omp did not take it. @type {Promise<string | null> | null} */
+  let guess = null;
 
   /** @param {Partial<SessionMeta>} patch */
   const update = (patch) => {
@@ -359,6 +365,27 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     meta: () => meta,
     command(command) {
       if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
+      return send(command);
+    },
+    async sideQuestion({ guess: guessing, ...command }) {
+      if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
+      if (guessing) {
+        const sent = send(command);
+        const was = guess;
+        // A guess omp refused (another was running: two windows guess) leaves the one it runs.
+        guess = sent.response
+          .then(
+            (res) => (res.success && typeof res.data?.record?.id === 'string' ? res.data.record.id : null),
+            () => null,
+          )
+          .then(async (id) => id ?? (was && (await was)));
+        return sent;
+      }
+      const held = guess;
+      guess = null;
+      // `btw_cancel` overtakes omp's command queue; one for a guess already over cancels nothing.
+      const recordId = held && (await held);
+      if (recordId) await send({ type: 'btw_cancel', recordId }).response.catch(() => {});
       return send(command);
     },
     respondUi(response) {

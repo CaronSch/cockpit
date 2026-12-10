@@ -837,9 +837,10 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             // omp's answer travels on the stream, never in this request: some commands answer only
             // when they finish (`bash`, `login`, `compact`), and holding those open would tie up
             // the browser's six connections per host.
-            const { id, response } = session.command(command);
+            const { id, response } = command.type === 'btw' ? await session.sideQuestion(command) : session.command(command);
             response.catch(() => {});
-            tally(`rpc:${commandKind(command)}`);
+            // A progress guess is the workbench's own, not something the user sent.
+            if (!command.guess) tally(`rpc:${commandKind(command)}`);
             return json({ id }, 202);
           },
         }),

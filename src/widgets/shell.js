@@ -217,14 +217,16 @@ function createShellWindow(body, ctx, daemon) {
     daemon,
     session: conversation.session,
     answers: questions.answers,
-    shown: () => ctx.shown,
+    // Not in a browser tab nobody looks at: it would spend a model call on every guess.
+    shown: () => ctx.shown && !document.hidden,
     // About the whole command, as Ask is, with how long it has run.
-    question: () => {
+    question: (ran) => {
       const found = run();
-      const ran = since === null ? '' : `It has run for ${elapsed(Date.now() - since)}. `;
-      return composeProbe(found ? commandOf(found).command : '', `${ran}${PROGRESS_QUESTION}`, askedFrom());
+      return composeProbe(found ? commandOf(found).command : '', `It has run for ${elapsed(ran)}. ${PROGRESS_QUESTION}`, askedFrom());
     },
   });
+  // Shown again, the window's next draw asks the guess it put off.
+  document.addEventListener('visibilitychange', schedule);
 
   // Follow new output only while the reader is at the foot; scrolling up stops it.
   let stickToBottom = true;
@@ -372,6 +374,7 @@ function createShellWindow(body, ctx, daemon) {
       clearInterval(tick);
       popup.destroy();
       progress.stop();
+      document.removeEventListener('visibilitychange', schedule);
       conversation.destroy();
       sub.destroy();
     },

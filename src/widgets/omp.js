@@ -80,7 +80,6 @@ import { settings } from '../ui/settings.js';
 import * as frame from '../ui/frame.js';
 import { openOnHover } from '../ui/hover-menu.js';
 import { drawRecap } from '../ui/recap-card.js';
-import { makeWay } from '../omp/shell-progress.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { RpcResponse, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
@@ -1310,9 +1309,7 @@ function createPane(body, ctx, daemon) {
       const outgoing = composer.compose({ withCards: false });
       const taken = outgoing.take();
       try {
-        const held = await wake();
-        await makeWay(held); // omp answers one side question at a time
-        const res = await daemon.rpc(held, { type: 'btw', question: composeSideQuestion(question) });
+        const res = await daemon.rpc(await wake(), { type: 'btw', question: composeSideQuestion(question) });
         if (res.success) return;
         addNote(state, 'error', 'btw', `The agent did not take the question: ${res.error ?? 'refused'}`);
       } catch (err) {

@@ -213,9 +213,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   journal every 300 ms instead of watching the folder: Bun's recursive watch drops paths that
   deep, and the journal may not exist yet when the window opens.
 - Shell command windows (the `shell` widget, `src/omp/conversation-follow.js`): a shell an agent
-  runs, read only, from the conversation's events while awake or its journal while not. Ask
-  there is about the whole command; the progress bar is its agent's guess, which every side
-  question the page asks cancels first, as omp answers one at a time (`makeWay`).
+  runs, read only, from the conversation's events while awake or its journal while not. Its
+  progress guesses are side questions too, and omp answers one at a time: the daemon cancels a
+  guess before relaying any other `btw` (`daemon/omp-session.js` `sideQuestion`).
 - Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`), a name cut short
   (`src/ui/full-name.js`) and a conversation's recap card (the Agent window's Recap, a Sessions
   row): no `title` tooltips, though a few older controls still have one. Controls named only by

@@ -238,10 +238,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   first turn, `followUps` the later ones, newest last), on its response carrying that
   record, on `btw_delta` streaming into the newest turn, and on omp replaying the
   topic's earlier turns as context. A shell command's progress guesses
-  (`src/omp/shell-progress.js`) rely on omp refusing a second `btw` while one runs (not
-  queueing it), and on `btw_cancel` overtaking the command queue, so a side question the
-  user asks after cancelling a guess is taken; a change shows up as Ask or `/btw` refused
-  with "A /btw question is still running" while a Shell command window shows progress. Fork relies on
+  (`src/omp/shell-progress.js`, `daemon/omp-session.js` `sideQuestion`) rely on omp refusing
+  a second `btw` while one runs (not queueing it), on `btw_cancel` overtaking the command
+  queue, and on a `btw` sent once that cancel has answered being taken; a change shows up as a
+  progress bar that never moves, or as Ask or `/btw` refused with "A /btw question is still
+  running" while a Shell command window shows progress. Fork relies on
   `omp --fork <file>` copying the journal into a new one (new id, copied title)
   without touching the source, on the forked process streaming none of the copied
   history (the daemon fetches it with `get_messages` before the session is ready, as for `--resume`), and on omp
