@@ -1910,8 +1910,13 @@ function createPane(body, ctx, daemon) {
       }
       for (const which of /** @type {const} */ (['steering', 'followUp'])) {
         state.queue[which].forEach((text, i) => {
-          const cancel = () => void rpc({ type: 'remove_queued_message', message: text, queue: which });
-          entries.push({ key: `pending:${which}:${i}`, rev: text, render: () => renderPending(text, which, isContinueDirective(text), cancel) });
+          const actions = {
+            // omp stops the step under way (tools it runs go on in the background) and carries on
+            // at once with everything it holds, as its own TUI's empty Enter does.
+            sendNow: () => void rpc({ type: 'abort_and_deliver_queue' }),
+            cancel: () => void rpc({ type: 'remove_queued_message', message: text, queue: which }),
+          };
+          entries.push({ key: `pending:${which}:${i}`, rev: text, render: () => renderPending(text, which, isContinueDirective(text), actions) });
         });
       }
       // Newest first, each put before the one after it, so what is left for later leaves no gap;
