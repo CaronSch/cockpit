@@ -64,7 +64,10 @@ Planned capabilities:
   below). omp is the `omp` on PATH, else `~/.local/bin/omp` (where omp's
   installer puts it without adding it to PATH), unless `--omp` says otherwise. Prefer Bun's own
   APIs where they make the code smaller. Every omp also gets the daemon's `report_problem` tool
-  (`daemon/problems.js`), so an agent run unattended can tell its user what it cannot fix.
+  (`daemon/problems.js`), so an agent run unattended can tell its user what it cannot fix, the
+  `connectors` tool (`daemon/connectors.js`) to turn on, with its user's say-so, an MCP server or
+  skill its project left off, and one more `--config` overlay after the workbench's: its project's
+  connector choices (`<state>/connectors/`, only when they change something).
   It also runs the Terminal windows' shells (`daemon/terminals.js`): the user's login shell in a
   pseudo-terminal of Bun's own (`Bun.spawn`'s `terminal`), owned like omp, never by a window.
   The workbench is self-contained: it shows agents it launched and does not attach
@@ -183,8 +186,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn
   the window saw end (`daemon/reply-suggestion.js`), decision reviews of every turn while
-  switched on (`daemon/decisions.js`) and a fork's title from its first prompt
-  (`daemon/fork-title.js`); on the default model with read-only tools, for up to its timeout,
+  switched on (`daemon/decisions.js`), a fork's title from its first prompt
+  (`daemon/fork-title.js`) and Suggest settings on request, from a project's usage counts
+  (`daemon/connectors.js`); on the default model with read-only tools, for up to its timeout,
   Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
   session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
   and Ask side questions, which read the conversation's own context, and on deep research's
@@ -225,6 +229,13 @@ widget list below name the rest, and the modules' leading comments hold the deta
 - Stats (`src/ui/stats.js`, `daemon/stats.js`, `daemon/stats-journals.js`): how hooked the
   user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. It is a
   modal dialog rather than a grid widget by the owner's choice.
+- Connectors (`src/ui/connectors.js`, `daemon/connectors.js`): which MCP servers, skills and omp
+  settings the agents Cockpit launches load, per project. Only those agents: omp's own config files
+  and the user's repositories are never written, and a running agent keeps what it started with. A
+  project is a git repository, its worktrees sharing its choices. A server or skill that appears
+  later is on only in the project that added it, off elsewhere; one added outside an agent is on
+  everywhere, as in omp. It is a modal dialog rather than a grid widget by the owner's choice, as
+  Stats is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
@@ -516,6 +527,7 @@ each line of it is paid for in every session.
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
 - `src/ui/click-focus.js` — Click-to-focus, as in a terminal: a plain click on a window's own surface puts the caret at the end of its main text box, while clicks on controls, in boxes of their own, and those that end a text selection do what they did before.
+- `src/ui/connectors.js` — Connectors: which MCP servers, skills and omp settings the agents of each project load, in a window floating over the workbench, opened from the top bar.
 - `src/ui/context-menu.js` — A small menu of actions on one thing, as a right-click, the ContextMenu key or Shift+F10 opens it
 - `src/ui/directory-form.js` — The form a window starts something in a directory from
 - `src/ui/dom.js` — Element construction helpers: elements, SVG elements, buttons that never submit a form, text that keeps a selection, and file-drag checks.
@@ -564,6 +576,8 @@ each line of it is paid for in every session.
 - `daemon/browser.js` — Which browser agents drive (settings.js `browser`, picked in Setup or Config)
 - `daemon/bugbot.js` — Watching for the Bugbot reviews asked for from the pull request window
 - `daemon/clock.js` — The daemon's clock for the times it stamps on events and unread marks
+- `daemon/connector-usage.js` — What omp's journals say of MCP servers and skills, for the Connectors window
+- `daemon/connectors.js` — Connectors: which MCP servers, skills and omp settings the agents Cockpit launches load, chosen per project
 - `daemon/conversation.js` — A conversation read from its journal, for a window to show while no omp process holds it
 - `daemon/decisions.js` — Decision reviews: once the user turns them on in Config, every turn an agent hands back is read by a small model, which lists the decisions the agent took without its user
 - `daemon/deliver.js` — Sends a message to a conversation from outside its agent window
@@ -577,12 +591,14 @@ each line of it is paid for in every session.
 - `daemon/hub.js` — The daemon's omp sessions and the single ordered event log the browser replays.
 - `daemon/idle-compaction.js` — Idle compaction, as Claude Code does it: a long conversation left idle is compacted shortly before its prompt cache expires, while the summary request can still read the conversation from the cache
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback
+- `daemon/omp-catalog.js` — What omp would load in a directory, for the Connectors window
 - `daemon/omp-session.js` — One omp process in RPC mode: launch, protocol setup, command/response correlation and lifecycle, with everything it does reported as session events.
 - `daemon/origins.js` — Which workspace each conversation was started in
 - `daemon/phone-tls.js` — The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address, signed by a certificate authority of this Mac's own, which the phone installs once.
 - `daemon/pins.js` — Which omp conversations the user pinned to the top of the Sessions list
 - `daemon/plans.js` — Plans: for a large task, an agent keeps a plan its user watches live beside the conversation
 - `daemon/problems.js` — Problems agents report: through the `report_problem` tool the daemon gives every omp it launches
+- `daemon/projects.js` — The project a directory belongs to, so the worktrees of one repository share their settings
 - `daemon/recaps.js` — Recaps: what a conversation is for, in three sentences
 - `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback
 - `daemon/reply-suggestion.js` — A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, greyed in the empty message box, and Tab takes it
@@ -640,6 +656,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

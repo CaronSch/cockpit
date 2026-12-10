@@ -1,9 +1,14 @@
 /* Stats (src/ui/stats.js): a window floating over the workbench, translucent as Spotlight is,
-   its groups in two columns, numbers in the code font, charts in the theme's colours. */
+   its groups in two columns, numbers in the code font, charts in the theme's colours. Connectors
+   (src/ui/connectors.js, styles/connectors.css) shares its frame: box, header, close, button. */
 .stats {
   inset: 4vh 0 auto;
   width: min(1180px, calc(100vw - 32px));
   height: min(92vh, 1100px);
+}
+
+.stats,
+.connectors {
   margin: 0 auto;
   padding: 0;
   overflow: hidden;
@@ -15,7 +20,8 @@
   color: var(--color-text);
 }
 
-.stats[open] {
+.stats[open],
+.connectors[open] {
   display: flex;
   flex-direction: column;
   animation: stats-in var(--duration-fast) var(--ease-snap);
@@ -28,12 +34,14 @@
   }
 }
 
-.stats::backdrop {
+.stats::backdrop,
+.connectors::backdrop {
   background: oklch(0% 0 0 / 0.45);
   backdrop-filter: blur(2px);
 }
 
-.stats-head {
+.stats-head,
+.connectors-head {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -41,20 +49,24 @@
   border-bottom: 1px solid var(--color-line);
 }
 
-.stats-titles {
+.stats-titles,
+.connectors-titles {
   display: flex;
   align-items: baseline;
   gap: 10px;
   margin-right: auto;
 }
 
-.stats-title {
+.stats-title,
+.connectors-title {
   margin: 0;
   font: 600 var(--text-lg) / 1.2 var(--font-ui);
 }
 
 .stats-tagline,
-.stats-status {
+.stats-status,
+.connectors-tagline,
+.connectors-status {
   color: var(--color-text-faint);
   font: var(--weight-regular) var(--text-xs) / 1.3 var(--font-ui);
 }
@@ -64,7 +76,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.stats-close {
+.stats-close,
+.connectors-close {
   display: grid;
   place-items: center;
   width: 28px;
@@ -76,7 +89,8 @@
   cursor: pointer;
 }
 
-.stats-close:hover {
+.stats-close:hover,
+.connectors-close:hover {
   background: var(--color-hover);
   color: var(--color-text);
 }
@@ -534,11 +548,13 @@
 }
 
 /* The top bar's Stats: an icon alone. */
-.stats-open {
+.stats-open,
+.connectors-open {
   padding-inline: 7px;
 }
 
-.stats-open .stroke-icon {
+.stats-open .stroke-icon,
+.connectors-open .stroke-icon {
   width: 15px;
   height: 15px;
 }

@@ -305,9 +305,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   conversation directory's file, or is struck through, though the agent worked on one elsewhere.
   *Response:* re-read omp's `tools/path-utils.ts` (`splitPathAndSel`, the `;` list),
   `tools/hashline-header-path.ts` and `edit/schemas.ts`, then update `tool-files.js` and
-  `tests/tool-files.test.js`.
+  `tests/tool-files.test.js`. `daemon/connector-usage.js` reads the files an agent's `write` or
+  `edit` changed through it too (which conversation added an MCP server or skill), so check
+  `tests/connectors.test.js` as well.
 
-### Prompts and tools from the daemon: deliveries, `schedule`, `report_problem`
+### Prompts and tools from the daemon: deliveries, `schedule`, `report_problem`, `connectors`
 
 - **Messages from outside an agent window lean on `prompt`'s `streamingBehavior`.** The pull
   request window's review, Bugbot's findings and scheduled prompts reach a conversation through the daemon
@@ -327,6 +329,28 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   for a CI check, and a live 18.19.0 one called it with the same frames. The fake omp's frames follow that source. A change shows up as a `set_host_tools
   failed` note in every agent window, or an agent whose schedule calls never answer. *Response:*
   re-read those files and `tools/essential-tools.ts`, then update `omp-session.js` and the fake.
+
+- **Connector choices lean on omp's config overlays, its MCP scoping and its journal shapes.**
+  The Connectors window (`daemon/connectors.js`) applies a project's choices as one more
+  `--config` overlay after `daemon/omp-overlay.yml`, as omp 19.4.9 documents (omp://config-usage.md
+  "Layers": later overlays win; omp://mcp-config.md "Scoping a session to named servers"):
+  `mcp.allowedServers` loads only the servers named while it is non-empty and skips a name no
+  source defines, which is how every server is turned off (`cockpit-no-mcp-server`); an overlay's
+  `skills.ignoredSkills` replaces the list below it, so the daemon copies the directory's own in;
+  `o2ctl mcp mount <name>` ignores the allow list, which is how an agent uses a server it just
+  turned on. omp has no command listing MCP servers unconnected, so `daemon/omp-catalog.js` reads
+  the files omp://mcp-config.md lists (not Codex's, OpenCode's, plugins' or extension packages':
+  while any server is off, a server from those is left out too); skills come from
+  `omp skill list --json`, run again with `PI_CONFIG_FILES` emptying the lists that turn skills
+  off. Uses are counted by the Stats reader (`daemon/stats-journals.js`, in its worker, subagents
+  included), from the journal shapes `daemon/connector-usage.js` knows: MCP tools as bash
+  commands `mcp__<server>_<tool>`, `tool.mcp__…` in eval, `xd://mcp__…` paths, skills as
+  `skill://<name>` and `/skill:<name>`; live 19.4.9 sessions wrote these. A change shows up as
+  a server turned off that an agent still has (or every server gone), skills the user turned off
+  in omp coming back in Cockpit's agents, a server or skill missing from the window, or usage
+  counts of 0 for what agents plainly use. *Response:* re-read those docs and omp's `mcp/config.ts`,
+  `discovery/mcp-json.ts` and `extensibility/skills.ts`, then update `connectors.js`,
+  `omp-catalog.js` and `connector-usage.js`.
 
 ### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research
 

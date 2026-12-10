@@ -5,7 +5,7 @@
  * of the listener's names (guard.js) on all of them.
  */
 import { homedir } from 'node:os';
-import { extname, resolve, sep } from 'node:path';
+import { extname, isAbsolute, resolve, sep } from 'node:path';
 import { LOOPBACK_HOSTS, TOKEN_COOKIE, checkApiRequest, isAllowedHost, tokensMatch } from './guard.js';
 import { JournalRefused, readConversation } from './history.js';
 import { SessionNotRunning } from './omp-session.js';
@@ -62,6 +62,8 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { LoginState, Setup } from './setup.js' */
 /** @import { Terminals } from './terminals.js' */
 /** @import { Stats } from './stats.js' */
+/** @import { Connectors } from './connectors.js' */
+/** @import { ConnectorChange } from './wire.js' */
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @typedef {(req: BunRequest, server: Server<undefined>) => Response | Promise<Response>} Handler */
 /**
@@ -141,6 +143,10 @@ const readJson = (req) =>
   req.json().catch(() => {
     throw new HttpError(400, 'request body is not JSON');
   });
+
+/** @param {any} c parsed untrusted JSON @returns {c is ConnectorChange} */
+const isConnectorChange = (c) =>
+  ['mcp', 'skill', 'setting'].includes(c?.kind) && typeof c.name === 'string' && c.name.length > 0 && (c.on === null || typeof c.on === 'boolean');
 
 /** @param {Request} req */
 const fileName = (req) => decodeURIComponent(req.headers.get('x-file-name') ?? 'file');
@@ -281,14 +287,14 @@ function errorResponse(err) {
 export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, terminals, ask, suggestReply, restart, updates, risks, stats, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
@@ -337,7 +343,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const unsubscribe = hub.subscribe((event) => {
           if (wanted(event)) send(event);
         });
-        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
+        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, connectors, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
         const offScratchpad = scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) =>
           write(`data: ${JSON.stringify({ kind: 'scratchpad', id, ...pad })}\n\n`),
         );
@@ -360,6 +366,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const offBugbot = bugbot.subscribe((/** @type {readonly BugbotWatch[]} */ watches) => write(`data: ${JSON.stringify({ kind: 'bugbot', watches })}\n\n`));
         const offSchedule = schedule.subscribe((/** @type {readonly ScheduledTask[]} */ tasks) => write(`data: ${JSON.stringify({ kind: 'schedule', tasks })}\n\n`));
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
+        const offConnectors = connectors.subscribe(() => write(`data: ${JSON.stringify({ kind: 'connectors' })}\n\n`));
         const offLogin = setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
         const offActivity = hub.onActivity((/** @type {string} */ session, /** @type {SessionActivity | null} */ activity) =>
           write(`data: ${JSON.stringify({ kind: 'activity', session, activity })}\n\n`),
@@ -391,6 +398,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offBugbot();
           offSchedule();
           offProblems();
+          offConnectors();
           offLogin();
           offActivity();
           offRemote();
@@ -532,6 +540,29 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }),
         '/api/config': api({ GET: () => json(config) }),
         '/api/stats': api({ GET: async () => json(await stats.report()) }),
+        '/api/connectors': api({
+          GET: async (req) => {
+            const project = new URL(req.url).searchParams.get('project');
+            if (project !== null && !isAbsolute(project)) throw new HttpError(400, 'expected an absolute `project`');
+            return json(await connectors.view(project));
+          },
+          PUT: async (req) => {
+            const { project, changes, suggested } = (await readJson(req)) ?? {};
+            if ((project !== null && !(typeof project === 'string' && isAbsolute(project))) || !Array.isArray(changes) || !changes.every(isConnectorChange)) {
+              throw new HttpError(400, 'expected { project: string | null, changes: ConnectorChange[] }');
+            }
+            // Every open page hears the change (`connectors` on the stream) and reads its view again.
+            await connectors.change(project, changes, suggested === true ? 'you, from a suggestion' : 'you');
+            return noContent();
+          },
+        }),
+        '/api/connectors/suggest': api({
+          POST: async (req) => {
+            const project = (await readJson(req))?.project;
+            if (!(typeof project === 'string' && isAbsolute(project))) throw new HttpError(400, 'expected { project: string }');
+            return json({ proposals: await connectors.suggest(project) });
+          },
+        }),
         '/api/ui': api({ GET: async () => json({ version: await uiVersion.current() }) }),
         '/api/history': api({
           GET: async (req) => {

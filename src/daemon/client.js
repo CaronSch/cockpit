@@ -54,6 +54,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { StatsReport } from '../../daemon/stats.js' */
+/** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
 /** @typedef {{ ok: true, rev: string } | { ok: false, current: Scratchpad }} ScratchpadSave */
@@ -139,6 +140,9 @@ export class DaemonError extends Error {
  *   onOrigins(fn: () => void): () => void,
  *   config(): Promise<DaemonConfig>,
  *   stats(): Promise<StatsReport>,
+ *   connectors(project: string | null): Promise<ConnectorsView>,
+ *   changeConnectors(project: string | null, changes: ConnectorChange[], options?: { suggested?: boolean }): Promise<void>,
+ *   suggestConnectors(project: string): Promise<ConnectorProposal[]>,
  *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
@@ -171,6 +175,7 @@ export class DaemonError extends Error {
  *   unschedule(id: string): Promise<void>,
  *   problems(): readonly ProblemReport[],
  *   onProblems(fn: () => void): () => void,
+ *   onConnectors(fn: () => void): () => void,
  *   dismissProblem(id: string): Promise<void>,
  *   setup(): Promise<SetupStatus>,
  *   login(): LoginState | null,
@@ -342,6 +347,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let problems = [];
   /** @type {Set<() => void>} */
   const problemListeners = new Set();
+  /** Hear a change to the connector choices (connectors.js). @type {Set<() => void>} */
+  const connectorListeners = new Set();
   /** @param {readonly ProblemReport[]} next */
   const setProblems = (next) => {
     problems = next;
@@ -568,6 +575,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'bugbot') return setWatches(event.watches);
     if (event.kind === 'schedule') return setScheduled(event.tasks);
     if (event.kind === 'problems') return setProblems(event.reports);
+    if (event.kind === 'connectors') return connectorListeners.forEach((fn) => fn());
     if (event.kind === 'login') return setLogin(event.login);
     if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
     if (event.kind === 'update') return setUpdate(event.update);
@@ -1085,6 +1093,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return config;
     },
     stats: () => request('/api/stats'),
+    connectors: (project) => request(project === null ? '/api/connectors' : `/api/connectors?project=${encodeURIComponent(project)}`),
+    changeConnectors: async (project, changes, { suggested = false } = {}) => {
+      await request('/api/connectors', { method: 'PUT', body: JSON.stringify({ project, changes, suggested }) });
+    },
+    suggestConnectors: async (project) => (await request('/api/connectors/suggest', { method: 'POST', body: JSON.stringify({ project }) })).proposals,
     async createSession({ cwd, resume, fork, prompt, workspace }) {
       const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace }) });
       // The stream may have told of the session already, and newer: its answer is the oldest news.
@@ -1140,6 +1153,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     onProblems(fn) {
       problemListeners.add(fn);
       return () => problemListeners.delete(fn);
+    },
+    onConnectors(fn) {
+      connectorListeners.add(fn);
+      return () => connectorListeners.delete(fn);
     },
     async dismissProblem(id) {
       await request(`/api/problems/${encodeURIComponent(id)}`, { method: 'DELETE' });
