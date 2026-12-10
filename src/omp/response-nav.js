@@ -1,6 +1,6 @@
 /**
- * Where an agent pane's previous/next response buttons (⌘↑ / ⌘↓) scroll its transcript:
- * the arithmetic, kept apart from the DOM. A response is what `visibility.js` calls one (an
+ * The arithmetic of an agent pane's previous/next response buttons (⌘↑ / ⌘↓), kept apart from the
+ * DOM: where they scroll its transcript. A response is what `visibility.js` calls one (an
  * assistant message that ended without asking for tools); the pane measures where each one
  * starts, in the transcript's scroll coordinates, and moves its scroll position to the target.
  *

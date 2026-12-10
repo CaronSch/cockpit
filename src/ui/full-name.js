@@ -1,6 +1,6 @@
 /**
- * A window's whole name while the pointer rests on it, where its tab (or its head's title) cuts
- * it short: a quiet label under it, after a short pause, gone as the pointer leaves, presses or
+ * A window's whole name while the pointer rests on it, where its tab or its head's title cuts it
+ * short: a quiet label under it, after a short pause, gone as the pointer leaves, presses or
  * drags. Names shown whole show nothing. One label serves the whole grid.
  */
 import { el } from './dom.js';

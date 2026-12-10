@@ -1,7 +1,7 @@
 /**
- * Bugbot reviews asked for from the pull request window: `bugbot go` is commented on the pull
- * request as the user, and the daemon watches it until Cursor Bugbot's review answers
- * (src/github/bugbot.js), then sends the review, every finding with where it is, to the
+ * Watching for the Bugbot reviews asked for from the pull request window: `bugbot go` is
+ * commented on the pull request as the user, and the daemon watches it until Cursor Bugbot's
+ * review answers (src/github/bugbot.js), then sends the review, every finding with where it is, to the
  * conversation the window reviews for (deliver.js). A review that never comes stops being
  * watched after an hour.
  *

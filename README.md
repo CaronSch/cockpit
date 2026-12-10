@@ -169,7 +169,7 @@ Pass flags through with `bun start --port 4800 --cwd ~/code/app`.
 ```bash
 bun run typecheck                  # tsc over JSDoc types
 bun run test                       # the daemon's security checks and a few pure modules
-bun run claude-md:check            # generated part of CLAUDE.md is current
+bun run claude-md:check            # generated part of CLAUDE.md is current, the file within its budget
 ```
 
 No build step: the UI is plain ES modules. Its runtime dependencies are Temml,
