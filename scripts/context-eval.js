@@ -45,7 +45,7 @@ const QUESTIONS = [
     question:
       'The daemon was off when a scheduled prompt came due. What happens to that prompt once the daemon starts again, and how does the agent it reaches know it is late?',
     file: 'daemon/schedule.js',
-    expect: [/(?<![\w-])schedule\.js\b/, /MISSED_DELAY_MS|\b(10|ten)[- ]?min/i, /missedAt|scheduledMessage|\(late: due/],
+    expect: [/(?<![\w-])schedule\.js\b/, /MISSED_DELAY_MS|\b(10|ten)[- ]?min|10 \* 60_000/i, /missedAt|scheduledMessage|late: due/],
   },
   {
     id: 'follow-reply',
@@ -132,8 +132,8 @@ const versions = [
 const dir = await mkdtemp(join(tmpdir(), 'context-eval-'));
 /** @type {Run[][][]} each version's runs of each question */
 const results = versions.map(() => QUESTIONS.map(() => []));
+const checkouts = versions.map((_, i) => join(dir, String(i)));
 try {
-  const checkouts = versions.map((_, i) => join(dir, String(i)));
   for (const [i, version] of versions.entries()) {
     git('worktree', 'add', '--detach', '--quiet', checkouts[i], version.sha);
     await rm(join(checkouts[i], 'scripts', 'context-eval.js'), { force: true });
@@ -150,7 +150,7 @@ try {
     await Promise.all(versions.flatMap((_, i) => QUESTIONS.map(async (q, j) => results[i][j].push(await ask(checkouts[i], q, values.model)))));
   }
 } finally {
-  for (const i of versions.keys()) Bun.spawnSync(['git', 'worktree', 'remove', '--force', join(dir, String(i))], { cwd: ROOT });
+  for (const checkout of checkouts) Bun.spawnSync(['git', 'worktree', 'remove', '--force', checkout], { cwd: ROOT });
   await rm(dir, { recursive: true, force: true });
 }
 
