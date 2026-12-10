@@ -4,12 +4,13 @@
  * the Sessions window), the least recently active first, each saying how long ago its news came;
  * then, beside now, those whose agents are busy (starting, working, or running work in the
  * background after their turn), the one woken first first, with the light going round them and
- * their running subagents listed under them, as in their agent window; nearest now, those asking
- * their user something. A conversation read and idle is not shown: the Sessions window lists it.
+ * their running subagents listed under them, as in their agent window; then the problems agents
+ * reported (daemon/problems.js), the oldest first, each with its conversation's name, the start of
+ * the report and how long ago it was made; nearest now, those asking their user something. A conversation read and idle is not shown: the Sessions window lists it.
  * Right of now, the prompts agents scheduled for their conversations (daemon/schedule.js), the
  * soonest first, under the day each runs.
  *
- * The window fits its height. Unread conversations, those asking, and each day's prompts stack
+ * The window fits its height. Unread conversations, reports, those asking, and each day's prompts stack
  * down as many rows as it holds (as many as the longest of them needs, at most), then go on in
  * another column; the rows of labels are centred in the window, whatever runs under them.
  * Those at work go side by side while the left side keeps within its share of the window's
@@ -19,13 +20,14 @@
  * many more there are; in a window one row tall, none is listed.
  *
  * A label is the start of its conversation's name; pointing at it shows the whole. An unread one
- * is ringed in blue until it is read, here or anywhere; its × marks it read without showing it.
+ * is ringed in blue until it is read, here or anywhere; its × marks it read without showing it. A
+ * report stays until its × dismisses it.
  * Any label dragged out of the window says what dropping it there does, and dropping does it:
- * the scheduled prompt is deleted, the conversation archived; one dropped back inside stays as it
- * was. A click on a conversation shows it in the agent window this screen used last (which reads
+ * the scheduled prompt is deleted, the report dismissed, the conversation archived; one dropped back
+ * inside stays as it was. A click on a conversation or a report shows it in the agent window this screen used last (which reads
  * it); on a scheduled prompt it edits the prompt and its time, in place.
  *
- * Archived conversations are not shown, nor the prompts scheduled for them, which wait until the
+ * Archived conversations are not shown, nor the reports and prompts scheduled for them, which wait until the
  * conversation is restored. A prompt missed while the daemon was off or the Mac slept is marked
  * missed where it runs now, ten minutes after the daemon found it, so its user can decide whether
  * it is still wanted; one whose last delivery failed is marked so, with the reason.
@@ -41,7 +43,7 @@ import { elapsed } from '../omp/running-work.js';
 import { orbit } from '../ui/orbit.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { PastSession, ScheduledTask } from '../../daemon/wire.js' */
+/** @import { PastSession, ProblemReport, ScheduledTask } from '../../daemon/wire.js' */
 /** @import { Listed } from '../sessions/running.js' */
 
 /** How often the window is redrawn as now moves on: how long ago, how long until. */
@@ -58,7 +60,7 @@ export default {
   type: 'timeline',
   title: 'Timeline',
   glyph: '⇥',
-  description: 'Conversations with news to read, agents at work and their subagents, and the prompts they scheduled: drag a label out to archive or delete it',
+  description: 'Conversations with news to read, agents at work and their subagents, the problems they reported, and the prompts they scheduled: drag a label out to archive, dismiss or delete it',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {
@@ -80,7 +82,9 @@ function createTimeline(body, ctx, daemon) {
   workingList.setAttribute('aria-label', 'Conversations whose agents are at work');
   const askingStack = el('ol', 'timeline-list timeline-stack');
   askingStack.setAttribute('aria-label', 'Conversations whose agents ask you something');
-  activeList.append(unreadStack, workingList, askingStack);
+  const reportStack = el('ol', 'timeline-list timeline-stack');
+  reportStack.setAttribute('aria-label', 'Problems agents reported, the oldest first');
+  activeList.append(unreadStack, workingList, reportStack, askingStack);
   active.append(activeList);
   const now = el('div', 'timeline-now');
   now.setAttribute('aria-hidden', 'true');
@@ -112,9 +116,12 @@ function createTimeline(body, ctx, daemon) {
   const conversationNodes = new Map();
   /** @type {Map<string, HTMLElement>} */
   const futureNodes = new Map();
+  /** Reports' labels by id. @type {Map<string, HTMLElement>} */
+  const reportNodes = new Map();
   /** @type {Map<string, HTMLElement>} */
   const dayNodes = new Map();
-  /** What each label shows, as last drawn: its conversation, and for a scheduled one its prompt. @type {Map<HTMLElement, { conversation: Listed, task: ScheduledTask | null }>} */
+  /** What each label shows, as last drawn: its conversation, and for a scheduled one its prompt, for a report the report. @typedef {{ conversation: Listed, task: ScheduledTask | null, report: ProblemReport | null }} Shown */
+  /** @type {Map<HTMLElement, Shown>} */
   let shown = new Map();
   /** Whether the strip keeps its latest entries beside now: until the user scrolls back to older ones. */
   let followNow = true;
@@ -182,21 +189,25 @@ function createTimeline(body, ctx, daemon) {
     conversations.find((c) => (task.target.sessionFile ? c.file === task.target.sessionFile : c.meta?.id === task.target.session)) ?? null;
 
   /**
-   * A new label: a state dot, a name, and a note after it (how long ago its news came, or when
-   * its prompt runs); a conversation's has an × that marks it read.
-   * @param {boolean} scheduled
+   * A new label: a state dot, a name, and a note after it (how long ago its news came or its
+   * report was made, or when its prompt runs); a report's has the start of its text after the
+   * name; a conversation's has an × that marks it read, a report's one that dismisses it.
+   * @param {'conversation' | 'scheduled' | 'report'} kind
    */
-  function newLabel(scheduled) {
-    const chip = el(scheduled ? 'li' : 'div', 'timeline-chip');
+  function newLabel(kind) {
+    const chip = el(kind === 'conversation' ? 'div' : 'li', 'timeline-chip');
     chip.tabIndex = 0;
     const dot = el('span', 'timeline-dot');
     dot.setAttribute('aria-hidden', 'true');
-    chip.append(dot, el('span', 'timeline-name'), el('span', 'timeline-note'));
-    if (!scheduled) {
+    chip.append(dot, el('span', 'timeline-name'));
+    if (kind === 'report') chip.append(el('span', 'timeline-report-text'));
+    chip.append(el('span', 'timeline-note'));
+    if (kind !== 'scheduled') {
+      const what = kind === 'report' ? 'Dismiss' : 'Mark read';
       const dismiss = button('timeline-dismiss', '×');
       dismiss.tabIndex = -1;
-      dismiss.setAttribute('aria-label', 'Mark read');
-      dismiss.title = 'Mark read';
+      dismiss.setAttribute('aria-label', what);
+      dismiss.title = what;
       chip.append(dismiss);
     }
     return chip;
@@ -207,7 +218,7 @@ function createTimeline(body, ctx, daemon) {
     const entry = el('li', 'timeline-entry');
     const subagents = el('ul', 'timeline-list timeline-subagents');
     subagents.setAttribute('aria-label', 'Subagents running');
-    entry.append(newLabel(false), subagents);
+    entry.append(newLabel('conversation'), subagents);
     return entry;
   }
 
@@ -270,7 +281,7 @@ function createTimeline(body, ctx, daemon) {
         if (running && !ring) chip.append(orbit());
         else if (!running) ring?.remove();
         drawSubagents(/** @type {HTMLElement} */ (entry.lastElementChild), running ? subagentsOf(c) : [], at);
-        shown.set(chip, { conversation: c, task: null });
+        shown.set(chip, { conversation: c, task: null, report: null });
         if (list.children[i] !== entry) list.insertBefore(entry, list.children[i] ?? null);
       });
     place(unreadStack, unread);
@@ -281,7 +292,6 @@ function createTimeline(body, ctx, daemon) {
       entry.remove();
       conversationNodes.delete(key);
     }
-    activeList.classList.toggle('is-empty', live.size === 0);
     return { working: working.length, asking: asking.length, unread: unread.length };
   }
 
@@ -345,11 +355,11 @@ function createTimeline(body, ctx, daemon) {
       dayTasks.forEach(({ task, conversation }, i) => {
         liveTasks.add(task.id);
         let chip = futureNodes.get(task.id);
-        if (!chip) futureNodes.set(task.id, (chip = newLabel(true)));
+        if (!chip) futureNodes.set(task.id, (chip = newLabel('scheduled')));
         const due = dueLabel(task.dueAt, at);
         paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`, task.missedAt === null ? due : `missed · ${due}`);
         chip.title = task.error ? `Last delivery failed: ${task.error}` : task.prompt;
-        shown.set(chip, { conversation, task });
+        shown.set(chip, { conversation, task, report: null });
         if (stack.children[i] !== chip) stack.insertBefore(chip, stack.children[i] ?? null);
       });
       if (futureList.children[d] !== group) futureList.insertBefore(group, futureList.children[d] ?? null);
@@ -366,6 +376,35 @@ function createTimeline(body, ctx, daemon) {
     }
     nothing.hidden = tasks.length > 0;
     return { scheduled: tasks.length, busiestDay: Math.max(0, ...[...days.values()].map((d) => d.length)) };
+  }
+
+  /**
+   * The problems agents reported, the oldest first, beside those asking their user something.
+   * Returns how many there are.
+   * @param {Listed[]} conversations @param {number} at
+   */
+  function drawReports(conversations, at) {
+    const reports = daemon.problems().flatMap((report) => {
+      const conversation = conversations.find((c) => ompIdOf(c) === report.ompId);
+      return conversation ? [{ report, conversation }] : [];
+    });
+    const live = new Set();
+    reports.forEach(({ report, conversation }, i) => {
+      live.add(report.id);
+      let chip = reportNodes.get(report.id);
+      if (!chip) reportNodes.set(report.id, (chip = newLabel('report')));
+      paint(chip, conversation, 'is-report', ago(Math.max(0, at - report.createdAt)));
+      put(/** @type {HTMLElement} */ (chip.querySelector('.timeline-report-text')), 'textContent', report.text);
+      put(chip, 'title', report.text);
+      shown.set(chip, { conversation, task: null, report });
+      if (reportStack.children[i] !== chip) reportStack.insertBefore(chip, reportStack.children[i] ?? null);
+    });
+    for (const [id, chip] of reportNodes) {
+      if (live.has(id)) continue;
+      chip.remove();
+      reportNodes.delete(id);
+    }
+    return reports.length;
   }
 
   /**
@@ -416,13 +455,16 @@ function createTimeline(body, ctx, daemon) {
     const conversations = listed();
     shown = new Map();
     const { working, asking, unread } = drawConversations(conversations, at);
+    const reported = drawReports(conversations, at);
+    activeList.classList.toggle('is-empty', working + asking + unread + reported === 0);
     const { scheduled, busiestDay } = drawFuture(conversations, at);
-    layout(Math.max(unread, asking, busiestDay));
+    layout(Math.max(unread, asking, reported, busiestDay));
     if (followNow) active.scrollLeft = active.scrollWidth;
     status.textContent = actionError ?? error ?? '';
     const counts = [
       [working, 'working'],
       [asking, 'need you'],
+      [reported, 'reported'],
       [unread, 'unread'],
       [scheduled, 'scheduled'],
     ].filter(([n]) => n);
@@ -499,14 +541,25 @@ function createTimeline(body, ctx, daemon) {
     draw();
   }
 
+  /** @param {ProblemReport} report */
+  async function dismissReport(report) {
+    actionError = null;
+    try {
+      await daemon.dismissProblem(report.id);
+    } catch (err) {
+      actionError = `Could not dismiss the report: ${errorMessage(err)}`;
+    }
+    draw();
+  }
+
   /**
    * A press on a label, until it is released: past `DRAG_PX`, a drag, its ghost following the
    * pointer. Out of the window the ghost says what dropping does: "Delete Task" for a prompt,
-   * "Archive Session" for a conversation. Dropped inside, nothing changes; Esc ends any drag with
+   * "Dismiss Report" for a report, "Archive Session" for a conversation. Dropped inside, nothing changes; Esc ends any drag with
    * nothing done.
-   * @param {HTMLElement} chip @param {{ conversation: Listed, task: ScheduledTask | null }} what @param {PointerEvent} event
+   * @param {HTMLElement} chip @param {Shown} what @param {PointerEvent} event
    */
-  function startDrag(chip, { conversation, task }, event) {
+  function startDrag(chip, { conversation, task, report }, event) {
     const pane = body.parentElement ?? body;
     const { pointerId, clientX: originX, clientY: originY } = event;
     /** @type {HTMLElement | null} */
@@ -519,7 +572,7 @@ function createTimeline(body, ctx, daemon) {
       const box = pane.getBoundingClientRect();
       outside = x < box.left || x > box.right || y < box.top || y > box.bottom;
       ghost.classList.toggle('is-removing', outside);
-      ghost.textContent = outside ? (task ? 'Delete Task' : 'Archive Session') : nameOf(conversation);
+      ghost.textContent = outside ? (task ? 'Delete Task' : report ? 'Dismiss Report' : 'Archive Session') : nameOf(conversation);
       ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
 
@@ -569,7 +622,7 @@ function createTimeline(body, ctx, daemon) {
       ghost.remove();
       document.body.classList.remove('is-dragging');
       chip.classList.remove('is-drag-source');
-      if (commit && outside) void (task ? unschedule(task) : archive(conversation));
+      if (commit && outside) void (task ? unschedule(task) : report ? dismissReport(report) : archive(conversation));
     }
 
     window.addEventListener('pointermove', onMove, { passive: false });
@@ -597,13 +650,17 @@ function createTimeline(body, ctx, daemon) {
     if (!chip) return;
     if (!isDismiss(event.target)) return activate(chip);
     const what = shown.get(chip);
-    if (what) read(what.conversation);
+    if (what?.report) void dismissReport(what.report);
+    else if (what) read(what.conversation);
   });
   root.addEventListener('keydown', (event) => {
     const chip = /** @type {HTMLElement} */ (event.target);
     if (!chip.classList?.contains('timeline-chip')) return;
     const what = shown.get(chip);
-    if ((event.key === 'Delete' || event.key === 'Backspace') && what && !what.task && isUnread(what.conversation)) {
+    if ((event.key === 'Delete' || event.key === 'Backspace') && what?.report) {
+      event.preventDefault();
+      void dismissReport(what.report);
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && what && !what.task && isUnread(what.conversation)) {
       event.preventDefault();
       read(what.conversation);
     } else if (event.key === 'Enter' || event.key === ' ') {
@@ -704,6 +761,7 @@ function createTimeline(body, ctx, daemon) {
   }
 
   const offSchedule = daemon.onSchedule(scheduleDraw);
+  const offProblems = daemon.onProblems(scheduleDraw);
   const offSessions = daemon.onSessions(scheduleDraw);
   const offActivity = daemon.onActivity(scheduleDraw);
   const offUnread = daemon.onUnread(scheduleDraw);
@@ -723,6 +781,7 @@ function createTimeline(body, ctx, daemon) {
     destroy() {
       requestSeq++; // drop any answer still on its way
       offSchedule();
+      offProblems();
       offSessions();
       offActivity();
       offUnread();
