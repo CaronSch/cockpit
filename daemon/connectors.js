@@ -236,11 +236,15 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     const known = { mcp: {}, skill: {} };
     /** Items new since the last look, each with the project it is on for. @type {Array<{ kind: 'mcp' | 'skill', name: string, home: string, by: string }>} */
     const added = [];
-    /** The project's own items another project's new one turned off for all: on here. @type {Array<{ kind: 'mcp' | 'skill', name: string }>} */
+    /**
+     * The project's own items that another project's new one turned off for all (`rule`, not a
+     * choice of the user's): on here, at whatever look finds them in this project's files.
+     * @type {Array<{ kind: 'mcp' | 'skill', name: string }>}
+     */
     const own = [];
     for (const item of items) {
       const isNew = !Object.hasOwn(state.known[item.kind], item.name);
-      if (item.level === 'project' && (isNew || !state.scanned.includes(project)) && !state.levels[project]?.[item.kind][item.name] && state.levels[ALL]?.[item.kind][item.name]?.on === false) {
+      if (item.level === 'project' && !state.levels[project]?.[item.kind][item.name] && state.levels[ALL]?.[item.kind][item.name]?.rule) {
         own.push({ kind: item.kind, name: item.name });
       }
       if (!isNew || Object.hasOwn(known[item.kind], item.name)) continue;
@@ -262,7 +266,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     for (const { kind, name, home, by } of added) {
       const all = levels[ALL] ?? emptyLevel();
       const there = levels[home] ?? emptyLevel();
-      levels[ALL] = { ...all, [kind]: { ...all[kind], [name]: { on: false, by: `new in ${home}: on there only`, at } } };
+      levels[ALL] = { ...all, [kind]: { ...all[kind], [name]: { on: false, by: `new in ${home}: on there only`, at, rule: true } } };
       levels[home] = { ...there, [kind]: { ...there[kind], [name]: { on: true, by, at } } };
     }
     for (const { kind, name } of own) {
@@ -297,32 +301,30 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     return addedIn(name, read, since);
   }
 
-  /** Every conversation with a directory, live and archived, with its project (each directory's asked of git at once). */
-  async function conversations() {
-    const all = [...(await history.list()), ...(await history.list('', { archived: true }))].flatMap((s) => (s.cwd ? [{ ...s, cwd: s.cwd }] : []));
-    const dirs = [...new Set(all.map((s) => s.cwd))];
-    const of = new Map(await Promise.all(dirs.map(async (dir) => /** @type {const} */ ([dir, await projectOf(dir)]))));
-    return all.map((s) => ({ ...s, project: /** @type {string} */ (of.get(s.cwd)) }));
-  }
-
-  /** The projects in the history, most recently active first, with those that have choices. */
+  /** The projects in the history, live and archived, most recently active first (each directory's asked of git at once), with those that have choices. */
   async function projects() {
+    const all = [...(await history.list()), ...(await history.list('', { archived: true }))];
+    const dirs = [...new Set(all.flatMap((s) => (s.cwd ? [s.cwd] : [])))];
+    const of = new Map(await Promise.all(dirs.map(async (dir) => /** @type {const} */ ([dir, await projectOf(dir)]))));
     /** @type {Map<string, number>} */
     const last = new Map();
-    for (const { project, modifiedAt } of await conversations()) last.set(project, Math.max(last.get(project) ?? 0, modifiedAt));
+    for (const { cwd, modifiedAt } of all) {
+      const project = cwd ? of.get(cwd) : undefined;
+      if (project) last.set(project, Math.max(last.get(project) ?? 0, modifiedAt));
+    }
     for (const level of Object.keys(store.get().levels)) if (level !== ALL && !last.has(level)) last.set(level, 0);
     return [...last].sort((a, b) => b[1] - a[1]).map(([root]) => root);
   }
 
   /**
    * How many conversations `project` had, and how often its agents (subagents included) used each
-   * MCP tool and skill, as the Stats reader counts them per directory (stats-journals.js).
+   * MCP tool and skill, as the Stats reader counts them per directory (stats-journals.js); null
+   * when that reader failed, so the window still shows the items, without counts.
    * @param {string} project
    */
   async function usageOf(project) {
-    const report = await stats.report();
-    const journals = report.journals;
-    if (!journals) throw new Error(`could not read omp's journals: ${report.journalsError}`);
+    const journals = (await stats.report()).journals;
+    if (!journals) return null;
     const dirs = [...new Set([...journals.projects, ...journals.uses].map((row) => row.cwd))];
     const mine = new Set((await Promise.all(dirs.map(async (dir) => ((await projectOf(dir)) === project ? [dir] : [])))).flat());
     const sessions = journals.projects.reduce((n, p) => (mine.has(p.cwd) ? n + p.conversations : n), 0);
@@ -464,7 +466,9 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
      */
     async suggest(project) {
       await notice(project);
-      const { sessions, usage } = await usageOf(project);
+      const used = await usageOf(project);
+      if (!used) throw new Error("omp's journals could not be read, so there is no history to suggest from");
+      const { sessions, usage } = used;
       const items = itemsOf(project, project, usage).filter((i) => i.kind !== 'setting' && !i.ompOff);
       if (!items.length) return [];
       const input = [

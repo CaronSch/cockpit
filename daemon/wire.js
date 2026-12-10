@@ -525,8 +525,9 @@
 /** What the Connectors window chooses for: an MCP server, a skill, or a boolean setting of omp's. @typedef {'mcp' | 'skill' | 'setting'} ConnectorKind */
 /**
  * On or off, chosen for all projects or one: by whom (`you`, `enabled by an agent in “…”`, a new
- * item's rule) and when (epoch ms). See `connectors.js`.
- * @typedef {{ on: boolean, by: string, at: number }} ConnectorChoice
+ * item's rule) and when (epoch ms); `rule` marks the all-projects off a new item's rule set, which
+ * a project holding the item in its own files overrides. See `connectors.js`.
+ * @typedef {{ on: boolean, by: string, at: number, rule?: true }} ConnectorChoice
  */
 /**
  * One item as a project has it (or all projects): what omp finds (`level`: the project's files or
