@@ -179,10 +179,10 @@ widget list below name the rest, and the modules' leading comments hold the deta
   - The daemon's switches (`daemon/settings.js`, the same for every browser): idle compaction,
     decision reviews, plans, *I have ADHD* (`daemon/adhd.js`), which browser agents drive
     (`daemon/browser.js`), Phone access and Risk notices: a crossed RISKS.md threshold in the top
-    bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp fixes its system prompt, environment and tools
-    as it starts, so a change reaches a running conversation by putting it to sleep once idle
-    (`launchWith`, `daemon/hub.js`). Accounts runs the daemon's `omp login`; the rest of Config
-    is per browser (`src/ui/settings.js`).
+    bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp
+    fixes its system prompt, environment and tools as it starts, so a change reaches a running
+    conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts runs
+    the daemon's `omp login`; the rest of Config is per browser (`src/ui/settings.js`).
 - Features that spend model calls, each a one-shot `omp -p` with no session that wakes no
   session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn

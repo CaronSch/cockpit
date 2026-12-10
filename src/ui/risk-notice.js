@@ -23,13 +23,12 @@ export function createRiskNotice({ daemon, open }) {
   root.append(show, dismiss);
 
   function render() {
-    // Only while Config's Risk notices is on: only who develops Cockpit can act on one.
     const crossed = daemon.settings()?.riskNotice ? daemon.risks() : [];
     root.hidden = crossed.length === 0;
     const names = crossed.map((r) => r.name).join(', ');
     show.textContent = `RISKS.md: ${names}`;
     show.setAttribute('aria-label', `Crossed in RISKS.md: ${crossed.map((r) => r.line).join('; ')}. Opens RISKS.md.`);
-    dismiss.setAttribute('aria-label', `Dismiss ${names} until they change`);
+    dismiss.setAttribute('aria-label', `Dismiss ${names} until ${crossed.length === 1 ? 'it changes' : 'they change'}`);
   }
   daemon.onRisks(render);
   daemon.onSettings(render);
