@@ -1,8 +1,8 @@
 /**
- * Folder listings for path suggestions (the agent pane's `@` file mentions, its Directory field):
- * each entry's name and whether it is a folder (a link to one counts), capped so a huge folder
- * cannot flood the page; how a typed path is read; and the text files the file window shows
- * (src/files/file-refs.js), capped too, and saves when edited.
+ * The file window's text files and the folder listings for path suggestions: the text files the
+ * file window shows (src/files/file-refs.js) and saves when edited, capped; each folder entry's
+ * name and whether it is a folder (a link to one counts), capped so a huge folder cannot flood the
+ * page, for the agent pane's `@` file mentions and its Directory field; and how a typed path is read.
  *
  * A text file's version (`rev`) is a hash of its text, as a scratchpad's is (scratchpad.js): a
  * save names the version it was edited from, and is refused when the file has moved on since (an

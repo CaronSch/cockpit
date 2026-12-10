@@ -2,7 +2,8 @@
 
 Risks that do not bite at the current stage, filed under the threshold at which
 they do. Policy is in `CLAUDE.md` ("How we decide"). In short: read the section
-whose threshold a change approaches. `bun run risks` measures the version and size
+whose threshold a change approaches (omp's, the largest, in the part for what you
+change, or whole when omp itself is upgraded). `bun run risks` measures the version and size
 thresholds on this machine, reading their numbers from the headings below, so keep
 those headings' form. A crossed threshold is raised with the owner before other
 work. A fixed risk is deleted from this file.
@@ -54,6 +55,8 @@ Not checked on 19.4.0: deep research's gatherer guard, subagents, revivals, noti
 `pythonExecution`. omp 18.20.2 announced itself to Anthropic as Claude Code 2.1.321, which
 Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
+### The fake omp: any change to what the daemon reads from omp
+
 - **The fake omp drifts from the real one.** `tests/fixtures/fake-omp.js`
   copies frame shapes recorded from omp 18.19.0 with a working model: startup, setup
   commands, `get_state`, models, thinking levels, login providers, answered turns (an
@@ -77,23 +80,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   (with a working model, so those turn frames are recorded too), diff its frame and message types
   against the fake, update the fake and this version number.
 
-- **The agent's questions lean on omp's form reader.** An `ask` call's `form` request carries the
-  model's HTML, and the Agent window draws it with `src/omp/html-form.js`: omp 19.4.0's
-  `tools/html-form/parse.ts` and `data.ts`, ported, so the card has the fields omp checks the
-  answer against (which controls make one field, which give an array, which get an Other) and
-  answers in the shape `parseFormDialogResponse` (`modes/rpc/rpc-mode.ts`) accepts. The tree comes
-  from the browser's parser, after the character references are made the ones omp's own (pi-utils
-  `dom/parser.ts`) decodes. On 15 tricky forms the port read what omp's reader did, field for
-  field, and live answers (an Other in a radio and in a checkbox group, a select, a multiple
-  select, a number past its `max`, a textarea, a date, a lone checkbox, a `<booldeck>`) were all
-  accepted. Malformed HTML can still read differently: the browser moves a control written
-  straight in a table row (not a cell) or in a `<select>` out of it, and empties a `<form>` written
-  straight in a `<table>`, where omp's lenient parser keeps them. A change shows up as an answer
-  omp refuses (the call fails with `Form field "x" must carry …`, `carries unexpected value` or
-  `carries unknown field`), a field missing from the card, or a new element shown as plain text.
-  *Response:* diff omp's `tools/html-form/parse.ts`, `data.ts`, `parseFormDialogResponse` and
-  pi-utils' `dom/parser.ts` (`NAMED_ENTITIES`, `decodeEntities`) at the new version against
-  19.4.0's, and port the change.
+### Session upkeep: titles, compaction, unread marks
 
 - **Auto-titles lean on omp's `/rename` and `session_settled`.** After the first turn
   of an untitled session the daemon sends `/rename` with no title, once. That relies on
@@ -141,6 +128,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   (`#applyEntries`) and `modes/rpc/rpc-mode.ts` (`get_state`), then update
   `daemon/omp-session.js` and the fake.
 
+### Journals: the Sessions window, asleep conversations, the archive
+
 - **The Sessions window reads omp's private journal format.** `daemon/history.js`
   parses `~/.omp/agent/sessions/<project>/*.jsonl` directly (the `title` and
   `session` records, user messages and their `attribution`); omp has no rpc for
@@ -181,6 +170,26 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   the old path (nothing is lost, but the conversation may be split). *Response:* re-read `cli/gc-cli.ts` (`moveSessionWithArtifacts`,
   `runBlobGc`) and `session/session-storage.ts`; if blobs matter, register archived
   journals with omp or archive into omp's own `archive/sessions/`.
+
+### Agent windows: what they ask, send and draw
+
+- **The agent's questions lean on omp's form reader.** An `ask` call's `form` request carries the
+  model's HTML, and the Agent window draws it with `src/omp/html-form.js`: omp 19.4.0's
+  `tools/html-form/parse.ts` and `data.ts`, ported, so the card has the fields omp checks the
+  answer against (which controls make one field, which give an array, which get an Other) and
+  answers in the shape `parseFormDialogResponse` (`modes/rpc/rpc-mode.ts`) accepts. The tree comes
+  from the browser's parser, after the character references are made the ones omp's own (pi-utils
+  `dom/parser.ts`) decodes. On 15 tricky forms the port read what omp's reader did, field for
+  field, and live answers (an Other in a radio and in a checkbox group, a select, a multiple
+  select, a number past its `max`, a textarea, a date, a lone checkbox, a `<booldeck>`) were all
+  accepted. Malformed HTML can still read differently: the browser moves a control written
+  straight in a table row (not a cell) or in a `<select>` out of it, and empties a `<form>` written
+  straight in a `<table>`, where omp's lenient parser keeps them. A change shows up as an answer
+  omp refuses (the call fails with `Form field "x" must carry …`, `carries unexpected value` or
+  `carries unknown field`), a field missing from the card, or a new element shown as plain text.
+  *Response:* diff omp's `tools/html-form/parse.ts`, `data.ts`, `parseFormDialogResponse` and
+  pi-utils' `dom/parser.ts` (`NAMED_ENTITIES`, `decodeEntities`) at the new version against
+  19.4.0's, and port the change.
 
 - **Attachments, `@` mentions, Ask, Fork, `!` commands, the responses-only view, window names and todo progress lean on omp internals.** Attachments rely on `@"<absolute path>"` mentions
   being read when a prompt starts a turn; `@` mentions typed in the draft also rely on a
@@ -262,6 +271,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `tools/hashline-header-path.ts` and `edit/schemas.ts`, then update `tool-files.js` and
   `tests/tool-files.test.js`.
 
+### Prompts and tools from the daemon: deliveries, `schedule`, `report_problem`
+
 - **Messages from outside an agent window lean on `prompt`'s `streamingBehavior`.** The pull
   request window's review, Bugbot's findings and scheduled prompts reach a conversation through the daemon
   (`daemon/deliver.js`) as a `prompt` with `streamingBehavior: 'followUp'`, which omp 18.10.3
@@ -281,6 +292,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   failed` note in every agent window, or an agent whose schedule calls never answer. *Response:*
   re-read those files and `tools/essential-tools.ts`, then update `omp-session.js` and the fake.
 
+### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research
 
 - **Spotlight's Ask leans on `omp -p` with `--tools` and `--auto-approve`.** `daemon/ask.js` runs
   `omp -p --no-session … --tools read,grep,find --auto-approve --thinking low` in a temporary
@@ -319,6 +331,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   that list omp's own output as decisions, or that show under no turn. *Response:* re-read
   `main.ts` (print mode, `--system-prompt`, `@role` model patterns) and `session/messages.ts`,
   then update `decisions.js` and the fake's `-p`.
+
+### Setup and the agents' browser
 
 - **Setup and the agents' browser lean on omp's CLI and environment.** `daemon/setup.js` reads
   `omp models --json` (a `models` list whose entries carry `provider` and `kind: 'chat'`, only
