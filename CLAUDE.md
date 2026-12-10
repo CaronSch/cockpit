@@ -141,667 +141,98 @@ Planned capabilities:
 
 ## Current state
 
-What runs today:
+What runs today. Each entry says what a capability is for, where it lives, and what its code
+cannot tell a reader; its modules' leading comments hold the rest.
 
-- The split-tree window grid: windows (widgets) are dragged, dropped, split and
-  resized with magnetic snapping. Windows also stack: several share one slot as tabs
-  (a `stack` node of the tree, its windows in tab order and the one shown, each keeping
-  its id and settings). A window, a palette widget or anything else that opens one, dropped
-  on another window's middle, joins it as the last tab, unless that window takes what is
-  dropped there (a conversation dragged onto an agent window, a file onto a file window or a
-  pull request onto a pull request window shows there); dropped on a window's head, it joins
-  where the pointer is between its tabs, whatever the window. The window shown carries the
-  strip in its head in place of its title: each tab its glyph and name (an agent's
-  conversation), an indigo dot while unread, a × on hover and on the shown one (a name cut short shows whole in a
-  label under it while the pointer rests on it, as a lone window's title does: `src/ui/full-name.js`); its own
-  head actions and close act on it. A click shows a tab, a middle click or its × closes it, a
-  drag along the strip reorders and out of it moves the window (an edge of its own slot
-  splits it out); arrows, Home and End move between tabs and show them, Delete closes one.
-  An agent window's glyph, on its tab and in a lone window's head, says what its agent is doing,
-  as its row in Sessions does (`ctx.setActivity`, from the hub's `activity` summary, so a tab
-  never shown yet says it too): it turns while the agent starts or works, and is amber while it
-  asks its user something; work left running after a turn counts for neither, and the toolbar
-  says neither.
-  The windows behind stay mounted, hidden and inert, so nothing in them ends or forgets
-  its scroll, and out of the page's layout (`content-visibility: hidden`): a widget tells from
-  `ctx.shown` and hears `shownChanged()` as it is shown or hidden, and does no work for a window
-  nobody sees (an agent window builds its conversation only once first shown, a terminal fits
-  itself only while shown); a stack closed down to one window is a plain window again, and the narrow
-  column shows every tab as a window of its own. The top bar's workspace switcher (open while
-  pointed at, `src/ui/workspace-switcher.js`) names the workspace shown and lists every one with
-  what it holds; a click shows one in this window in place of the one shown (its windows
-  unmounted, which ends nothing; its row is filled), **New workspace** adds one and shows it, and
-  as on a Sessions row, a pencil and a bin over a row's right end while it is pointed at or
-  focused (or a right-click) rename or delete one (no bin on the last; asking first if it holds
-  windows; its windows close, agents keep running, a terminal's shell ends with its window). ⌃⌥← and ⌃⌥→ show the workspace before or
-  after (sliding in from that side, as swiping between macOS desktops does; at either end the
-  grid gives a little), ⌃⌥1–9 one by its place, from anywhere, a terminal included. A window
-  dragged onto the switcher opens its menu, and dropped on a workspace there moves to it (its
-  widget ends nothing: a terminal's shell runs on there), placed along its right edge. Corners
-  are squircles where the browser draws `corner-shape`. A tab running older UI code than the daemon serves shows a
-  **Reload** button among the top bar's own (the files' version: `daemon/ui-files.js`).
-- The daemon and the Agent window (the `omp` widget; "Agent" to the user, omp underneath): start omp in a directory (the Directory field
-  suggests folders as the path is typed, relative to home, `~/`, `../` or absolute,
-  and lists home's folders while empty or `~/`; Tab completes and opens a folder on its
-  own folders, arrows move, Enter picks the folder the arrows moved to, else starts omp
-  in the folder typed, Esc closes;
-  a relative directory is found from home; under it, the directories of the latest
-  conversations, awake or not, archived ones aside (at most five, most recently active first,
-  `src/omp/recent-dirs.js`), each start omp there with one click), chat with it from its
-  structured event stream (streamed replies with Markdown, tables, TeX math as
-  MathML, `mermaid` diagrams and `vega-lite` charts drawn once their fence closes and their card
-  nears the window, never in a tab stacked behind another (`src/omp/visuals.js`: each in a shadow root of its own, kept as SVG by source, in IndexedDB across reloads, the latest 300, a chart that reads a file drawn afresh; live on hover, in a card whose **Save** saves an SVG or PNG file or copies a PNG, and which a click shows larger in the image viewer, below; Vega's loader reads
-  only local files), and images on this machine, `![alt](/abs/path.png)`, which a click shows
-  in an image viewer over the workbench (`src/ui/image-viewer.js`; ⌘-click opens a tab); images and
-  chart data are served by `/api/file`, raster and data types only, sandboxed;
-  nothing remote is ever fetched, so a URL can't carry out what an agent read), thinking,
-  tool calls with output), pick model and thinking level, log in to
-  providers, use slash commands, answer approval and `ask` dialogs (a card over the message box set like it, saying
-  what the agent waits for over its question; a choice's options quiet numbered rows that 1–9 pick, ↑ ↓ move
-  between, Esc or Dismiss in its corner dismisses: `src/omp/dialogs-view.js`; the `ask` tool's HTML form,
-  omp's `form` request, drawn whole, read as omp reads it (`src/omp/html-form.js`, a port of omp's reader):
-  its text, lists, tables, code, diagrams and pictures as the agent laid them out, every field
-  answerable until Submit or ⌘↵, a free-text Other under each radio and checkbox group, a rule an answer
-  breaks said but not enforced, and a `<booldeck>`'s cards each Yes, No or skipped; Esc does not dismiss
-  a form: `src/omp/form-view.js`), steer or stop
-  a running turn, and carry on a conversation whatever became of its omp (asleep,
-  a daemon restart). Compaction is one line across the transcript, in every view (*Only
-  prompts and responses* too), never a reset of it: everything said before stays above it, and
-  Up still recalls it. omp's own near its context's limit (or after it overflowed) or on a
-  `/compact` the user types ("Compacting context…", "Context compacted") and the daemon's while
-  idle ("Compacting while idle…", "Compacted while idle, before the prompt cache expired") look
-  the same (`renderCompaction` in `src/omp/items-view.js`): while it runs a spinner, the context's
-  size and how long it has run, a light sweeping in along the line from both sides (omp reports
-  no more progress than that); once done, how far it shrank the context (`785k → 81k tokens`,
-  the after from the next `get_state`, or the journal), the summary the agent now works from a
-  click away; one omp retried another way stays one line, one that failed says why a click away.
-  A prompt omp holds before adding it to the conversation (omp 19 compacts first when the prompt
-  would take the context past its limit, which can take minutes) ends the transcript dimmed,
-  "Sends once the context is compacted", and is in Up's history (`waiting` in
-  `src/omp/transcript.js`); the session counts as working while one runs, and does not sleep.
-  After a rewind, as on waking, the daemon answers its history request with the whole journal
-  (`daemon/omp-session.js`), not omp's compacted context. The toolbar's context use is read again once one ends.
-  Past that cutoff (54 minutes after
-  the last request, or the user's last prompt), any conversation, however long and whether
-  compaction is on or not, dims its window until it is used again (anything in it focused) or
-  works again (`src/omp/cold.js`, the cutoff from `DaemonConfig`). What the agent says on its way
-  (narration: a message that went on to call tools) shows dimmer than a response, and a response
-  after tool calls or narration starts under a faint **Response** label and hairline, so the answer
-  stands apart from the work (`src/omp/visibility.js` `isNarration`, `responseStarts`; a message still coming in after
-  work has the mark's room, unseen, so the mark showing as it ends moves no text). Agent windows draw in one shared
-  animation frame (`src/ui/frame.js`: every window's draws, then the layout reads, then the writes that need them, so
-  the page is laid out once a frame), and news about one conversation redraws only the windows showing it, and only
-  the part it changes, newest first: a draw builds at least the latest 60 items, then stops after 8 ms and leaves the
-  older ones for the next frame, so a long conversation shown for the first time opens at once on its latest part and
-  the rest comes in above it without moving what is in view (`drawTranscript`; ⌘↑ / ⌘↓ draw it whole first);
-  folded work and tool rows are a button and a body built when first opened, not `<details>`,
-  and one `selectionchange` listener serves every window (`src/omp/selection-watch.js`). A pane shows one conversation at a time: **Forks**
-  sits in the window's title bar (`ctx.headActions`), and so does **Recap**: a card under it while pointed at (pinned by a click)
-  with the conversation's whole name and its recap, the goal as the user's latest steering leaves it, the agent's approach and
-  where it stands, a sentence each, and **Recap again**. The daemon writes a recap each time an agent hands its turn back, and on
-  request from the journal (`daemon/recaps.js`, `~/.cockpit/recaps.json`, every conversation's in the `hello`, `recap` events,
-  moved with a rewind): a one-shot `omp -p` on omp's `smol` model, as the decision reviewer is, reading the user's own messages
-  (the first and the latest that fit), the agent's todo list and its last two replies, never the whole conversation, so a recap
-  costs a few thousand tokens and neither wakes a session nor keeps its `btw` busy. Esc in the message box stops a turn (the phone, with no Esc, keeps a **Stop** button).
-  The transcript follows new output, but no further than where the message it ends with starts, when that is
-  the agent's own (a response, or one still coming in, with none of its work after it): a reply longer than the
-  window keeps its start at the top, read from there while the rest comes in below (`pin`, `ending`). Where the
-  transcript is says what it does next (`locate`): at that start or at the bottom it follows, anywhere else it stays;
-  gone on to the bottom, it follows the reply's end; and a prompt sent shows as it lands, from wherever the reply
-  was read to (`followEnd`).
-  With its bottom out of view, a small round arrow at the transcript's foot goes to the latest, its ring
-  spinning in the accent while the agent works (`drawJump` in `src/widgets/omp.js`). Its twin,
-  pointing up at the transcript's head, goes back to where the latest response starts (its
-  **Response** mark) while that start is scrolled past and the turn is over. It is offered for a response
-  that ended while the window showed the conversation, watched or not, and for one still unread; a
-  click on it (which reads the conversation), typing in the window or scrolling the transcript takes it
-  away for that response (`drawTop`). Pressing it is not coming into the window, so it does not read it first.
-  **⌘↑** and **⌘↓** (Ctrl elsewhere, anywhere in the window, the message box; on the phone, its **↑** and **↓** buttons)
-  put the agent's previous or next response (as *Only prompts and responses* counts them)
-  at the top of the transcript (where following holds one, so the next press moves on), else its very top or
-  its bottom, which follows new output again (`src/omp/response-nav.js`).
-  A **+** after the window's title (or its stack's tabs; registry.js `newTab`) opens another agent window there as a
-  tab, in the same directory unless the setup screen's Directory is changed, while the one shown before carries on. The
-  toolbar keeps to one line (the directory gives way first). Another provider or account is
-  signed in from Config's **Accounts** (`src/ui/login.js`: the daemon's `omp login`, as Setup runs it); **Sign in** shows in the toolbar while an awake
-  session's model needs a login (no model, or its provider is one omp logs in to
-  and is logged out; the daemon asks omp's `get_login_providers` at setup and
-  after a login). Several panes can
-  show different sessions side by side, or the same one; the window's top
-  bar names its conversation (omp's session title, or the first prompt while it
-  has none, saved with the window, so it still shows once the session has ended).
-  Sessions the daemon runs get a title as soon as a prompt gives one: once a prompt is in a
-  session omp has not named, the daemon sends `/rename` and omp generates one while the agent
-  works; omp declines a prompt with nothing to name it by ("hi", "test"), so the daemon asks again
-  with each prompt until it is named. Its request has an id of its own (`TITLE_REQUEST`) and omp's
-  answer to it is folded away with omp's other notes; untitled ones show their first prompt. A
-  slash command's one-line output (such as a `/rename` the user typed) is a quiet
-  note; output of several lines shows open. omp's info notices (such as the tools it
-  mounted, `xdev`) and the messages omp does not display (reminders to the model, such as
-  `eval-state-context`) fold into the stretch of work they come in (`compactWork`), their text
-  a click away; where there is none (as a session starts) they make a line of their own, "From
-  omp · xdev". Its warnings and errors show. A fork continues a copy of a conversation as a
-  session of its own (omp's `--fork`: a new journal, the original runs on untouched),
-  started by the daemon (`daemon/forks.js`) once omp has saved the conversation (a new
-  session does once the model has replied). `/fork <prompt>` (the workbench's own command,
-  never sent to omp) opens one as a new tab beside it with that prompt. `/btw <question>` (the
-  workbench's too; omp's is its terminal UI's) asks omp's `btw` a side question, answered from the
-  conversation's context without joining it: the question and its answer, streaming, show where
-  it was asked as a card set apart in the questions' teal (a `side` item of the transcript, from omp's
-  `btw_record`; in *Only prompts and responses* too), in every window showing the conversation;
-  omp keeps no answers once its session ends, so the daemon keeps each one as it ends
-  (`daemon/asides.js`, `~/.cockpit/asides/<ompId>.json`, `asides` events, moved with a rewind) and
-  windows put them back where they were asked after a reload or sleep (`addAsides`). Dragging
-  **Send** (the message box's small up-arrow button) onto the grid starts one in a new window placed where it is dropped, with
-  the message in the box (the box empties once the fork is placed; a click still sends here).
-  Forking while the agent works copies the conversation as of its last completed response.
-  A fork is named by its first prompt, not its source's title (which omp copies): the daemon
-  asks omp's small model for a title (`daemon/fork-title.js`; the prompt's first line until
-  it answers, or if it does not) and renames the fork with it. **Forks** lists the
-  conversation it was forked from and its own forks, with a count of the latter: a click
-  shows one as a new tab of the window (or points at the window already showing it) and reads it, as
-  showing one from Sessions does; a drag places it. Windows of related conversations on one screen get the same colour in their top bars
-  (`ctx.setFamily`, `src/omp/fork-family.js`). `/new` and `/archive` (the workbench's own too; omp's `/new`
-  is its terminal UI's) start a new conversation in the window's place, in the same directory: `/new` leaves
-  the one it showed in Sessions, to sleep once idle as any does; `/archive` archives it first, as Sessions'
-  Archive does (refused while its agent works); one nothing was sent to has no journal and is ended
-  instead, either way. `/research <question>` (the workbench's own as well) runs deep research: it goes to omp as an
-  ordinary prompt telling the agent to follow the `cockpit-research` skill (`src/omp/message.js` `researchPrompt`); a bare
-  `/research` sends nothing and says why. The skill, its `research-gatherer` subagent (omp's `smol` model; web search, read and
-  write) and the guard keeping that subagent's reads to the public web and its files, and its writes, to `~/research/`
-  (`daemon/research/gatherer-guard.js`) are the daemon's own, in `daemon/research/`. The agent leads a run in `~/research/<slug>/`,
-  hands sub-questions to gatherers, checks every quote they bring back against its page with the quote check
-  (`daemon/research/skills/cockpit-research/quote-check.js`, which it imports in its `eval` tool), and writes `report.md`. Each
-  gatherer is held to 40 model requests (`daemon/omp-overlay.yml`); how many run, and the lead's own turns, only the skill bounds.
-  A new conversation, until something is said in it, opens on a welcome card as omp's
-  TUI does (`src/omp/welcome.js`): Cockpit's mark and wordmark drawn in pixels, its version (`DaemonConfig`
-  `version`, from package.json) and a tip, one picked at random per window. The message box is a card set like the transcript (Inter; code, notes,
-  paths and the spend are monospace), lifted by a soft shadow, its faint grey edge a little stronger while it is typed in,
-  starts one line high and grows with the prompt; a plain click anywhere else in the pane
-  (not on a control, in a dialog omp asked for, or ending a text selection) puts the caret
-  at its end without scrolling, as in a terminal (`src/ui/click-focus.js`); Tab indents by two spaces as in a code
-  editor (every selected line; Shift+Tab, or Backspace in the leading spaces, outdents; Cmd/Ctrl+Z undoes it) unless a
-  suggestion list is open or the empty box offers a suggested reply (below), and Esc then Tab leaves the box (`src/ui/indent.js`); Up
-  in an empty box steps back through the conversation's prompts and `!` commands
-  (Down forward), as omp's own editor does; once the agent hands its turn back, the empty box shows the
-  message the user may send next as its greyed placeholder, as omp's composer predictions do, and Tab (on a
-  touch screen, a tap on the grey text; a tap beside it only puts the caret in the box) puts it
-  in the box (Esc dismisses it; it is gone once the conversation moves on): a one-shot omp on omp's `smol`
-  model, thinking off, reads the user's three latest prompts and the turn's text (`daemon/reply-suggestion.js`,
-  asked by the window as it sees the turn end live; none while a draft is being typed); the box's unsent message (its text, comment
-  cards and stored files) is kept per conversation and browser (`src/omp/drafts.js`,
-  localStorage), so it waits while the window shows another conversation or the page
-  reloads; a line starting with `!` runs
-  as a shell command in the session's directory, at once even mid-turn, and while
-  the draft is one the box turns into a shell line (accent-coloured, `$ shell · <dir>`,
-  Run, a terminal prompt icon, instead of Send's arrow, the cards shown as waiting for the next prompt). A message of just
-  `.` (no comment cards or files) continues silently, as in omp's own editor: the pane sends
-  omp's continue directive instead (`src/omp/message.js`; a steer while a turn runs), and
-  since omp's RPC cannot send it hidden, every view recognises it by its text and shows no
-  prompt for it (transcript, live or from a journal, Up's history, the conversation's name,
-  Rewind, Sessions' first prompt, count and search), a pending one as `. (continue)`. A
-  message omp holds to send later (a steer, for the agent's next step, or a follow-up, for
-  the turn's end) ends the transcript as the prompt it will be, dimmed, saying when it goes,
-  with Cancel (`renderPending` in `src/omp/items-view.js`). While a
-  turn runs, the toolbar shows how far the agent is through its todo list (tasks
-  done of tasks), read from omp's `todo` results; work
-  without a list shows none. A line of chips above the message box lists the shells
-  and subagents running now with how long each has run, a light circling each chip's outline (`omp/running-work.js`): the
-  calls the turn waits on, and the background jobs omp handed them off to (a
-  result's `details.async` and `progress`, or a subagent a message revived, ended by the job's last progress (`details.async` in an ended state, the only word of one cancelled from a shell), an `async-result` message, a `wait` or `proc://`
-  naming the job or, for a subagent, its agent: omp runs a revival as a job of its own, `<agent>-2`), which
-  run on after the turn and keep the session awake; Sessions counts them per row. Each chip opens a
-  window of its own, as a tab of the agent window with a click (or bringing forward the one that
-  shows it already) and placed where it is dropped with a drag (`src/ui/window-link.js`,
-  `src/omp/running-chips.js`): a subagent's follows its work in a Subagent window, a shell's shows
-  its command and output in a Shell command window (both below). A Scheduled
-  line under it lists the prompts scheduled for the conversation (its agent's `schedule` tool,
-  below), each with when it runs, and an × that removes it (it never runs, and nothing wakes the agent); a missed one says so;
-  a click on one shows it in a Scheduled prompt window (below), to read whole and edit, and a drag places one. A Plan line under that shows the conversation's
-  plan while its agent keeps one (below): how many of its steps are done, its title and the step under
-  way; a click shows it in a Plan window as a tab of the agent window (or brings forward the one
-  showing it), a drag places one where it is dropped. A Markdown table in a reply has a Copy button (on
-  hover) for Markdown, CSV or a PNG image drawn from its cells; a code block has one for its code
-  (not its language label), pinned to its corner while long lines scroll; a ```diff (or ```patch) block shows its
-  added lines green and its removed ones red across its whole width, as the pull request window does. Selected
-  reply text shows Comment and Ask (following the selection as new output scrolls it); either opens a box in the transcript under the block the
-  selection ends in (a paragraph, a whole list or table), set like the message box, with that
-  action alone, which Enter does too (as it saves a comment card edited in the message box;
-  Shift+Enter is a new line in each). A comment goes quoted with the next prompt; a
-  question goes to omp's `btw`, whose answer streams into that box, outside the chat, where
-  follow-up questions continue the same topic, one at a time (every question asks
-  for an answer of at most three sentences). The text a comment or a question is on stays
-  highlighted, as in Google Docs, in every agent window showing the conversation (comments in
-  the accent, questions in a teal of their own, `--color-ask`; the CSS Custom Highlight API, `src/omp/annotation-marks.js`):
-  each is kept as an annotation from the moment it is posted, sent or not (`daemon/annotations.js`,
-  `~/.cockpit/annotations/<ompId>.json`, every page hears changes as `annotations` events; moved with a
-  rewind), naming its reply by the message's timestamp and the passage by its text and which
-  occurrence of it it is, and a question keeps omp's answers, which omp keeps nowhere once its session
-  ends. A plain click on a highlight opens the same box again under its block: a comment in its field
-  to edit (emptied, it goes, and so does its card if it still waits in the message box; removing or
-  editing the card does the same to the annotation), or the questions with their answers, a field
-  for another (a new `btw` topic about the quote once omp's is gone) and Remove. A selection
-  spanning several replies, or outside one, is not annotated; highlights are reached by pointer
-  only. Pasted text goes into the
-  message box as typed, and pasted or dropped files wait over the box as cards (a thumbnail
-  for an image, the name and size, a × on the corner while pointed at; a click previews one:
-  an image in the image viewer, another file as a file tab), are stored in
-  `~/.cockpit/attachments/` and sent as omp `@"<path>"` mentions, which the prompt in the transcript shows as the files themselves (images as thumbnails, others by name: `splitAttachments`). Typing `@`
-  suggests the entries of the session's directory, or of the folder the path after
-  it names (`@src/`, `@../`, `@~/`, `@/abs`), filtered by what follows the last `/`;
-  Tab completes (a folder opens on its contents), arrows, Enter or a click pick, and
-  a file goes in as an omp file mention (quoted when its path needs it), which omp
-  reads with the prompt; punctuation typed right after a finished path (`@benches/.`,
-  `@app.js,`) closes the list, unless a name in that folder starts with it. Typing `#`
-  suggests the pull requests of the GitHub repository the session's directory is in, by
-  number or by words of the title, each shown with its title; a pick goes in as GitHub's `#123`.
-  Part of a repository's name after the `#` (`#k8s`) suggests that owner's other repositories
-  too; picking one leaves `k8s-infra#` to go on with, listing its pull requests, and a pick of
-  one goes in as GitHub's `owner/name#123`. Typed outright, `k8s-infra#859`, `owner/name#859`
-  and `#k8s-infra:859` list the same (`src/omp/pr-suggest.js`, `src/github/pr-mention.js`);
-  without GitHub (no `gh`, signed out, no repository) `#` is plain
-  text. **Rewind** on one of the user's own prompts puts it back
-  in the box and dims what sending would set aside; nothing reaches omp until the
-  box is sent (Undo or Esc puts the box back), when omp is rewound to just before
-  the prompt (`branch`, matched to omp's entry by its place among the user
-  messages and its text, refused when they differ) and the daemon's fresh
-  `get_messages` replaces every window's transcript. A pane whose
-  agent finished its turn (or asks something) while its user was not in it (the last
-  window they clicked, typed or put the cursor in, with the pointer over it, in a focused
-  page) gets an accent (indigo) border until they click in it, type in it or move the cursor
-  into it; hovering over it or scrolling it reads nothing (it keeps the session awake), nor
-  does a modifier or shortcut (⌘K, ⌘-Tab) nor the focus the browser gives back as the page
-  regains it: its session is unread, for every window and page, across reloads and daemon
-  restarts, and after it stops, until it is read there or shown from Sessions. A
-  session marked unread from Sessions lights its windows too, and waits for a fresh
-  click, keystroke or cursor there. *Desktop notifications* in the top bar's Config (off until
-  switched on, which asks the browser's permission; kept per browser) adds a desktop notification for the same
-  moments, a second after them if the session is still unread and not shown in a
-  focused tab: never for events replayed on (re)connecting (the `hello` carries the seq
-  they run to), one per session (tagged with its id, so tabs replace each other's), closed
-  once the session is read; a click shows it in the agent window used last. The top
-  bar's Config menu (open while pointed at, or pinned by a click) holds the app's
-  switches, kept per browser (`src/ui/settings.js`). Agent windows fold each stretch of
-  thinking and tool calls between two things the agent said into one line ("Working · 3 steps
-  · read, edit ×2" with a spinner while it runs, "Worked · …" once done, a red "1 failed" if a
-  step failed: `compactWork` in `src/omp/visibility.js`), keeping its text; a click opens it,
-  each step a row of its own (no markers: rows brighten under the pointer, a spinner while one
-  runs, a failed one red), what an opened row holds hanging off a thin rule; a stretch of
-  thinking alone ("Thought") opens straight to the thought.
-  *Only prompts and responses* shows only prompts and responses (every reply the agent
-  finished, not only a turn's last) and the agent's narration between tool calls in every
-  agent window, hiding thinking and tool calls, with one "Working…" line while a turn runs.
-  *Animated selection* (on) draws a drag's selection in the transcript as Google
-  Docs does, whole words gliding into place (`src/omp/drag-highlight.js`), with the
-  browser's own highlight hidden under it. Snapping (`src/ui/word-snap.js`) leaves a
-  selection inside one word alone and takes a long token (a path, a URL) by segment.
-  Below those, the daemon's own switches, the same for every browser: *Compact idle
-  conversations* (on), *Review decisions* (off), *Plans* (on, below) and *I have ADHD* (off). With *Review
-  decisions* on, every turn an agent
-  hands back is read by a one-shot omp (`omp -p` on omp's `smol` role, thinking off, no tools
-  or session, in a temporary directory), which reads that turn only (its prompts, the agent's
-  replies, thinking and tool calls, not tool output; `@` mentions defused so it opens no file)
-  and lists at most five decisions the agent took without its user, a sentence each; every
-  agent window shows them where the turn ends, before the next prompt, with "Reviewing
-  decisions…" while it runs, the reason if it failed, and nothing when there were none. A
-  turn is named by its prompt's `timestamp`, the same live and in the journal, and reviews
-  are kept per conversation in `~/.cockpit/decisions/` (`daemon/decisions.js`,
-  `src/omp/decisions.js`). With *I have ADHD* on, every agent's system prompt carries the
-  rules of i-have-adhd (https://github.com/ayghri/i-have-adhd, MIT; its `SKILL.md` and
-  licence vendored in `daemon/i-have-adhd/`, read by `daemon/adhd.js`) after the
-  workbench's own: replies lead with the next action, number steps, end on one next step,
-  keep lists to five and drop preamble and closers. omp fixes a system prompt as it starts,
-  so the hub puts a session started the other way to sleep as soon as it is idle (at once
-  when the switch changes, at the end of the turn if it is working), and the next message
-  wakes it with the rules (or without them). Last, *Agents’ browser*: where an agent's `browser`
-  tool opens pages. *A separate browser* (the default) launches every omp with
-  `PI_BROWSER_RELAY=0`, `PI_BROWSER_CMUX=0` and `PI_BROWSER_TERN=0`, so it uses omp's own Chrome
-  for Testing with a profile of its own, never the user's Chrome tab (omp's relay adopts the
-  visible one) nor the cmux window a daemon started from cmux would pass on; *Your Chrome* sets
-  `PI_BROWSER_RELAY=1`; *As omp is set up* sets nothing (`daemon/browser.js`). A running
-  conversation takes a change up as it does the ADHD switch: the hub compares how each omp was
-  launched (`launchWith`: its prompt, environment and the daemon's tools it was given) with how one would be now.
-- The Setup window (the `setup` widget): what a machine starting afresh needs before a first
-  agent, checked by the daemon whenever the window asks (`GET /api/setup`, `daemon/setup.js`):
-  omp runs (`omp --version`), omp has models from a provider it is signed in to (`omp models
-  --json`), `gh` is signed in (`gh api user`), and Tailscale runs here (`tailscale status
-  --json`, read as Phone access reads it); then the Agents’ browser choice, Phone access (its
-  step offers the switch once Tailscale runs, or while it is on) and the daemon's switches, the
-  same controls as Config's (`src/ui/settings.js` exports them). Only omp and a provider hold
-  Setup up. Without any provider `omp --mode rpc-ui` exits at start, so an agent window cannot
-  sign in from a session of its own: **Sign in…** has the daemon run omp's terminal login, `omp
-  login`, which lists providers by number, opens the provider's page in the default browser and
-  finishes on its local callback (or asks for a code); its output streams to every page (`login`
-  events, kept in `hello`) and the window sends what is typed as lines, one login at a time.
-  Once omp and a provider check out, the daemon's `setupDone` is set; until then the first
-  empty screen a page opens gets a Setup window (`src/app.js` `offerSetup`), and the palette
-  opens one any time. **Start an agent** opens an agent window as a tab of it.
-- The Sessions window: every omp conversation in one list (read from omp's
-  session files, with the awake session holding each, and awake ones omp has not
-  written yet; `src/sessions/running.js`), with how an awake one is doing
-  (starting or working: the word in the accent; *needs you*: it asks a question or
-  an approval, the words in warm; *done*: it finished and nobody has read it, an indigo bar at its left edge; idle: nothing).
-  Searching is Spotlight's, floating over the workbench (`src/ui/spotlight.js`: ⌘K / Ctrl+K or
-  the top bar's Search; a modal dialog; matched by `daemon/search.js` across titles, directories,
-  prompts and the agents' replies, so a question in plain words finds the conversation that
-  answers it; its best matches listed in two groups, those whose name holds a word searched for
-  ("In the name", the word marked), then those matched in what was said ("In the conversation"),
-  each most recently active first, as the latest are with nothing typed, with the passage that
-  matched and its words marked; **Ask** (⌘↵) hands
-  the question to an agent instead, a one-shot `omp -p` with read-only tools reading an index of
-  the conversations and their journals (`daemon/ask.js`), whose answer shows above the conversations
-  it names; Enter shows the
-  conversation as a Sessions click does). The window's title bar holds its controls: a directory
-  menu and **View** (sort order, Reverse order, Archived sessions); the list follows the
-  daemon, so nothing refreshes it. A click on a conversation (or Enter; Spotlight's and the
-  Timeline's too) opens it as a new tab beside the agent window this screen used last (pressed
-  or focused last), never replacing what a window shows: a window showing it already comes to
-  the front instead, one showing nothing yet (its setup screen) takes it, and with no agent window
-  a new one opens (`ctx.showInTab`); dragging it onto the middle of an agent window shows it there, and
-  onto the grid elsewhere opens a new agent window where it is dropped. Showing one
-  starts no omp. The conversation in the agent window this screen used last has its row filled
-  with a near-white bar at its left edge, and one shown in another agent window here a grey bar (an unread one's bar stays indigo); pointing at a row
-  outlines its windows, and pointing at an agent window lights its row (`ctx.screen`,
-  `ctx.outline`; `src/sessions/links.js`). Resting the pointer on a row half a second shows its recap card under it (as the
-  agent window's Recap shows it, `src/ui/recap-card.js`; it also names the conversation whole, which the row may cut short);
-  the pointer passes through the card, so moving on down the list shows the next row's. The row's menu has **Recap**, which opens it and recaps the conversation afresh. Waking a journal a session already
-  holds gets that session: the daemon never starts a second omp on one. A
-  workspace menu (with more than one workspace, each with its count) narrows a window to the
-  conversations started in one workspace, open in a window or not: an agent window says which
-  workspace it is in as it starts a conversation or a fork, and the daemon keeps it by omp's id
-  (`daemon/origins.js`, `~/.cockpit/origins.json`, `origins` events, moved with a rewind); one
-  started before that was kept counts as the workspace's whose agent windows show it. A
-  directory menu (every directory with sessions, A→Z, with counts) narrows it to one
-  directory, together with View's choices; like those, the choice is the window's own. An untitled session is listed by its first
-  prompt. Row actions show on hover or focus. A fork is listed as a
-  session of its own, under the title its first prompt gave it (until then, the one it copied from its source). **Archive** (a box with an arrow into it; **Restore**, an arrow out) moves a
-  session's journal and its folder out of omp's sessions into
-  `~/.cockpit/archive/sessions/` at the same relative path, so neither the list nor omp's
-  own resume offers it; View's **Archived sessions** lists archived sessions (the label says
-  *Archived*), each with **Restore**, which moves it back and never replaces a
-  file that is there now. An idle conversation's session goes to sleep before it
-  moves; one whose agent works is not archived until it is done. A new session
-  nothing was sent to has no journal yet: Archive ends it (`DELETE /api/sessions/:id`)
-  and it is gone, not archived. Nothing is ever deleted: there is no delete. An unread conversation (archived too, which
-  keeps its mark) has an indigo bar at its left edge and a bold title, and the window's top bar counts the
-  unread ones it lists; showing a session from here reads it. As in a mail client, a row's closed envelope (with its other
-  actions, shown while the row is pointed at or focused) marks it unread, an unread one's open envelope marks it read.
-  Right-click on a row, or Shift+F10 / the ContextMenu key on a focused row, opens its menu
-  (`src/ui/context-menu.js`, a popover the arrow keys move through): **Mark as
-  unread** or **Mark as read**, **Pin to top** or **Unpin**, with Show and Archive /
-  Restore. Pinned conversations come first, in the window's order, with a ★ (a row's ☆,
-  shown with its actions, pins it too).
-- Scheduled prompts and the Timeline window (the `timeline` widget). Every agent has a
-  `schedule` tool (`daemon/schedule.js`, given to omp as an RPC host tool): it sends its own
-  conversation a prompt later, at a time (`at`, this machine's time zone unless it carries an
-  offset) or after a while (`in`: `1h 30m`), and `list`s or `cancel`s what it scheduled there.
-  Its description tells the agent to use it when the user asks for something later and instead
-  of asking them to ping it (CI, a deploy, a review), and to ask (the `ask` tool) when a time the
-  user gave is unclear rather than guess. When one comes due the daemon sends it as `Scheduled
-  prompt, set <when>:` and the prompt (`daemon/deliver.js`: woken from its journal if asleep,
-  after the turn if the agent works), so it runs in whatever agent window shows that
-  conversation; until then that window's Scheduled line shows it. One due while the daemon was off or the Mac slept (found over a minute late) is
-  missed: moved to ten minutes after the daemon found it, keeping when it was first due, so its
-  user can decide whether it is still wanted; a failed delivery is tried again as late, with its
-  reason kept; one for an archived conversation waits (missed once restored), and one whose
-  journal is gone is dropped. They are kept in `~/.cockpit/schedule.json`; every page hears them
-  (`hello`, `schedule` events). The Timeline window is split by a line at now. Left of it, the
-  conversations that want looking at: those with news their user has not read from the last week
-  (older unread news is left to Sessions), the least recently active first, each saying how long
-  ago the news came (`src/timeline/time.js` `ago`); then, beside now, those whose agents are at
-  work (starting, working, or with work running in the background), the one woken first first;
-  last, those asking their user something, amber ("needs you"). A conversation read and idle is
-  not shown. One at work has the light going round its label (`src/ui/orbit.js`), and under it
-  its running subagents (the hub's `SessionActivity.subagents`, from `runningWork`), each with
-  the light and how long it has run. The window fits its height (`layout` in the widget): the
-  unread ones, those asking, and each day's prompts stack down as many rows as the window holds
-  (as many as the longest needs, at most; a CSS grid flowing into more columns), and those rows
-  of labels are centred in the window whatever hangs below them; those at work go side by side
-  while the left side keeps within its share of the width (55%), and past it stack down the
-  fewest rows that bring it back within (`--timeline-working-rows`, found by laying each out;
-  rows the window is too short for are cut off, never run over the unread ones); subagents take
-  the room left below their conversation (none under one with another at work below it), as
-  many as fit, the last row saying how many more (none in a window
-  one row tall). Both sides scroll sideways, older ones fading out at the left edge, and the
-  strip keeps the latest beside now until the user scrolls back. Right of now, the scheduled
-  prompts, the soonest first, one label each (the conversation, then when: `in
-  25m` within the hour, else the time), under a heading for each day (`Today`, `Tomorrow`, the
-  weekday, then the date: `src/timeline/time.js` `dayLabel`); a missed one is marked so, a failed
-  one bordered in red with the reason in its tooltip. The window's head counts what it shows (`1
-  working · 2 unread · 4 scheduled`). A label is the start of its conversation's name; one with
-  news its user has not read (a scheduled prompt that ran, say) is ringed in the accent, as an
-  unread window is, until it is read anywhere, and pointing at it shows an × (or Delete on the
-  focused label) that marks it read without showing it. Labels are dragged by the window itself,
-  not the drag controller: out of the window (its head included) the ghost says **Delete Task**
-  for a prompt, **Archive Session** for a conversation, and dropping does it (`DELETE
-  /api/schedule/:id`; archived as Sessions' Archive does); one dropped inside stays as it was,
-  and Esc ends any drag with nothing done. A click on a conversation shows it (which reads it);
-  on a scheduled prompt it edits its prompt and time in place (`PATCH /api/schedule/:id`; saved
-  or moved, it is no longer missed). Only a failure is written under the row. A scheduled prompt
-  also opens in a window of its own, the Scheduled prompt window (the `scheduled` widget), from its
-  chip in an agent window's Scheduled line: when it runs (a date and time field, and how long
-  until then) over its whole text, both editable, with Save (⌘S or ⌘↵), Revert and Delete in the
-  window's head, shown as a file window shows them (Save and Revert only while something is
-  edited, the tab's name marked `•`). A save is the same `PATCH`, so the Timeline and every
-  Scheduled line show it at once; a change made elsewhere meanwhile (the Timeline's editor) shows
-  in the fields their user has not edited, and an edited field keeps the edit. A time left as it
-  was keeps the prompt's exact time (the field holds minutes); one that has passed is refused.
-  Once the prompt has run or was removed the window says so and keeps its last text, read only.
-  From the palette it lists every scheduled prompt, the soonest first, to pick one (**All
-  scheduled** goes back to the list). The phone shows the chips but opens no such window.
-- Plans and the Plan window (the `plan` widget), while Config's *Plans* switch is on (the daemon's
-  `plans` setting; off, an omp launched then is neither asked to keep a plan nor given the tool, a
-  running one takes the change up as it does the ADHD switch, and agent windows show no Plan line).
-  For a large task an agent keeps a running plan
-  its user can watch, as omp's own TUI shows its todo list: the system prompt asks it to lay out the
-  steps with omp's `todo` tool and the goal and approach with the daemon's `plan` tool (`new`), then
-  to record each decision it takes without its user with `decide` (what and why) and `revise` the
-  plan when the approach changes, and carry on as it otherwise would (`daemon/plans.js`, an RPC host
-  tool as `schedule` is; `view` reads it back, after a compaction say). The steps are the agent's
-  todo list as the hub follows it from the session's events (`onTodo`), never written twice. One
-  plan per conversation, by omp's id, kept in `~/.cockpit/plans/<ompId>.json` (moved with a rewind
-  to the conversation's new id; a fork starts without one); every page hears each change (`plan`
-  events; `GET /api/plans/:ompId`). The window shows the title, how many steps are done (a bar)
-  and the one under way, the plan's text, the steps phase by phase (done, under way, to do,
-  abandoned), and the decisions and revisions newest first, each with why (a revision keeps the
-  plan before, a click away), all live. From the palette it lists every plan, most recently
-  changed first (`GET /api/plans`), to pick one; **All plans** goes back to the list. The phone
-  shows the Plan line but opens no Plan window.
-- Subagent windows (the `subagent` widget): a subagent at work, followed live and read only, as
-  T3 Code shows a provider's own subagents. omp writes each subagent's journal as it works, in the
-  folder beside its parent's, named by its id (`<parent journal minus .jsonl>/<id>.jsonl`; a
-  subagent's own subagents one folder further down, their ids `<its id>.<name>`: `src/omp/subagents.js`).
-  The daemon reads one only in the folder of a conversation the Sessions list lists or one of its
-  sessions wrote (`daemon/subagents.js`; never resumed: omp cannot be prompted past its parent), and
-  looks at each watched one every 300 ms (Bun's recursive watch drops paths that deep, and the
-  journal may not exist yet when the window opens). The window shows the assignment its parent
-  gave it and every message an agent wrote to it since (an `irc:incoming`, or an IRC message
-  omp put into a prompt), each as a prompt from that agent (`Main → Reviewer`), its work folded as
-  the agent window folds it, the steps under way with a spinner (a journal records a tool call's
-  start apart from its result), and each answer it ended a run with, which is what its parent got
-  back (`Reviewer → Main`). A message shows once omp has written it whole: replies do not stream.
-  Its head says how it stands: Running; Done once its run ended in an answer (omp parks it then,
-  and writes `session_exit` only once it disposes of it, as its conversation ends) or omp ended it
-  (a message after either set it going again); or Stopped when its conversation's omp went
-  first (no awake session of the daemon holds that conversation, and subagents run inside it).
-  Then its agent kind, model, how long it has run, its tool calls, the tokens its requests worked
-  through (sent, written to the cache and answered, as omp counts them) and the cost. While it
-  runs, a Running line lists the shells and subagents it runs itself, each chip opening that one
-  as a tab beside it (a Subagent window, or a Shell command window). Selected text offers **Ask**
-  alone (there is no message box to take a comment): a side question about what the subagent is
-  doing or why, answered by its conversation's agent, since nothing can prompt a subagent (omp's
-  `btw` on the conversation the daemon names as the journal's `root`, woken if it sleeps, the
-  question saying which subagent the quote is from and where its journal is: `src/omp/side-questions.js`,
-  `src/omp/conversation-follow.js`). The agent answers from what it knows of the subagent: the work
-  it handed out and what came back, not each step. The box sits at the window's foot (the
-  selection popup's `dock`), not in the transcript, which is drawn again as the subagent works; the
-  question and its answer join no conversation and are not kept. The phone shows the chips but
-  opens no Subagent window.
-- Shell command windows (the `shell` widget): a shell an agent runs (`bash`, or `eval`'s code),
-  read only. The window shows the agent's intent, the command and where it runs, then its output,
-  live while it runs (omp's progress frames, each all of it so far; text added to its end is
-  added, so a selection in what came before stays) and whole once it has ended, following the
-  foot while its reader is there. Its head says how it stands: Running with how long; Running in
-  the background with the job omp handed it off to; Done, Failed or Cancelled; or Stopped (cut
-  short with its turn, or its session ended before the job reported). A call handed off answers
-  at once, so its output is what its job prints after (omp reports a job's progress after its call
-  has ended), then what omp delivered to the agent once it ended (the `async-result` message, or a
-  `wait`'s or `proc://`'s report: the transcript keeps it on the call, `handoff`, by the job's id
-  until it is reported ended, as omp numbers a conversation's jobs from one again). The call is
-  read from its conversation as an agent window reads it (the session's events while awake, else
-  the journal: `src/omp/conversation-follow.js`), so a window kept in a layout still shows it after
-  a reload or a sleep; a subagent's shell is read from the subagent's journal, which holds a call's
-  output only once it has ended. **Ask** on selected text works as in a Subagent window, the
-  question saying which command the quote is from. Opened from a shell's chip in the Running line
-  of an agent window or a Subagent window; the phone shows the chips but opens no such window.
-- Nothing pops up on hover but the top bar's Config, workspace and + Widget menus (`src/ui/hover-menu.js`:
-  open while pointed at, pinned by a click) and a window's whole name where its tab or title cuts it short
-  (`src/ui/full-name.js`): no tooltips (no `title` attributes), and no other
-  menu opens by pointing. Controls named only by a symbol say what they are to screen readers (`aria-label`).
-- Notes windows (the `scratchpad` widget): the pad's text fills the window, as a page; each new
-  window, or the + after its title (a tab beside it), starts its own pad, and the window's title
-  names it by its first line. **All notes** in the title bar reopens, starts or deletes a pad, and
-  two windows (or tabs) on one pad stay in sync. Pads are
-  Markdown files in `~/.cockpit/scratchpads/`; pasted or dropped
-  screenshots and files are stored beside them and shown inline. Tab indents pad text
-  as in the message box. An edit made
-  elsewhere (the file itself, another tab) is never overwritten without asking.
-- Pull request windows (the `github` widget): the agent window's **PRs** (in its title bar,
-  shown while its directory is in a GitHub repository) lists the repository's pull requests; a
-  click opens one as a tab of the agent window, dragging one places it where it is dropped. A
-  pull request an agent's reply (or a pull request's own text) links, in any repository, or
-  refers to as `owner/name#123` or `#123` (of the conversation's, or that pull request's,
-  repository) drags out the same way, and dropped on a pull request window shows there (`src/github/pr-refs.js` finds them,
-  `src/omp/markdown-dom.js` marks them, `src/github/pull-window.js` drags them; a click without
-  a drag, on a link or on a `#123` whose repository is known, opens it on GitHub in a new tab); one named by its repository is read with `gh -R`, wherever it is
-  checked out or not at all. A pull request window opened from the palette lists a directory's
-  repository's pull requests (its latest 100) to pick one: open ones and drafts in full, each
-  status in its own colour, merged and closed ones dimmed, narrowed to a status (any, open or
-  draft, or one of them) and an author picked above the list, the window's own choice
-  (`src/github/pull-filter.js`). Showing one, it
-  shows the pull request's description and conversation, and its changes (`gh pr diff`,
-  parsed in `src/github/diff.js`) with the comments on their lines. Highlighted text takes a
-  **Comment** or a question (**Ask**, queued here instead of answered by `btw`), each cited by
-  file and lines (or the comment it is in) and kept per pull request and browser until sent;
-  **Send to agent** sends them, with a note of the reviewer's own, to the conversation the
-  window was opened from (else the agent window used last) as one prompt. The daemon delivers
-  it (`POST /api/deliver`, `daemon/deliver.js`): woken from its journal if asleep, queued after
-  the turn (omp's `followUp`) if the agent works. **Bugbot** comments `bugbot go` on the pull
-  request as the user and has the daemon watch for Cursor Bugbot's review
-  (`daemon/bugbot.js`, polled every 30 s, given up after an hour, kept in
-  `~/.cockpit/bugbot.json` across restarts); once posted, its findings with their places go to
-  the conversation the same way, and every page shows how each request is doing. GitHub is
-  reached only through the user's own `gh` (`daemon/github.js`); the tests' fake `gh` finds a
-  repository named outright under `$FAKE_GH_ROOT/<owner>/<name>/`.
-- File windows (the `file` widget): a text file to read and edit (Markdown, JSON, plain text,
-  common code: `src/files/file-refs.js` lists the extensions), through the daemon (`GET /api/text`,
-  its first 2 MiB; `PUT /api/text` saves). A path to one in an agent window's transcript (absolute, `~/`,
-  relative, or a bare name; in text or alone in a code span; a `:42` after it names a line) is
-  marked: a click shows it in the file window this screen used last, or opens one as a tab of the
-  agent window, and a drag places one where it is dropped, or shows it in the file window it is
-  dropped on (`src/files/file-window.js`). Either names the file in full, however the reply
-  shortened its path: a relative path or a bare name is the file the conversation's file tools
-  (omp's `read`, `write`, `edit` and searches) named whose path ends in it, nearest the message it
-  is in (that message's calls and earlier ones, the latest first, then later ones:
-  `src/omp/tool-files.js`), so a file in a worktree beside the conversation's directory opens, not
-  the same name there; else it is in the conversation's directory. So is an Obsidian
-  wiki link (`[[note]]`, `[[note#heading|label]]`, an embed `![[note]]`), shown by its label; not
-  when `(` follows it (`[[1]](url)` is a link titled `[1]`), a letter or digit precedes it, or a
-  space is just inside its brackets (code: `[[ -f "$x" ]]`, `x[["name"]]`, `a[[0, 2]]`). The
-  daemon finds the file it names as Obsidian does (`GET /api/wiki`, `daemon/vaults.js`: a Markdown
-  note unless an extension is given, any case; beside the linking text, then from the vault's top,
-  then the shortest path ending in it; the first two are looked at directly, the vault listed only
-  when neither is there; never outside the vault or in its hidden folders), in the vault the text
-  is in (a folder holding `.obsidian/`, here or above); one it cannot find, or in text in no vault,
-  is struck through. A dragged one's window asks the daemon itself (`wiki` and `from` in its
-  params).
-  The window shows the text with line numbers, the line asked for marked and scrolled to; Markdown, and CSV and TSV
-  as a table (`src/files/csv.js`, drawn as a reply's tables are, with their Copy; the first 5000
-  rows), show rendered unless a line is asked for, with **Source** / **Rendered** to switch (a
-  rendered Markdown file's paths and wiki links open as a reply's do, read from its folder, so a
-  vault is read from note to note); **Reload** reads it again,
-  as showing it again does. Opened from the palette, it asks for a path. The source view is
-  editable, the rendered one is not: **Save** (Cmd/Ctrl+S) writes the file in place, and only
-  then; unsaved edits are kept per path for the page's life (a window showing that file again
-  brings them back; leaving the page asks first). A save names the version it was edited from:
-  if the file changed since (an agent wrote it), the window asks whose text stays. Only a file
-  read whole and plain UTF-8 is editable (`editable`), so a save changes no byte not edited;
-  `\r\n` line ends are kept.
-- Terminal windows (the `terminal` widget): a real shell, the user's login shell (`$SHELL -l`) in
-  a chosen directory, drawn by xterm.js in the app's colours and `--font-code`, and fitted to the
-  window (its size goes to the shell, the last window resized setting it for all; a shell starts at
-  the size its window draws it at, measured first, so its first prompt is drawn for it). It lives in its
-  window: closing the window (×) ends it, as a terminal app's tab (the widget's `closed`; unless
-  another window of the screen shows it), and there is no list of shells. The daemon runs it
-  (`daemon/terminals.js`), so a reload, or the browser closed and opened again, ends nothing: the
-  window keeps its terminal's id and directory in its settings, and shows it again with what it
-  printed (its last 256 KiB, kept in parts at the size each was printed at and replayed so, as a
-  window watching all along shows it). A new window offers the agent window's Directory field and
-  recent directories; the + after its title opens another terminal as a tab, started in the same
-  directory. A shell also ends when it exits (`exit`), and with the
-  daemon: its windows then say so, with **New shell here** and **Another directory**. Keys typed
-  in a terminal go to the shell, Ctrl+K and Tab included; those with Cmd stay the app's and the
-  browser's (⌘K, copy, paste). Typing goes to the daemon one request at a time, so it arrives in
-  order. The empty Pane widget is gone; a saved layout's Pane windows (they held nothing) are left
-  out as the daemon reads it (`daemon/workspace.js`).
-- Phone access (`daemon/remote.js`, the `remote` setting, **Phone access** in Config and in
-  Setup): while on, a second listener on the Mac's Tailscale IPv4, at the daemon's port unless
-  `--remote-port`, serves the same routes over HTTPS behind the whois gate (Invariants), the
-  health check reading `tailscale status --json` every 30 s (Tailscale stopped: the listener
-  stops and Config says why; running again, or a new address: it binds again). Its certificate
-  is for that address, signed by a CA made for it whose private key is never kept
-  (`daemon/phone-tls.js`, X.509 encoded there; `phone-tls.json` in the state directory,
-  owner-only; issued again for a new address). Turning it on opens the phone setup
-  (`src/ui/phone-setup.js`, a modal dialog; **Set up a phone** beside the switch opens it
-  again, and it closes as Phone access goes off). It sends the phone that CA's certificate over
-  Taildrop (`tailscale file cp`, to one of the owner's devices as `file cp --targets` lists
-  them: `GET /api/remote/devices`, `POST /api/remote/certificate`; a phone holds the transfer
-  until a folder for received files is picked in its Tailscale app, so a send waits up to 5
-  minutes) and shows its SHA-256 fingerprint, then the sign-in QR code (`GET /api/remote`; all
-  three loopback only, the QR code drawn by `uqr`), the URL and whose devices get in. Every
-  Tailscale CLI call runs in a process group of its own, killed whole at its timeout: the Mac
-  app's `tailscale` is a script that starts the real CLI as its child. On the tailnet `/` goes to `/phone` (`phone.html`, `src/phone.js`,
-  `styles/phone.css`): the Sessions widget, then one Agent widget full screen, with a context
-  of the page's own (no grid or workspace: one widget at a time),
-  a top bar with Back, the conversation's name, **Show work** (the per-browser *Only prompts
-  and responses*, on by default there) and the Agent window's Stop and ↑ ↓; it starts no agent, and
-  hides what it has no use for (New, Forks, PRs, Archive, Pin, rewind, and Copy, shown only on
-  hover). It links a web-app manifest (`app/phone.webmanifest`, its icons beside it, served
-  like `src/`, as Chrome fetches it without cookies), so Chrome on Android installs the page as
-  an app; it registers no service worker. Its daemon client is scoped (`useScopedDaemon`): the stream carries
-  every session's status (`session` events, and the hub's `activity` summary of each awake one:
-  working, asking, work running, name) but the events of only the conversations the page
-  opened, each picked up where the page left it (`?follow=<id>:<seq>`); the desktop's Sessions
-  window reads the same summaries instead of following every session's events. On a touch
-  screen an Agent window takes a tap for reading (it focuses nothing, so it opens no keyboard
-  and wakes nothing), Enter is a new line (Send sends), and a visible, focused page counts as
-  reading it; a history replayed after `subscribe` (the phone's stream reopening) counts as
-  history, so an old `set_editor_text` never fills the box. JSON answers of 64 KiB or more are
-  gzipped for a client that accepts it.
-- Stats (the top bar's chart icon, `src/ui/stats.js`): how hooked the user is, in a modal dialog
-  floating over the workbench as Spotlight does (by the owner's choice, not a grid widget; Esc or
-  a click outside closes it). An addiction score for fun (`src/stats/derive.js` `addiction`), then
-  groups by who acts on whom (You → Agents, Agents → You, Agents → Models, Agents → Tools, You →
-  Cockpit, You → Phone), when (a calendar of 26 weeks, a weekday × hour punch card, streaks) and
-  where (projects, costliest conversations), and records; each group names its source, and a tile
-  Cockpit counted itself is marked ◦. Charts are SVG of the app's own (`src/stats/charts.js`, no
-  Vega): nothing pops up, so each card's caption names what the pointer is on. It asks `GET
-  /api/stats` as it opens and every 15 s while open and the page is visible; closed, nothing runs.
-  Two sources (`daemon/stats.js`): the daemon's counts, from the day it began counting, in total and
-  per local day for 400 days (`~/.cockpit/stats.json`, written at most once a minute and as the
-  daemon stops; a count is a map update): every API answer that is not an error by method and
-  route (`GET /api/stream`), the phone's again under `phone:`, each command windows send an agent
-  by kind (`rpc:prompt`, `rpc:steer`, `rpc:branch`…), sessions launched and ended, dialogs
-  agents opened, windows new to every workspace by widget, time agents worked and waited on their
-  user, news read and how long it waited, and peaks (`max:`); and omp's journals, all time, read
-  by a worker (`daemon/stats-journals.js`) so the daemon's thread never parses them: each journal
-  read on from where the last look stopped, what it held kept in `~/.cockpit/stats-journals.json`
-  (a cold first look at 1.7 GB takes seconds, later ones tens of milliseconds), every entry counted
-  once by its id and time (forks and rewinds copy their source's entries, and forking copies the
-  subagent journals whole), prompts only from conversations' own journals, a turn's time as the
-  agent's active time (waits capped at 30 min), and Cockpit's records (annotations, `/btw`
-  answers, plans, decision reviews, forks) as the state directory holds them. The worker ends three
-  minutes after the last report. Costs are omp's own estimate in each request's `usage`.
+- The window grid and workspaces: windows are placed, split, resized and stacked as tabs on a
+  split tree (`src/layout/`, `src/render/`, `src/interaction/`, `src/app.js`); a workspace is a
+  named layout a browser window switches between (`src/workspace/`, `daemon/workspace.js`).
+  Windows stacked behind a tab, and those of a workspace not shown, end nothing: a widget does
+  no work while hidden (`ctx.shown`, `shownChanged()`), and an agent window builds its
+  conversation only once first shown. A tab running older UI code than the daemon serves
+  offers a reload (`daemon/ui-files.js`, `src/ui/update-notice.js`).
+- The daemon and the Agent window (the `omp` widget, "Agent" to the user): a conversation with
+  omp in a directory, rendered from its event stream (`src/widgets/omp.js`, `src/omp/`; the
+  daemon's side in `daemon/hub.js` and `daemon/omp-session.js`).
+  - Nothing remote is ever fetched for a reply, a form or a chart, so a URL cannot carry out
+    what an agent read: images and chart data come from this machine through `/api/file`
+    (raster and data types only, sandboxed), and Vega's loader reads only local files.
+  - A conversation's journal is held by at most one omp: waking one a session already holds
+    gets that session.
+  - Slash commands `/fork`, `/btw`, `/new`, `/archive` and `/research` are the workbench's own
+    and never reach omp (`src/omp/message.js`): omp's `/btw` and `/new` exist only in its
+    terminal UI.
+  - Several things are omp's to keep only while a session runs, so the daemon keeps them,
+    each by omp's conversation id and moved with a rewind: `/btw` answers
+    (`~/.cockpit/asides/`), comments and questions on reply text (`~/.cockpit/annotations/`),
+    recaps (`~/.cockpit/recaps.json`) and decision reviews (`~/.cockpit/decisions/`). Pasted
+    and dropped files go to `~/.cockpit/attachments/`; drafts stay in the browser
+    (`src/omp/drafts.js`).
+  - Forks (`daemon/forks.js`) are sessions of their own on omp's `--fork`; the fork registry,
+    not the journals, says what each came from.
+  - Deep research (`/research`): an ordinary prompt telling the agent to follow the
+    `cockpit-research` skill, which with its `research-gatherer` subagent and the guard on it
+    lives in `daemon/research/`. Each gatherer's model requests are bounded
+    (`daemon/omp-overlay.yml`); how many gatherers run, and the lead's own turns, only the
+    skill bounds.
+  - The daemon's switches (`daemon/settings.js`, the same for every browser): idle compaction,
+    decision reviews, plans, *I have ADHD* (`daemon/adhd.js`) and which browser agents drive
+    (`daemon/browser.js`). omp fixes its system prompt, environment and tools as it starts, so
+    a change reaches a running conversation by putting it to sleep once idle (`launchWith`,
+    `daemon/hub.js`). The rest of Config is per browser (`src/ui/settings.js`).
+  - Unread marks and desktop notifications: `src/omp/activity.js`, `daemon/unread.js`,
+    `src/sessions/notify.js`.
+- Features that spend model calls, each a one-shot `omp -p` with no session that reads a
+  bounded slice and wakes no session: on omp's `smol` role with thinking off and no tools,
+  recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn
+  the window saw end (`daemon/reply-suggestion.js`), decision reviews of every turn while
+  switched on (`daemon/decisions.js`) and a fork's title from its first prompt
+  (`daemon/fork-title.js`); on the default model with read-only tools, Spotlight's Ask over an
+  index of the journals (`daemon/ask.js`). omp itself spends calls on session titles, which the daemon asks
+  for with `/rename` (`daemon/omp-session.js`), on `/btw` and Ask side questions, which read
+  the conversation's own context, and on deep research's gatherers.
+- Setup (the `setup` widget, `daemon/setup.js`): what a machine needs before a first agent,
+  and the choices worth making first. Only omp and a signed-in provider hold it up; until
+  they check out, an empty screen gets a Setup window (`src/app.js` `offerSetup`).
+- Sessions (the `sessions` widget, `src/sessions/`, `daemon/history.js`): every omp
+  conversation in one list, live from the daemon. Search is Spotlight's (`src/ui/spotlight.js`,
+  ranked by `daemon/search.js`). Archive moves a journal into `~/.cockpit/archive/sessions/`;
+  nothing is ever deleted, there is no delete. Pins (`daemon/pins.js`) and the workspace each
+  conversation was started in (`daemon/origins.js`) are kept by the daemon.
+- Scheduled prompts and the Timeline (the `timeline` and `scheduled` widgets,
+  `daemon/schedule.js`, `daemon/deliver.js`, `src/timeline/`): an agent's `schedule` tool sends
+  its own conversation a prompt later; the Timeline shows what wants looking at, what is at work
+  and what is scheduled. Kept in `~/.cockpit/schedule.json`.
+- Plans (the `plan` widget, `daemon/plans.js`): a running plan an agent keeps for a large task,
+  with its decisions and why, while the *Plans* switch is on. Kept in `~/.cockpit/plans/`; a
+  fork starts without one.
+- Subagent windows (the `subagent` widget, `daemon/subagents.js`, `src/omp/subagent-follow.js`):
+  a subagent at work, followed read only from its journal. The daemon looks at a watched
+  journal every 300 ms instead of watching the folder: Bun's recursive watch drops paths that
+  deep, and the journal may not exist yet when the window opens.
+- Shell command windows (the `shell` widget, `src/omp/conversation-follow.js`): a shell an agent
+  runs, read only, from the conversation's events while awake or its journal while not.
+- Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`) and a name cut short
+  (`src/ui/full-name.js`): no tooltips, and no other menu opens by pointing. Controls named
+  only by a symbol carry an `aria-label`.
+- Notes (the `scratchpad` widget, `daemon/scratchpad.js`, `src/scratchpad/`): free-form pads
+  with screenshots and files, kept as Markdown files in `~/.cockpit/scratchpads/`.
+- Pull request windows (the `github` widget, `src/github/`, `daemon/github.js`,
+  `daemon/bugbot.js`): review a pull request beside the agent that works on it and send the
+  review, or Cursor Bugbot's, to that conversation (`daemon/deliver.js`). GitHub is reached only
+  through the user's own `gh`; Bugbot watches are kept in `~/.cockpit/bugbot.json`.
+- File windows (the `file` widget, `src/files/`, `daemon/files.js`, `daemon/vaults.js`): a text
+  file to read and edit, opened from a path or an Obsidian wiki link in a reply.
+- Terminal windows (the `terminal` widget, `daemon/terminals.js`): the user's login shell in a
+  directory, run by the daemon so a reload ends nothing; closing its window ends it.
+- Phone access (`daemon/remote.js`, `daemon/phone-tls.js`, `src/ui/phone-setup.js`; the page:
+  `phone.html`, `src/phone.js`): the Sessions and Agent widgets on the owner's phone over
+  Tailscale, behind the gate in Invariants. The web-app manifest and its icons (`app/`) are
+  served as `src/` is, without the token, because Chrome fetches a manifest without cookies.
+  The page registers no service worker.
+- Stats (`src/ui/stats.js`, `daemon/stats.js`, `daemon/stats-journals.js`): how hooked the
+  user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. It is a
+  modal dialog rather than a grid widget by the owner's choice.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
@@ -820,10 +251,15 @@ telemetry views, cmux-parity features beyond the above.
   needs significant complexity. A risk that only bites at a later stage (going
   public, a second user, remote access, a new platform) goes in `RISKS.md`,
   under the threshold at which it bites.
-- **At the start of every session, read `RISKS.md`.** For each threshold, decide
-  from the repo's current state whether it has been crossed. If one has, tell the
-  owner and propose the fix before other work. When a risk is fixed, delete its
-  entry.
+- **Read a deferred risk when your change approaches it.** `RISKS.md` files each one
+  under the threshold at which it bites: read the section whose threshold your change
+  approaches (a telemetry feature, omp's, `gh`'s or Tailscale's interfaces, what the
+  daemon keeps on disk, remote access, a second harness, going public). `bun run risks`
+  measures the thresholds a machine can (the omp, `gh` and Tailscale it runs, against
+  the versions they were checked with, and the state directory's size); run it before
+  changing how the daemon talks to omp, `gh` or Tailscale. A crossed threshold goes to
+  the owner, with the fix proposed, before other work. When a risk is fixed, delete
+  its entry.
 
 ## Invariants (current stage)
 
@@ -996,9 +432,13 @@ refreshed automatically by the git pre-commit hook (`.githooks/`, enabled by
 `bun install`) and by a Claude Code edit hook (`.claude/settings.json`). Do not
 edit it by hand.
 
-The sections above are hand-written. A change that alters what the app does,
-its constraints, or how to work on it updates them **in the same commit**; in
-particular, move a capability into "Current state" when it ships.
+The sections above are hand-written, and hold what the code cannot tell a reader: what the
+workbench is for, what each capability is and where it lives, the decisions behind it and why,
+the invariants and constraints, and how to work here. A change that alters one of those updates
+it **in the same commit**: a shipped capability gets its line in "Current state". What a module
+does in detail (its controls, layout, labels, keys) belongs in the module's own leading comment
+(the map below quotes its first sentence), not here: this file is in every agent's context, so
+each line of it is paid for in every session.
 
 <!-- BEGIN GENERATED: scripts/update-claude-md.js — do not edit by hand -->
 
@@ -1194,6 +634,7 @@ particular, move a capability into "Current state" when it ships.
 
 - `bun run start` — `bun daemon/main.js`
 - `bun run restart` — `bun scripts/restart.js`
+- `bun run risks` — `bun scripts/risks.js`
 - `bun run test` — `bun test`
 - `bun run test:coverage` — `bun test --coverage`
 - `bun run typecheck` — `tsc -p .`
