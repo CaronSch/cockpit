@@ -109,7 +109,7 @@ export function parseProposals(answer) {
   }
   return (Array.isArray(data?.items) ? data.items : []).flatMap((/** @type {any} */ i) =>
     (i?.kind === 'mcp' || i?.kind === 'skill') && typeof i.name === 'string' && typeof i.on === 'boolean'
-      ? [{ kind: i.kind, name: i.name, on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim().slice(0, 300) : '' }]
+      ? [{ kind: i.kind, name: i.name, on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim() : '' }]
       : [],
   );
 }

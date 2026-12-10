@@ -151,9 +151,10 @@
  *                                      directory), with how often its agents used each; without
  *                                      `project`, for all projects (`connectors.js`; takes seconds
  *                                      the first time a project's journals are read)
- *   PUT    /api/connectors             { project, changes: ConnectorChange[], suggested? } → ConnectorsView:
+ *   PUT    /api/connectors             { project, changes: ConnectorChange[], suggested? } → 204:
  *                                      the user's choices for the project (null: all projects);
- *                                      `suggested` when they apply a suggestion; 400 when malformed
+ *                                      `suggested` when they apply a suggestion; 400 when malformed.
+ *                                      Every page then hears `connectors` and reads its view again
  *   POST   /api/connectors/suggest     { project } → { proposals: ConnectorProposal[] }: what
  *                                      a model would change, from the project's history (a one-shot
  *                                      omp; up to two minutes); nothing is applied

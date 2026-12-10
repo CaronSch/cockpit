@@ -140,7 +140,7 @@ export class DaemonError extends Error {
  *   config(): Promise<DaemonConfig>,
  *   stats(): Promise<StatsReport>,
  *   connectors(project: string | null): Promise<ConnectorsView>,
- *   changeConnectors(project: string | null, changes: ConnectorChange[], options?: { suggested?: boolean }): Promise<ConnectorsView>,
+ *   changeConnectors(project: string | null, changes: ConnectorChange[], options?: { suggested?: boolean }): Promise<void>,
  *   suggestConnectors(project: string): Promise<ConnectorProposal[]>,
  *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
@@ -1074,7 +1074,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     stats: () => request('/api/stats'),
     connectors: (project) => request(project === null ? '/api/connectors' : `/api/connectors?project=${encodeURIComponent(project)}`),
-    changeConnectors: (project, changes, { suggested = false } = {}) => request('/api/connectors', { method: 'PUT', body: JSON.stringify({ project, changes, suggested }) }),
+    changeConnectors: async (project, changes, { suggested = false } = {}) => {
+      await request('/api/connectors', { method: 'PUT', body: JSON.stringify({ project, changes, suggested }) });
+    },
     suggestConnectors: async (project) => (await request('/api/connectors/suggest', { method: 'POST', body: JSON.stringify({ project }) })).proposals,
     async createSession({ cwd, resume, fork, prompt, workspace }) {
       const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace }) });

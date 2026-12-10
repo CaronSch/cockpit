@@ -14,6 +14,7 @@
  * An MCP tool's command is its server's name with every character but letters and digits made
  * `_`, then `_` and the tool's name.
  */
+import { callFiles } from '../src/omp/tool-files.js';
 
 const MCP_COMMAND = /(?:^|[\n;&|(`]|\$\()\s*(mcp__[A-Za-z0-9_]+)/g;
 const MCP_EVAL = /\btool\.(mcp__[A-Za-z0-9_]+)/g;
@@ -34,10 +35,6 @@ const matches = (pattern, text) => [...text.matchAll(pattern)].map((m) => m[1]);
 /** @param {unknown} value */
 const str = (value) => (typeof value === 'string' ? value : '');
 
-/** @param {any} content @returns {string} */
-const textOf = (content) =>
-  typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => (p?.type === 'text' ? str(p.text) : '')).join('\n') : '';
-
 /** The tool calls of an assistant message. @param {any} message @returns {Array<{ name: string, args: Record<string, any> }>} */
 const toolCalls = (message) =>
   Array.isArray(message?.content)
@@ -46,16 +43,14 @@ const toolCalls = (message) =>
       )
     : [];
 
+/** The skill the user invoked with `/skill:<name>` at the start of their message, if any. @param {string} text */
+export const skillInvoked = (text) => SKILL_COMMAND.exec(text.trimStart())?.[1] ?? null;
+
 /**
- * The MCP tools (by command) and skills one message uses, each once: an assistant's tool calls,
- * or the user's `/skill:` command.
+ * The MCP tools (by command) and skills an assistant message's tool calls use, each once.
  * @param {any} message @returns {{ mcp: string[], skill: string[] }}
  */
 export function usesOf(message) {
-  if (message?.role === 'user') {
-    const invoked = SKILL_COMMAND.exec(textOf(message.content).trimStart())?.[1];
-    return { mcp: [], skill: invoked ? [invoked] : [] };
-  }
   /** @type {Set<string>} */
   const mcp = new Set();
   /** @type {Set<string>} */
@@ -118,8 +113,9 @@ export function callsName(text, name, since) {
     }
     if (entry?.message?.role !== 'assistant' || !(Date.parse(entry.timestamp) >= since)) continue;
     for (const { name: tool, args } of toolCalls(entry.message)) {
-      const path = str(args.path);
-      const configFile = path.endsWith('mcp.json') || path.includes('/skills/');
+      // The files a `write` or `edit` changes, as omp names them: a hashline `edit` has them only
+      // in its `[path#TAG]` headers (tool-files.js).
+      const configFile = callFiles(tool, args, null).some((file) => file.endsWith('mcp.json') || file.includes('/skills/'));
       const changes =
         tool === 'bash' ? pattern.test(str(args.command)) && CONFIG_COMMAND.test(str(args.command)) : (tool === 'write' || tool === 'edit') && configFile && pattern.test(JSON.stringify(args));
       if (changes) return true;

@@ -30,7 +30,7 @@ import { join } from 'node:path';
 import { isContinueDirective } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
 import { SCHEDULED_PROMPT } from './schedule.js';
-import { usesOf } from './connector-usage.js';
+import { skillInvoked, usesOf } from './connector-usage.js';
 
 const VERSION = 2;
 const STEER_WITHIN_MS = 10 * 60_000;
@@ -223,7 +223,8 @@ function readMessage(journal, message, key, at, sub) {
       journal.turnAt = when;
     }
     journal.prompts.push([key, when, isContinueDirective(text) ? 'c' : text.startsWith(SCHEDULED_PROMPT) ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
-    pushUses(journal, usesOf(message), key, at);
+    const invoked = skillInvoked(text);
+    if (invoked) pushUses(journal, { mcp: [], skill: [invoked] }, key, at);
   }
 }
 

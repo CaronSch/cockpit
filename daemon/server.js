@@ -145,7 +145,7 @@ const readJson = (req) =>
 
 /** @param {any} c parsed untrusted JSON @returns {c is ConnectorChange} */
 const isConnectorChange = (c) =>
-  ['mcp', 'skill', 'setting'].includes(c?.kind) && typeof c.name === 'string' && c.name.length > 0 && c.name.length <= 200 && (c.on === null || typeof c.on === 'boolean');
+  ['mcp', 'skill', 'setting'].includes(c?.kind) && typeof c.name === 'string' && c.name.length > 0 && (c.on === null || typeof c.on === 'boolean');
 
 /** @param {Request} req */
 const fileName = (req) => decodeURIComponent(req.headers.get('x-file-name') ?? 'file');
@@ -548,8 +548,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             if ((project !== null && !(typeof project === 'string' && isAbsolute(project))) || !Array.isArray(changes) || !changes.every(isConnectorChange)) {
               throw new HttpError(400, 'expected { project: string | null, changes: ConnectorChange[] }');
             }
+            // Every open page hears the change (`connectors` on the stream) and reads its view again.
             await connectors.change(project, changes, suggested === true ? 'you, from a suggestion' : 'you');
-            return json(await connectors.view(project));
+            return noContent();
           },
         }),
         '/api/connectors/suggest': api({

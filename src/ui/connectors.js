@@ -15,6 +15,7 @@
 import { button, el } from './dom.js';
 import { crossIcon, plugIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
+import { counted } from '../stats/derive.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ConnectorItem, ConnectorKind, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
 
@@ -22,9 +23,6 @@ const ALL_PROJECTS = '';
 
 /** @param {number} at */
 const shortDate = (at) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-
-/** @param {number} n */
-const uses = (n) => `${n} use${n === 1 ? '' : 's'}`;
 
 /** Where an item's value comes from, and who chose it, as a row says it. @param {ConnectorItem} item */
 function origin(item) {
@@ -66,7 +64,7 @@ export function createConnectors({ daemon }) {
   filter.placeholder = 'Filter';
   filter.setAttribute('aria-label', 'Filter');
   filter.addEventListener('input', () => view && render(view));
-  const suggest = button('connectors-suggest', 'Suggest settings', () => void suggestFor());
+  const suggest = button('btn', 'Suggest settings', () => void suggestFor());
   const bar = el('div', 'connectors-bar');
   bar.append(picker, filter, suggest);
   const note = el('p', 'connectors-note', 'Running agents keep what they started with: an agent takes a change when it next starts or wakes.');
@@ -120,14 +118,12 @@ export function createConnectors({ daemon }) {
 
   /**
    * Changes the choices of `project` (null: every project's), the one the row or suggestion was
-   * drawn for, and shows the result.
+   * drawn for. The daemon tells every open page (`onConnectors`), which reads its view again.
    * @param {string | null} project @param {Array<{ kind: ConnectorKind, name: string, on: boolean | null }>} changes @param {{ suggested?: boolean }} [options]
    */
   async function change(project, changes, options) {
-    const mine = ++seq;
     try {
-      const next = await daemon.changeConnectors(project, changes, options);
-      if (mine === seq) show(next);
+      await daemon.changeConnectors(project, changes, options);
     } catch (err) {
       status.textContent = `Could not change it: ${errorMessage(err)}`;
       if (view) render(view);
@@ -168,11 +164,11 @@ export function createConnectors({ daemon }) {
       }
       const actions = el('div', 'connectors-actions');
       actions.append(
-        button('connectors-apply', `Apply ${proposals.length} change${proposals.length === 1 ? '' : 's'}`, () => {
+        button('btn btn-accent', `Apply ${counted(proposals.length, 'change')}`, () => {
           suggestion = null;
           void change(project, proposals.map(({ kind, name, on }) => ({ kind, name, on })), { suggested: true });
         }),
-        button('connectors-dismiss', 'Dismiss', () => {
+        button('btn', 'Dismiss', () => {
           suggestion = null;
           render(current);
         }),
@@ -201,10 +197,10 @@ export function createConnectors({ daemon }) {
     const where = el('div', 'connectors-origin');
     where.append(el('span', '', origin(item)));
     if (item.note) where.append(el('span', 'connectors-quiet', item.note));
-    const count = el('span', 'connectors-uses', item.uses === null ? '' : uses(item.uses));
+    const count = el('span', 'connectors-uses', item.uses === null ? '' : counted(item.uses, 'use'));
     const own = project ? item.here : item.all;
     const reset = own
-      ? button('connectors-reset', 'Reset', () => void change(project, [{ kind: item.kind, name: item.name, on: null }]))
+      ? button('btn connectors-reset', 'Reset', () => void change(project, [{ kind: item.kind, name: item.name, on: null }]))
       : el('span', 'connectors-reset-gap');
     if (own) reset.setAttribute('aria-label', `Reset ${item.name} to ${project ? 'the all-projects value' : 'the default'}`);
     line.append(box, text, where, count, reset);
@@ -244,7 +240,7 @@ export function createConnectors({ daemon }) {
 
     const scroll = body.scrollTop;
     const lead = project
-      ? el('p', 'connectors-lead', `${current.sessions ?? 0} conversation${current.sessions === 1 ? '' : 's'} in this project’s history. A switch here applies to this project only.`)
+      ? el('p', 'connectors-lead', `${counted(current.sessions ?? 0, 'conversation')} in this project’s history. A switch here applies to this project only.`)
       : el('p', 'connectors-lead', 'A switch here applies to every project that has not chosen otherwise.');
     body.replaceChildren(
       ...[

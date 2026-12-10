@@ -27,9 +27,10 @@ test('a user-level skill or server is put down to the one project whose agent ad
 
 test('no project when none of their tool calls name it, or several projects do', () => {
   const recent = [
-    { project: '/r/a', text: journal(said('add the dune server please'), call('edit', { path: '/r/a/notes.md', input: 'dune-analytics stays' })) },
+    { project: '/r/a', text: journal(said('add the dune server please'), call('edit', { input: '[/r/a/notes.md#1A2B]\n- 4:dune-analytics stays' })) },
     { project: '/r/b', text: journal(call('bash', { command: 'omp skill install linear-ticket' })) },
-    { project: '/r/c', text: journal(call('edit', { path: '/Users/me/.omp/agent/skills/linear-ticket/SKILL.md', input: 'name: linear-ticket' })) },
+    // omp's default `edit` names its file only in a hashline header.
+    { project: '/r/c', text: journal(call('edit', { input: '[/Users/me/.omp/agent/skills/linear-ticket/SKILL.md#3C4D]\nPUT 2.=2:\n+name: linear-ticket' })) },
   ];
   assert.equal(addedIn('dune', recent, SINCE), null, "the user's words, and a longer name holding it, are not the agent adding it");
   assert.equal(addedIn('linear-ticket', recent, SINCE), null, 'two projects: no telling which');

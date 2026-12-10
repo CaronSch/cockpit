@@ -232,11 +232,10 @@ widget list below name the rest, and the modules' leading comments hold the deta
 - Connectors (`src/ui/connectors.js`, `daemon/connectors.js`): which MCP servers, skills and omp
   settings the agents Cockpit launches load, per project. Only those agents: omp's own config files
   and the user's repositories are never written, and a running agent keeps what it started with. A
-  project is a git repository, its worktrees sharing its choices (the main checkout, from
-  `--git-common-dir`). A server or skill that appears later is on only in the project that added
-  it (its own files, or the conversation whose tool calls named it in the last 15 minutes), off
-  elsewhere; one added outside an agent is on everywhere, as in omp. It is a modal dialog rather
-  than a grid widget by the owner's choice, as Stats is.
+  project is a git repository, its worktrees sharing its choices. A server or skill that appears
+  later is on only in the project that added it, off elsewhere; one added outside an agent is on
+  everywhere, as in omp. It is a modal dialog rather than a grid widget by the owner's choice, as
+  Stats is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.

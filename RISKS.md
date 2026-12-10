@@ -269,7 +269,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   conversation directory's file, or is struck through, though the agent worked on one elsewhere.
   *Response:* re-read omp's `tools/path-utils.ts` (`splitPathAndSel`, the `;` list),
   `tools/hashline-header-path.ts` and `edit/schemas.ts`, then update `tool-files.js` and
-  `tests/tool-files.test.js`.
+  `tests/tool-files.test.js`. `daemon/connector-usage.js` reads the files an agent's `write` or
+  `edit` changed through it too (which conversation added an MCP server or skill), so check
+  `tests/connectors.test.js` as well.
 
 ### Prompts and tools from the daemon: deliveries, `schedule`, `report_problem`, `connectors`
 
