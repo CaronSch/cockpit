@@ -1870,7 +1870,6 @@ function createPane(body, ctx, daemon) {
           ending = isNarration(item) ? null : item.key;
         } else if (item.kind === 'work' && item.parts.some((part) => part.kind !== 'note')) ending = null;
       }
-      const live = new Set();
       const itemCtx = { tools: state.tools, open: openDetails };
       // Each turn's decision review shows where the turn ends, before the item at its index;
       // one that found no decisions shows nothing.
@@ -1914,6 +1913,16 @@ function createPane(body, ctx, daemon) {
           entries.push({ key: `pending:${which}:${i}`, rev: text, render: () => renderPending(text, which, isContinueDirective(text), cancel) });
         });
       }
+      // What is no longer shown goes first: left until the rest is placed, it would stand between
+      // items that are now neighbours, and placing them would move one. A moved node loses the
+      // focus of what is in it, such as the box of a comment being written on a reply.
+      const keys = new Set(entries.map((e) => e.key));
+      for (const [key, entry] of drawn) {
+        if (!keys.has(key)) {
+          entry.node.remove();
+          drawn.delete(key);
+        }
+      }
       // Newest first, each put before the one after it, so what is left for later leaves no gap;
       // an item changed but left for later shows as it was until then.
       let built = 0;
@@ -1934,15 +1943,8 @@ function createPane(body, ctx, daemon) {
           }
         }
         if (!entry) continue;
-        live.add(key);
         if (entry.node.parentNode !== transcript || entry.node.nextSibling !== next) transcript.insertBefore(entry.node, next);
         next = entry.node;
-      }
-      for (const [key, entry] of drawn) {
-        if (!live.has(key)) {
-          entry.node.remove();
-          drawn.delete(key);
-        }
       }
       watchLast(entries.length ? (drawn.get(entries[entries.length - 1].key)?.node ?? null) : null);
       if (shown.working) {
