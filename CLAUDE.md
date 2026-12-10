@@ -497,6 +497,7 @@ each line of it is paid for in every session.
 - `src/omp/running-work.js` — What an agent has running now, for the agent window's Running line and the Sessions list
 - `src/omp/selection-popup.js` — Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons appear at the end of the selection
 - `src/omp/selection-watch.js` — One `selectionchange` listener for every agent window
+- `src/omp/shell-progress.js` — How far along a running shell command is, as its agent guesses
 - `src/omp/side-questions.js` — Side questions about selected text, through omp's `btw`
 - `src/omp/subagent-follow.js` — A subagent followed from its journal (daemon/subagents.js), for the windows that show its work or a part of it
 - `src/omp/subagents.js` — Subagents as omp names them, what agents say to them, and the chips that open one in a Subagent window

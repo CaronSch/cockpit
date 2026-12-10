@@ -158,6 +158,14 @@ const ASK_OPENING = 'About this part of our conversation:';
 export const composeAsk = (quote, question, from = null) => `${ASK_OPENING}\n\n${asQuote(quote)}\n\n${from ? `${from}\n\n` : ''}${question.trim()}\n\n${ANSWER_BRIEFLY}`;
 
 /**
+ * A side question about `quote` whose answer the workbench reads, not its user (a running shell
+ * command's progress: shell-progress.js): opened as `composeAsk`'s, so no transcript shows it,
+ * but with no line asking for brevity after `question`, which sets the answer's form itself.
+ * @param {string} quote @param {string} question @param {string} from
+ */
+export const composeProbe = (quote, question, from) => `${ASK_OPENING}\n\n${asQuote(quote)}\n\n${from}\n\n${question.trim()}`;
+
+/**
  * A side question on its own (`/btw <question>`), or a follow-up in a side topic (omp replays the
  * topic's earlier turns, quote included), for omp's `btw`. @param {string} question
  */
