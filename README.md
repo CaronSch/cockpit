@@ -63,6 +63,13 @@ the button reads **Update scheduled** until then (press it again to cancel); ope
 local changes or commits, or new dependencies to install), it shows **Manual update required**
 instead, and its tooltip says why.
 
+**Risks.** RISKS.md files the risks that bite only past a threshold. As the daemon starts and
+once a day, it measures the thresholds this machine can: omp's, `gh`'s and Tailscale's versions
+against those Cockpit was checked with, the size of `~/.cockpit`, omp's default model against the
+one Cockpit's instructions were weighed for, and how many tokens agent sessions start with. While
+one is crossed (or cannot be measured), the top bar shows **RISKS.md: <names>** in the warning
+colour, which opens RISKS.md at that section. `bun run risks` prints them all.
+
 **Phone.** Read and answer your agents from an Android phone over
 [Tailscale](https://tailscale.com), as an app of its own. The phone gets the Sessions list and
 one conversation at a time, live: reply, answer questions and approvals, stop the agent. Nothing
