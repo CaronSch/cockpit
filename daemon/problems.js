@@ -5,8 +5,8 @@
  * that returns nothing). Run unattended, from a scheduled prompt say, such a problem would
  * otherwise go unseen. Each report stays on every page's Timeline until its user dismisses it, or
  * until its agent withdraws it once the problem is gone (the tool's `withdraw`, which reaches only
- * the reports of the agent's own conversation): a report left up after the agent got past it
- * reads as a problem still open.
+ * the reports of the agent's own conversation): a report left up after its problem was fixed
+ * reads as a problem still open. One the agent only worked around stays: the user still needs it.
  *
  * The reports are kept in one small file in the state directory (state-file.js), so they outlive
  * a daemon restart, each by its conversation's omp id, as plans are, and moved with a rewind.
@@ -49,7 +49,7 @@ const PROBLEM_TOOL = Object.freeze({
     'Say what the problem is, what you tried, and what it blocks. ' +
     'It is not for questions (use the ask tool) and not for your final answer. ' +
     'After reporting, carry on with whatever the problem does not block. ' +
-    "A report stays on the user's Timeline until they dismiss it, so once its problem is gone (you got past it, the user fixed it, or it no longer blocks anything), withdraw it by the id `report` gave it.",
+    "A report stays on the user's Timeline until they dismiss it. Once its problem is gone (fixed by the user or by you, or a passing fault that no longer happens), withdraw it by the id `report` gave it; not when you only worked around it, as the user still needs to know.",
   parameters: {
     type: 'object',
     properties: {
@@ -110,7 +110,7 @@ export async function loadProblems({ file }) {
           if (!report) {
             const listed = mine.length
               ? ["This conversation's reports on the Timeline:", ...mine.map((r) => `- ${r.id}: ${r.text.split('\n')[0]}`)]
-              : ['This conversation has none on the Timeline: the user may have dismissed it.'];
+              : ['This conversation has none on the Timeline.'];
             return refused([id ? `Nothing withdrawn: ${id} is not a report of this conversation on the Timeline.` : 'Nothing withdrawn: `id` is empty.', ...listed].join('\n'));
           }
           await store.set(store.get().filter((r) => r.id !== report.id));

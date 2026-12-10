@@ -421,7 +421,7 @@
 
 /** Sent to every page after a prompt was scheduled, changed, sent or deleted, with all of them. @typedef {{ kind: 'schedule', tasks: ScheduledTask[] }} ScheduleEvent */
 
-/** Sent to every page after a problem was reported or dismissed, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
+/** Sent to every page after a problem was reported, dismissed, withdrawn or moved by a rewind, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
 /** Sent to every page after a connector choice changed (connectors.js): a window showing them reads them again. @typedef {{ kind: 'connectors' }} ConnectorsEvent */
 
 /** Sent to every page as the Setup window's `omp login` starts, prints, is answered or ends. @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
