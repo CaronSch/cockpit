@@ -29,9 +29,9 @@ import { mkdir, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isContinueDirective } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
+import { SCHEDULED_PROMPT } from './schedule.js';
 
 const VERSION = 1;
-const SCHEDULED = 'Scheduled prompt, set ';
 const STEER_WITHIN_MS = 10 * 60_000;
 const TURN_ENDS = new Set(['stop', 'aborted', 'error', 'length']);
 const TURN_GAP_MAX_MS = 30 * 60_000;
@@ -207,7 +207,7 @@ function readMessage(journal, message, key, at, sub) {
       journal.pending = journal.prompts.length;
       journal.turnAt = when;
     }
-    journal.prompts.push([key, when, isContinueDirective(text) ? 'c' : text.startsWith(SCHEDULED) ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
+    journal.prompts.push([key, when, isContinueDirective(text) ? 'c' : text.startsWith(SCHEDULED_PROMPT) ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
   }
 }
 
