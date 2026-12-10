@@ -58,12 +58,13 @@ Planned capabilities:
   and with the `PI_BROWSER_*` variables the Agents’ browser setting picks (`daemon/browser.js`).
   Every omp is also given the daemon's own tools (omp's RPC host tools: `set_host_tools` as it is
   set up, `host_tool_call` answered with `host_tool_result`; `HostTools` in
-  `daemon/omp-session.js`, several joined by `allHostTools`): the `schedule` tool (`daemon/schedule.js`), the
-  `report_problem` tool (`daemon/problems.js`) and the `plan` tool (`daemon/plans.js`), and what deep research runs on (`-e daemon/research`, an omp extension
+  `daemon/omp-session.js`, several joined by `allHostTools`): the `schedule` tool (`daemon/schedule.js`) and the
+  `plan` tool (`daemon/plans.js`), and what deep research runs on (`-e daemon/research`, an omp extension
   package: the `cockpit-research` skill, the `research-gatherer` subagent and the guard on it; `/research`,
   below). omp is the `omp` on PATH, else `~/.local/bin/omp` (where omp's
   installer puts it without adding it to PATH), unless `--omp` says otherwise. Prefer Bun's own
-  APIs where they make the code smaller.
+  APIs where they make the code smaller. Every omp also gets the daemon's `report_problem` tool
+  (`daemon/problems.js`), so an agent run unattended can tell its user what it cannot fix.
   It also runs the Terminal windows' shells (`daemon/terminals.js`): the user's login shell in a
   pseudo-terminal of Bun's own (`Bun.spawn`'s `terminal`), owned like omp, never by a window.
   The workbench is self-contained: it shows agents it launched and does not attach
@@ -589,10 +590,6 @@ What runs today:
   Once the prompt has run or was removed the window says so and keeps its last text, read only.
   From the palette it lists every scheduled prompt, the soonest first, to pick one (**All
   scheduled** goes back to the list). The phone shows the chips but opens no such window.
-- Every agent also has a `report_problem` tool (`daemon/problems.js`): run unattended (from a
-  scheduled prompt, say), an agent meets problems nobody watching would see, such as a missing
-  file, a failing login or a silent tool. Its reports stay on the Timeline, left of now beside
-  those that need you, until their user dismisses them.
 - Plans and the Plan window (the `plan` widget), while Config's *Plans* switch is on (the daemon's
   `plans` setting; off, an omp launched then is neither asked to keep a plan nor given the tool, a
   running one takes the change up as it does the ADHD switch, and agent windows show no Plan line).
