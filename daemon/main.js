@@ -63,6 +63,7 @@ import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
 import { createUpdates } from './updates.js';
+import { createRisks } from './risks.js';
 import { loadStats } from './stats.js';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -207,6 +208,9 @@ const terminals = createTerminals();
 const agentsAtWork = () => Object.values(hub.activity()).some((a) => (a.working && !a.asking) || a.work > 0);
 const updates = createUpdates({ root: ROOT, restart, busy: agentsAtWork });
 hub.onActivity(() => updates.activityChanged());
+// The thresholds in RISKS.md a machine can measure, as the daemon starts and every day: a crossed
+// one shows in the top bar.
+const risks = createRisks({ risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionRoots: [ompSessions, archivedSessions] });
 const daemon = createDaemon({
   hub,
   history,
@@ -236,6 +240,7 @@ const daemon = createDaemon({
   suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath }),
   restart,
   updates,
+  risks,
   stats,
   token,
   root: ROOT,
@@ -269,6 +274,7 @@ ompVersion(ompPath).then((version) => {
 void wakeInterrupted(stateDir, delivery.deliver);
 // Every hour (and now): is there a newer Cockpit on GitHub?
 updates.start();
+risks.start();
 
 let stopping = false;
 /** Stops the daemon, as Ctrl+C does; with `successor`, starts it again once stopped (restart.js). */
@@ -277,6 +283,7 @@ async function shutdown(successor = false) {
   stopping = true;
   void server.stop(true);
   updates.stop();
+  risks.stop();
   void remote.stop();
   setup.login.cancel();
   await Promise.all([hub.closeAll(), terminals.closeAll()]);

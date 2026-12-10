@@ -3,10 +3,10 @@
 Risks that do not bite at the current stage, filed under the threshold at which
 they do. Policy is in `CLAUDE.md` ("How we decide"). In short: read the section
 whose threshold a change approaches (omp's, the largest, in the part for what you
-change, or whole when omp itself is upgraded). `bun run risks` measures the version and size
-thresholds on this machine, reading their numbers from the headings below, so keep
-those headings' form. A crossed threshold is raised with the owner before other
-work. A fixed risk is deleted from this file.
+change, or whole when omp itself is upgraded). `bun run risks` measures the thresholds
+a machine can, reading their numbers from the headings below, so keep those headings' form;
+the daemon measures them too, and the top bar names a crossed one. A crossed threshold is raised
+with the owner before other work. A fixed risk is deleted from this file.
 
 Each entry gives: what goes wrong, and the planned response once the threshold is reached.
 
@@ -38,6 +38,34 @@ Each entry gives: what goes wrong, and the planned response once the threshold i
   *Response:* relaunch with `omp --restore <session.jsonl>`, which also resumes
   the interrupted turn and its subagents; supervise outside the daemon only if
   that is not enough.
+
+## When agents' default model changes from claude-opus-5-5
+
+- **Instructions weighed for one model stop fitting the next.** CLAUDE.md, the prompt the daemon
+  appends for every agent (`daemon/omp-session.js`), the host tools' descriptions and the deep
+  research skill were last cut down for Claude Opus 5.5 (December 2026). A stronger model needs
+  fewer of them, and each one kept is paid for in every session and can hold the model to a
+  worse way of working; a weaker model may need one back. The threshold is crossed when omp's
+  default model (`omp config get modelRoles`) is another. *Response:* delete, do not only stop
+  adding. For each section of CLAUDE.md and each of those prompts, remove it on a branch, run
+  `bun run context-eval origin/main` (with a question that depends on it, added first if none
+  does), and delete it for good when the answers stay right and the tool calls do not grow. Then
+  look at what the new model's agents read and ask in their journals, and write its name here.
+
+## When agent sessions on this machine start above 60K tokens
+
+- **What every session loads grows without anyone choosing it.** A session's first model request
+  carries omp's system prompt and tools, the skills and MCP servers it lists, the user's global
+  instructions and memory, and the project's own instructions. All but the last are the same for
+  every project, and only CLAUDE.md has a budget (`claude-md:check`). In December 2026 sessions
+  started at a median 48.5K tokens (108 sessions in 14 days, most in projects with instructions of
+  their own); in a checkout without any, 32K. Measured as the median first request of every
+  session started on this machine in the last 14 days (omp's journals and Cockpit's archive),
+  forks and rewinds left out. *Response:* compare the projects' own medians first (two weeks
+  spent mostly in a project with long instructions of its own raise it with nothing grown); then
+  find what grew (a recent session's first request against an older one's: skills, MCP servers,
+  memory, the appended prompt), cut it or turn it off for the projects that do not use it, and
+  raise this number only with the owner.
 
 ## When omp is upgraded past 19.4.0
 
@@ -137,6 +165,14 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   prompts. A format change shows up as sessions with no title,
   no directory, or missing from the list. *Response:* compare a fresh journal
   with `tests/history.test.js`'s fixtures and update both.
+
+- **The session-start threshold reads the head of every recent journal.** `daemon/risks.js`
+  takes a session's start from its file name (`<ISO time, dashes for colons>_<id>.jsonl`),
+  leaves out a fork or rewind by its `session` record's `parentSession`, and counts the first
+  assistant message's `usage` (`input`, `cacheRead`, `cacheWrite`) within the first 256 KB. A
+  change shows up as "no agent sessions in the last 14 days" when there are some, or a median
+  far from what a session's first request shows in omp. *Response:* compare a fresh journal's
+  head with what `sessionStart` reads and update it.
 
 - **An asleep conversation is read from its journal as omp would resume it.**
   `daemon/conversation.js` follows the entry tree (`id`/`parentId`) from the newest
@@ -334,7 +370,10 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ### Setup and the agents' browser
 
-- **Setup and the agents' browser lean on omp's CLI and environment.** `daemon/setup.js` reads
+- **Setup, the default-model threshold and the agents' browser lean on omp's CLI and environment.**
+  `daemon/setup.js` reads `omp config get modelRoles --json` (`value.default`, as
+  `provider/model`, maybe with `:<thinking>` or `,<fallback>`) for RISKS.md's default-model
+  threshold, a change of which shows up as that threshold always crossed or never measured, and reads
   `omp models --json` (a `models` list whose entries carry `provider` and `kind: 'chat'`, only
   for providers with credentials) and drives `omp login` over a pipe: its numbered provider
   list, `Enter number (1-N):`, and the code prompt some providers ask, each answered with a line
@@ -350,7 +389,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   to clear it in the `--config` overlay for *A separate browser*.
   A change shows up as Setup saying no provider is signed in while agents start, a login that
   waits forever for an answer the window never shows, or agents driving the user's Chrome
-  with *A separate browser* chosen. *Response:* re-read `cli/models-cli.ts`,
+  with *A separate browser* chosen. *Response:* re-read `cli/models-cli.ts`, `cli/config-cli.ts`,
   `cli/login-cli.ts`, `cli/oauth-terminal.ts` and `tools/browser.ts` (`resolveBrowserKind`),
   then update `setup.js`, `browser.js` and the fake's `models` and `login`.
 
