@@ -12,7 +12,6 @@ The user's question follows "Deep research:" in their message. You are the lead:
 - Gathering is done by `research-gatherer` subagents. They run on the small model, so they are cheap, and a guard fences their reads and writes to the public web and `~/research/`. Start at most 18 in a run, over as many rounds as the gaps need: that cap is what bounds a run's cost.
 - The report cites a source only if the quote check found its quote on its page.
 - Nothing goes in the report from memory. If it is not in a notes file, it is not in the report.
-- Keep the todo list and the plan current, as for any large task, and record each choice you make for the user with the plan tool.
 
 ## 1. Scope
 

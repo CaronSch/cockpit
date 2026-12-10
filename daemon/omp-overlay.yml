@@ -7,7 +7,8 @@ title:
 
 # Deep research (`/research`, research/): a research-gatherer is told to wrap up after 40 model
 # requests and stopped at 60 (omp's soft request budget, against its default 200), so each of a
-# run's gatherers costs a bounded amount.
+# run's gatherers costs a bounded amount. research-gatherer.md tells the gatherer both numbers up
+# front, so it can pace itself: a change here that leaves it alone has it plan for the old budget.
 task:
   agentSoftRequestBudget:
     research-gatherer: 40
