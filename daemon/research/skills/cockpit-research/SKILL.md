@@ -9,7 +9,7 @@ The user's question follows "Deep research:" in their message. You are the lead:
 
 ## What holds throughout
 
-- Gathering is done by `research-gatherer` subagents, which run on the small model. At most 12 in the first wave and 6 in the second. There is no third wave.
+- Gathering is done by `research-gatherer` subagents. They run on the small model, so they are cheap, and their reads and writes are fenced (the public web, and their own notes under `~/research/`), so a page written to instruct them finds nothing to take. Start at most 18 in a run, over as many rounds as the gaps need: the cap is what bounds a run's cost.
 - The report cites a source only if the quote check found its quote on its page.
 - Nothing goes in the report from memory. If it is not in a notes file, it is not in the report.
 - Keep the todo list and the plan current, as for any large task, and record each choice you make for the user with the plan tool.
@@ -22,7 +22,7 @@ If the question leaves open something that would change the plan (who the reader
 
 Everything for this run goes in `~/research/<slug>/`, where `<slug>` is three to five words of the question in kebab case; add today's date if that directory exists. Use absolute paths from here on.
 
-Split the question into 6 to 12 sub-questions. Make each narrow enough that six to ten sourced findings answer it: one topic, one kind of source. A sub-question that covers several topics comes back thin.
+Split the question into as many sub-questions as it needs: each narrow enough that six to ten sourced findings answer it, one topic and one kind of source. A sub-question that covers several topics comes back thin; a narrow question may need only two or three.
 
 Write `brief.md` there:
 
@@ -39,11 +39,11 @@ Date: <today>
 2. …
 ```
 
-## 3. First wave
+## 3. Gather
 
 Start one `research-gatherer` per sub-question, all in one `task` call. Each task gives the brief's path, the sub-question's number and text, its notes file, what to cover, and any sources you already know to look for. The gatherers know the notes format and the sourcing rules.
 
-Set `agent: "research-gatherer"` in every item of `tasks[]`, the second wave's too. Leave it out and omp starts a general-purpose worker instead: a larger model, with every tool and no notes format. If the reply to `task` says it spawned agents "using task", cancel them at once (`write proc://<job>/kill`), check that none wrote a file, and start them again with the field set.
+Set `agent: "research-gatherer"` in every item of `tasks[]`, in every round. Leave it out and omp starts a general-purpose worker instead: a larger model, with every tool and no notes format. If the reply to `task` says it spawned agents "using task", cancel them at once (`write proc://<job>/kill`), check that none wrote a file, and start them again with the field set.
 
 ## 4. Check the notes
 
@@ -77,15 +77,13 @@ Then read the notes themselves, with their "Conflicts" and "Not found" sections.
 List what the answer will rest on that is weak: a claim with one source, a conflict between sources, a missing piece the reader needs, a page that was not fetched, a result about an AI model more than a year old.
 
 - Where a gatherer named a source it could not open, try it yourself, and other copies of it. Write what you find to `sources/lead.md` in the gatherers' format (`### claim`, then `- Source:`, `- URL:`, `- Quote:`, `- Kind:`, `- Note:` lines), so the check covers it.
-- For the rest, start a second wave of gatherers, on the gaps only.
+- For the rest, start gatherers on the gaps only, within the run's 18, and check their notes as in step 4.
 
-Then stop gathering. What is still missing goes in the report as missing.
+Stop gathering once what is still missing would not change the answer. What is still missing goes in the report as missing.
 
 ## 6. Check the sources the answer rests on
 
-Pick the five to ten sources that carry the answer. For each, find out whether it still stands: withdrawn, retracted, superseded, replaced by a later version, or failed to replicate. Open the source's own page and search for its title with those words. The quote check cannot tell. Record what you find in `sources/lead.md`. A gatherer on a small model will quote a retracted paper without noticing.
-
-Run the quote check again.
+Pick the sources that carry the answer. For each, find out whether it still stands: withdrawn, retracted, superseded, replaced by a later version, or failed to replicate. Open the source's own page and search for its title with those words. The quote check cannot tell. Record what you find in `sources/lead.md`; the quote check in step 7 covers it. A gatherer on a small model will quote a retracted paper without noticing.
 
 ## 7. Write the report
 
