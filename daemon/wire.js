@@ -505,8 +505,9 @@
 
 /**
  * A problem an agent reported with its task or its environment (`text`, see `problems.js`), from
- * conversation `target`, at `createdAt` (epoch milliseconds); kept until its user dismisses it.
- * @typedef {{ id: string, target: ConversationTarget, text: string, createdAt: number }} ProblemReport
+ * the conversation omp knows as `ompId`, at `createdAt` (epoch milliseconds); kept until its user
+ * dismisses it.
+ * @typedef {{ id: string, ompId: string, text: string, createdAt: number }} ProblemReport
  */
 
 export {};

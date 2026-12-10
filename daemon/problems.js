@@ -6,13 +6,14 @@
  * otherwise go unseen. Each report stays on every page's Timeline until its user dismisses it.
  *
  * The reports are kept in one small file in the state directory (state-file.js), so they outlive
- * a daemon restart.
+ * a daemon restart, each by its conversation's omp id, as plans are, and moved with a rewind.
  *
  * `<file>`: `{ version: 1, reports: [ProblemReport, …] }`, in the order they were made.
  */
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
-/** @import { ConversationTarget, ProblemReport } from './wire.js' */
+import { OMP_ID } from './unread.js';
+/** @import { ProblemReport } from './wire.js' */
 /** @import { HostToolResult, HostTools } from './omp-session.js' */
 
 const VERSION = 1;
@@ -53,17 +54,14 @@ const PROBLEM_TOOL = Object.freeze({
   loadMode: 'essential',
 });
 
-/** @param {any} t @returns {t is ConversationTarget} */
-const isTarget = (t) => (t?.sessionFile === null || typeof t?.sessionFile === 'string') && (t.session === null || typeof t.session === 'string') && typeof t.cwd === 'string';
-
 /** @param {any} r @returns {r is ProblemReport} */
-const isReport = (r) => typeof r?.id === 'string' && isTarget(r.target) && typeof r.text === 'string' && Number.isFinite(r.createdAt);
+const isReport = (r) => typeof r?.id === 'string' && typeof r.ompId === 'string' && typeof r.text === 'string' && Number.isFinite(r.createdAt);
 
 /**
  * Loads the reports kept in `file`.
- * @param {{ file: string, now?: () => number }} options
+ * @param {{ file: string }} options
  */
-export async function loadProblems({ file, now = Date.now }) {
+export async function loadProblems({ file }) {
   const store = await loadStateFile({
     file,
     what: 'a problem reports file',
@@ -81,11 +79,13 @@ export async function loadProblems({ file, now = Date.now }) {
      * @param {import('./wire.js').SessionMeta} meta @param {Record<string, unknown>} args @returns {Promise<HostToolResult>}
      */
     async call(meta, args) {
+      const ompId = meta.ompId;
+      if (!ompId || !OMP_ID.test(ompId)) return { text: 'Nothing reported: this conversation has no id yet. Try again in a moment.', isError: true };
       const text = typeof args.problem === 'string' ? args.problem.trim() : '';
       if (!text) return { text: 'Nothing reported: `problem` is empty.', isError: true };
       if (text.length > MAX_PROBLEM_CHARS) return { text: `Nothing reported: \`problem\` is longer than ${MAX_PROBLEM_CHARS} characters; say it in a few sentences.`, isError: true };
       /** @type {ProblemReport} */
-      const report = { id: randomBytes(4).toString('hex'), target: { sessionFile: meta.sessionFile, session: meta.id, cwd: meta.cwd }, text, createdAt: now() };
+      const report = { id: randomBytes(4).toString('hex'), ompId, text, createdAt: Date.now() };
       await store.set([...store.get(), report]);
       return { text: "Reported: it is on the user's Timeline until they dismiss it. Carry on with whatever it does not block.", details: { report } };
     },
@@ -95,12 +95,12 @@ export async function loadProblems({ file, now = Date.now }) {
       await store.set(store.get().filter((r) => r.id !== id));
     },
     /**
-     * A rewind moved a conversation from journal `from` onto `to`: its reports go with it.
+     * A rewind moved a conversation from omp id `from` onto `to`: its reports go with it.
      * @param {string} from @param {string} to
      */
     moved(from, to) {
-      if (!store.get().some((r) => r.target.sessionFile === from)) return Promise.resolve();
-      return store.set(store.get().map((r) => (r.target.sessionFile === from ? { ...r, target: { ...r.target, sessionFile: to } } : r)));
+      if (!store.get().some((r) => r.ompId === from)) return Promise.resolve();
+      return store.set(store.get().map((r) => (r.ompId === from ? { ...r, ompId: to } : r)));
     },
   };
 }

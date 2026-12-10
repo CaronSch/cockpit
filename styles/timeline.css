@@ -327,7 +327,7 @@
   }
 }
 
-/* Marks an unread, idle conversation read: in place of its note while pointed at. */
+/* Marks an unread, idle conversation read, or dismisses a report: in place of its note while pointed at. */
 .timeline-dismiss {
   display: none;
   place-items: center;
@@ -350,18 +350,17 @@
   color: var(--color-text);
 }
 
-.timeline-chip.is-unread:not(.is-busy):is(:hover, :focus-visible) .timeline-dismiss {
+.timeline-chip:is(.is-unread:not(.is-busy), .is-report):is(:hover, :focus-visible) .timeline-dismiss {
   display: grid;
 }
 
-.timeline-chip.is-unread:not(.is-busy):is(:hover, :focus-visible) .timeline-note {
+.timeline-chip:is(.is-unread:not(.is-busy), .is-report):is(:hover, :focus-visible) .timeline-note {
   display: none;
 }
 
 /* A problem an agent reported: marked as a failed delivery is, the start of its text after the
-   conversation's name; its × dismisses it, in place of its note while pointed at. */
+   conversation's name. */
 .timeline-chip.is-report {
-  border-color: var(--color-danger);
   color: var(--color-text);
 }
 
@@ -374,14 +373,6 @@
   overflow: hidden;
   color: var(--color-text-dim);
   text-overflow: ellipsis;
-}
-
-.timeline-chip.is-report:is(:hover, :focus-visible) .timeline-dismiss {
-  display: grid;
-}
-
-.timeline-chip.is-report:is(:hover, :focus-visible) .timeline-note {
-  display: none;
 }
 
 /* A scheduled prompt. */
@@ -398,7 +389,7 @@
   color: var(--color-accent);
 }
 
-.timeline-chip.is-failed {
+.timeline-chip:is(.is-failed, .is-report) {
   border-color: var(--color-danger);
 }
 

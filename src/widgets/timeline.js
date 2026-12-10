@@ -181,12 +181,12 @@ function createTimeline(body, ctx, daemon) {
   };
 
   /**
-   * The conversation a prompt is scheduled for, or a report came from, if it is listed: by its
-   * journal, else (a new one omp has not named one for) by the session that made it.
-   * @param {ScheduledTask | ProblemReport} made @param {Listed[]} conversations
+   * The conversation a prompt is scheduled for, if it is listed: by its journal, else (a new one
+   * omp has not named one for) by the session that scheduled it.
+   * @param {ScheduledTask} task @param {Listed[]} conversations
    */
-  const conversationOf = ({ target }, conversations) =>
-    conversations.find((c) => (target.sessionFile ? c.file === target.sessionFile : c.meta?.id === target.session)) ?? null;
+  const conversationOf = (task, conversations) =>
+    conversations.find((c) => (task.target.sessionFile ? c.file === task.target.sessionFile : c.meta?.id === task.target.session)) ?? null;
 
   /**
    * A new label: a state dot, a name, and a note after it (how long ago its news came or its
@@ -385,7 +385,7 @@ function createTimeline(body, ctx, daemon) {
    */
   function drawReports(conversations, at) {
     const reports = daemon.problems().flatMap((report) => {
-      const conversation = conversationOf(report, conversations);
+      const conversation = conversations.find((c) => ompIdOf(c) === report.ompId);
       return conversation ? [{ report, conversation }] : [];
     });
     const live = new Set();

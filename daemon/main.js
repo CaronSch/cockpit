@@ -129,23 +129,21 @@ const hub = createHub({
   },
   // The journal a rewind left keeps what was set aside: archived, out of the list, restorable.
   // One outside omp's sessions (400) is not listed, so there is nothing to put away. What is
-  // scheduled for the conversation, and what its agent reported, goes on with it.
+  // scheduled for the conversation goes on with it.
   onRewound: (file, next) => {
-    if (next) {
-      void schedule.moved(file, next);
-      void problems.moved(file, next);
-    }
+    if (next) void schedule.moved(file, next);
     void history.archive(file).catch((err) => {
       if (!(err instanceof JournalRefused && err.status === 400)) console.error(`[daemon] could not archive the journal a rewind left (${file}):`, err);
     });
   },
-  // A rewound conversation goes on under a new id: its forks are still its forks, its plan its plan, its annotations and side questions its own.
+  // A rewound conversation goes on under a new id: its forks are still its forks, its plan its plan, its annotations, side questions and reported problems its own.
   onRewoundId: (from, to) => {
     void forks.moved(from, to);
     void plans.moved(from, to).catch((err) => console.error(`[daemon] could not move the plan of conversation ${from}:`, err));
     void annotations.moved(from, to).catch((err) => console.error(`[daemon] could not move the annotations of conversation ${from}:`, err));
     void asides.moved(from, to).catch((err) => console.error(`[daemon] could not move the side questions of conversation ${from}:`, err));
     void recaps.moved(from, to).catch((err) => console.error(`[daemon] could not move the recap of conversation ${from}:`, err));
+    void problems.moved(from, to).catch((err) => console.error(`[daemon] could not move the reported problems of conversation ${from}:`, err));
     void origins.moved(from, to);
   },
   // Each turn handed back is reviewed for decisions (when on) and the conversation recapped.
