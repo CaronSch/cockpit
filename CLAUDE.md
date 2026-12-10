@@ -186,8 +186,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn
   the window saw end (`daemon/reply-suggestion.js`), decision reviews of every turn while
-  switched on (`daemon/decisions.js`) and a fork's title from its first prompt
-  (`daemon/fork-title.js`); on the default model with read-only tools, for up to its timeout,
+  switched on (`daemon/decisions.js`), a fork's title from its first prompt
+  (`daemon/fork-title.js`) and Suggest settings on request, from a project's usage counts
+  (`daemon/connectors.js`); on the default model with read-only tools, for up to its timeout,
   Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
   session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
   and Ask side questions, which read the conversation's own context, and on deep research's
@@ -234,7 +235,8 @@ widget list below name the rest, and the modules' leading comments hold the deta
   project is a git repository, its worktrees sharing its choices (the main checkout, from
   `--git-common-dir`). A server or skill that appears later is on only in the project that added
   it (its own files, or the conversation whose tool calls named it in the last 15 minutes), off
-  elsewhere; one added outside an agent is on everywhere, as in omp. A modal dialog, as Stats is.
+  elsewhere; one added outside an agent is on everywhere, as in omp. It is a modal dialog rather
+  than a grid widget by the owner's choice, as Stats is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.

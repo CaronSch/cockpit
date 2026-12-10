@@ -1,72 +1,10 @@
-/* Connectors (src/ui/connectors.js): a window floating over the workbench as Stats is, its
-   sections one column of rows, each a switch, the item, where its value comes from, its uses. */
+/* Connectors (src/ui/connectors.js): a window floating over the workbench in Stats' frame
+   (styles/stats.css), its sections one column of rows, each a switch (Config's toggle,
+   styles/app.css), the item, where its value comes from, its uses. */
 .connectors {
   inset: 5vh 0 auto;
   width: min(940px, calc(100vw - 32px));
   height: min(90vh, 1000px);
-  margin: 0 auto;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid color-mix(in oklch, var(--color-line-strong) 70%, transparent);
-  border-radius: 14px;
-  background: color-mix(in oklch, var(--color-bg) 82%, transparent);
-  backdrop-filter: blur(28px) saturate(1.4);
-  box-shadow: var(--shadow-lift);
-  color: var(--color-text);
-}
-
-.connectors[open] {
-  display: flex;
-  flex-direction: column;
-  animation: stats-in var(--duration-fast) var(--ease-snap);
-}
-
-.connectors::backdrop {
-  background: oklch(0% 0 0 / 0.45);
-  backdrop-filter: blur(2px);
-}
-
-.connectors-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 12px 12px 12px 18px;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.connectors-titles {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-right: auto;
-}
-
-.connectors-title {
-  margin: 0;
-  font: 600 var(--text-lg) / 1.2 var(--font-ui);
-}
-
-.connectors-tagline,
-.connectors-status {
-  color: var(--color-text-faint);
-  font: var(--weight-regular) var(--text-xs) / 1.3 var(--font-ui);
-}
-
-.connectors-close {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--radius-m);
-  background: transparent;
-  color: var(--color-text-dim);
-  cursor: pointer;
-}
-
-.connectors-close:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
 }
 
 .connectors-bar {
@@ -203,45 +141,6 @@
   opacity: 0.55;
 }
 
-/* A toggle, as Config's: a pill whose knob slides across, filled in the accent while on. */
-.connectors-switch {
-  position: relative;
-  width: 26px;
-  height: 15px;
-  margin: 0;
-  border-radius: 999px;
-  appearance: none;
-  background: var(--color-line-strong);
-  cursor: pointer;
-  transition: background-color var(--duration-fast);
-}
-
-.connectors-switch::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--color-text-dim);
-  transition: transform var(--duration-fast) var(--ease-snap), background-color var(--duration-fast);
-}
-
-.connectors-switch:checked {
-  background: var(--color-accent-fill);
-}
-
-.connectors-switch:checked::before {
-  transform: translateX(11px);
-  background: white;
-}
-
-.connectors-switch:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .connectors-text {
   display: flex;
   flex-direction: column;
@@ -339,16 +238,6 @@
   display: flex;
   gap: var(--space-2);
   padding: 8px 0 4px;
-}
-
-/* The top bar's Connectors: an icon alone. */
-.connectors-open {
-  padding-inline: 7px;
-}
-
-.connectors-open .stroke-icon {
-  width: 15px;
-  height: 15px;
 }
 
 @media (max-width: 760px) {

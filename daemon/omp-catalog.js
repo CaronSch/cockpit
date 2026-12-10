@@ -13,11 +13,13 @@
  * Skills are what `omp skill list --json` lists in the directory, run twice: as configured (the
  * skills omp loads) and with `disabledExtensions` and `skills.ignoredSkills` emptied by an
  * overlay of its own (`PI_CONFIG_FILES`, for that run only), so a skill omp's config turns off is
- * listed too. Settings are `omp config list --json` in the directory: every boolean, and the
+ * listed too. Settings are `omp config list --json` in the directory: every boolean, but those the
+ * daemon sets for every agent through the environment (browser.js `BROWSER_SETTINGS`), and the
  * skills it ignores, which an overlay of Cockpit's must keep (an overlay's list replaces it).
  */
 import { readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { BROWSER_SETTINGS } from './browser.js';
 
 /** How long one `omp` listing may take. */
 const LIST_TIMEOUT_MS = 30_000;
@@ -25,10 +27,9 @@ const LIST_TIMEOUT_MS = 30_000;
 const MAX_DESCRIPTION_CHARS = 400;
 
 /**
- * Something omp loads: `level` says whether a project's file or the user's brought it, `source`
- * where it was found (a file, or omp's name for the provider), `ompOff` whether omp's own config
- * turns it off; `file` is a skill's SKILL.md.
- * @typedef {{ name: string, description: string, level: 'project' | 'user', source: string, ompOff: boolean, file?: string }} CatalogItem
+ * Something omp loads: `level` says whether a project's file or the user's brought it, `ompOff`
+ * whether omp's own config turns it off; `file` is a skill's SKILL.md.
+ * @typedef {{ name: string, description: string, level: 'project' | 'user', ompOff: boolean, file?: string }} CatalogItem
  */
 /** A boolean setting of omp's, as `omp config list` says it is in a directory. @typedef {{ key: string, value: boolean, description: string }} OmpSetting */
 /** omp's settings in a directory: its booleans, and the skills it ignores. @typedef {{ booleans: OmpSetting[], ignoredSkills: string[] }} OmpSettings */
@@ -72,7 +73,7 @@ export function mcpServers(dir, agentDir) {
   const enabled = new Set(user.flatMap((s) => names(s.data?.enabledServers)));
   /** @type {Map<string, CatalogItem>} */
   const found = new Map();
-  for (const { file, level, data } of read) {
+  for (const { level, data } of read) {
     const servers = data?.mcpServers;
     if (!servers || typeof servers !== 'object' || Array.isArray(servers)) continue;
     for (const [name, entry] of Object.entries(servers)) {
@@ -80,7 +81,7 @@ export function mcpServers(dir, agentDir) {
       const elsewhere = Array.isArray(entry.platforms) && !entry.platforms.includes(process.platform);
       const off = disabled.has(name) || ((entry.enabled === false || elsewhere) && !enabled.has(name));
       const what = typeof entry.url === 'string' ? entry.url : [entry.command, ...(Array.isArray(entry.args) ? entry.args : [])].filter((a) => typeof a === 'string').join(' ');
-      found.set(name, { name, description: clip(what), level, source: file, ompOff: off });
+      found.set(name, { name, description: clip(what), level, ompOff: off });
     }
   }
   return [...found.values()];
@@ -118,7 +119,6 @@ export async function skills(dir, { ompPath, everything }) {
             description: clip(typeof s.description === 'string' ? s.description : ''),
             // omp names a source `<provider>:<level>` (`native:user`, `claude:project`).
             level: /** @type {'project' | 'user'} */ (String(s.source).endsWith(':project') ? 'project' : 'user'),
-            source: String(s.source ?? ''),
             ompOff: !on.has(s.name),
             ...(typeof s.filePath === 'string' ? { file: s.filePath } : {}),
           },
@@ -135,7 +135,7 @@ function settingsFrom(list) {
   /** @type {OmpSetting[]} */
   const booleans = [];
   for (const [key, entry] of Object.entries(list && typeof list === 'object' ? list : {})) {
-    if (entry?.type !== 'boolean') continue;
+    if (entry?.type !== 'boolean' || BROWSER_SETTINGS.includes(key)) continue;
     booleans.push({ key, value: entry.value === true, description: clip(typeof entry.description === 'string' ? entry.description : '') });
   }
   return { booleans, ignoredSkills: names(list?.['skills.ignoredSkills']?.value) };

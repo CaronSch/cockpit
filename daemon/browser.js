@@ -32,5 +32,8 @@ const ENV = Object.freeze({
   omp: Object.freeze({}),
 });
 
+/** omp's settings the variables above stand for: the environment wins over any config, so nothing else sets them. */
+export const BROWSER_SETTINGS = Object.freeze(['browser.relay', 'browser.cmux', 'browser.tern']);
+
 /** What an omp launched for `choice` has added to its environment. @param {BrowserChoice} choice */
 export const browserEnv = (choice) => ENV[choice];

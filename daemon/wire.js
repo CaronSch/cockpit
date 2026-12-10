@@ -154,7 +154,7 @@
  *   PUT    /api/connectors             { project, changes: ConnectorChange[], suggested? } → ConnectorsView:
  *                                      the user's choices for the project (null: all projects);
  *                                      `suggested` when they apply a suggestion; 400 when malformed
- *   POST   /api/connectors/suggest     { project } → { sessions, proposals: ConnectorProposal[] }: what
+ *   POST   /api/connectors/suggest     { project } → { proposals: ConnectorProposal[] }: what
  *                                      a model would change, from the project's history (a one-shot
  *                                      omp; up to two minutes); nothing is applied
  *   GET    /api/github/pulls?cwd=dir, or ?repo=owner/name → PullList: the pull requests of the
@@ -410,6 +410,7 @@
 /** Sent to every page after a prompt was scheduled, changed, sent or deleted, with all of them. @typedef {{ kind: 'schedule', tasks: ScheduledTask[] }} ScheduleEvent */
 
 /** Sent to every page after a problem was reported or dismissed, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
+/** Sent to every page after a connector choice changed (connectors.js): a window showing them reads them again. @typedef {{ kind: 'connectors' }} ConnectorsEvent */
 
 /** Sent to every page as the Setup window's `omp login` starts, prints, is answered or ends. @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
 
@@ -429,7 +430,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | ConnectorsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
@@ -528,21 +529,20 @@
  * @typedef {{ on: boolean, by: string, at: number }} ConnectorChoice
  */
 /**
- * One item as a project has it (or all projects): what omp finds (`level` and `source`: the
- * project's files or the user's, and where; `file` a skill's SKILL.md), `ompOff` when omp's own
- * config turns it off, `omp` omp's own value (on unless turned off; a setting's value), the
+ * One item as a project has it (or all projects): what omp finds (`level`: the project's files or
+ * the user's; `file` a skill's SKILL.md), `ompOff` when omp's own config turns it off, the
  * choices for all projects and for this one, the value in force and where it comes from, how
  * often the project's agents used it (null: not counted) and how it came (`added outside an agent`).
  * @typedef {{
- *   kind: ConnectorKind, name: string, description: string, level: 'project' | 'user' | null, source: string | null, file: string | null,
- *   ompOff: boolean, omp: boolean, all: ConnectorChoice | null, here: ConnectorChoice | null, on: boolean,
+ *   kind: ConnectorKind, name: string, description: string, level: 'project' | 'user' | null, file: string | null,
+ *   ompOff: boolean, all: ConnectorChoice | null, here: ConnectorChoice | null, on: boolean,
  *   from: 'omp' | 'project' | 'all' | 'default', uses: number | null, note: string | null,
  * }} ConnectorItem
  */
 /**
  * The Connectors window's view of a project (null: all projects): the projects to pick from (most
  * recently active first), how many conversations this one had (null for all projects), its items.
- * @typedef {{ project: string | null, projects: Array<{ root: string, lastAt: number }>, sessions: number | null, items: ConnectorItem[] }} ConnectorsView
+ * @typedef {{ project: string | null, projects: string[], sessions: number | null, items: ConnectorItem[] }} ConnectorsView
  */
 /** A choice made or (`on: null`) taken back. @typedef {{ kind: ConnectorKind, name: string, on: boolean | null }} ConnectorChange */
 /** What the model suggests for one item, and why. @typedef {{ kind: 'mcp' | 'skill', name: string, on: boolean, reason: string }} ConnectorProposal */

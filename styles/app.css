@@ -44,6 +44,8 @@ button {
 input[type='radio'],
 .config-setting input,
 .config-setting input::before,
+.connectors-switch,
+.connectors-switch::before,
 .omp-working::before,
 .omp-chip,
 .timeline-dot,
@@ -498,7 +500,8 @@ input[type='radio'],
   background: var(--color-hover);
 }
 
-.config-setting input {
+.config-setting input,
+.connectors-switch {
   align-self: center;
   margin: 0;
   appearance: none;
@@ -506,13 +509,16 @@ input[type='radio'],
   transition: background-color var(--duration-fast), border-color var(--duration-fast);
 }
 
-.config-setting input:disabled {
+.config-setting input:disabled,
+.connectors-switch:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-/* A toggle: a pill whose knob slides across, filled in the accent while on. */
-.config-setting input[type='checkbox'] {
+/* A toggle: a pill whose knob slides across, filled in the accent while on (Config's, and the
+   Connectors window's, ui/connectors.js). */
+.config-setting input[type='checkbox'],
+.connectors-switch {
   position: relative;
   width: 26px;
   height: 15px;
@@ -520,7 +526,8 @@ input[type='radio'],
   background: var(--color-line-strong);
 }
 
-.config-setting input[type='checkbox']::before {
+.config-setting input[type='checkbox']::before,
+.connectors-switch::before {
   content: '';
   position: absolute;
   top: 2px;
@@ -532,11 +539,13 @@ input[type='radio'],
   transition: transform var(--duration-fast) var(--ease-snap), background-color var(--duration-fast);
 }
 
-.config-setting input[type='checkbox']:checked {
+.config-setting input[type='checkbox']:checked,
+.connectors-switch:checked {
   background: var(--color-accent-fill);
 }
 
-.config-setting input[type='checkbox']:checked::before {
+.config-setting input[type='checkbox']:checked::before,
+.connectors-switch:checked::before {
   transform: translateX(11px);
   background: white;
 }

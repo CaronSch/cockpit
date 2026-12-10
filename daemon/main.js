@@ -115,7 +115,7 @@ const decisions = createDecisionReviews({
   ask: (turn) => askReviewer(turn, { ompPath }),
 });
 const problems = await loadProblems({ file: join(stateDir, 'problems.json') }).catch(unreadable);
-const connectors = await loadConnectors({ file: join(stateDir, 'connectors.json'), dir: join(stateDir, 'connectors'), ompPath, agentDir: ompAgentDir, history }).catch(unreadable);
+const connectors = await loadConnectors({ file: join(stateDir, 'connectors.json'), dir: join(stateDir, 'connectors'), ompPath, agentDir: ompAgentDir, history, stats }).catch(unreadable);
 const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
 const asides = createAsides({ dir: join(stateDir, 'asides') });

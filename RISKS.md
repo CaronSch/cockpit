@@ -304,7 +304,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   the files omp://mcp-config.md lists (not Codex's, OpenCode's, plugins' or extension packages':
   while any server is off, a server from those is left out too); skills come from
   `omp skill list --json`, run again with `PI_CONFIG_FILES` emptying the lists that turn skills
-  off. Uses are counted from journal shapes (`daemon/connector-usage.js`): MCP tools as bash
+  off. Uses are counted by the Stats reader (`daemon/stats-journals.js`, in its worker, subagents
+  included), from the journal shapes `daemon/connector-usage.js` knows: MCP tools as bash
   commands `mcp__<server>_<tool>`, `tool.mcp__…` in eval, `xd://mcp__…` paths, skills as
   `skill://<name>` and `/skill:<name>`; live 19.4.9 sessions wrote these. A change shows up as
   a server turned off that an agent still has (or every server gone), skills the user turned off

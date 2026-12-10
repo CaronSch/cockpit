@@ -342,7 +342,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const unsubscribe = hub.subscribe((event) => {
           if (wanted(event)) send(event);
         });
-        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, login, activity, remote, update and terminal events are not part of the replayable log (see wire.js).
+        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, connectors, login, activity, remote, update and terminal events are not part of the replayable log (see wire.js).
         const offScratchpad = scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) =>
           write(`data: ${JSON.stringify({ kind: 'scratchpad', id, ...pad })}\n\n`),
         );
@@ -365,6 +365,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const offBugbot = bugbot.subscribe((/** @type {readonly BugbotWatch[]} */ watches) => write(`data: ${JSON.stringify({ kind: 'bugbot', watches })}\n\n`));
         const offSchedule = schedule.subscribe((/** @type {readonly ScheduledTask[]} */ tasks) => write(`data: ${JSON.stringify({ kind: 'schedule', tasks })}\n\n`));
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
+        const offConnectors = connectors.subscribe(() => write(`data: ${JSON.stringify({ kind: 'connectors' })}\n\n`));
         const offLogin = setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
         const offActivity = hub.onActivity((/** @type {string} */ session, /** @type {SessionActivity | null} */ activity) =>
           write(`data: ${JSON.stringify({ kind: 'activity', session, activity })}\n\n`),
@@ -395,6 +396,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offBugbot();
           offSchedule();
           offProblems();
+          offConnectors();
           offLogin();
           offActivity();
           offRemote();
@@ -554,7 +556,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           POST: async (req) => {
             const project = (await readJson(req))?.project;
             if (!(typeof project === 'string' && isAbsolute(project))) throw new HttpError(400, 'expected { project: string }');
-            return json(await connectors.suggest(project));
+            return json({ proposals: await connectors.suggest(project) });
           },
         }),
         '/api/ui': api({ GET: async () => json({ version: await uiVersion.current() }) }),

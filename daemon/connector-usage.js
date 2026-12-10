@@ -1,7 +1,8 @@
 /**
  * What omp's journals say of MCP servers and skills, for the Connectors window (connectors.js):
- * how often a project's agents used each, and which conversation added a new one. Kept free of
- * I/O so it can be tested: it reads a journal's text.
+ * which ones a message used (counted by the Stats reader, stats-journals.js), and which
+ * conversation added a new one. Kept free of I/O so it can be tested: it reads messages and
+ * journal text.
  *
  * A journal holds the MCP server catalog in its system prompt and in notices, so only an agent's
  * own tool calls count as a use (the shapes omp 19 writes):
@@ -10,28 +11,22 @@
  *   called as a tool of that name;
  * - a skill read as `skill://<name>` (`read`'s path, `bash`'s command, `eval`'s code), or the user
  *   invoking it with `/skill:<name>`.
- * Each tool call counts once per server or skill it uses. An MCP tool's command is its server's
- * name with every character but letters and digits made `_`, then `_` and the tool's name.
+ * An MCP tool's command is its server's name with every character but letters and digits made
+ * `_`, then `_` and the tool's name.
  */
 
-/** Where a line names an MCP tool or a skill: only those lines are parsed. */
-const MARKERS = ['mcp__', 'skill://', '/skill:'];
-/** Enough of a message line for its type and role. */
-const HEAD_CHARS = 512;
-const ROLE = /"role":"(assistant|user)"/;
 const MCP_COMMAND = /(?:^|[\n;&|(`]|\$\()\s*(mcp__[A-Za-z0-9_]+)/g;
 const MCP_EVAL = /\btool\.(mcp__[A-Za-z0-9_]+)/g;
 const MCP_DEVICE = /xd:\/\/(mcp__[A-Za-z0-9_]+)/g;
 const SKILL_URI = /skill:\/\/([A-Za-z0-9._-]+)/g;
 const SKILL_COMMAND = /^\/skill:([A-Za-z0-9._-]+)/;
+/** What a bash command changing omp's MCP or skill config holds. */
+const CONFIG_COMMAND = /mcp add|mcp\.json|\/skills\/|skill install|skill add/;
 
 /**
  * Uses found: by MCP tool command (`mcp__dune_searchtables`) and by skill name.
  * @typedef {{ mcp: Record<string, number>, skill: Record<string, number> }} Usage
  */
-
-/** @returns {Usage} */
-export const noUsage = () => ({ mcp: {}, skill: {} });
 
 /** @param {RegExp} pattern @param {string} text */
 const matches = (pattern, text) => [...text.matchAll(pattern)].map((m) => m[1]);
@@ -43,19 +38,6 @@ const str = (value) => (typeof value === 'string' ? value : '');
 const textOf = (content) =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => (p?.type === 'text' ? str(p.text) : '')).join('\n') : '';
 
-/**
- * The message line starting at `start` of `text`, parsed, if it is a user's or an assistant's.
- * @param {string} text @param {number} start @param {number} end @returns {any}
- */
-function messageAt(text, start, end) {
-  if (!text.startsWith('{"type":"message"', start) || !ROLE.test(text.slice(start, Math.min(end, start + HEAD_CHARS)))) return null;
-  try {
-    return JSON.parse(text.slice(start, end));
-  } catch {
-    return null; // a torn last line
-  }
-}
-
 /** The tool calls of an assistant message. @param {any} message @returns {Array<{ name: string, args: Record<string, any> }>} */
 const toolCalls = (message) =>
   Array.isArray(message?.content)
@@ -65,63 +47,33 @@ const toolCalls = (message) =>
     : [];
 
 /**
- * What one message uses: each tool call's MCP tools and skills, each once.
- * @param {any} message @param {Usage} into
+ * The MCP tools (by command) and skills one message uses, each once: an assistant's tool calls,
+ * or the user's `/skill:` command.
+ * @param {any} message @returns {{ mcp: string[], skill: string[] }}
  */
-function countMessage(message, into) {
-  /** @param {Record<string, number>} counts @param {Iterable<string>} keys */
-  const add = (counts, keys) => {
-    for (const key of new Set(keys)) counts[key] = (counts[key] ?? 0) + 1;
-  };
-  if (message.role === 'user') {
+export function usesOf(message) {
+  if (message?.role === 'user') {
     const invoked = SKILL_COMMAND.exec(textOf(message.content).trimStart())?.[1];
-    if (invoked) add(into.skill, [invoked]);
-    return;
+    return { mcp: [], skill: invoked ? [invoked] : [] };
   }
+  /** @type {Set<string>} */
+  const mcp = new Set();
+  /** @type {Set<string>} */
+  const skill = new Set();
   for (const { name, args } of toolCalls(message)) {
     const path = str(args.path);
     const command = str(args.command);
     const code = str(args.code);
-    add(into.mcp, [
+    for (const used of [
       ...(name.startsWith('mcp__') ? [name] : []),
       ...matches(MCP_DEVICE, path),
       ...(name === 'bash' ? matches(MCP_COMMAND, command) : []),
       ...(name === 'eval' ? matches(MCP_EVAL, code) : []),
-    ]);
-    add(into.skill, [path, command, code].flatMap((text) => matches(SKILL_URI, text)));
+    ])
+      mcp.add(used);
+    for (const text of [path, command, code]) for (const used of matches(SKILL_URI, text)) skill.add(used);
   }
-}
-
-/**
- * The MCP tools and skills a journal's agent used, added to `into`.
- * @param {string} text the journal @param {Usage} [into] @returns {Usage}
- */
-export function usageIn(text, into = noUsage()) {
-  /** @type {Map<number, number>} */
-  const lines = new Map();
-  for (const marker of MARKERS) {
-    for (let at = text.indexOf(marker); at !== -1; at = text.indexOf(marker, at + 1)) {
-      const start = text.lastIndexOf('\n', at) + 1;
-      const next = text.indexOf('\n', at);
-      const end = next === -1 ? text.length : next;
-      lines.set(start, end);
-      at = end;
-    }
-  }
-  for (const [start, end] of lines) {
-    const message = messageAt(text, start, end)?.message;
-    if (message) countMessage(message, into);
-  }
-  return into;
-}
-
-/**
- * Uses summed, `b` into `a`.
- * @param {Usage} a @param {Usage} b
- */
-export function addUsage(a, b) {
-  for (const kind of /** @type {const} */ (['mcp', 'skill'])) for (const [key, n] of Object.entries(b[kind])) a[kind][key] = (a[kind][key] ?? 0) + n;
-  return a;
+  return { mcp: [...mcp], skill: [...skill] };
 }
 
 /** The command prefix of MCP server `name`'s tools. @param {string} name */
@@ -147,36 +99,44 @@ export function serverUses(commands, servers) {
 const wholeName = (name) => new RegExp(`(?<![A-Za-z0-9_-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`);
 
 /**
- * Whether the tool calls in journal text `text` name `name`: in a `write` or `edit` (its path
- * or content) or in a `bash` command.
- * @param {string} text @param {string} name
+ * Whether the tool calls in journal text `text` made at `since` or later change omp's MCP or
+ * skill config and name `name`: a `write` or `edit` of an MCP file (`mcp.json`, `.mcp.json`) or
+ * of something under a `skills/` directory, its path or content naming it; or a `bash` command
+ * naming it that also adds a server or installs a skill.
+ * @param {string} text @param {string} name @param {number} since epoch ms
  */
-export function callsName(text, name) {
+export function callsName(text, name, since) {
   const pattern = wholeName(name);
-  let start = 0;
-  while (start < text.length) {
-    const next = text.indexOf('\n', start);
-    const end = next === -1 ? text.length : next;
-    const message = messageAt(text, start, end)?.message;
-    if (message?.role === 'assistant') {
-      for (const { name: tool, args } of toolCalls(message)) {
-        const said = tool === 'bash' ? str(args.command) : tool === 'write' || tool === 'edit' ? JSON.stringify(args) : '';
-        if (pattern.test(said)) return true;
-      }
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('{"type":"message"')) continue;
+    /** @type {any} */
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue; // a torn last line
     }
-    start = end + 1;
+    if (entry?.message?.role !== 'assistant' || !(Date.parse(entry.timestamp) >= since)) continue;
+    for (const { name: tool, args } of toolCalls(entry.message)) {
+      const path = str(args.path);
+      const configFile = path.endsWith('mcp.json') || path.includes('/skills/');
+      const changes =
+        tool === 'bash' ? pattern.test(str(args.command)) && CONFIG_COMMAND.test(str(args.command)) : (tool === 'write' || tool === 'edit') && configFile && pattern.test(JSON.stringify(args));
+      if (changes) return true;
+    }
   }
   return false;
 }
 
 /**
  * The project of the conversation that added user-level item `name`: of `recent` (conversations
- * active lately, each with the end of its journal), the projects of those whose tool calls name
- * it; the project if there is exactly one, else null (added outside an agent, or no telling which).
- * @param {string} name @param {ReadonlyArray<{ project: string, text: string }>} recent
+ * active since `since`, each with the end of its journal), the projects of those whose tool calls
+ * since then changed omp's config naming it; the project if there is exactly one, else null
+ * (added outside an agent, or no telling which).
+ * @param {string} name @param {ReadonlyArray<{ project: string, text: string }>} recent @param {number} since epoch ms
  * @returns {string | null}
  */
-export function addedIn(name, recent) {
-  const projects = new Set(recent.filter((c) => callsName(c.text, name)).map((c) => c.project));
+export function addedIn(name, recent, since) {
+  const projects = new Set(recent.filter((c) => callsName(c.text, name, since)).map((c) => c.project));
   return projects.size === 1 ? [...projects][0] : null;
 }

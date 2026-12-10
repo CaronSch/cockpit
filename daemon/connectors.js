@@ -3,7 +3,7 @@
  * per project (the Connectors window, src/ui/connectors.js), so a session does not pay in context
  * for what its project never uses. omp's own config files are never written: the choice reaches
  * an omp as one more `--config` overlay after the workbench's own (omp-session.js), generated per
- * project in `<dir>/` and only when it changes something, so a project with no choices launches
+ * directory in `<dir>/` and only when it changes something, so a project with no choices launches
  * exactly as before. A running omp keeps what it started with; one idle in the project goes to
  * sleep after a change (hub.js `launchChanged`) and wakes with it.
  *
@@ -27,12 +27,13 @@
  * The agents get a `connectors` tool (omp's RPC host tools, omp-session.js `HostTools`): `status`
  * says what this project has on and off and why, `enable` turns one on for this project or all
  * of them, as the user answered when asked. And Suggest settings has a one-shot omp read a
- * project's history (how often its agents used each server and skill, from omp's journals) and
+ * project's history (how often its agents used each server and skill, as the Stats reader counts
+ * them in omp's journals: stats-journals.js) and
  * propose what to turn off or on, each with its reason; nothing changes until the user applies it.
  *
  * `<file>` (state-file.js): `{ version: 1, levels: { '*' | <project>: Level }, known, scanned }`:
  * the choices for all projects (`*`) and per project, each with who made it and when; every item
- * seen, with when and where first; which levels were looked at once already.
+ * seen, with where first; which levels were looked at once already.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, watch, writeFileSync } from 'node:fs';
@@ -42,9 +43,10 @@ import { tmpdir } from 'node:os';
 import { loadStateFile } from './state-file.js';
 import { projectOf, projectOfSync } from './projects.js';
 import { EVERYTHING_OVERLAY, mcpServers, ompSettings, ompSettingsSync, skills } from './omp-catalog.js';
-import { addUsage, addedIn, noUsage, serverUses, usageIn } from './connector-usage.js';
+import { addedIn, serverUses } from './connector-usage.js';
 /** @import { CatalogItem, OmpSettings } from './omp-catalog.js' */
 /** @import { Usage } from './connector-usage.js' */
+/** @import { Stats } from './stats.js' */
 /** @import { ConnectorChange, ConnectorChoice, ConnectorItem, ConnectorKind, ConnectorProposal, ConnectorsView, PastSession, SessionMeta } from './wire.js' */
 /** @import { HostTools } from './omp-session.js' */
 
@@ -64,7 +66,7 @@ const SUGGEST_TIMEOUT_MS = 120_000;
 const KINDS = /** @type {const} */ (['mcp', 'skill', 'setting']);
 
 /** @typedef {Record<ConnectorKind, Record<string, ConnectorChoice>>} Level */
-/** Where an item was first seen: a project, or null for the user's own files; `note` how it came. @typedef {{ at: number, where: string | null, note?: string }} Known */
+/** Where an item was first seen: a project, or null for the user's own files; `note` how it came. @typedef {{ where: string | null, note?: string }} Known */
 /** @typedef {{ levels: Record<string, Level>, known: Record<'mcp' | 'skill', Record<string, Known>>, scanned: string[] }} ConnectorsState */
 
 /** @returns {Level} */
@@ -80,7 +82,7 @@ const isConnectorsFile = (data) =>
   isRecord(data.levels) &&
   Object.values(data.levels).every((level) => KINDS.every((kind) => isRecord(level?.[kind]) && Object.values(level[kind]).every(isChoice))) &&
   isRecord(data.known) &&
-  ['mcp', 'skill'].every((kind) => isRecord(data.known[kind]) && Object.values(data.known[kind]).every((k) => Number.isFinite(k?.at) && (k.where === null || typeof k.where === 'string'))) &&
+  ['mcp', 'skill'].every((kind) => isRecord(data.known[kind]) && Object.values(data.known[kind]).every((k) => k?.where === null || typeof k?.where === 'string')) &&
   Array.isArray(data.scanned) &&
   data.scanned.every((/** @type {unknown} */ s) => typeof s === 'string');
 
@@ -114,25 +116,19 @@ export function parseProposals(answer) {
 
 /**
  * Asks omp's `smol` model which items to keep on, from `input` (the project's history and items).
- * @param {string} input @param {{ ompPath: string, timeoutMs?: number }} options @returns {Promise<ConnectorProposal[]>}
+ * @param {string} input @param {{ ompPath: string }} options @returns {Promise<ConnectorProposal[]>}
  */
-export async function askSuggestions(input, { ompPath, timeoutMs = SUGGEST_TIMEOUT_MS }) {
+export async function askSuggestions(input, { ompPath }) {
   // Run outside any project, so no project's context files or rules are read with it.
   const proc = Bun.spawn(
     [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--model', '@smol', '--thinking', 'off', '--system-prompt', SUGGEST_SYSTEM_PROMPT, input],
-    { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
+    { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: SUGGEST_TIMEOUT_MS },
   );
   const [answer, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  if (proc.signalCode) throw new Error(`the model took longer than ${Math.round(timeoutMs / 1000)} s`);
+  if (proc.signalCode) throw new Error(`the model took longer than ${Math.round(SUGGEST_TIMEOUT_MS / 1000)} s`);
   if (code !== 0) throw new Error(errors.trim().split('\n').at(-1) || `the model exited with ${code}`);
   return parseProposals(answer);
 }
-
-/** `value` as YAML at `indent`: nested objects as blocks, the rest as JSON, which YAML reads. @param {Record<string, unknown>} value @param {string} [indent] @returns {string} */
-const yaml = (value, indent = '') =>
-  Object.entries(value)
-    .map(([key, v]) => (isRecord(v) ? `${indent}${key}:\n${yaml(/** @type {Record<string, unknown>} */ (v), `${indent}  `)}` : `${indent}${key}: ${JSON.stringify(v)}`))
-    .join('\n');
 
 /** Sets dotted `key` (`git.enabled`) in `into`. @param {Record<string, any>} into @param {string} key @param {unknown} value */
 function setPath(into, key, value) {
@@ -146,11 +142,10 @@ function setPath(into, key, value) {
  * Loads the choices kept in `file`; overlays go in `dir`.
  * @param {{
  *   file: string, dir: string, ompPath: string, agentDir: string,
- *   history: { list(query?: string, options?: { archived?: boolean }): Promise<PastSession[]> },
- *   ask?: (input: string) => Promise<ConnectorProposal[]>, now?: () => number,
- * }} options `agentDir`: omp's user directory (`~/.omp/agent`); `ask`: the model (askSuggestions)
+ *   history: { list(query?: string, options?: { archived?: boolean }): Promise<PastSession[]> }, stats: Pick<Stats, 'report'>,
+ * }} options `agentDir`: omp's user directory (`~/.omp/agent`); `stats` counts what the journals say
  */
-export async function loadConnectors({ file, dir, ompPath, agentDir, history, ask = (input) => askSuggestions(input, { ompPath }), now = Date.now }) {
+export async function loadConnectors({ file, dir, ompPath, agentDir, history, stats }) {
   const store = await loadStateFile({
     file,
     what: 'a connectors file',
@@ -166,8 +161,6 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
   const settingsOf = new Map();
   /** The skills found by directory, as last asked. @type {Map<string, CatalogItem[]>} */
   const skillsOf = new Map();
-  /** Each journal's uses, as of its size and time. @type {Map<string, { size: number, mtimeMs: number, usage: Usage }>} */
-  const journalUses = new Map();
   /** Each overlay's text as last written, by file. @type {Map<string, string>} */
   const written = new Map();
   /** Looks one at a time, so an item new to two of them is added once. @type {Promise<unknown>} */
@@ -193,8 +186,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
     const servers = mcpServers(cwd, agentDir).filter((s) => !s.ompOff);
     const isOff = (/** @type {string} */ name) => choiceOf(project, 'mcp', name).choice?.on === false;
     if (servers.some((s) => isOff(s.name))) {
-      // Every server known to be on in the project, not only those found here: the overlay is
-      // one per project, and its worktrees may hold project files of their own. omp skips a name
+      // Every server known to be on in the project, not only those found here: omp skips a name
       // no source defines.
       const on = [...new Set([...Object.keys(store.get().known.mcp), ...servers.map((s) => s.name)])].filter((name) => !isOff(name)).sort();
       settings.mcp = { allowedServers: on.length ? on : [NO_SERVER] };
@@ -238,34 +230,44 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
     skillsOf.set(cwd, found);
     settingsOf.set(cwd, settings);
     const items = [...mcpServers(cwd, agentDir).map((i) => ({ ...i, kind: /** @type {const} */ ('mcp') })), ...found.map((i) => ({ ...i, kind: /** @type {const} */ ('skill') }))];
-    const at = now();
+    const at = Date.now();
     const state = store.get();
     /** @type {ConnectorsState['known']} */
     const known = { mcp: {}, skill: {} };
     /** Items new since the last look, each with the project it is on for. @type {Array<{ kind: 'mcp' | 'skill', name: string, home: string, by: string }>} */
     const added = [];
+    /** The project's own items another project's new one turned off for all: on here. @type {Array<{ kind: 'mcp' | 'skill', name: string }>} */
+    const own = [];
     for (const item of items) {
-      if (Object.hasOwn(state.known[item.kind], item.name) || Object.hasOwn(known[item.kind], item.name)) continue;
+      const isNew = !Object.hasOwn(state.known[item.kind], item.name);
+      if (item.level === 'project' && (isNew || !state.scanned.includes(project)) && !state.levels[project]?.[item.kind][item.name] && state.levels[ALL]?.[item.kind][item.name]?.on === false) {
+        own.push({ kind: item.kind, name: item.name });
+      }
+      if (!isNew || Object.hasOwn(known[item.kind], item.name)) continue;
       const where = item.level === 'project' ? project : null;
-      if (!state.scanned.includes(where ?? ALL) || item.ompOff) known[item.kind][item.name] = { at, where };
+      if (!state.scanned.includes(where ?? ALL) || item.ompOff) known[item.kind][item.name] = { where };
       else if (where) {
-        known[item.kind][item.name] = { at, where };
+        known[item.kind][item.name] = { where };
         added.push({ kind: item.kind, name: item.name, home: where, by: 'new in this project' });
       } else {
         const home = await addedBy(item.name);
-        known[item.kind][item.name] = home ? { at, where: home } : { at, where: null, note: 'added outside an agent' };
+        known[item.kind][item.name] = home ? { where: home } : { where: null, note: 'added outside an agent' };
         if (home) added.push({ kind: item.kind, name: item.name, home, by: 'added by an agent in this project' });
       }
     }
     const latest = store.get();
     const scanned = [...new Set([...latest.scanned, ALL, project])];
-    if (!added.length && !Object.keys(known.mcp).length && !Object.keys(known.skill).length && scanned.length === latest.scanned.length) return;
+    if (!added.length && !own.length && !Object.keys(known.mcp).length && !Object.keys(known.skill).length && scanned.length === latest.scanned.length) return;
     const levels = { ...latest.levels };
     for (const { kind, name, home, by } of added) {
       const all = levels[ALL] ?? emptyLevel();
       const there = levels[home] ?? emptyLevel();
       levels[ALL] = { ...all, [kind]: { ...all[kind], [name]: { on: false, by: `new in ${home}: on there only`, at } } };
       levels[home] = { ...there, [kind]: { ...there[kind], [name]: { on: true, by, at } } };
+    }
+    for (const { kind, name } of own) {
+      const here = levels[project] ?? emptyLevel();
+      levels[project] = { ...here, [kind]: { ...here[kind], [name]: { on: true, by: "in this project's own files", at } } };
     }
     await store.set({ levels, known: { mcp: { ...latest.known.mcp, ...known.mcp }, skill: { ...latest.known.skill, ...known.skill } }, scanned });
   }
@@ -282,7 +284,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
    * @param {string} name
    */
   async function addedBy(name) {
-    const since = now() - ADDED_WITHIN_MS;
+    const since = Date.now() - ADDED_WITHIN_MS;
     const recent = (await history.list()).filter((s) => s.modifiedAt >= since && s.cwd);
     const read = await Promise.all(
       recent.map(async (s) => {
@@ -292,7 +294,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
         return { project: await projectOf(/** @type {string} */ (s.cwd)), text: size > TAIL_BYTES ? text.slice(text.indexOf('\n') + 1) : text };
       }),
     );
-    return addedIn(name, read);
+    return addedIn(name, read, since);
   }
 
   /** Every conversation with a directory, live and archived, with its project (each directory's asked of git at once). */
@@ -309,25 +311,26 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
     const last = new Map();
     for (const { project, modifiedAt } of await conversations()) last.set(project, Math.max(last.get(project) ?? 0, modifiedAt));
     for (const level of Object.keys(store.get().levels)) if (level !== ALL && !last.has(level)) last.set(level, 0);
-    return [...last].sort((a, b) => b[1] - a[1]).map(([root, lastAt]) => ({ root, lastAt }));
+    return [...last].sort((a, b) => b[1] - a[1]).map(([root]) => root);
   }
 
-  /** How many conversations `project` had, and how often its agents used each MCP tool and skill. @param {string} project */
+  /**
+   * How many conversations `project` had, and how often its agents (subagents included) used each
+   * MCP tool and skill, as the Stats reader counts them per directory (stats-journals.js).
+   * @param {string} project
+   */
   async function usageOf(project) {
-    const usage = noUsage();
-    let sessions = 0;
-    for (const s of await conversations()) {
-      if (s.project !== project) continue;
-      sessions++;
-      const journal = Bun.file(s.file);
-      const info = await journal.stat().catch(() => null);
-      if (!info) continue;
-      let seen = journalUses.get(s.file);
-      if (!seen || seen.size !== info.size || seen.mtimeMs !== info.mtimeMs) {
-        seen = { size: info.size, mtimeMs: info.mtimeMs, usage: usageIn(await journal.text()) };
-        journalUses.set(s.file, seen);
-      }
-      addUsage(usage, seen.usage);
+    const report = await stats.report();
+    const journals = report.journals;
+    if (!journals) throw new Error(`could not read omp's journals: ${report.journalsError}`);
+    const dirs = [...new Set([...journals.projects, ...journals.uses].map((row) => row.cwd))];
+    const mine = new Set((await Promise.all(dirs.map(async (dir) => ((await projectOf(dir)) === project ? [dir] : [])))).flat());
+    const sessions = journals.projects.reduce((n, p) => (mine.has(p.cwd) ? n + p.conversations : n), 0);
+    /** @type {Usage} */
+    const usage = { mcp: {}, skill: {} };
+    for (const row of journals.uses) {
+      if (!mine.has(row.cwd)) continue;
+      for (const kind of /** @type {const} */ (['mcp', 'skill'])) for (const [name, n] of Object.entries(row[kind])) usage[kind][name] = (usage[kind][name] ?? 0) + n;
     }
     return { sessions, usage };
   }
@@ -353,10 +356,8 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
         name,
         description,
         level: item?.level ?? null,
-        source: item?.source ?? null,
         file: item?.file ?? null,
         ompOff,
-        omp: ompOn,
         all,
         here,
         on: ompOff ? false : (choice?.on ?? ompOn),
@@ -385,11 +386,11 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
 
   /**
    * The window's view of `project` (null: all projects, as omp finds things outside any project),
-   * with how often its agents used each item unless `usage` is false.
-   * @param {string | null} project @param {{ usage?: boolean }} [options] @returns {Promise<ConnectorsView>}
+   * as omp finds things in `cwd` (the project's directory unless given), with how often its
+   * agents used each item unless `usage` is false.
+   * @param {string | null} project @param {{ cwd?: string, usage?: boolean }} [options] @returns {Promise<ConnectorsView>}
    */
-  async function view(project, { usage = true } = {}) {
-    const cwd = project ?? tmpdir();
+  async function view(project, { cwd = project ?? tmpdir(), usage = true } = {}) {
     await notice(cwd);
     const [list, used] = await Promise.all([projects(), project && usage ? usageOf(project) : null]);
     return { project, projects: list, sessions: used?.sessions ?? null, items: itemsOf(project, cwd, used?.usage ?? null) };
@@ -405,7 +406,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
     const next = { ...(levels[level] ?? emptyLevel()) };
     for (const { kind, name, on } of changes) {
       const { [name]: _, ...rest } = next[kind];
-      next[kind] = on === null ? rest : { ...rest, [name]: { on, by, at: now() } };
+      next[kind] = on === null ? rest : { ...rest, [name]: { on, by, at: Date.now() } };
     }
     levels[level] = next;
     await store.set({ ...store.get(), levels });
@@ -441,15 +442,15 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
     watch: watchUserFiles,
     /**
      * The overlay an omp launched now in `cwd` takes after the workbench's own (written to its
-     * file if it changed), or null when the project's choices change nothing.
+     * file, one per directory, if it changed), or null when the project's choices change nothing.
      * @param {string} cwd @returns {{ file: string, text: string } | null}
      */
     overlay(cwd) {
       const project = projectOfSync(cwd);
       const { settings, notes } = overlayOf(cwd, project);
       if (!Object.keys(settings).length) return null;
-      const text = [`# Cockpit's connector choices for ${project} (daemon/connectors.js), over the user's omp config.`, ...notes, yaml(settings), ''].join('\n');
-      const at = join(dir, `${createHash('sha256').update(project).digest('hex').slice(0, 16)}.yml`);
+      const text = [`# Cockpit's connector choices for ${project} (daemon/connectors.js), over the user's omp config.`, ...notes, Bun.YAML.stringify(settings, null, 2), ''].join('\n');
+      const at = join(dir, `${createHash('sha256').update(cwd).digest('hex').slice(0, 16)}.yml`);
       if (written.get(at) !== text) {
         writeFileSync(at, text, { mode: 0o600 });
         written.set(at, text);
@@ -459,13 +460,13 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
     /**
      * Proposals for `project` from its history: what a model would turn on or off, with why,
      * only where it differs from what is in force.
-     * @param {string} project @returns {Promise<{ sessions: number, proposals: ConnectorProposal[] }>}
+     * @param {string} project @returns {Promise<ConnectorProposal[]>}
      */
     async suggest(project) {
       await notice(project);
       const { sessions, usage } = await usageOf(project);
       const items = itemsOf(project, project, usage).filter((i) => i.kind !== 'setting' && !i.ompOff);
-      if (!items.length) return { sessions, proposals: [] };
+      if (!items.length) return [];
       const input = [
         `Project: ${basename(project)} (${project})`,
         `Conversations in its history: ${sessions}`,
@@ -473,8 +474,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, as
         ...items.map((i) => [i.kind, i.name, i.on ? 'on' : 'off', `used ${i.uses ?? 0}`, i.description.replace(/\s+/g, ' ')].join('\t')),
       ].join('\n');
       const current = new Map(items.map((i) => [`${i.kind}\0${i.name}`, i.on]));
-      const proposals = (await ask(input)).filter((p) => current.has(`${p.kind}\0${p.name}`) && current.get(`${p.kind}\0${p.name}`) !== p.on);
-      return { sessions, proposals };
+      return (await askSuggestions(input, { ompPath })).filter((p) => current.has(`${p.kind}\0${p.name}`) && current.get(`${p.kind}\0${p.name}`) !== p.on);
     },
   };
 }
@@ -523,7 +523,7 @@ export const connectorTools = (connectors, nameOf) => ({
   async call(meta, name, args) {
     if (name !== CONNECTORS_TOOL.name) return { text: `No such tool: ${name}.`, isError: true };
     const project = await projectOf(meta.cwd);
-    const { items } = await connectors.view(project, { usage: false });
+    const { items } = await connectors.view(project, { cwd: meta.cwd, usage: false });
     const listed = items.filter((i) => i.kind !== 'setting');
     if (args.action === 'status') {
       /** @param {'mcp' | 'skill'} kind @param {string} title */

@@ -85,6 +85,8 @@ export function createConnectors({ daemon }) {
   let seq = 0;
 
   const shown = () => (picker.value === ALL_PROJECTS ? null : picker.value);
+  // An agent's `connectors enable`, or another page, changes the choices: an open window shows it.
+  daemon.onConnectors(() => dialog.open && void load());
 
   function toggle() {
     if (dialog.open) return dialog.close();
@@ -110,23 +112,21 @@ export function createConnectors({ daemon }) {
   /** @param {ConnectorsView} next */
   function show(next) {
     view = next;
-    const options = [el('option', '', 'All projects'), ...next.projects.map((p) => el('option', '', tildeHome(p.root, home)))];
-    options[0].value = ALL_PROJECTS;
-    next.projects.forEach((p, i) => (options[i + 1].value = p.root));
-    picker.replaceChildren(...options);
+    picker.replaceChildren(new Option('All projects', ALL_PROJECTS), ...next.projects.map((root) => new Option(tildeHome(root, home), root)));
     picker.value = next.project ?? ALL_PROJECTS;
     suggest.disabled = next.project === null;
     render(next);
   }
 
   /**
-   * Changes the shown project's choices (or every project's) and shows the result.
-   * @param {Array<{ kind: ConnectorKind, name: string, on: boolean | null }>} changes @param {{ suggested?: boolean }} [options]
+   * Changes the choices of `project` (null: every project's), the one the row or suggestion was
+   * drawn for, and shows the result.
+   * @param {string | null} project @param {Array<{ kind: ConnectorKind, name: string, on: boolean | null }>} changes @param {{ suggested?: boolean }} [options]
    */
-  async function change(changes, options) {
+  async function change(project, changes, options) {
     const mine = ++seq;
     try {
-      const next = await daemon.changeConnectors(shown(), changes, options);
+      const next = await daemon.changeConnectors(project, changes, options);
       if (mine === seq) show(next);
     } catch (err) {
       status.textContent = `Could not change it: ${errorMessage(err)}`;
@@ -141,7 +141,7 @@ export function createConnectors({ daemon }) {
     suggest.disabled = true;
     if (view) render(view);
     try {
-      const { proposals } = await daemon.suggestConnectors(project);
+      const proposals = await daemon.suggestConnectors(project);
       if (suggestion?.project === project) suggestion = { project, proposals, error: null };
     } catch (err) {
       if (suggestion?.project === project) suggestion = { project, proposals: null, error: errorMessage(err) };
@@ -155,7 +155,7 @@ export function createConnectors({ daemon }) {
     if (!suggestion || suggestion.project !== current.project) return null;
     const panel = el('section', 'connectors-suggestion');
     panel.append(el('h3', 'connectors-section-title', 'Suggested'));
-    const { proposals, error } = suggestion;
+    const { project, proposals, error } = suggestion;
     if (error) panel.append(el('p', 'connectors-error', `Could not suggest settings: ${error}`));
     else if (!proposals) panel.append(el('p', 'connectors-quiet', 'A model is reading how this project’s agents used each server and skill… up to two minutes.'));
     else if (!proposals.length) panel.append(el('p', 'connectors-quiet', 'Nothing to change: what is on fits this project’s history.'));
@@ -170,7 +170,7 @@ export function createConnectors({ daemon }) {
       actions.append(
         button('connectors-apply', `Apply ${proposals.length} change${proposals.length === 1 ? '' : 's'}`, () => {
           suggestion = null;
-          void change(proposals.map(({ kind, name, on }) => ({ kind, name, on })), { suggested: true });
+          void change(project, proposals.map(({ kind, name, on }) => ({ kind, name, on })), { suggested: true });
         }),
         button('connectors-dismiss', 'Dismiss', () => {
           suggestion = null;
@@ -182,7 +182,7 @@ export function createConnectors({ daemon }) {
     return panel;
   }
 
-  /** @param {ConnectorItem} item @param {boolean} project */
+  /** A row of the view of `project` (null: all projects). @param {ConnectorItem} item @param {string | null} project */
   function row(item, project) {
     const line = el('div', `connectors-row${item.ompOff ? ' is-locked' : ''}`);
     const box = el('input', 'connectors-switch');
@@ -191,11 +191,11 @@ export function createConnectors({ daemon }) {
     box.setAttribute('aria-label', item.name);
     box.checked = item.on;
     box.disabled = item.ompOff;
-    box.addEventListener('change', () => void change([{ kind: item.kind, name: item.name, on: box.checked }]));
+    box.addEventListener('change', () => void change(project, [{ kind: item.kind, name: item.name, on: box.checked }]));
     const text = el('div', 'connectors-text');
     const name = el('div', 'connectors-line');
     name.append(el('span', 'connectors-name', item.name));
-    if (item.level) name.append(el('span', 'connectors-kind', item.level === 'project' ? 'project' : 'user'));
+    if (item.level) name.append(el('span', 'connectors-kind', item.level));
     text.append(name);
     if (item.description) text.append(el('span', 'connectors-description', item.description));
     const where = el('div', 'connectors-origin');
@@ -204,7 +204,7 @@ export function createConnectors({ daemon }) {
     const count = el('span', 'connectors-uses', item.uses === null ? '' : uses(item.uses));
     const own = project ? item.here : item.all;
     const reset = own
-      ? button('connectors-reset', 'Reset', () => void change([{ kind: item.kind, name: item.name, on: null }]))
+      ? button('connectors-reset', 'Reset', () => void change(project, [{ kind: item.kind, name: item.name, on: null }]))
       : el('span', 'connectors-reset-gap');
     if (own) reset.setAttribute('aria-label', `Reset ${item.name} to ${project ? 'the all-projects value' : 'the default'}`);
     line.append(box, text, where, count, reset);
@@ -214,7 +214,7 @@ export function createConnectors({ daemon }) {
   /** @param {ConnectorsView} current */
   function render(current) {
     const words = filter.value.trim().toLowerCase();
-    const project = current.project !== null;
+    const project = current.project;
     /** @param {ConnectorItem} item */
     const kept = (item) => !words || item.name.toLowerCase().includes(words) || item.description.toLowerCase().includes(words);
     /** @param {ConnectorKind} kind @param {string} title @param {string} empty */
