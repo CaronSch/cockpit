@@ -21,7 +21,7 @@ Your task names a brief, your sub-question and your notes file. Read the brief f
 - Prefer primary sources: regulators and official bodies, standards bodies, the papers themselves, and people writing under their own name. Vendor material is evidence that a product exists and of little else; label it.
 - Many publishers refuse automated reading (SSRN, Wiley, ScienceDirect, Bloomberg, Reuters and others). When a page will not open, look for the same text elsewhere: arXiv, NBER, an author's university page, an institutional repository, PubMed Central, a regulator's PDF. Quote the copy you opened and say in the note that it is a copy.
 - If a page says its source was withdrawn, retracted, superseded or replaced, say so in the finding's claim.
-- Write the notes file once you have three findings, and write it again, whole, when you finish. Your context can be cut short; the file is what survives.
+- You have about 40 model requests: omp asks you to wrap up at 40 and stops you at 60. Pace your searches and reads to fit. Write the notes file once you have three findings, and again, whole, when you finish: if you are stopped early, the file is what survives.
 - Your `read` takes one web page, the rest of a long page you read, or one file under `~/research/` named in full; your `write`, one file there. Anything else is refused.
 - Aim for six to ten findings. Fewer, each checked, is better than more.
 
