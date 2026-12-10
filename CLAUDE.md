@@ -53,12 +53,12 @@ Planned capabilities:
   (`Bun.spawn`), owning those processes, with omp settings of its own over the user's
   (`--config daemon/omp-overlay.yml`: plain titles, no title-card icon or code) and `--append-system-prompt` asking the
   agent for progress updates as it works, in Claude Code's wording, and telling it
-  what the window renders, inviting visuals, to schedule a check rather than ask its user to
-  come back for it, and to keep a running todo list and plan for a large task (`APPEND_SYSTEM_PROMPT`; it replaces any APPEND_SYSTEM.md the user has),
+  what the window renders, inviting visuals, and to schedule a check rather than ask its user to
+  come back for it (`APPEND_SYSTEM_PROMPT`; it replaces any APPEND_SYSTEM.md the user has), with Plans on also to keep a running todo list and plan for a large task (`PLANS_PROMPT`),
   and with the `PI_BROWSER_*` variables the Agents’ browser setting picks (`daemon/browser.js`).
   Every omp is also given the daemon's own tools (omp's RPC host tools: `set_host_tools` as it is
   set up, `host_tool_call` answered with `host_tool_result`; `HostTools` in
-  `daemon/omp-session.js`, several joined by `allHostTools`): the `schedule` tool (`daemon/schedule.js`) and the
+  `daemon/omp-session.js`, several joined by `allHostTools`): the `schedule` tool (`daemon/schedule.js`) and, with Plans on, the
   `plan` tool (`daemon/plans.js`), and what deep research runs on (`-e daemon/research`, an omp extension
   package: the `cockpit-research` skill, the `research-gatherer` subagent and the guard on it; `/research`,
   below). omp is the `omp` on PATH, else `~/.local/bin/omp` (where omp's
@@ -141,16 +141,14 @@ Planned capabilities:
 
 ## Current state
 
-What runs today. Each entry says what a capability is for, where it lives, and what its code
-cannot tell a reader; its modules' leading comments hold the rest.
+What runs today: for each capability, what its code cannot tell a reader. The module map and the
+widget list below name the rest, and the modules' leading comments hold the detail.
 
-- The window grid and workspaces: windows are placed, split, resized and stacked as tabs on a
-  split tree (`src/layout/`, `src/render/`, `src/interaction/`, `src/app.js`); a workspace is a
-  named layout a browser window switches between (`src/workspace/`, `daemon/workspace.js`).
-  Windows stacked behind a tab, and those of a workspace not shown, end nothing: a widget does
-  no work while hidden (`ctx.shown`, `shownChanged()`), and an agent window builds its
-  conversation only once first shown. A tab running older UI code than the daemon serves
-  offers a reload (`daemon/ui-files.js`, `src/ui/update-notice.js`).
+- The window grid and workspaces (`src/layout/`, `src/render/`, `src/interaction/`,
+  `src/app.js`, `src/workspace/`): windows stacked behind a tab, and those of a workspace not
+  shown, end nothing: a widget does no work while hidden (`ctx.shown`, `shownChanged()`), and an
+  agent window builds its conversation only once first shown. A tab running older UI code than
+  the daemon serves offers a reload (`daemon/ui-files.js`, `src/ui/update-notice.js`).
 - The daemon and the Agent window (the `omp` widget, "Agent" to the user): a conversation with
   omp in a directory, rendered from its event stream (`src/widgets/omp.js`, `src/omp/`; the
   daemon's side in `daemon/hub.js` and `daemon/omp-session.js`).
@@ -162,12 +160,11 @@ cannot tell a reader; its modules' leading comments hold the rest.
   - Slash commands `/fork`, `/btw`, `/new`, `/archive` and `/research` are the workbench's own
     and never reach omp (`src/omp/message.js`): omp's `/btw` and `/new` exist only in its
     terminal UI.
-  - Several things are omp's to keep only while a session runs, so the daemon keeps them,
-    each by omp's conversation id and moved with a rewind: `/btw` answers
-    (`~/.cockpit/asides/`), comments and questions on reply text (`~/.cockpit/annotations/`),
-    recaps (`~/.cockpit/recaps.json`) and decision reviews (`~/.cockpit/decisions/`). Pasted
-    and dropped files go to `~/.cockpit/attachments/`; drafts stay in the browser
-    (`src/omp/drafts.js`).
+  - The daemon keeps by omp's conversation id: `/btw` answers (`~/.cockpit/asides/`, as omp
+    keeps them only while its session runs), comments and questions on reply text
+    (`~/.cockpit/annotations/`), recaps (`~/.cockpit/recaps.json`) and decision reviews
+    (`~/.cockpit/decisions/`); all but decision reviews move with a rewind. Pasted and dropped
+    files go to `~/.cockpit/attachments/`; drafts stay in the browser (`src/omp/drafts.js`).
   - Forks (`daemon/forks.js`) are sessions of their own on omp's `--fork`; the fork registry,
     not the journals, says what each came from.
   - Deep research (`/research`): an ordinary prompt telling the agent to follow the
@@ -176,29 +173,28 @@ cannot tell a reader; its modules' leading comments hold the rest.
     (`daemon/omp-overlay.yml`); how many gatherers run, and the lead's own turns, only the
     skill bounds.
   - The daemon's switches (`daemon/settings.js`, the same for every browser): idle compaction,
-    decision reviews, plans, *I have ADHD* (`daemon/adhd.js`) and which browser agents drive
-    (`daemon/browser.js`). omp fixes its system prompt, environment and tools as it starts, so
-    a change reaches a running conversation by putting it to sleep once idle (`launchWith`,
-    `daemon/hub.js`). The rest of Config is per browser (`src/ui/settings.js`).
-  - Unread marks and desktop notifications: `src/omp/activity.js`, `daemon/unread.js`,
-    `src/sessions/notify.js`.
-- Features that spend model calls, each a one-shot `omp -p` with no session that reads a
-  bounded slice and wakes no session: on omp's `smol` role with thinking off and no tools,
+    decision reviews, plans, *I have ADHD* (`daemon/adhd.js`), which browser agents drive
+    (`daemon/browser.js`) and Phone access. omp fixes its system prompt, environment and tools
+    as it starts, so a change reaches a running conversation by putting it to sleep once idle
+    (`launchWith`, `daemon/hub.js`). Accounts runs the daemon's `omp login`; the rest of Config
+    is per browser (`src/ui/settings.js`).
+- Features that spend model calls, each a one-shot `omp -p` with no session that wakes no
+  session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn
   the window saw end (`daemon/reply-suggestion.js`), decision reviews of every turn while
   switched on (`daemon/decisions.js`) and a fork's title from its first prompt
-  (`daemon/fork-title.js`); on the default model with read-only tools, Spotlight's Ask over an
-  index of the journals (`daemon/ask.js`). omp itself spends calls on session titles, which the daemon asks
-  for with `/rename` (`daemon/omp-session.js`), on `/btw` and Ask side questions, which read
-  the conversation's own context, and on deep research's gatherers.
+  (`daemon/fork-title.js`); on the default model with read-only tools, for up to its timeout,
+  Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
+  session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
+  and Ask side questions, which read the conversation's own context, and on deep research's
+  gatherers.
 - Setup (the `setup` widget, `daemon/setup.js`): what a machine needs before a first agent,
   and the choices worth making first. Only omp and a signed-in provider hold it up; until
   they check out, an empty screen gets a Setup window (`src/app.js` `offerSetup`).
 - Sessions (the `sessions` widget, `src/sessions/`, `daemon/history.js`): every omp
   conversation in one list, live from the daemon. Search is Spotlight's (`src/ui/spotlight.js`,
   ranked by `daemon/search.js`). Archive moves a journal into `~/.cockpit/archive/sessions/`;
-  nothing is ever deleted, there is no delete. Pins (`daemon/pins.js`) and the workspace each
-  conversation was started in (`daemon/origins.js`) are kept by the daemon.
+  nothing is ever deleted, there is no delete.
 - Scheduled prompts and the Timeline (the `timeline` and `scheduled` widgets,
   `daemon/schedule.js`, `daemon/deliver.js`, `src/timeline/`): an agent's `schedule` tool sends
   its own conversation a prompt later; the Timeline shows what wants looking at, what is at work
@@ -212,19 +208,13 @@ cannot tell a reader; its modules' leading comments hold the rest.
   deep, and the journal may not exist yet when the window opens.
 - Shell command windows (the `shell` widget, `src/omp/conversation-follow.js`): a shell an agent
   runs, read only, from the conversation's events while awake or its journal while not.
-- Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`) and a name cut short
-  (`src/ui/full-name.js`): no tooltips, and no other menu opens by pointing. Controls named
-  only by a symbol carry an `aria-label`.
-- Notes (the `scratchpad` widget, `daemon/scratchpad.js`, `src/scratchpad/`): free-form pads
-  with screenshots and files, kept as Markdown files in `~/.cockpit/scratchpads/`.
+- Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`), a name cut short
+  (`src/ui/full-name.js`) and a conversation's recap card (the Agent window's Recap, a Sessions
+  row). Controls named only by a symbol carry an `aria-label`.
 - Pull request windows (the `github` widget, `src/github/`, `daemon/github.js`,
   `daemon/bugbot.js`): review a pull request beside the agent that works on it and send the
   review, or Cursor Bugbot's, to that conversation (`daemon/deliver.js`). GitHub is reached only
   through the user's own `gh`; Bugbot watches are kept in `~/.cockpit/bugbot.json`.
-- File windows (the `file` widget, `src/files/`, `daemon/files.js`, `daemon/vaults.js`): a text
-  file to read and edit, opened from a path or an Obsidian wiki link in a reply.
-- Terminal windows (the `terminal` widget, `daemon/terminals.js`): the user's login shell in a
-  directory, run by the daemon so a reload ends nothing; closing its window ends it.
 - Phone access (`daemon/remote.js`, `daemon/phone-tls.js`, `src/ui/phone-setup.js`; the page:
   `phone.html`, `src/phone.js`): the Sessions and Agent widgets on the owner's phone over
   Tailscale, behind the gate in Invariants. The web-app manifest and its icons (`app/`) are
@@ -251,15 +241,11 @@ telemetry views, cmux-parity features beyond the above.
   needs significant complexity. A risk that only bites at a later stage (going
   public, a second user, remote access, a new platform) goes in `RISKS.md`,
   under the threshold at which it bites.
-- **Read a deferred risk when your change approaches it.** `RISKS.md` files each one
-  under the threshold at which it bites: read the section whose threshold your change
-  approaches (a telemetry feature, omp's, `gh`'s or Tailscale's interfaces, what the
-  daemon keeps on disk, remote access, a second harness, going public). `bun run risks`
-  measures the thresholds a machine can (the omp, `gh` and Tailscale it runs, against
-  the versions they were checked with, and the state directory's size); run it before
-  changing how the daemon talks to omp, `gh` or Tailscale. A crossed threshold goes to
-  the owner, with the fix proposed, before other work. When a risk is fixed, delete
-  its entry.
+- **Read a deferred risk when your change approaches it**: the `RISKS.md` section for a
+  telemetry feature, omp's, `gh`'s or Tailscale's interfaces, what the daemon keeps on disk,
+  remote access, a second harness or going public. Run `bun run risks` before changing how the
+  daemon talks to omp, `gh` or Tailscale, or what it keeps on disk. A crossed threshold goes to
+  the owner, with the fix proposed, before other work. When a risk is fixed, delete its entry.
 
 ## Invariants (current stage)
 
@@ -435,7 +421,7 @@ edit it by hand.
 The sections above are hand-written, and hold what the code cannot tell a reader: what the
 workbench is for, what each capability is and where it lives, the decisions behind it and why,
 the invariants and constraints, and how to work here. A change that alters one of those updates
-it **in the same commit**: a shipped capability gets its line in "Current state". What a module
+it **in the same commit**: a shipped capability gets a line in "Current state" for what its code cannot tell. What a module
 does in detail (its controls, layout, labels, keys) belongs in the module's own leading comment
 (the map below quotes its first sentence), not here: this file is in every agent's context, so
 each line of it is paid for in every session.
