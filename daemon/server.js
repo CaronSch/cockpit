@@ -31,11 +31,11 @@ import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
 import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
 import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
-/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, ScheduledTask, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
+/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, RiskNotice, ScheduledTask, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
 /** @import { Updates } from './updates.js' */
-/** @typedef {ReturnType<typeof import('./risks.js').createRisks>} Risks */
+/** @import { Risks } from './risks.js' */
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
 /** Asks an agent a question about the conversations (ask.js `askAgent`). @typedef {(question: string) => Promise<{ answer: string, sessions: PastSession[] }>} Ask */
 /** Suggests the message the user may send next (reply-suggestion.js `suggestReply`). @typedef {(prompts: string[], reply: string) => Promise<string | null>} SuggestReply */
@@ -366,7 +366,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         );
         const offRemote = remote.subscribe((/** @type {RemoteState} */ state) => write(`data: ${JSON.stringify({ kind: 'remote', ...state })}\n\n`));
         const offUpdate = updates.subscribe((/** @type {UpdateState | null} */ update) => write(`data: ${JSON.stringify({ kind: 'update', update })}\n\n`));
-        const offRisks = risks.subscribe((crossed) => write(`data: ${JSON.stringify({ kind: 'risks', risks: crossed })}\n\n`));
+        const offRisks = risks.subscribe((/** @type {RiskNotice[]} */ crossed) => write(`data: ${JSON.stringify({ kind: 'risks', risks: crossed })}\n\n`));
         const offTerminals = terminals.subscribe((/** @type {TerminalInfo[]} */ all) => write(`data: ${JSON.stringify({ kind: 'terminals', terminals: all })}\n\n`));
         /** @type {Map<string, () => void>} */
         const watches = new Map();

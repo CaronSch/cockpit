@@ -23,10 +23,9 @@ const results = await measureRisks({
   tailscalePath: process.env.COCKPIT_TAILSCALE ?? 'tailscale',
   stateDir: process.env.COCKPIT_STATE_DIR ?? join(homedir(), '.cockpit'),
   sessionsRoot: process.env.COCKPIT_OMP_SESSIONS ?? join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.omp', 'agent'), 'sessions'),
-  checkout: ROOT,
 });
 for (const { heading, measured } of results) {
-  if (!measured) console.log(`${heading}: not installed here, not measured`);
+  if (!measured) console.log(`${heading}: not measured here`);
   else console.log(measured.crossed ? `CROSSED  ${measured.line}: read "${heading}" in RISKS.md` : `ok       ${measured.line}`);
 }
 process.exit(results.some((r) => r.measured?.crossed) ? 1 : 0);

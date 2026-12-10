@@ -373,8 +373,8 @@
 
 /**
  * A threshold in RISKS.md the daemon measured as crossed (risks.js): a short `name` for the top
- * bar, its `heading`, the measured `line`, and where its section starts (`file`, line `at`).
- * @typedef {{ name: string, heading: string, line: string, file: string, at: number }} RiskNotice
+ * bar, the measured `line`, and where its section starts (`file`, line `at`).
+ * @typedef {{ name: string, line: string, file: string, at: number }} RiskNotice
  */
 /** Sent to every page after the crossed thresholds changed. @typedef {{ kind: 'risks', risks: RiskNotice[] }} RisksEvent */
 

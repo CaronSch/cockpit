@@ -210,7 +210,7 @@ const updates = createUpdates({ root: ROOT, restart, busy: agentsAtWork });
 hub.onActivity(() => updates.activityChanged());
 // The thresholds in RISKS.md a machine can measure, as the daemon starts and every day: a crossed
 // one shows in the top bar.
-const risks = createRisks({ risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionsRoot: ompSessions, checkout: ROOT });
+const risks = createRisks({ risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionsRoot: ompSessions });
 const daemon = createDaemon({
   hub,
   history,

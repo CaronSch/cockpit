@@ -1,16 +1,16 @@
 /**
  * The thresholds in RISKS.md a machine can measure: the omp, `gh` and Tailscale the daemon runs,
  * each against the newest version Cockpit was checked with; the state directory's size; the model
- * agents start on, against the one their instructions were last weighed for; and the tokens this
- * checkout's agent sessions start with. `bun run risks` prints them (scripts/risks.js); the daemon
+ * agents start on, against the one their instructions were last weighed for; and the tokens agent
+ * sessions on this machine start with. `bun run risks` prints them (scripts/risks.js); the daemon
  * measures them as it starts and every day, so the top bar shows a crossed one
  * (src/ui/risk-notice.js): omp passed its threshold unnoticed while only a script could tell.
  * RISKS.md's other thresholds are events (a telemetry feature, a second harness, wider access),
  * which an agent recognises in its own change.
  *
  * The numbers come from RISKS.md's headings, so after checking Cockpit against a newer omp,
- * raising the version in that heading is the whole update. A heading it cannot find is an error,
- * not a skipped check.
+ * raising the version in that heading is the whole update. A heading it cannot find counts as
+ * crossed, not as a skipped check.
  */
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -25,9 +25,9 @@ const SESSIONS_WITHIN_MS = 14 * 24 * 60 * 60 * 1000;
 const JOURNAL_HEAD_BYTES = 256 * 1024;
 
 /**
- * Where omp, `gh` and Tailscale are, the state directory, omp's session journals, and the
- * checkout whose sessions count (with its worktrees).
- * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, stateDir: string, sessionsRoot: string, checkout: string }} Places
+ * Where omp, `gh` and Tailscale are, the state directory (its `archive/sessions` holds the
+ * journals Cockpit archived) and omp's session journals.
+ * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, stateDir: string, sessionsRoot: string }} Places
  */
 
 /** A threshold measured: the line to show and whether it is crossed. @typedef {{ line: string, crossed: boolean }} Measure */
@@ -62,54 +62,53 @@ async function sizeOf(dir) {
   return sizes.reduce((sum, n) => sum + n, 0);
 }
 
-/** The checkout's directory and its worktrees' (`git worktree list`). @param {string} checkout */
-async function worktreesOf(checkout) {
-  const proc = Bun.spawn(['git', 'worktree', 'list', '--porcelain'], { cwd: checkout, stdout: 'pipe', stderr: 'ignore' });
-  const out = await new Response(proc.stdout).text();
-  const dirs = new Set(out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length)));
-  return dirs.add(checkout);
-}
-
 /**
- * Where a journal's session started and how many tokens its first model request carried (its
- * input, read from cache or not), or null: a fork or rewind (its first request is its source's),
- * or no request yet.
+ * How many tokens a journal's first model request carried (its input, read from cache or not),
+ * or null: a fork or rewind (its first request is its source's), no request yet, or a head that
+ * does not read. A first request aborted before it was answered carried none: the next one counts.
  * @param {string} path
  */
 async function sessionStart(path) {
   const head = await Bun.file(path).slice(0, JOURNAL_HEAD_BYTES).text().catch(() => '');
-  /** @type {string | null} */
-  let cwd = null;
-  for (const line of head.split('\n')) {
-    if (line.startsWith('{"type":"session"')) {
-      const session = JSON.parse(line);
-      if (session.parentSession) return null;
-      cwd = session.cwd;
-    } else if (cwd && line.startsWith('{"type":"message"') && line.includes('"role":"assistant"')) {
-      const usage = JSON.parse(line).message?.usage;
-      return usage ? { cwd, tokens: (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0) } : null;
+  let started = false;
+  try {
+    for (const line of head.split('\n')) {
+      if (line.startsWith('{"type":"session"')) {
+        if (JSON.parse(line).parentSession) return null;
+        started = true;
+      } else if (started && line.startsWith('{"type":"message"') && line.includes('"role":"assistant"')) {
+        const usage = JSON.parse(line).message?.usage;
+        const tokens = (usage?.input ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0);
+        if (tokens > 0) return tokens;
+      }
     }
+  } catch {
+    // A line cut at the head's end, or one omp wrote differently: this journal is not counted.
   }
   return null;
 }
 
 /**
- * The median number of tokens the sessions started in the checkout or its worktrees in the last
- * `SESSIONS_WITHIN_MS` began with, and how many there were. A journal's name starts with when its
- * session started (`2026-12-09T18-38-17-038Z_<id>.jsonl`).
- * @param {Places} places @param {number} now
+ * The median number of tokens the sessions on this machine started in the last
+ * `SESSIONS_WITHIN_MS` began with, in omp's journals and those Cockpit archived, and how many
+ * there were. Everything without a budget of its own is the same for every project (omp's
+ * prompt and tools, skills, MCP servers, global instructions, memory), so every session counts.
+ * A journal's name starts with when its session started (`2026-12-09T18-38-17-038Z_<id>.jsonl`).
+ * @param {Places} places
  */
-async function sessionsStart({ sessionsRoot, checkout }, now) {
-  const dirs = await worktreesOf(checkout);
-  const folders = await readdir(sessionsRoot, { withFileTypes: true }).catch(() => []);
+async function sessionsStart({ sessionsRoot, stateDir }) {
+  const now = Date.now();
   const starts = [];
-  for (const folder of folders.filter((f) => f.isDirectory())) {
-    const names = await readdir(join(sessionsRoot, folder.name)).catch(() => []);
-    for (const name of names) {
-      const at = Date.parse(name.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z/, 'T$1:$2:$3.$4Z'));
-      if (!name.endsWith('.jsonl') || !(now - at < SESSIONS_WITHIN_MS)) continue;
-      const start = await sessionStart(join(sessionsRoot, folder.name, name));
-      if (start && dirs.has(start.cwd)) starts.push(start.tokens);
+  for (const root of [sessionsRoot, join(stateDir, 'archive', 'sessions')]) {
+    const folders = await readdir(root, { withFileTypes: true }).catch(() => []);
+    for (const folder of folders.filter((f) => f.isDirectory())) {
+      const names = await readdir(join(root, folder.name)).catch(() => []);
+      for (const name of names) {
+        const at = Date.parse(name.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z/, 'T$1:$2:$3.$4Z'));
+        if (!name.endsWith('.jsonl') || !(now - at < SESSIONS_WITHIN_MS)) continue;
+        const tokens = await sessionStart(join(root, folder.name, name));
+        if (tokens !== null) starts.push(tokens);
+      }
     }
   }
   starts.sort((a, b) => a - b);
@@ -120,7 +119,7 @@ async function sessionsStart({ sessionsRoot, checkout }, now) {
  * The measurable thresholds: each heading's pattern (its number captured), a short name for the
  * top bar, and what it measures. `measure` answers null when there is nothing to measure here (the
  * tool is not installed).
- * @type {Array<{ name: string, heading: RegExp, measure: (limit: string, places: Places, now: number) => Promise<Measure | null> }>}
+ * @type {Array<{ name: string, heading: RegExp, measure: (limit: string, places: Places) => Promise<Measure | null> }>}
  */
 const THRESHOLDS = [
   // setup.js's `<path> --version`, which omp, `gh` and Tailscale all answer with their version first.
@@ -139,45 +138,53 @@ const THRESHOLDS = [
     name: 'default model',
     heading: /^## (When agents' default model changes from (\S+))$/m,
     measure: async (limit, p) => {
-      const model = (await ompDefaultModel(p.ompPath))?.split('/').at(-1);
+      // omp keeps a role as `provider/model`, a thinking level after `:` once chosen in its model
+      // selector, and fallbacks after `,`: the model is the first one's name alone.
+      const model = (await ompDefaultModel(p.ompPath))?.split(',')[0].trim().split('/').at(-1)?.replace(/[:@].*$/, '');
       if (!model) return null;
       return { line: `default model ${model}: ${model === limit ? 'the one' : 'not the one'} the instructions were weighed for`, crossed: model !== limit };
     },
   },
   {
     name: 'session start',
-    heading: /^## (When agent sessions in this checkout start above (\d+)K tokens)$/m,
-    measure: async (limit, p, now) => {
-      const { median, count } = await sessionsStart(p, now);
-      if (median === null) return { line: 'no sessions in this checkout in the last 14 days', crossed: false };
-      return { line: `sessions here start at ${Math.round(median / 1000)}K tokens (median of ${count} in 14 days), of ${limit}K`, crossed: median > Number(limit) * 1000 };
+    heading: /^## (When agent sessions on this machine start above (\d+)K tokens)$/m,
+    measure: async (limit, p) => {
+      const { median, count } = await sessionsStart(p);
+      if (median === null) return { line: 'no agent sessions in the last 14 days', crossed: false };
+      return { line: `agent sessions start at ${Math.round(median / 1000)}K tokens (median of ${count} in 14 days), of ${limit}K`, crossed: median > Number(limit) * 1000 };
     },
   },
 ];
 
 /**
  * Every measurable threshold in RISKS.md, measured: its heading, the heading's line (1-based),
- * and the measure, or null when there is nothing to measure here. Throws when a heading is gone.
- * @param {Places} places @param {number} [now]
+ * and the measure, or null when there is nothing to measure here. A threshold that cannot be
+ * measured (its heading gone, a reading that failed) counts as crossed, saying why: a check that
+ * went quiet is how a threshold is crossed unnoticed.
+ * @param {Places} places
  */
-export async function measureRisks(places, now = Date.now()) {
+export async function measureRisks(places) {
   const text = await Bun.file(places.risks).text();
   return Promise.all(
     THRESHOLDS.map(async ({ name, heading, measure }) => {
-      const found = heading.exec(text);
-      if (!found) throw new Error(`RISKS.md has no heading matching ${heading}: keep the measured headings' form, or update daemon/risks.js with it`);
-      const at = text.slice(0, found.index).split('\n').length;
-      return { name, heading: found[1], at, measured: await measure(found[2], places, now) };
+      try {
+        const found = heading.exec(text);
+        if (!found) throw new Error(`RISKS.md has no heading matching ${heading}: keep the measured headings' form, or update daemon/risks.js with it`);
+        const at = text.slice(0, found.index).split('\n').length;
+        return { name, heading: found[1], at, measured: await measure(found[2], places) };
+      } catch (err) {
+        return { name, heading: name, at: 1, measured: { line: `${name} not measured: ${err instanceof Error ? err.message : err}`, crossed: true } };
+      }
     }),
   );
 }
 
 /**
  * The crossed thresholds, kept current for the top bar: measured as the daemon starts and every
- * day. A failed measurement is logged and leaves the last result.
- * @param {Places & { checkEveryMs?: number }} options
+ * day. RISKS.md unreadable is logged and leaves the last result.
+ * @param {Places} places
  */
-export function createRisks({ checkEveryMs = CHECK_EVERY_MS, ...places }) {
+export function createRisks(places) {
   /** @type {RiskNotice[]} */
   let crossed = [];
   /** @type {Set<(crossed: RiskNotice[]) => void>} */
@@ -189,12 +196,12 @@ export function createRisks({ checkEveryMs = CHECK_EVERY_MS, ...places }) {
     try {
       const next = (await measureRisks(places))
         .filter((r) => r.measured?.crossed)
-        .map((r) => ({ name: r.name, heading: r.heading, line: /** @type {Measure} */ (r.measured).line, file: places.risks, at: r.at }));
+        .map((r) => ({ name: r.name, line: /** @type {Measure} */ (r.measured).line, file: places.risks, at: r.at }));
       if (JSON.stringify(next) === JSON.stringify(crossed)) return;
       crossed = next;
       for (const fn of listeners) fn(crossed);
     } catch (err) {
-      console.error('[risks] could not measure RISKS.md thresholds:', err);
+      console.error('[risks] could not read RISKS.md:', err);
     }
   }
 
@@ -208,7 +215,7 @@ export function createRisks({ checkEveryMs = CHECK_EVERY_MS, ...places }) {
     },
     start() {
       void check();
-      timer = setInterval(() => void check(), checkEveryMs);
+      timer = setInterval(() => void check(), CHECK_EVERY_MS);
     },
     stop() {
       clearInterval(timer);
@@ -216,3 +223,5 @@ export function createRisks({ checkEveryMs = CHECK_EVERY_MS, ...places }) {
     },
   };
 }
+
+/** @typedef {ReturnType<typeof createRisks>} Risks */
