@@ -325,10 +325,11 @@
  * scheduled (see `schedule.js`); `problems` the problems agents reported (see `problems.js`); `login` the Setup window's
  * `omp login`, null if none ran since the daemon started (see `setup.js`). `activity` holds
  * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`);
- * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`).
+ * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`); `risks` the
+ * measured thresholds in RISKS.md that are crossed (`risks.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**
@@ -369,6 +370,13 @@
  * @typedef {{ behind: number, blocked: string | null, updating: boolean, error: string | null, busy: boolean, scheduled: boolean }} UpdateState
  */
 /** Sent to every page after the update state changed. @typedef {{ kind: 'update', update: UpdateState | null }} UpdateEvent */
+
+/**
+ * A threshold in RISKS.md the daemon measured as crossed (risks.js): a short `name` for the top
+ * bar, its `heading`, the measured `line`, and where its section starts (`file`, line `at`).
+ * @typedef {{ name: string, heading: string, line: string, file: string, at: number }} RiskNotice
+ */
+/** Sent to every page after the crossed thresholds changed. @typedef {{ kind: 'risks', risks: RiskNotice[] }} RisksEvent */
 
 /** A scratchpad's text; `rev` names this exact text (a hash of it). @typedef {{ text: string, rev: string }} Scratchpad */
 /** @typedef {{ id: string, title: string, modifiedAt: number, size: number }} ScratchpadSummary */
@@ -418,7 +426,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle

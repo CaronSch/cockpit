@@ -529,6 +529,7 @@ each line of it is paid for in every session.
 - `src/ui/phone-setup.js` — Phone setup: a popup over the workbench (a modal <dialog>, as Spotlight is) that takes a phone in while Phone access is on, in two steps.
 - `src/ui/prefs.js` — Per-browser preferences in localStorage.
 - `src/ui/recap-card.js` — A conversation's recap (daemon/recaps.js) drawn into a card
+- `src/ui/risk-notice.js` — The top bar's risk notice: while a threshold in RISKS.md the daemon measures is crossed
 - `src/ui/settings.js` — App-wide settings, picked in the top bar's Config menu and kept per browser.
 - `src/ui/spotlight.js` — Spotlight: a floating search over every conversation, as macOS's.
 - `src/ui/stats.js` — Stats: how hooked the user is on their agents, in a window floating over the workbench, opened from the top bar.
@@ -585,6 +586,7 @@ each line of it is paid for in every session.
 - `daemon/research/gatherer-guard.js` — The guard on deep research's subagents: an omp extension, in the package every omp the daemon launches is given
 - `daemon/research/skills/cockpit-research/quote-check.js` — The quote check of a deep research run (`/research`, the cockpit-research skill beside this file)
 - `daemon/restart.js` — Restarting the daemon from the inside (`bun run restart`, scripts/restart.js)
+- `daemon/risks.js` — The thresholds in RISKS.md a machine can measure
 - `daemon/schedule.js` — Scheduled prompts: an agent sends its own conversation a prompt later, at a set time or after a while, through the `schedule` tool the daemon gives every omp it launches
 - `daemon/scratchpad.js` — Scratchpads: plain Markdown files the daemon keeps, one per pad, with pasted screenshots and files stored beside them.
 - `daemon/search.js` — Ranked search over conversations: a question in plain words

@@ -3,9 +3,10 @@
 Risks that do not bite at the current stage, filed under the threshold at which
 they do. Policy is in `CLAUDE.md` ("How we decide"). In short: read the section
 whose threshold a change approaches (omp's, the largest, in the part for what you
-change, or whole when omp itself is upgraded). `bun run risks` measures the version and size
-thresholds on this machine, reading their numbers from the headings below, so keep
-those headings' form. A crossed threshold is raised with the owner before other
+change, or whole when omp itself is upgraded). `bun run risks` measures the thresholds
+a machine can (versions, sizes, the default model, what sessions start with), reading their
+numbers from the headings below, so keep those headings' form; the daemon measures them too, and
+the top bar names a crossed one. A crossed threshold is raised with the owner before other
 work. A fixed risk is deleted from this file.
 
 Each entry gives: what goes wrong, and the planned response once the threshold is reached.
@@ -38,6 +39,31 @@ Each entry gives: what goes wrong, and the planned response once the threshold i
   *Response:* relaunch with `omp --restore <session.jsonl>`, which also resumes
   the interrupted turn and its subagents; supervise outside the daemon only if
   that is not enough.
+
+## When agents' default model changes from claude-opus-5-5
+
+- **Instructions weighed for one model stop fitting the next.** CLAUDE.md, the prompt the daemon
+  appends for every agent (`daemon/omp-session.js`), the host tools' descriptions and the deep
+  research skill were last cut down for Claude Opus 5.5 (December 2026). A stronger model needs
+  fewer of them, and each one kept is paid for in every session and can hold the model to a
+  worse way of working; a weaker model may need one back. The threshold is crossed when omp's
+  default model (`omp config get modelRoles`) is another. *Response:* delete, do not only stop
+  adding. For each section of CLAUDE.md and each of those prompts, remove it on a branch, run
+  `bun run context-eval origin/main` (with a question that depends on it, added first if none
+  does), and delete it for good when the answers stay right and the tool calls do not grow. Then
+  look at what the new model's agents read and ask in their journals, and write its name here.
+
+## When agent sessions in this checkout start above 60K tokens
+
+- **What every session loads grows without anyone choosing it.** A session's first model request
+  carries omp's system prompt and tools, the skills and MCP servers it lists, the user's global
+  instructions and memory, and CLAUDE.md. In December 2026 sessions in a checkout without
+  CLAUDE.md started at a median 32K tokens, and CLAUDE.md (52.6 KB) adds about 20K. CLAUDE.md has
+  its own budget (`claude-md:check`); the rest has none. Measured as the median first request of
+  the sessions started in this checkout and its worktrees in the last 14 days, forks and rewinds
+  left out. *Response:* find what grew (a recent session's first request against an older one's:
+  skills, MCP servers, memory, the appended prompt, CLAUDE.md), cut it or turn it off for this
+  project, and raise this number only with the owner.
 
 ## When omp is upgraded past 19.4.0
 

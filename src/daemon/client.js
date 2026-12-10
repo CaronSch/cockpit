@@ -27,8 +27,9 @@
  *
  * It also tracks the UI files' version (see daemon/ui-files.js): the first one the daemon
  * reports is the code this page loaded, and `onUiChange` hears when the files served stop
- * being, or become again, those; and whether Cockpit's checkout is behind the newest `main`
- * (`update`, daemon/updates.js), as the daemon last said.
+ * being, or become again, those; whether Cockpit's checkout is behind the newest `main`
+ * (`update`, daemon/updates.js); and which measured thresholds in RISKS.md are crossed (`risks`,
+ * daemon/risks.js), as the daemon last said.
  *
  * Terminals (daemon/terminals.js) come on the same stream: every page hears which are running,
  * and the output of those its windows watch. Watching one has the daemon send its scrollback
@@ -41,7 +42,7 @@
  * on a new connection); the window then reads what is new over HTTP.
  */
 import { withoutSpent } from '../omp/event-log.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, RemoteState, RepoList, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -154,6 +155,8 @@ export class DaemonError extends Error {
  *   onUpdate(fn: () => void): () => void,
  *   checkUpdate(): Promise<void>,
  *   applyUpdate(): Promise<void>,
+ *   risks(): readonly RiskNotice[],
+ *   onRisks(fn: () => void): () => void,
  *   scheduleUpdate(on: boolean): Promise<void>,
  *   pulls(at: { repo: string } | { cwd: string }): Promise<PullList>,
  *   repos(cwd: string): Promise<RepoList>,
@@ -422,6 +425,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     update = next;
     for (const fn of updateListeners) fn();
   };
+  /** The measured thresholds in RISKS.md that are crossed. @type {readonly RiskNotice[]} */
+  let risks = [];
+  /** @type {Set<() => void>} */
+  const riskListeners = new Set();
+  /** @param {readonly RiskNotice[]} next */
+  const setRisks = (next) => {
+    risks = next;
+    for (const fn of riskListeners) fn();
+  };
   /** The terminals running, as the daemon last said. @type {readonly TerminalInfo[]} */
   let terminals = [];
   /** @type {Set<() => void>} */
@@ -518,6 +530,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setRemote(hello.remote);
     // A daemon from before updates.js says nothing: no update known.
     setUpdate(hello.update ?? null);
+    // Nor one from before risks.js: none crossed.
+    setRisks(hello.risks ?? []);
     // Changes made while this page was away were not heard: ask again.
     decisions.clear();
     decisionsChanged();
@@ -557,6 +571,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'login') return setLogin(event.login);
     if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
     if (event.kind === 'update') return setUpdate(event.update);
+    if (event.kind === 'risks') return setRisks(event.risks);
     if (event.kind === 'terminals') return setTerminals(event.terminals);
     if (event.kind === 'terminal') {
       for (const fn of terminalViewers.get(event.id) ?? []) fn(event);
@@ -1041,6 +1056,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     onUpdate(fn) {
       updateListeners.add(fn);
       return () => updateListeners.delete(fn);
+    },
+    risks: () => risks,
+    onRisks(fn) {
+      riskListeners.add(fn);
+      return () => riskListeners.delete(fn);
     },
     /** Has the daemon count again what the checkout lacks: a `git pull` made by hand ends the offer. */
     async checkUpdate() {

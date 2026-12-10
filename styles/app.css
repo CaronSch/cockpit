@@ -186,6 +186,12 @@ input[type='radio'],
   cursor: help;
 }
 
+/* The risk notice (src/ui/risk-notice.js): something to weigh, not to press at once, so outlined in the warning colour. */
+.topbar-actions .risk-notice {
+  border-color: color-mix(in oklch, var(--color-warn) 60%, transparent);
+  color: var(--color-warn);
+}
+
 /* "Update scheduled": waiting for agents to finish, so outlined rather than filled. */
 .topbar-actions .btn-accent.is-scheduled {
   border-color: color-mix(in oklch, var(--color-accent) 60%, transparent);
