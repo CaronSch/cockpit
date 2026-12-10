@@ -29,13 +29,10 @@
  * frame however many windows draw; news of some conversation redraws only the windows showing
  * it, and only the part it changes.
  *
- * New, Fork and PRs (shown while the conversation's directory is in a GitHub repository) sit in
- * the window's top bar, beside its close button; Stop is there too, shown on the phone only
- * (omp.css): on the desktop, Esc in the message box stops a turn. Another provider or account is
- * signed in from Config's Accounts (ui/login.js). PRs lists the repository's pull
- * requests: a click opens one beside this window, to review for this conversation
- * (widgets/github.js); dragging one places it where it is dropped. Typing `#` in the message box
- * suggests them too (omp/pr-suggest.js).
+ * Forks and Recap sit in the window's top bar, beside its close button; Stop is there too, shown
+ * on the phone only (omp.css): on the desktop, Esc in the message box stops a turn. Another
+ * provider or account is signed in from Config's Accounts (ui/login.js). Typing `#` in the
+ * message box suggests the repository's pull requests (omp/pr-suggest.js).
  */
 import { button, el, setText, svg } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
@@ -58,8 +55,7 @@ import { createSuggestions } from '../omp/suggestions.js';
 import { createFileSuggest } from '../omp/file-suggest.js';
 import { MENTIONS } from '../omp/file-mention.js';
 import { createPullSuggest } from '../omp/pr-suggest.js';
-import { pullOfUrl } from '../github/pr-refs.js';
-import { attachPullDrag, pullParams } from '../github/pull-window.js';
+import { attachPullDrag } from '../github/pull-window.js';
 import { attachFileRefs } from '../files/file-window.js';
 import { toolFiles } from '../omp/tool-files.js';
 import { awaitedAfter } from '../omp/activity.js';
@@ -612,8 +608,6 @@ function createPane(body, ctx, daemon) {
     });
     /** Why the last Recap asked for here was refused, until the next. @type {string | null} */
     let recapFailed = null;
-    const prsBtn = toolButton('PRs', 'omp-prs');
-    prsBtn.hidden = true; // until GitHub says the directory is in a repository
     const stopBtn = toolButton('Stop', 'omp-stop');
     // Shown only while the session's model has no account signed in to talk to it with.
     const signInBtn = toolButton('Sign in');
@@ -623,7 +617,7 @@ function createPane(body, ctx, daemon) {
     const prevBtn = navButton('↑', `Previous response (${navKey}↑)`, () => toResponse('previous'));
     const nextBtn = navButton('↓', `Next response (${navKey}↓)`, () => toResponse('next'));
     // The conversation's own controls go in the window's top bar, for as long as it is shown.
-    ctx.headActions.replaceChildren(prevBtn, nextBtn, forksBtn, recapBtn, recapCard, prsBtn, stopBtn);
+    ctx.headActions.replaceChildren(prevBtn, nextBtn, forksBtn, recapBtn, recapCard, stopBtn);
 
     const strip = el('div', 'omp-strip');
     const loginStrip = el('div', 'omp-login');
@@ -1481,22 +1475,6 @@ function createPane(body, ctx, daemon) {
     // ── pull requests of the conversation's repository (widgets/github.js) ──
     /** The conversation, for a pull request window reviewing for it. */
     const asTarget = () => ({ sessionFile: file, session, cwd: cwd() });
-    /** Where a pull request of the conversation's repository is. @param {import('../../daemon/wire.js').PullSummary} pull */
-    const placeOf = (pull) => ({ repo: pullOfUrl(pull.url)?.repo ?? null, cwd: cwd() });
-    /** @param {import('../../daemon/wire.js').PullSummary} pull */
-    function openPull(pull) {
-      const at = placeOf(pull);
-      const open = ctx.screen
-        .get()
-        .windows.find((w) => w.widget === 'github' && w.params?.number === pull.number && (at.repo ? w.params?.repo === at.repo : w.params?.cwd === at.cwd));
-      if (open) {
-        // Already open: point at it rather than open it twice.
-        ctx.outline([open.id]);
-        setTimeout(() => ctx.outline([]), 1500);
-        return;
-      }
-      ctx.openTab('github', pullParams(at, pull, asTarget()));
-    }
     // Pull requests the conversation links or refers to (`#123`: of its directory's repository)
     // drag out of the transcript as pull request windows, and a click opens one on GitHub.
     const offPullDrag = attachPullDrag({ root: transcript, ctx, base: () => (cwd() ? { repo: githubRepo, cwd: cwd() } : null), parent: asTarget });
@@ -1508,24 +1486,6 @@ function createPane(body, ctx, daemon) {
       cwd: () => cwd() || null,
       files: (ref) => toolFiles(state.items, state.tools, /** @type {HTMLElement | null} */ (ref.closest('.omp-msg'))?.dataset.key, cwd() || null),
     });
-    attachMenu(
-      prsBtn,
-      async () => {
-        const found = await daemon.pulls({ cwd: cwd() || '~' });
-        if (!found.connected) throw new Error(found.reason);
-        return found.pulls.map((pull) => ({
-          label: `#${pull.number} ${pull.title}`,
-          detail: `${pull.isDraft ? 'draft' : pull.state.toLowerCase()} · ${pull.author}`,
-          pick: () => openPull(pull),
-          drag: (e, close) =>
-            ctx.dragWidget('github', pullParams(placeOf(pull), pull, asTarget()), e, {
-              label: `#${pull.number} ${pull.title}`,
-              onEnd: ({ dropped }) => dropped && close(),
-            }),
-        }));
-      },
-      { filter: true, className: 'omp-head-menu' },
-    );
     /** The directory GitHub was last asked about, so it is asked once per directory. */
     let githubCwd = '';
     /** The GitHub repository (`owner/name`) that directory is in, once GitHub has said. @type {string | null} */
@@ -1535,12 +1495,6 @@ function createPane(body, ctx, daemon) {
       if (!dir || dir === githubCwd) return;
       githubCwd = dir;
       githubRepo = null;
-      daemon
-        .pulls({ cwd: dir })
-        .then((found) => {
-          if (!closed && githubCwd === dir) prsBtn.hidden = !found.connected;
-        })
-        .catch(() => {});
       daemon
         .repos(dir)
         .then((found) => {
