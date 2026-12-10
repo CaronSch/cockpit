@@ -664,7 +664,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/settings': api({
           PUT: async (req) => {
             const patch = await readJson(req);
-            if (!isSettingsPatch(patch)) throw new HttpError(400, "expected some of { idleCompaction: boolean, decisionReview: boolean, adhd: boolean, browser: 'isolated' | 'relay' | 'omp', setupDone: boolean, remote: boolean }");
+            if (!isSettingsPatch(patch)) throw new HttpError(400, "expected some of { idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: 'isolated' | 'relay' | 'omp', setupDone: boolean, remote: boolean, riskNotice: boolean }");
             // The phone must not lock itself out (or anyone in): Phone access is switched on the Mac.
             if (listener.remote && Object.hasOwn(patch, 'remote')) throw new HttpError(403, 'Phone access is switched on the Mac');
             await settings.set(patch);
@@ -867,6 +867,13 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/update/scheduled': api({
           PUT: async () => json({ update: await updates.schedule(true) }),
           DELETE: async () => json({ update: await updates.schedule(false) }),
+        }),
+        // The risk notices shown now stay away until what they measured moves on (risks.js).
+        '/api/risks/dismissed': api({
+          POST: async () => {
+            await risks.dismiss();
+            return noContent();
+          },
         }),
         '/api/schedule/:id': api({
           PATCH: async (req) => json(await schedule.edit(req.params.id, (await readJson(req)) ?? {})),

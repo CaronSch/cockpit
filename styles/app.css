@@ -188,10 +188,27 @@ input[type='radio'],
   cursor: help;
 }
 
-/* The risk notice (src/ui/risk-notice.js): something to weigh, not to press at once, so outlined in the warning colour. */
+/* The risk notice (src/ui/risk-notice.js): something to weigh, not to press at once, so outlined
+   in the warning colour; its dismissing cross joined to it as one control. */
 .topbar-actions .risk-notice {
+  display: inline-flex;
+}
+
+.topbar-actions .risk-notice .btn {
   border-color: color-mix(in oklch, var(--color-warn) 60%, transparent);
   color: var(--color-warn);
+}
+
+.topbar-actions .risk-notice-open {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.topbar-actions .risk-notice-dismiss {
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  padding-inline: 8px;
 }
 
 /* "Update scheduled": waiting for agents to finish, so outlined rather than filled. */
