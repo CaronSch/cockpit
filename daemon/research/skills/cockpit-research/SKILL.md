@@ -12,7 +12,6 @@ The user's question follows "Deep research:" in their message. You are the lead:
 - Gathering is done by `research-gatherer` subagents, which run on the small model. At most 12 in the first wave and 6 in the second. There is no third wave.
 - The report cites a source only if the quote check found its quote on its page.
 - Nothing goes in the report from memory. If it is not in a notes file, it is not in the report.
-- Keep the todo list and the plan current, as for any large task, and record each choice you make for the user with the plan tool.
 
 ## 1. Scope
 

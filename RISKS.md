@@ -1,10 +1,11 @@
 # Deferred risks
 
 Risks that do not bite at the current stage, filed under the threshold at which
-they do. Policy is in `CLAUDE.md` ("How we decide"). In short: every session reads
-this file and decides, from the repo as it is, whether any threshold has been
-crossed. A crossed threshold is raised with the owner before other work. A fixed
-risk is deleted from this file.
+they do. Policy is in `CLAUDE.md` ("How we decide"). In short: read the section
+whose threshold a change approaches. `bun run risks` measures the version and size
+thresholds on this machine, reading their numbers from the headings below, so keep
+those headings' form. A crossed threshold is raised with the owner before other
+work. A fixed risk is deleted from this file.
 
 Each entry gives: what goes wrong, and the planned response once the threshold is reached.
 

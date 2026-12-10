@@ -8,6 +8,7 @@
   "scripts": {
     "start": "bun daemon/main.js",
     "restart": "bun scripts/restart.js",
+    "risks": "bun scripts/risks.js",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
     "typecheck": "tsc -p .",
