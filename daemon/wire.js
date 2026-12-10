@@ -146,6 +146,17 @@
  *                                      schedule them with their `schedule` tool)
  *   DELETE /api/problems/:id           → 204: the user dismissed a problem an agent reported (see
  *                                      `problems.js`); 404 for one that is not kept
+ *   GET    /api/connectors?project=dir → ConnectorsView: the MCP servers, skills and omp settings agents
+ *                                      in that project load (a git repository's main checkout, or a
+ *                                      directory), with how often its agents used each; without
+ *                                      `project`, for all projects (`connectors.js`; takes seconds
+ *                                      the first time a project's journals are read)
+ *   PUT    /api/connectors             { project, changes: ConnectorChange[], suggested? } → ConnectorsView:
+ *                                      the user's choices for the project (null: all projects);
+ *                                      `suggested` when they apply a suggestion; 400 when malformed
+ *   POST   /api/connectors/suggest     { project } → { sessions, proposals: ConnectorProposal[] }: what
+ *                                      a model would change, from the project's history (a one-shot
+ *                                      omp; up to two minutes); nothing is applied
  *   GET    /api/github/pulls?cwd=dir, or ?repo=owner/name → PullList: the pull requests of the
  *                                      GitHub repository `dir` (as `cwd` above) is in, or of the one
  *                                      named, newest first, or why there are none to list (`gh`
@@ -509,5 +520,31 @@
  * dismisses it.
  * @typedef {{ id: string, ompId: string, text: string, createdAt: number }} ProblemReport
  */
+
+/** What the Connectors window chooses for: an MCP server, a skill, or a boolean setting of omp's. @typedef {'mcp' | 'skill' | 'setting'} ConnectorKind */
+/**
+ * On or off, chosen for all projects or one: by whom (`you`, `enabled by an agent in “…”`, a new
+ * item's rule) and when (epoch ms). See `connectors.js`.
+ * @typedef {{ on: boolean, by: string, at: number }} ConnectorChoice
+ */
+/**
+ * One item as a project has it (or all projects): what omp finds (`level` and `source`: the
+ * project's files or the user's, and where; `file` a skill's SKILL.md), `ompOff` when omp's own
+ * config turns it off, `omp` omp's own value (on unless turned off; a setting's value), the
+ * choices for all projects and for this one, the value in force and where it comes from, how
+ * often the project's agents used it (null: not counted) and how it came (`added outside an agent`).
+ * @typedef {{
+ *   kind: ConnectorKind, name: string, description: string, level: 'project' | 'user' | null, source: string | null, file: string | null,
+ *   ompOff: boolean, omp: boolean, all: ConnectorChoice | null, here: ConnectorChoice | null, on: boolean,
+ *   from: 'omp' | 'project' | 'all' | 'default', uses: number | null, note: string | null,
+ * }} ConnectorItem
+ */
+/**
+ * The Connectors window's view of a project (null: all projects): the projects to pick from (most
+ * recently active first), how many conversations this one had (null for all projects), its items.
+ * @typedef {{ project: string | null, projects: Array<{ root: string, lastAt: number }>, sessions: number | null, items: ConnectorItem[] }} ConnectorsView
+ */
+/** A choice made or (`on: null`) taken back. @typedef {{ kind: ConnectorKind, name: string, on: boolean | null }} ConnectorChange */
+/** What the model suggests for one item, and why. @typedef {{ kind: 'mcp' | 'skill', name: string, on: boolean, reason: string }} ConnectorProposal */
 
 export {};

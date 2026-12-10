@@ -37,6 +37,7 @@ import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
 import { createUpdates } from '../daemon/updates.js';
 import { loadStats } from '../daemon/stats.js';
+import { loadConnectors } from '../daemon/connectors.js';
 /** @import { RemoteState, RpcResponse, StreamEvent, SessionEvent, SessionMeta } from '../daemon/wire.js' */
 /** @import { DaemonOptions } from '../daemon/server.js' */
 /** @import { RemoteAccess } from '../daemon/remote.js' */
@@ -235,7 +236,7 @@ beforeAll(async () => {
       decisions.turnEnded(transcript);
       recaps.turnEnded(transcript);
     },
-    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule) }),
+    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), config: null }),
   });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { ompPath: FAKE_OMP }) });
   const history = createHistory({ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') });
@@ -286,6 +287,7 @@ beforeAll(async () => {
     // A temporary directory is no git checkout: never an update to offer.
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),
     stats: await loadStats({ file: join(cwd, 'state', 'stats.json'), roots: [join(cwd, 'omp-sessions')], stateDir: join(cwd, 'state') }),
+    connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history }),
     scratchpads: createScratchpads({ dir: join(cwd, 'state', 'scratchpads') }),
     attachments: createAttachments({ dir: join(cwd, 'state', 'attachments') }),
     workspaces: await loadWorkspaces({ file: join(cwd, 'state', 'workspaces.json'), legacyDir: join(cwd, 'state', 'workspaces') }),

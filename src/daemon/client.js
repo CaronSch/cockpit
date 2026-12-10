@@ -53,6 +53,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { StatsReport } from '../../daemon/stats.js' */
+/** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
 /** @typedef {{ ok: true, rev: string } | { ok: false, current: Scratchpad }} ScratchpadSave */
@@ -138,6 +139,9 @@ export class DaemonError extends Error {
  *   onOrigins(fn: () => void): () => void,
  *   config(): Promise<DaemonConfig>,
  *   stats(): Promise<StatsReport>,
+ *   connectors(project: string | null): Promise<ConnectorsView>,
+ *   changeConnectors(project: string | null, changes: ConnectorChange[], options?: { suggested?: boolean }): Promise<ConnectorsView>,
+ *   suggestConnectors(project: string): Promise<{ sessions: number, proposals: ConnectorProposal[] }>,
  *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
@@ -1065,6 +1069,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return config;
     },
     stats: () => request('/api/stats'),
+    connectors: (project) => request(project === null ? '/api/connectors' : `/api/connectors?project=${encodeURIComponent(project)}`),
+    changeConnectors: (project, changes, { suggested = false } = {}) => request('/api/connectors', { method: 'PUT', body: JSON.stringify({ project, changes, suggested }) }),
+    suggestConnectors: (project) => request('/api/connectors/suggest', { method: 'POST', body: JSON.stringify({ project }) }),
     async createSession({ cwd, resume, fork, prompt, workspace }) {
       const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace }) });
       // The stream may have told of the session already, and newer: its answer is the oldest news.

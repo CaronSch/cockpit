@@ -17,7 +17,7 @@
  * (which conversation each fork came from), settings.json, bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled), problems.json (the problems agents reported), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
- * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
+ * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
  * COCKPIT_IDLE_COMPACT_MIN_TOKENS (from what size idle compaction applies, see
@@ -25,7 +25,7 @@
  * COCKPIT_IDLE_COMPACT_AFTER_MS (how long after its last request; default 54 minutes, shorter
  * for tests) and COCKPIT_BUGBOT_POLL_MS (how often a Bugbot review is looked for; default 30 seconds).
  */
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { JournalRefused, createHistory } from './history.js';
@@ -64,6 +64,7 @@ import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
 import { createUpdates } from './updates.js';
 import { loadStats } from './stats.js';
+import { connectorTools, loadConnectors } from './connectors.js';
 import pkg from '../package.json' with { type: 'json' };
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -85,8 +86,8 @@ const tailscalePath = tailscaleOption.includes('/') ? resolve(tailscaleOption) :
 const remotePort = Number(values['remote-port'] ?? process.env.COCKPIT_REMOTE_PORT ?? port);
 const defaultCwd = resolve(values.cwd ?? process.env.COCKPIT_CWD ?? homedir());
 const stateDir = process.env.COCKPIT_STATE_DIR ?? join(homedir(), '.cockpit');
-const ompSessions =
-  process.env.COCKPIT_OMP_SESSIONS ?? join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.omp', 'agent'), 'sessions');
+const ompAgentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.omp', 'agent');
+const ompSessions = process.env.COCKPIT_OMP_SESSIONS ?? join(ompAgentDir, 'sessions');
 
 const token = await loadToken(stateDir);
 /** @param {unknown} err @returns {never} */
@@ -114,6 +115,7 @@ const decisions = createDecisionReviews({
   ask: (turn) => askReviewer(turn, { ompPath }),
 });
 const problems = await loadProblems({ file: join(stateDir, 'problems.json') }).catch(unreadable);
+const connectors = await loadConnectors({ file: join(stateDir, 'connectors.json'), dir: join(stateDir, 'connectors'), ompPath, agentDir: ompAgentDir, history }).catch(unreadable);
 const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
 const asides = createAsides({ dir: join(stateDir, 'asides') });
@@ -155,18 +157,40 @@ const hub = createHub({
   // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
   // to every agent's system prompt; the browser choice, its environment. An agent's shell also
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
-  // prompts for its own conversation and report problems to its user.
-  launchWith: () => {
+  // prompts for its own conversation, report problems to its user and turn on a connector its
+  // user agrees to; it loads its project's connector choices.
+  launchWith: (cwd) => {
     const { plans: planning, adhd, browser } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
-      hostTools: allHostTools(scheduleTools(() => schedule), problemTools(problems), ...(planning ? [planTools(() => plans)] : [])),
+      hostTools: allHostTools(scheduleTools(() => schedule), problemTools(problems), connectorTools(connectors, (meta) => hub.activity()[meta.id]?.name ?? null), ...(planning ? [planTools(() => plans)] : [])),
+      config: connectorsOverlay(cwd),
     };
   },
+  // New MCP servers and skills are noticed as an omp starts in a directory.
+  onLaunch: (cwd) => void connectors.notice(cwd).catch((err) => console.error(`[daemon] could not look at the connectors in ${cwd}:`, err)),
 });
-// Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now.
+// Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
+// a connector choice.
 settings.subscribe(() => hub.launchChanged());
+connectors.subscribe(() => hub.launchChanged());
+const stopWatchingConnectors = connectors.watch();
+void connectors.notice(tmpdir()).catch((err) => console.error('[daemon] could not look at the connectors:', err));
+
+/**
+ * The overlay of the connector choices for an omp launched in `cwd`; none, as before them, when
+ * it cannot be made (omp's settings unreadable there), rather than no omp.
+ * @param {string} cwd
+ */
+function connectorsOverlay(cwd) {
+  try {
+    return connectors.overlay(cwd);
+  } catch (err) {
+    console.error(`[daemon] could not apply the connector choices in ${cwd}:`, err);
+    return null;
+  }
+}
 // Where a new conversation was started is noted once omp names it (origins.js); omp keeps a
 // `/btw` answer only while its session runs: each is saved as it ends (asides.js).
 hub.subscribe((event) => {
@@ -237,6 +261,7 @@ const daemon = createDaemon({
   restart,
   updates,
   stats,
+  connectors,
   token,
   root: ROOT,
   config: {
@@ -277,6 +302,7 @@ async function shutdown(successor = false) {
   stopping = true;
   void server.stop(true);
   updates.stop();
+  stopWatchingConnectors();
   void remote.stop();
   setup.login.cancel();
   await Promise.all([hub.closeAll(), terminals.closeAll()]);

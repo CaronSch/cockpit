@@ -15,8 +15,9 @@
  * prompt that says something.
  *
  * The daemon gives the agent tools of its own (omp's RPC host tools, `HostTools`: the
- * `schedule` tool, schedule.js, the `report_problem` tool, problems.js, and the `plan` tool,
- * plans.js), which omp asks the daemon to run when the agent calls one. And it gives omp what
+ * `schedule` tool, schedule.js, the `report_problem` tool, problems.js, the `connectors` tool,
+ * connectors.js, and the `plan` tool, plans.js), which omp asks the daemon to run when the agent
+ * calls one. And it gives omp what
  * `/research` runs on (research/): the skill saying how deep research is done, the subagent the
  * searching is handed to, and the guard on it.
  */
@@ -144,9 +145,11 @@ export const allHostTools = (...providers) => ({
 /**
  * How an omp is launched, for the life of the process: `appendSystemPrompt` is appended to its
  * system prompt (the workbench's own, with whatever the daemon's settings add: plans.js, adhd.js),
- * `env` is added to the daemon's environment for it (browser.js), and `hostTools` are the
- * daemon's tools it is given (schedule.js and problems.js, and plans.js while plans are on).
- * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools }} LaunchWith
+ * `env` is added to the daemon's environment for it (browser.js), `hostTools` are the
+ * daemon's tools it is given (schedule.js, problems.js and connectors.js, and plans.js while plans
+ * are on), and `config` the overlay of its project's connector choices (connectors.js), loaded
+ * after the workbench's own, with the text it holds; none when they change nothing.
+ * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, config: { file: string, text: string } | null }} LaunchWith
  */
 
 /**
@@ -159,7 +162,7 @@ export const allHostTools = (...providers) => ({
  * } & Partial<LaunchWith>} options
  * @returns {OmpSession}
  */
-export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS }) {
+export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, config = null }) {
   const startedAt = now();
   /** @type {SessionMeta} */
   let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null };
@@ -185,7 +188,9 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   let child = null;
   try {
     const from = resume ? ['--resume', resume] : fork ? ['--fork', fork] : [];
-    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', '--config', OMP_OVERLAY, '-e', RESEARCH, '--append-system-prompt', appendSystemPrompt, ...from], {
+    // omp loads overlays in order, a later one winning: the project's choices over the workbench's.
+    const overlays = ['--config', OMP_OVERLAY, ...(config ? ['--config', config.file] : [])];
+    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...overlays, '-e', RESEARCH, '--append-system-prompt', appendSystemPrompt, ...from], {
       cwd,
       env: { ...process.env, ...env },
       stdin: 'pipe',

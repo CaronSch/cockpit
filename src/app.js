@@ -23,6 +23,7 @@ import { createZoomControl } from './ui/zoom.js';
 import { createConfigMenu } from './ui/settings.js';
 import { createSpotlight } from './ui/spotlight.js';
 import { createStats } from './ui/stats.js';
+import { createConnectors } from './ui/connectors.js';
 import { conversationMatch } from './sessions/running.js';
 import { button, el } from './ui/dom.js';
 import { crossIcon, gripIcon, plusIcon } from './ui/icons.js';
@@ -681,6 +682,7 @@ export async function createApp(root) {
   query(root, '.topbar-actions').prepend(createZoomControl().root);
   query(root, '.topbar-actions').prepend(createSpotlight({ daemon, show: (params) => showInTab('omp', params, conversationMatch(params)) }).root);
   query(root, '.topbar-actions').prepend(createStats({ daemon, widgets: WIDGETS }).root);
+  query(root, '.topbar-actions').prepend(createConnectors({ daemon }).root);
   // Desktop notifications follow every awake session; Config turns them on or off. A window
   // stacked behind another shows its conversation to nobody.
   const notifier = createNotifier({
