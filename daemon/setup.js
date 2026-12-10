@@ -93,7 +93,7 @@ export async function ompDefaultModel(ompPath) {
  * one card, but no omp between it and this one ran against Cockpit. An older omp may ask a question
  * Cockpit cannot draw. install.sh updates one older than this.
  */
-export const OMP_MIN = '19.4.0';
+export const OMP_MIN = '19.4.9';
 
 /**
  * Why the omp whose `--version` printed `version` (`omp/19.4.0`) is too old, or null when it is
