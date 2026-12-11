@@ -1,7 +1,8 @@
 /**
  * Tab and Shift+Tab indent and outdent text in a textarea, as in a code editor, and Backspace
- * in a line's leading spaces takes a whole indent back; Esc then Tab leaves the field instead,
- * so keyboard users are never trapped in it.
+ * in a line's leading spaces takes a whole indent back; on a Markdown list item, Tab nests the
+ * whole item, as in a notes app; Esc then Tab leaves the field instead, so keyboard users are
+ * never trapped in it.
  *
  * The edit itself (`indent`, `outdent`, `unindent`) is plain text in, text out, so it can be tested
  * without a DOM. `tabIndent` applies it through `document.execCommand('insertText')`: that
@@ -12,6 +13,8 @@
 
 /** One indent level: two spaces, which Markdown reads as nesting and omp's prompts keep as typed. */
 const INDENT = '  ';
+/** A line that starts a Markdown list item, whose marker an indent goes before. */
+const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)]) /;
 
 /**
  * Replace `from`…`to` of the text with `text`, then select `start`…`end` of the result.
@@ -57,13 +60,16 @@ function editLines(text, start, end, change) {
 }
 
 /**
- * Tab: with nothing selected, an indent at the caret; with a selection, one more indent at the
- * start of every line it touches (blank lines stay blank).
+ * Tab: with nothing selected, an indent at the caret, or before a list item's marker, which nests
+ * the item; with a selection, one more indent at the start of every line it touches (blank lines
+ * stay blank).
  * @param {string} text @param {number} start @param {number} end
  * @returns {IndentEdit | null}
  */
 export function indent(text, start, end) {
-  if (start === end) return { from: start, to: end, text: INDENT, start: start + INDENT.length, end: start + INDENT.length };
+  if (start === end && !LIST_ITEM.test(text.slice(text.lastIndexOf('\n', start - 1) + 1))) {
+    return { from: start, to: end, text: INDENT, start: start + INDENT.length, end: start + INDENT.length };
+  }
   return editLines(text, start, end, (line) => ({ add: line === '' ? '' : INDENT, remove: 0 }));
 }
 

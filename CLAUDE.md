@@ -197,8 +197,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   (`daemon/fork-title.js`), Suggest settings on request, from a project's usage counts
   (`daemon/connectors.js`), daily improvement hints; on `smol` with web search, unpriced
   models' prices (`daemon/model-rates.js`); on the default model with read-only tools, for up to
-  its timeout,
-  Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
+  its timeout, Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
   session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
   and Ask side questions, which read the conversation's own context, on a Shell command window's
   progress guesses, side questions too (`src/omp/shell-progress.js`), and on deep research's gatherers.
@@ -224,13 +223,12 @@ widget list below name the rest, and the modules' leading comments hold the deta
   with its decisions and why, while the *Plans* switch is on. Kept in `~/.cockpit/plans/`; a
   fork starts without one.
 - Subagent windows (the `subagent` widget, `daemon/subagents.js`, `src/omp/subagent-follow.js`):
-  a subagent at work, followed read only from its journal, looked at every 300 ms.
+  a subagent at work, followed read only from its journal.
 - Shell command windows (the `shell` widget, `src/omp/conversation-follow.js`): a shell an agent
   runs, read only, from the conversation's events while awake or its journal while not.
 - Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`) and Config's
   hints, a name cut short (`src/ui/full-name.js`) and a conversation's recap card (the Agent window's Recap, a Sessions
-  row's recap icon): no `title` tooltips, though a few older controls still have one. Controls named only by
-  a symbol carry an `aria-label`.
+  row's recap icon): no `title` tooltips. Controls named only by a symbol carry an `aria-label`.
 - Pull request windows (the `github` widget, `src/github/`, `daemon/github.js`,
   `daemon/bugbot.js`): review a pull request beside the agent that works on it and send the
   review, or Cursor Bugbot's, to that conversation (`daemon/deliver.js`). GitHub is reached only
@@ -572,6 +570,7 @@ each line of it is paid for in every session.
 - `src/render/grid-renderer.js` — Imperative, diffed DOM writer for the grid.
 - `src/render/tab-strip.js` — Tab strips of stacked windows: the window a stack shows carries, in place of its title, a tab for each window of the stack
 - `src/scratchpad/blocks.js` — A scratchpad's text as blocks to edit: runs of text, and the images and files it references, kept free of the DOM so the round trip can be tested.
+- `src/scratchpad/markdown.js` — Markdown in Notes, styled as it is typed
 - `src/scratchpad/store.js` — The page's copy of one scratchpad: every window in the page showing that pad edits this one object
 - `src/sessions/links.js` — Which agent windows show which conversations
 - `src/sessions/notify.js` — Desktop notifications when an agent is done or needs its user
