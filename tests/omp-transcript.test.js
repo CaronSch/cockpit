@@ -179,8 +179,9 @@ describe('tool cards', () => {
   });
 
   test('a shell handed off keeps what its job printed, though omp numbers a conversation’s jobs from one again', () => {
-    // Shaped like omp 19.4's journals: a `bash` backgrounded as `bg_1`, its output delivered once
-    // it ended; then another `bg_1`, which a `wait` reports. Read from a journal, as asleep.
+    // Shaped like omp 19.4.0's journals: a `bash` backgrounded as `bg_1`, its output delivered once
+    // it ended; then another `bg_1` (as 19.4.9 may name one again after a wake), which a `wait`
+    // reports. Read from a journal, as asleep.
     /** @param {string} id */
     const started = (id) => ({ role: 'toolResult', toolCallId: id, toolName: 'bash', content: [{ type: 'text', text: '[backgrounded as bg_1]' }], details: { async: { state: 'running', jobId: 'bg_1', type: 'bash' } }, isError: false, timestamp: 2 });
     const delivery = { role: 'custom', customType: 'async-result', content: '<system-notice>\nBackground job bg_1 (make) has completed.\nbuilt\n</system-notice>', display: true, attribution: 'agent', timestamp: 3,

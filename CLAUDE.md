@@ -311,7 +311,7 @@ telemetry views, cmux-parity features beyond the above.
     needs no dependency: Bun has one (`Bun.spawn`'s `terminal`).
 - omp is not a dependency: the user installs it on its own (https://omp.sh; `install.sh` runs
   omp's installer) and the daemon runs the `omp` on PATH, else `~/.local/bin/omp`. Cockpit needs
-  omp 19.4.0 or later, the one it was checked against (`OMP_MIN` in
+  omp 19.4.9 or later, the one it was checked against (`OMP_MIN` in
   `daemon/setup.js`: Setup flags an older one, the daemon says so at start, and `install.sh` updates
   it). The version the fake omp in `tests/` was
   recorded from is in `RISKS.md`; a newer installed omp means re-recording frames. GitHub's
