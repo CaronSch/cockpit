@@ -35,12 +35,12 @@
  * once the pointer moves on) outlines its windows, and pointing at an agent window lights its
  * conversation's row.
  *
- * Resting the pointer on a row shows its card: the conversation's whole name and its recap
- * (daemon/recaps.js: goal, approach, where it stands). The card lets the pointer through, so
- * moving on down the list shows the next row's; the row's menu's Recap recaps it afresh.
+ * A row's page icon shows its card while the pointer rests on it, or, pressed, until a click
+ * elsewhere: the conversation's whole name and its recap (daemon/recaps.js: goal, approach, where
+ * it stands). The card lets the pointer through; the row's menu's Recap recaps it afresh.
  */
 import { button, el } from '../ui/dom.js';
-import { archiveIcon, mailIcon, mailOpenIcon, unarchiveIcon } from '../ui/icons.js';
+import { archiveIcon, mailIcon, mailOpenIcon, recapIcon, unarchiveIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relativeTime, sortSessions } from '../sessions/order.js';
@@ -358,9 +358,10 @@ function createSessionsWindow(body, ctx, daemon) {
     if (state && SAID.has(state)) main.querySelector('.sessions-meta')?.append(' ', el('span', 'sessions-state', STATE_LABELS[state]));
     const work = workOf(c);
     if (work) main.querySelector('.sessions-meta')?.append(' ', el('span', 'sessions-state', `${work} running`));
-    // Mark read/unread first, the one used most; archive in the middle, away from the row's
+    // Recap and mark read/unread first, the most used; archive last, away from the row's
     // leading edge where a stray click would take a conversation out of the list.
     const actions = el('div', 'sessions-actions');
+    if ((c.meta?.ompId || c.id) && journalOf(c)) actions.append(iconAction('sessions-recap-btn', recapIcon(), 'Recap'));
     // As a mail client: a closed envelope marks it unread, an open one marks an unread one read.
     if (c.meta?.ompId || c.id) actions.append(unread ? iconAction('sessions-mark', mailOpenIcon(), 'Mark as read') : iconAction('sessions-mark', mailIcon(), 'Mark as unread'));
     if (archived) actions.append(iconAction('sessions-restore', unarchiveIcon(), 'Restore'));
@@ -521,7 +522,10 @@ function createSessionsWindow(body, ctx, daemon) {
 
   // A row drags out from anywhere on it; its actions only act.
   root.addEventListener('pointerdown', (event) => {
-    if (rowAt(event.target)) closeCard();
+    // Pressing a recap icon toggles its card (pressRecap); anywhere else on the rows closes it.
+    const recap = recapAt(event.target);
+    if (recap) heldAtPress = cardHeld && cardOpen() && cardKey === keyAt(recap);
+    else if (rowAt(event.target)) closeCard();
     if (event.button !== 0 || /** @type {Element} */ (event.target).closest('.sessions-action')) return;
     const row = rowAt(event.target);
     const params = row && paramsFor(row);
@@ -544,6 +548,7 @@ function createSessionsWindow(body, ctx, daemon) {
     const c = conversationAt(row);
     if (!control) show(row);
     else if (c && control.classList.contains('sessions-pin')) pin(row, !isPinned(c));
+    else if (control.classList.contains('sessions-recap-btn')) pressRecap(row);
     else if (control.classList.contains('sessions-mark')) mark(row, !row.classList.contains('is-unread'));
     else if (c && (control.classList.contains('sessions-archive') || control.classList.contains('sessions-restore'))) void move(c, /** @type {HTMLButtonElement} */ (control));
   });
@@ -589,19 +594,27 @@ function createSessionsWindow(body, ctx, daemon) {
   const offHistory = daemon.onHistory(() => void load());
   const offRecaps = daemon.onRecaps(() => cardOpen() && drawCard());
 
-  // ── recap: a card under the row the pointer rests on (ui/recap-card.js) ──
-  // It lets the pointer through, so moving on down the list is not blocked by it: a fresh
-  // recap is asked for from the row's menu.
+  // ── recap: a card under the row whose recap icon is pointed at or pressed (ui/recap-card.js) ──
+  // It lets the pointer through, so it never blocks the rows it covers: a fresh recap is asked
+  // for from the row's menu.
   const card = el('div', 'recap-card sessions-recap');
-  // Light-dismissed (a click elsewhere, Esc), which a touch screen opening it from the menu needs.
+  // Light-dismissed (a click elsewhere, Esc), which a touch screen opening it needs.
   card.popover = 'auto';
   root.append(card);
   /** The row whose card shows (or last showed), the node it is anchored to, and why the last Recap was refused. */
   let cardKey = /** @type {string | null} */ (null);
   let cardAnchor = /** @type {HTMLElement | null} */ (null);
   let cardFailed = /** @type {string | null} */ (null);
+  /** Whether the card stays once the pointer leaves its icon: it was pressed, or the menu's Recap opened it. */
+  let cardHeld = false;
+  /** Whether the card the last pointerdown on a recap icon found was held there, before light dismiss could close it. @type {boolean | null} */
+  let heldAtPress = null;
+  /** The row whose recap icon the pointer is on. @type {string | null} */
+  let cardPointed = null;
   let restTimer = 0;
   const cardOpen = () => card.matches(':popover-open');
+  /** @param {EventTarget | null} target @returns {HTMLElement | null} */
+  const recapAt = (target) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (target)?.closest?.('.sessions-recap-btn'));
 
   /**
    * The journal of `c`, to recap it from: a listed one, or the one its awake session writes
@@ -618,11 +631,15 @@ function createSessionsWindow(body, ctx, daemon) {
     drawRecap(card, { name: nameOf(c), state, now: Date.now(), failed: cardFailed, onRecap: null, hint });
   }
 
-  /** Shows the card of row `key`, under `row`. @param {string} key @param {HTMLElement} row */
-  function openCard(key, row) {
+  /**
+   * Shows the card of row `key`, under `row`; `held`, it stays once the pointer leaves the icon.
+   * @param {string} key @param {HTMLElement} row @param {boolean} held
+   */
+  function openCard(key, row, held) {
     clearTimeout(restTimer);
     if (key !== cardKey) cardFailed = null;
     cardKey = key;
+    cardHeld = held;
     drawCard();
     if (cardOpen() && cardAnchor === row) return;
     if (cardOpen()) card.hidePopover();
@@ -634,7 +651,18 @@ function createSessionsWindow(body, ctx, daemon) {
     clearTimeout(restTimer);
     cardKey = null;
     cardAnchor = null;
+    cardHeld = false;
     if (cardOpen()) card.hidePopover();
+  }
+
+  /** The row's recap icon pressed: its card, held, or closed if it was held already. @param {HTMLElement} row */
+  function pressRecap(row) {
+    const key = row.dataset.key ?? null;
+    // A keyboard press has no pointerdown before it.
+    const held = heldAtPress ?? (cardHeld && cardOpen() && cardKey === key);
+    heldAtPress = null;
+    if (key === null || held) closeCard();
+    else openCard(key, row, true);
   }
 
   /** The row's menu's Recap: its card, and a new recap. @param {HTMLElement} row */
@@ -644,7 +672,7 @@ function createSessionsWindow(body, ctx, daemon) {
     const file = c && journalOf(c);
     if (!c || !id || !file) return;
     const key = c.key;
-    openCard(key, row);
+    openCard(key, row, true);
     cardFailed = null;
     daemon.requestRecap(id, file).catch((err) => {
       if (cardKey !== key) return;
@@ -653,17 +681,21 @@ function createSessionsWindow(body, ctx, daemon) {
     });
   }
 
-  /** How long the pointer rests on a row before its card shows. */
-  const CARD_REST_MS = 500;
-  /** The pointer moved onto row `key` (null: off the rows). @param {string | null} key @param {HTMLElement | null} row */
-  function pointCard(key, row) {
-    if (cardOpen() && key !== cardKey) closeCard();
+  /** How long the pointer rests on a recap icon before its card shows: crossing it on the way elsewhere shows nothing. */
+  const CARD_REST_MS = 250;
+  /** The pointer moved onto recap icon `icon` (null: off every one). @param {HTMLElement | null} icon */
+  function pointCard(icon) {
+    const row = icon && rowAt(icon);
+    const key = row?.dataset.key ?? null;
+    if (key === cardPointed) return;
+    cardPointed = key;
     clearTimeout(restTimer);
-    if (key === null || !row || cardOpen()) return;
+    if (cardOpen() && !cardHeld && key !== cardKey) closeCard();
+    if (key === null || !row || (cardOpen() && key === cardKey)) return;
     restTimer = window.setTimeout(() => {
       // Not over a menu someone opened, nor during a drag.
-      if (document.querySelector(':popover-open') || document.body.classList.contains('is-dragging')) return;
-      openCard(key, row);
+      if (document.querySelector(':popover-open:not(.sessions-recap)') || document.body.classList.contains('is-dragging')) return;
+      openCard(key, row, false);
     }, CARD_REST_MS);
   }
 
@@ -687,16 +719,16 @@ function createSessionsWindow(body, ctx, daemon) {
   /** @param {EventTarget | null} target */
   const keyAt = (target) => rowAt(target)?.dataset.key ?? null;
   root.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'mouse') pointCard(recapAt(event.target));
     const key = keyAt(event.target);
     if (key === pointing.hovered) return;
     pointing.hovered = key;
     drawLinks();
-    if (event.pointerType === 'mouse') pointCard(key, rowAt(event.target));
   });
   root.addEventListener('pointerleave', () => {
     pointing.hovered = null;
     drawLinks();
-    pointCard(null, null);
+    pointCard(null);
   });
   // Only keyboard focus points: a click focuses its row too, and that focus would otherwise
   // keep the row's windows outlined after the pointer has moved on.
