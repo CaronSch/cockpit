@@ -35,7 +35,7 @@
  * message box suggests the repository's pull requests (omp/pr-suggest.js).
  */
 import { button, el, setText, svg } from '../ui/dom.js';
-import { crossIcon } from '../ui/icons.js';
+import { clockIcon, crossIcon } from '../ui/icons.js';
 import { linkWindow } from '../ui/window-link.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
@@ -67,7 +67,7 @@ import { todoProgress, turnProgress } from '../omp/todos.js';
 import { runningWork } from '../omp/running-work.js';
 import { runningChips, tickChips } from '../omp/running-chips.js';
 import { subagentJournal } from '../omp/subagents.js';
-import { duration, whenLabel } from '../timeline/time.js';
+import { agoPrecise, whenLabel } from '../timeline/time.js';
 import { linkScheduled, scheduledName } from '../timeline/scheduled-window.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
@@ -577,7 +577,7 @@ function createPane(body, ctx, daemon) {
 
     // ── skeleton ──
     const node = el('div', 'omp-session');
-    const toolbar = el('div', 'omp-toolbar');
+    const toolbar = el('div', 'omp-toolbar omp-agent-bar');
     const cwdEl = el('span', 'omp-cwd');
     const modelBtn = toolButton('model…');
     modelBtn.classList.add('omp-model');
@@ -592,7 +592,9 @@ function createPane(body, ctx, daemon) {
     const contextEl = el('span', 'omp-meter');
     const costEl = el('span', 'omp-meter');
     // How long ago the conversation's latest message was, the user's or the agent's.
-    const lastEl = el('span', 'omp-meter');
+    const lastText = el('span');
+    const lastEl = el('span', 'omp-last');
+    lastEl.append(clockIcon(), lastText);
     const errorBadge = el('span', 'omp-badge-error', 'error');
     const spacer = el('span', 'omp-spacer');
     // The conversation's forks and the one it was forked from; forks start from `/fork <prompt>`
@@ -1749,7 +1751,9 @@ function createPane(body, ctx, daemon) {
     /** Says again each second how long ago that was, while the window shows. */
     const lastTimer = setInterval(() => ctx.shown && tickLast(), 1000);
     function tickLast() {
-      setText(lastEl, lastAt === null ? '' : `last message ${duration(Date.now() - lastAt)} ago`);
+      lastEl.hidden = lastAt === null;
+      if (lastAt === null) return;
+      setText(lastText, `${agoPrecise(Date.now() - lastAt)} ago`);
     }
     let stripKey = '';
     let bannerKey = '';

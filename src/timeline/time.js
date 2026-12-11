@@ -56,6 +56,17 @@ export function ago(ms) {
   return `${Math.floor(ms / DAY)}d`;
 }
 
+/** How long ago, in its two largest units: `40s`, `12m`, `5h 12m`, `2d 3h`. @param {number} ms */
+export function agoPrecise(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+  return h % 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${Math.floor(h / 24)}d`;
+}
+
 /**
  * A moment as a `datetime-local` field holds it: this machine's date and time, to the minute.
  * @param {number} at
