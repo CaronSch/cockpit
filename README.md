@@ -17,9 +17,10 @@ resize on a snapping grid, as many as you like, side by side.
 | --- | --- |
 | **Agent** | Chat with an omp agent in a directory (a new window offers the directories of your latest conversations, one click to start there): streamed replies with tables, code blocks (each with a Copy button), math, Mermaid diagrams and Vega-Lite charts (each with Save, as SVG or PNG) and images; tool calls, approvals and questions; model, thinking level and slash commands; steer, stop, rewind or fork. Shows its todo progress and, under the conversation, what goes with it, each a click away in a tab of its own (or dragged out as a window): a running shell's command and live output, a subagent's work, a scheduled prompt to read and edit (its text and when it runs), and the agent's plan. In a shell's or a subagent's window, select text to **Ask** the agent what is running or why. `@` mentions files, `#` pull requests, `!` runs a shell command, and `.` alone tells the agent to carry on, as in omp's own editor, without a prompt in the chat; select reply text to comment on it or **Ask** about it (**C** / **A** while the buttons show). Files pasted or dropped show in your prompt as thumbnails. After each reply the empty message box suggests, greyed, what you might send next; **Tab** takes it (on a phone, a tap on it), as in omp's own editor. A reply longer than the window stays at its start as it comes in, to read from the top; the round arrow at the foot goes to its end. **⌘↑** / **⌘↓** (Ctrl elsewhere) jump to the agent's previous or next reply. `/fork <prompt>` forks the conversation in the background and sends the fork that prompt; dragging **Send** onto the grid forks it into a new window with the message instead. A fork copies the conversation as of the agent's last finished reply, gets a name of its own from its first prompt, and **Forks** lists a conversation's forks and the one it came from; related windows on screen share a colour in their title bars. `/research <question>` runs deep research: the agent hands the searching to cheap subagents, checks every quote they bring back against its page, and writes a sourced report under `~/research/`. With *Review decisions* on, each turn lists up to five decisions the agent took without you. Paths and pull requests in replies open with a click or drag out as windows. |
 | **Sessions** | Every conversation in one list, with how each is doing (working, *done*, *needs you*); narrow to a workspace (the conversations started there, open or not) or a directory, and sort from its title bar (**View**). Click or drag one into an agent window; archive, restore, pin or mark unread. |
-| **Timeline** | Split at now, and fitted to the window: in a short one, one row; in a taller one, the unread conversations, those that need you, and each day's scheduled prompts stack in columns, centred, with subagents under their session as room allows. Left: conversations with news you have not read (from the last week, each with how long ago), then agents at work with their running subagents under them (side by side while they fit; stacked once they would run past their side of the window), and those that need your answer in amber beside now, with the problems agents reported (`report_problem` tool) beside them until you dismiss them with ×. Right: the prompts agents scheduled, soonest first, under Today / Tomorrow / the weekday. Agents schedule follow-ups themselves (`schedule` tool) instead of asking you to ping them, and their window lists what is scheduled; one missed while the Mac slept runs ten minutes after it wakes, and one that ran rings its conversation until you read it. Point at an unread one and click its × to mark it read; drag a label out of the window to delete the prompt (**Delete Task**) or archive the conversation (**Archive Session**). Click a conversation to show it, a scheduled one to edit its prompt and time. |
+| **Timeline** | Split at now, and fitted to the window: in a short one, one row; in a taller one, the unread conversations, those that need you, and each day's scheduled prompts stack in columns, centred, with subagents under their session as room allows. Left: conversations with news you have not read (from the last week, each with how long ago), then agents at work with their running subagents under them (side by side while they fit; stacked once they would run past their side of the window), and those that need your answer in amber beside now, with the problems agents reported (`report_problem` tool) beside them until you dismiss them with × or the agent withdraws one whose problem is gone. Right: the prompts agents scheduled, soonest first, under Today / Tomorrow / the weekday. Agents schedule follow-ups themselves (`schedule` tool) instead of asking you to ping them, and their window lists what is scheduled; one missed while the Mac slept runs ten minutes after it wakes, and one that ran rings its conversation until you read it. Point at an unread one and click its × to mark it read; drag a label out of the window to delete the prompt (**Delete Task**) or archive the conversation (**Archive Session**). Click a conversation to show it, a scheduled one to edit its prompt and time. |
 | **Spotlight** | **⌘K** (Ctrl+K) anywhere: search every conversation in plain words, floating; **Ask** (⌘↵) has an agent read your conversations and answer, naming the ones that do (a model call per question, up to a minute or two). Enter shows the conversation. |
 | **Stats** | The chart icon in the top bar, floating: how hooked you are (a score, for fun), then who does what to whom (you and your agents both ways, agents and their models and tools, the workbench, your phone), when and where, and the records, with charts. Tokens, estimated cost and models come from every omp journal, all time; the rest Cockpit counts from the day it is installed. Read off the daemon's thread; nothing leaves the Mac. |
+| **Connectors** | The plug icon in the top bar, floating: which MCP servers, skills and omp settings the agents Cockpit starts load, for all projects or one (a git repository and its worktrees), with how often each project's agents used each. omp's own config is never changed. **Suggest settings** has a model read a project's history and propose what to turn off or on, with reasons; nothing changes until you apply it. A new server or skill is on only where it was added. An agent that needs one that is off asks you, then turns it on for the project or for all of them. |
 | **Notes** | Markdown notes with inline screenshots and files, kept in `~/.cockpit/scratchpads/`. |
 | **Pull request** | A GitHub pull request beside its agent: description, conversation and diff with line comments. Comment on or ask about highlighted parts and send them to the agent as one review; **Bugbot** sends it Cursor Bugbot's findings. The list colours open and draft pull requests and filters by status and author. |
 | **File** | A Markdown, JSON, text or code file with line numbers, opened from a path in a reply (at the line it names); Markdown shows rendered. |
@@ -43,6 +44,7 @@ every browser:
 - *Agents’ browser*: where agents open web pages: a separate Chrome (default), your own, or as
   omp is set up.
 - *Phone access* (off): see **Phone** below.
+- *Risk notices* (off): for developing Cockpit, see **Risks** below.
 - *Accounts*: signs omp in to a model provider, or with another account (`omp login`).
 
 **Workspaces.** A workspace is a named layout of windows, like a macOS desktop. The switcher in
@@ -62,6 +64,14 @@ the button reads **Update scheduled** until then (press it again to cancel); ope
 **Reload**. Where updating would be more than a fast-forward of a clean `main` (another branch,
 local changes or commits, or new dependencies to install), it shows **Manual update required**
 instead, and its tooltip says why.
+
+**Risks.** RISKS.md files the risks that bite only past a threshold. As the daemon starts and
+once a day, it measures the thresholds this machine can: omp's, `gh`'s and Tailscale's versions
+against those Cockpit was checked with, the size of `~/.cockpit`, omp's default model against the
+one Cockpit's instructions were weighed for, and how many tokens agent sessions start with. While
+one is crossed (or cannot be measured), `bun run risks` says so, and with Config's *Risk notices*
+on, the top bar shows **RISKS.md: <names>** in the warning colour, which opens RISKS.md at that
+section; its × hides them there (not from `bun run risks`) until what each measured changes.
 
 **Phone.** Read and answer your agents from an Android phone over
 [Tailscale](https://tailscale.com), as an app of its own. The phone gets the Sessions list and
@@ -103,7 +113,7 @@ curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | 
 is safe:
 
 - **[Bun](https://bun.sh)** 1.4.4 or later (omp's own minimum), which runs the daemon, omp and tests.
-- **[omp](https://omp.sh)** 19.4.0 or later, the coding agent every Agent window runs, into
+- **[omp](https://omp.sh)** 19.4.9 or later, the coding agent every Agent window runs, into
   `~/.local/bin` (an older one is updated with `omp update`). It is **not** a dependency of this
   repo: the daemon runs the `omp` on your `PATH`, else that one.
 - **Cockpit**, cloned into `~/cockpit` (`COCKPIT_DIR` picks another directory), then `bun install`.
@@ -130,7 +140,7 @@ once more.
 On a machine that has not been set up, the first screen opens the **Setup** window. Each step
 says whether it is done; **Check again** after fixing one in a terminal.
 
-1. **omp**: found, and its version; if not, or if it is older than 19.4.0, the installer's line again.
+1. **omp**: found, and its version; if not, or if it is older than 19.4.9, the installer's line again.
 2. **A model provider**: agents need one, and omp cannot start a session without one.
    **Sign in…** runs omp's own `omp login` from the window: pick a provider by number (Claude
    Pro/Max, ChatGPT, GitHub Copilot…), finish signing in in the browser tab it opens, and answer

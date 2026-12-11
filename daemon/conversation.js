@@ -9,8 +9,8 @@
  * A journal is a tree: each entry names its parent (`parentId`), a rewind (`branch`) starts a
  * new path from an earlier entry, and the newest entry ends the path the conversation is on.
  * That path's entries become messages as omp's own session context makes them
- * (`buildSessionContext`): a `message` entry is its message, minus tool results omp marked
- * `useless`; a `custom_message` is a `custom` message; `branch_summary` and `compaction` are
+ * (`buildSessionContext`): a `message` entry is its message (tool results omp marked `useless`
+ * too: its `get_messages` keeps them); a `custom_message` is a `custom` message; `branch_summary` and `compaction` are
  * their summaries (an empty branch summary, which omp writes for a turn it discards, is none).
  * Model and thinking level are the path's last changes. A journal whose
  * entries carry no ids (one written by hand, or the test fake) is a single path, in order.
@@ -41,7 +41,7 @@ function messageOf(entry) {
       const m = entry.message;
       if (!m || typeof m !== 'object') return null;
       // Without what omp keeps of a message for itself, as the event log keeps it (event-log.js).
-      return m.role === 'toolResult' && m.useless === true && m.isError !== true ? null : slimMessage(m);
+      return slimMessage(m);
     }
     case 'custom_message':
       return { role: 'custom', customType: entry.customType, content: entry.content, display: entry.display, details: entry.details, attribution: entry.attribution, timestamp: epoch(entry.timestamp) };

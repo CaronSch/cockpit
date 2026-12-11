@@ -30,8 +30,9 @@ import { join } from 'node:path';
 import { isContinueDirective } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
 import { SCHEDULED_PROMPT } from './schedule.js';
+import { skillInvoked, usesOf } from './connector-usage.js';
 
-const VERSION = 1;
+const VERSION = 2;
 const STEER_WITHIN_MS = 10 * 60_000;
 const TURN_ENDS = new Set(['stop', 'aborted', 'error', 'length']);
 const TURN_GAP_MAX_MS = 30 * 60_000;
@@ -66,8 +67,9 @@ const decoder = new TextDecoder();
  */
 /**
  * Anything else: a subagent spawned (`agent`, its agent), a tool call that failed (`error`, the
- * tool), a `!` command (`shell`), a `compaction`, a thinking level set (`thinking`, the level).
- * @typedef {[key: string, at: number, type: 'agent' | 'error' | 'shell' | 'compaction' | 'thinking', what: string]} EventFact
+ * tool), a `!` command (`shell`), a `compaction`, a thinking level set (`thinking`, the level),
+ * an MCP tool used (`mcp`, its `mcp__…` command), a skill used (`skill`, its name).
+ * @typedef {[key: string, at: number, type: 'agent' | 'error' | 'shell' | 'compaction' | 'thinking' | 'mcp' | 'skill', what: string]} EventFact
  */
 /**
  * One journal as read so far: `rel` is its path under its root, `offset` where its next line
@@ -120,6 +122,8 @@ const zeroRecords = () => ({ comments: 0, questions: 0, answers: 0, asides: 0, p
 /**
  * Everything the journals say, summed: `days` oldest first (only days with something in them);
  * `hours` the prompts by hour of the week, Monday 0:00 first (local time); the lists most first.
+ * `uses`: how often the agents of each directory used each MCP tool (by command) and skill
+ * (connector-usage.js), for the Connectors window.
  * `scan`: how many journals and bytes there are, how much this look read and how long it took.
  * @typedef {{
  *   totals: JournalTotals, days: DayStats[], hours: number[], models: ModelStats[],
@@ -128,6 +132,7 @@ const zeroRecords = () => ({ comments: 0, questions: 0, answers: 0, asides: 0, p
  *   projects: Array<{ cwd: string, prompts: number, cost: number, requests: number, conversations: number }>,
  *   conversations: ConversationStats[],
  *   records: { costliestRequest: Feat | null, longestTurn: Feat | null, longestReply: Feat | null, biggestContext: Feat | null, slowestRequest: Feat | null },
+ *   uses: Array<{ cwd: string, mcp: Record<string, number>, skill: Record<string, number> }>,
  *   cockpit: CockpitRecords, scan: { journals: number, bytes: number, read: number, ms: number },
  * }} JournalStats
  */
@@ -173,6 +178,15 @@ function readTitle(journal, head) {
   } catch {}
 }
 
+/**
+ * The MCP tools and skills a message used, as events: each once, keyed apart from the message.
+ * @param {Journal} journal @param {{ mcp: string[], skill: string[] }} uses @param {string} key @param {number} at
+ */
+function pushUses(journal, uses, key, at) {
+  for (const name of uses.mcp) journal.events.push([`${key}#mcp:${name}`, at, 'mcp', name]);
+  for (const name of uses.skill) journal.events.push([`${key}#skill:${name}`, at, 'skill', name]);
+}
+
 /** @param {Journal} journal @param {Record<string, any>} message @param {string} key @param {number} at when it was written @param {boolean} sub */
 function readMessage(journal, message, key, at, sub) {
   if (message.role === 'assistant') {
@@ -185,6 +199,7 @@ function readMessage(journal, message, key, at, sub) {
       const tasks = part.name === 'task' ? part.arguments?.tasks : null;
       if (Array.isArray(tasks)) tasks.forEach((task, i) => journal.events.push([`${key}#${i}`, at, 'agent', str(task?.agent) ?? 'task']));
     }
+    pushUses(journal, usesOf(message), key, at);
     const stop = str(message.stopReason) ?? '';
     const ms = at - start;
     journal.requests.push([key, start, modelName(message.provider, message.model), ...tokensOf(message.usage), ms >= 0 && ms <= REQUEST_MAX_MS ? ms : 0, stop, tools]);
@@ -208,6 +223,8 @@ function readMessage(journal, message, key, at, sub) {
       journal.turnAt = when;
     }
     journal.prompts.push([key, when, isContinueDirective(text) ? 'c' : text.startsWith(SCHEDULED_PROMPT) ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
+    const invoked = skillInvoked(text);
+    if (invoked) pushUses(journal, { mcp: [], skill: [invoked] }, key, at);
   }
 }
 
@@ -307,6 +324,8 @@ function summarise(journals) {
   const thinking = new Map();
   /** @type {Map<string, number>} */
   const stops = new Map();
+  /** The MCP tools and skills used, by directory. @type {Map<string, { mcp: Record<string, number>, skill: Record<string, number> }>} */
+  const uses = new Map();
   /** @type {Map<string, ConversationStats>} */
   const conversations = new Map();
   /** @type {JournalStats['records']} */
@@ -418,6 +437,14 @@ function summarise(journals) {
 
     for (const [key, at, type, what] of journal.events) {
       if (!fresh(key)) continue;
+      // A use counts for its conversation's directory only, never in the totals.
+      if (type === 'mcp' || type === 'skill') {
+        if (!conversation.cwd) continue;
+        let u = uses.get(conversation.cwd);
+        if (!u) uses.set(conversation.cwd, (u = { mcp: {}, skill: {} }));
+        u[type][what] = (u[type][what] ?? 0) + 1;
+        continue;
+      }
       during(at);
       if (type === 'agent') {
         totals.subagents++;
@@ -462,6 +489,7 @@ function summarise(journals) {
     projects: [...projects.values()].sort((a, b) => b.cost - a.cost || b.prompts - a.prompts),
     conversations: [...conversations.values()].sort((a, b) => b.cost - a.cost).slice(0, 10),
     records,
+    uses: [...uses].map(([cwd, u]) => ({ cwd, ...u })),
   };
 }
 

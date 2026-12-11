@@ -34,6 +34,9 @@
  * - contains "interrupt": the reply ends as an aborted one does (`stopReason: 'aborted'` with
  *   "Interrupted by user"), and the prompt's result says it was aborted; with "early" too, the
  *   reply is aborted before it says anything (no content), as omp journals one
+ * - contains "linger": a bash tool call that takes 20 s, unless `abort_and_deliver_queue` ends
+ *   it first (the turn then ends aborted); while any turn runs, a prompt sent to steer or follow
+ *   up is held (`queue_update`) and runs once the turn has ended
  * - contains "long": the reply's usage is that of a 250K-token conversation read from a
  *   one-hour prompt cache entry (`cttl.ephemeral1h`), as Anthropic's are reported
  * - contains "huge": before it takes the prompt, compacts the conversation, as omp 19 does when a
@@ -426,10 +429,10 @@ async function countdownCall() {
  * after the turn.
  */
 function backgroundCall() {
-  const result = { content: [{ type: 'text', text: 'Backgrounded as job bg_1' }], details: { async: { state: 'running', jobId: 'bg_1', type: 'bash' }, timeoutSeconds: 900 } };
+  const result = { content: [{ type: 'text', text: '[backgrounded as deploy-1, deadline 900s total; result arrives as follow-up; never poll]' }], details: { async: { state: 'running', jobId: 'deploy-1', type: 'bash' }, timeoutSeconds: 900 } };
   runTool('bash', { command: './deploy.sh' }, 'Deploying', result);
   setTimeout(() => {
-    const delivery = { role: 'custom', customType: 'async-result', content: 'bg_1 completed', display: true, details: { jobs: [{ jobId: 'bg_1', status: 'completed' }] }, timestamp: Date.now() };
+    const delivery = { role: 'custom', customType: 'async-result', content: 'deploy-1 completed', display: true, details: { jobs: [{ jobId: 'deploy-1', status: 'completed' }] }, timestamp: Date.now() };
     const deliveryId = record(delivery);
     out({ type: 'message_start', message: delivery, messageId: deliveryId });
     out({ type: 'message_end', message: delivery, messageId: deliveryId });
@@ -544,8 +547,34 @@ async function compactFirst() {
 /** How long `compactFirst` takes: omp's remote compaction of a long conversation takes a minute or more. */
 const COMPACTION_MS = 4000;
 
-/** @param {string | undefined} id @param {string} text */
-async function runPrompt(id, text) {
+/** The turn under way, and what ends a "linger" call early. @type {{ stop: () => void } | null} */
+let turn = null;
+/** Prompts held while a turn runs, as omp holds a steer. @type {string[]} */
+const held = [];
+
+/** Runs a turn, then the prompts held meanwhile, together, as omp delivers its queue. @param {string | undefined} id @param {string} text */
+async function runTurn(id, text) {
+  const stopped = Promise.withResolvers();
+  turn = { stop: () => stopped.resolve(undefined) };
+  await runPrompt(id, text, stopped.promise);
+  turn = null;
+  if (!held.length) return;
+  const next = held.splice(0).join('\n\n');
+  out({ type: 'queue_update', steering: [], followUp: [], liveSteered: 0 });
+  void runTurn(undefined, next);
+}
+
+/** A shell call that sleeps 20 s, unless `stopped` settles first: ends whether it was stopped. @param {Promise<unknown>} stopped */
+async function lingerCall(stopped) {
+  const args = { command: 'sleep 20', cwd: process.cwd() };
+  const toolCallId = startTool('bash', args, 'Waiting a while');
+  const early = await Promise.race([Bun.sleep(20_000).then(() => false), stopped.then(() => true)]);
+  endTool(toolCallId, 'bash', { content: [{ type: 'text', text: early ? 'Interrupted' : 'done' }], details: {} }, early);
+  return early;
+}
+
+/** @param {string | undefined} id @param {string} text @param {Promise<unknown>} stopped settles when the turn is to stop */
+async function runPrompt(id, text, stopped) {
   if (/huge/.test(text)) await compactFirst();
   const firstMessage = messages.length;
   out({ type: 'agent_start' });
@@ -572,6 +601,10 @@ async function runPrompt(id, text) {
   if (/spawn/.test(text)) spawnCall();
   if (/revive/.test(text)) reviveCall();
   if (/kill/.test(text)) killCall();
+  if (/linger/.test(text) && (await lingerCall(stopped))) {
+    abortedReply();
+    return endTurn(id, firstMessage, 'aborted');
+  }
   if (/slow/.test(text)) {
     // A turn's middle: an intermediate reply and a tool run, then a pause before the final reply.
     streamAssistant('Let me check first.', null, { stopReason: 'toolUse' }); // it goes on to call a tool, as omp marks it
@@ -824,8 +857,19 @@ lines.on('line', (line) => {
       return ok(id, type, result);
     }
     case 'abort_and_restore_queue':
+      held.length = 0;
       out({ type: 'queue_update', steering: [], followUp: [], liveSteered: 0 });
       return ok(id, type, { steering: [], followUp: [] });
+    case 'abort_and_deliver_queue':
+      if (!turn || !held.length) return ok(id, type, { aborted: false });
+      turn.stop();
+      return ok(id, type, { aborted: true });
+    case 'remove_queued_message': {
+      const at = held.indexOf(String(cmd.message));
+      if (at !== -1) held.splice(at, 1);
+      out({ type: 'queue_update', steering: [...held], followUp: [], liveSteered: 0 });
+      return ok(id, type, { removed: at !== -1 });
+    }
     case 'prompt':
       if (/^\/rename(\s|$)/.test(cmd.message)) return rename(id, cmd.message.slice('/rename'.length).trim());
       if (cmd.message.trim() === '/dirs') {
@@ -833,7 +877,11 @@ lines.on('line', (line) => {
         return ok(id, type, { agentInvoked: false });
       }
       ok(id, type);
-      return void runPrompt(id, cmd.message);
+      if (turn && cmd.streamingBehavior) {
+        held.push(cmd.message);
+        return out({ type: 'queue_update', steering: [...held], followUp: [], liveSteered: 0 });
+      }
+      return void runTurn(id, cmd.message);
     default:
       return out({ id, type: 'response', command: type, success: false, error: `Unknown command: ${type}` });
   }

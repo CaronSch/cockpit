@@ -232,8 +232,8 @@
   cursor: default;
 }
 
-/* Actions drawn as icons (ui/icons.js): Archive or Restore, and mark unread (a closed envelope)
-   or read (an open one), as a mail client has them. */
+/* Actions drawn as icons (ui/icons.js): Recap (a page), mark unread (a closed envelope) or read
+   (an open one), as a mail client has them, and Archive or Restore. */
 .sessions-icon .stroke-icon {
   width: 14px;
   height: 14px;
@@ -255,8 +255,8 @@
   color: var(--color-text);
 }
 
-/* A row's recap card (ui/recap-card.js), under the row the pointer rests on: the pointer passes
-   through it to the rows it covers, so moving on down the list shows theirs. */
+/* A row's recap card (ui/recap-card.js), under the row whose recap icon is pointed at or pressed:
+   the pointer passes through it to the rows it covers. */
 .sessions-recap:popover-open {
   position-area: bottom span-right;
   position-try-fallbacks: top span-right;

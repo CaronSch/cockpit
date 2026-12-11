@@ -20,7 +20,7 @@ export const TIPS = [
   'Up in an empty message box steps back through this conversation’s prompts and `!` commands',
   'Esc in the message box stops a running turn',
   'Type `@` and a path to mention a file; Tab completes it',
-  'In a GitHub repository, `#` suggests pull requests to mention; PRs in the title bar opens one beside the agent',
+  'In a GitHub repository, `#` suggests pull requests to mention',
   'Paste a screenshot or drop a file into the message box and it goes with your next prompt',
   '⌘K opens Spotlight: search every conversation, or ask in plain words where something was said',
   'The chart icon in the top bar shows how hooked you are: tokens, spend, models, streaks and when you prompt, from every conversation',

@@ -45,7 +45,7 @@ function itemFiles(item, tools, cwd) {
  * internal URL (`local://`, `skill://`) or a pattern.
  * @param {string} name @param {unknown} args @param {string | null} cwd @returns {string[]}
  */
-function callFiles(name, args, cwd) {
+export function callFiles(name, args, cwd) {
   if (!FILE_TOOLS.has(name) || !args || typeof args !== 'object') return [];
   const { path, input } = /** @type {Record<string, unknown>} */ (args);
   const named = typeof path === 'string' ? path.split(';') : [];

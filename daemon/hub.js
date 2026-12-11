@@ -30,12 +30,14 @@
  * Each time a session's todo list changes (omp/todos.js: a `todo` result, `get_state`'s), `onTodo`
  * hears it with the conversation's id, so its plan (plans.js) shows the agent's steps.
  *
- * Each omp starts with what `launchWith` says then: what it appends to its system prompt, what
- * it adds to its environment and which of the daemon's own tools it is given (`hostTools`,
- * omp-session.js), which the daemon's settings change (plans.js, adhd.js, browser.js) and omp
+ * Each omp starts with what `launchWith` says then for its directory: what it appends to its
+ * system prompt, what it adds to its environment, which of the daemon's own tools it is given
+ * (`hostTools`, omp-session.js) and the overlay of its project's connector choices (`config`),
+ * which the daemon's settings change (plans.js, adhd.js, browser.js, connectors.js) and omp
  * keeps for the life of the process. A session started otherwise goes to sleep as soon as it is
  * idle (when the settings change, when its turn ends, or at the next sweep), so the next message
- * wakes its conversation as an omp launched now would run it.
+ * wakes its conversation as an omp launched now would run it. `onLaunch` hears the directory of
+ * each omp launched.
  */
 import { randomBytes } from 'node:crypto';
 import { daemonNow } from './clock.js';
@@ -103,13 +105,13 @@ const sameActivity = (a, b) =>
  *   ompPath: string, unread: Pick<UnreadStore, 'awaited'>, now?: () => number, launch?: typeof launchOmp,
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript) => void,
- *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: () => LaunchWith,
+ *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string) => LaunchWith, onLaunch?: (cwd: string) => void,
  * }} options `idleCompaction`: compacts while `on()` (the user's setting); none when null.
  *   `onTurnEnded` hears each time a session's agent hands its turn back, with the session as its events tell it.
  *   `launchWith` is how an omp launched now runs.
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS }) }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, config: null }), onLaunch = () => {} }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
@@ -184,7 +186,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   /** Awake with nothing under way. @param {OmpSession} session @param {Transcript} transcript */
   const idleNow = (session, transcript) => sleepsNow({ meta: session.meta(), transcript, usedAt: 0 }, 0, 0);
   /** How an omp launched with `launch` runs, as one value to compare (its tools by name). @param {LaunchWith} launch */
-  const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name)]);
+  const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name), launch.config?.text ?? null]);
   /** How each session's omp was launched (`launchKey`), by session. @type {Map<string, string>} */
   const launchedWith = new Map();
   /**
@@ -195,7 +197,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   function sleepIfOutdated(id) {
     const session = sessions.get(id);
     const seen = activity.get(id);
-    if (session && seen && launchedWith.get(id) !== launchKey(launchWith()) && idleNow(session, seen.transcript)) void session.close();
+    if (session && seen && launchedWith.get(id) !== launchKey(launchWith(session.meta().cwd)) && idleNow(session, seen.transcript)) void session.close();
   }
   const sweep = setInterval(() => {
     const at = now();
@@ -221,9 +223,10 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       const id = `s_${randomBytes(4).toString('hex')}`;
       // Followed before launching: the launch reports the session's first events at once.
       activity.set(id, { transcript: createTranscript(), usedAt: now(), compaction: createIdleCompaction() });
-      const how = launchWith();
+      const how = launchWith(cwd);
       launchedWith.set(id, launchKey(how));
       const session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
+      onLaunch(cwd);
       sessions.set(id, session);
       return session.meta();
     },

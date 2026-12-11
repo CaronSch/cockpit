@@ -18,12 +18,14 @@ const VERSION = 1;
  * agents shape their replies for a reader with ADHD (adhd.js); `plans`: agents keep a plan for a
  * large task, with the `plan` tool (plans.js); `browser`: which browser agents
  * drive (browser.js); `setupDone`: the user has been through Setup, so an empty screen no longer
- * opens it; `remote`: Phone access, the daemon also serving the owner's tailnet devices (remote.js).
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean }} DaemonSettings
+ * opens it; `remote`: Phone access, the daemon also serving the owner's tailnet devices (remote.js);
+ * `riskNotice`: the top bar says when a threshold in RISKS.md is crossed, for who develops Cockpit
+ * (risks.js).
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean, riskNotice: boolean }} DaemonSettings
  */
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, browser: 'isolated', setupDone: false, remote: false });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, browser: 'isolated', setupDone: false, remote: false, riskNotice: false });
 
 /** Whether each setting may take a value. @type {Readonly<Record<keyof DaemonSettings, (value: unknown) => boolean>>} */
 const VALID = Object.freeze({
@@ -34,6 +36,7 @@ const VALID = Object.freeze({
   browser: (value) => BROWSER_CHOICES.includes(/** @type {BrowserChoice} */ (value)),
   setupDone: (value) => typeof value === 'boolean',
   remote: (value) => typeof value === 'boolean',
+  riskNotice: (value) => typeof value === 'boolean',
 });
 
 /**
