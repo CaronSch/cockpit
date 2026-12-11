@@ -17,7 +17,8 @@
  *
  * A window with nowhere to send a comment offers Ask alone (no `onComment`), and one whose
  * transcript is drawn again as its agent works, or grows (a subagent's work, a shell's output),
- * gives the box a place of its own (`dock`) where no redraw takes it away.
+ * gives the box a place of its own (`dock`) where no redraw takes it away. A window may also
+ * open the Ask box on something with nothing selected (`askAbout`: a whole shell command).
  */
 import { button, el } from '../ui/dom.js';
 import { autosize } from '../ui/autosize.js';
@@ -101,6 +102,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   /** What C and A do while the buttons show: press Comment and Ask. @type {Record<string, () => void>} */
   let keyed = {};
   let quote = '';
+  /** What the box shows in place of the quote, when it was opened on no selection (`askAbout`). @type {string | null} */
+  let preview = null;
   /** Where the quote is, as `cite` said. @type {string | null} */
   let quoteCite = null;
   /** Where the quote is, for an annotation on it. @type {Anchor | null} */
@@ -179,6 +182,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     threadNote = null;
     savedThread = null;
     prefilled = '';
+    preview = null;
     drawThread = null;
     mode = 'closed';
     keyed = {};
@@ -335,7 +339,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     sync();
     const actions = el('div', 'omp-quote-actions');
     actions.append(button('btn', 'Cancel', close), go);
-    panel.replaceChildren(el('blockquote', 'omp-quote-preview', quote), withMentions(box, listDir), actions);
+    panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), withMentions(box, listDir), actions);
     insertPanel(at);
     autosize(box, { max: INPUT_MAX_PX });
     box.focus({ preventScroll: true });
@@ -376,7 +380,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       });
       actions.append(closeBtn, removeBtn, askBtn);
     } else actions.append(closeBtn, askBtn);
-    panel.replaceChildren(el('blockquote', 'omp-quote-preview', quote), thread, withMentions(box, listDir), actions);
+    panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), thread, withMentions(box, listDir), actions);
     closeBtn.focus({ preventScroll: true }); // Esc closes from here while the field is unavailable
 
     /** Each question's answer as drawn, by its place in `asked`. @type {{ body: HTMLElement, key: string }[]} */
@@ -551,6 +555,21 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       savedThread = JSON.stringify(annotation.thread);
       insertPanel(at);
       openThread(annotation.id);
+    },
+    /**
+     * Opens the box to ask about `about` with nothing selected (in the dock, else at the
+     * transcript's end), showing `shown` in place of the quote: a whole shell command, say.
+     * Nothing changes while a box holds something written or an answer on its way.
+     * @param {string} about @param {string} shown
+     */
+    askAbout(about, shown) {
+      if (!side || drafted() || running()) return;
+      close();
+      quote = about;
+      quoteCite = null;
+      quoteAnchor = null;
+      preview = shown;
+      openBox({ inside: dock ?? transcript }, 'ask');
     },
     /** Redraws a shown thread from the latest session state. */
     refresh() {

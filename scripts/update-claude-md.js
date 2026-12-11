@@ -4,7 +4,7 @@
  * agent session starts from the app as it is, not as it was last described.
  *
  *   bun scripts/update-claude-md.js          rewrite the block in place
- *   bun scripts/update-claude-md.js --check  exit 1 if the block is stale
+ *   bun scripts/update-claude-md.js --check  exit 1 if the block is stale or the file is over BUDGET
  *
  * Only the text between the markers is touched; everything else in CLAUDE.md is
  * hand-written and must be kept current by whoever changes the behaviour.
@@ -16,13 +16,24 @@ const ROOT = resolve(import.meta.dir, '..');
 const DOC = join(ROOT, 'CLAUDE.md');
 const BEGIN = '<!-- BEGIN GENERATED: scripts/update-claude-md.js — do not edit by hand -->';
 const END = '<!-- END GENERATED -->';
+/**
+ * CLAUDE.md's size limit, in bytes. The file is in every agent session's context, so each line is
+ * paid for in every session; past this, `--check` (and so CI) fails. Raising it is the owner's
+ * call, asked with the cut that was tried, as a crossed threshold in RISKS.md is.
+ */
+const BUDGET = 64_000;
+/** Where a module's summary may end, outside any parenthesis: a colon, a semicolon, a dash, ", so" or an opening parenthesis. */
+const CLAUSE_END = /:\s|;\s| — |, so | \(/g;
+/** A clause shorter than this is too short to say what the module is for ("Annotations"), so the cut waits for a later one. */
+const CLAUSE_MIN = 40;
 
 /** Paths (relative to the repo) of the files in `dir` matching `pattern`. @param {string} dir @param {string} pattern */
 const listFiles = (dir, pattern) => [...new Bun.Glob(pattern).scanSync(join(ROOT, dir))].map((path) => `${dir}/${path}`).sort();
 
 /**
- * First sentence of the module's leading doc comment: the first block comment
- * reached before any statement other than an import.
+ * Opening clause of the first sentence of the module's leading doc comment: the first block
+ * comment reached before any statement other than an import. The rest of the sentence is left in
+ * the module, which this file only points at.
  * @param {string} source
  * @returns {string | null}
  */
@@ -39,7 +50,12 @@ function moduleSummary(source) {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    return text.match(/^.*?\.(?=\s|$)/)?.[0] ?? text;
+    const sentence = text.match(/^.*?\.(?=\s|$)/)?.[0] ?? text;
+    for (const end of sentence.matchAll(CLAUSE_END)) {
+      const clause = sentence.slice(0, end.index);
+      if (end.index >= CLAUSE_MIN && clause.split('(').length === clause.split(')').length) return clause;
+    }
+    return sentence;
   }
   return null;
 }
@@ -95,11 +111,14 @@ if (start === -1 || stop === -1 || stop < start) {
 }
 
 const next = doc.slice(0, start) + (await generate()) + doc.slice(stop + END.length);
+const size = Buffer.byteLength(next);
+const over = size > BUDGET;
+const sizeLine = `CLAUDE.md is ${(size / 1000).toFixed(1)} KB of its ${BUDGET / 1000} KB budget`;
+if (over) console.error(`[update-claude-md] ${sizeLine}: cut what the code already tells; raising BUDGET is the owner's call`);
 if (process.argv.includes('--check')) {
-  if (next !== doc) {
-    console.error('[update-claude-md] CLAUDE.md is stale; run: bun run claude-md');
-    process.exit(1);
-  }
+  if (next !== doc) console.error('[update-claude-md] CLAUDE.md is stale; run: bun run claude-md');
+  if (!over) console.log(`[update-claude-md] ${sizeLine}`);
+  if (next !== doc || over) process.exit(1);
 } else if (next !== doc) {
   await Bun.write(DOC, next);
 }

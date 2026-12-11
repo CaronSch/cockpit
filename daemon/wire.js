@@ -89,7 +89,10 @@
  *   POST   /api/sessions/:id/seen      → 204: a window is being used on the session: it stays awake
  *   POST   /api/sessions/:id/rpc       omp command without `id` → 202 { id }: the id the daemon gave
  *                                      the command; omp's response frame, carrying it, arrives on
- *                                      the stream
+ *                                      the stream. A `btw` with `guess: true` is a shell's progress
+ *                                      guess (the flag never reaches omp): any other `btw` cancels
+ *                                      it first, and it is refused (409) while another side question
+ *                                      is on its way or answered (omp-session.js `sideQuestion`)
  *   POST   /api/sessions/:id/ui        omp `extension_ui_response` → 204
  *   GET    /api/files?dir=path         → DirListing: the folder `dir` names (relative to home,
  *                                      `~/…` or absolute, as `cwd` above), or 404
@@ -138,6 +141,8 @@
  *   PUT    /api/update/scheduled       → { update }: takes the update the first time no agent has been
  *                                      at work for a few seconds (409 as POST); DELETE → { update }
  *                                      cancels that
+ *   POST   /api/risks/dismissed        → 204: the risk notices shown stay away until what each measured
+ *                                      moves on (a newer version, another model…; `risks.js`)
  *   PATCH  /api/schedule/:id           { prompt?, dueAt? } → ScheduledTask: the user changed a scheduled
  *                                      prompt (its text, its time in epoch ms, or both; it is no longer
  *                                      missed); 400 for an empty prompt or a time past
@@ -146,6 +151,18 @@
  *                                      schedule them with their `schedule` tool)
  *   DELETE /api/problems/:id           → 204: the user dismissed a problem an agent reported (see
  *                                      `problems.js`); 404 for one that is not kept
+ *   GET    /api/connectors?project=dir → ConnectorsView: the MCP servers, skills and omp settings agents
+ *                                      in that project load (a git repository's main checkout, or a
+ *                                      directory), with how often its agents used each; without
+ *                                      `project`, for all projects (`connectors.js`; takes seconds
+ *                                      the first time a project's journals are read)
+ *   PUT    /api/connectors             { project, changes: ConnectorChange[], suggested? } → 204:
+ *                                      the user's choices for the project (null: all projects);
+ *                                      `suggested` when they apply a suggestion; 400 when malformed.
+ *                                      Every page then hears `connectors` and reads its view again
+ *   POST   /api/connectors/suggest     { project } → { proposals: ConnectorProposal[] }: what
+ *                                      a model would change, from the project's history (a one-shot
+ *                                      omp; up to two minutes); nothing is applied
  *   GET    /api/github/pulls?cwd=dir, or ?repo=owner/name → PullList: the pull requests of the
  *                                      GitHub repository `dir` (as `cwd` above) is in, or of the one
  *                                      named, newest first, or why there are none to list (`gh`
@@ -325,10 +342,11 @@
  * scheduled (see `schedule.js`); `problems` the problems agents reported (see `problems.js`); `login` the Setup window's
  * `omp login`, null if none ran since the daemon started (see `setup.js`). `activity` holds
  * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`);
- * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`).
+ * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`); `risks` the
+ * measured thresholds in RISKS.md that are crossed (`risks.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**
@@ -370,6 +388,13 @@
  */
 /** Sent to every page after the update state changed. @typedef {{ kind: 'update', update: UpdateState | null }} UpdateEvent */
 
+/**
+ * A threshold in RISKS.md the daemon measured as crossed (risks.js): a short `name` for the top
+ * bar, the measured `line`, and where its section starts (`file`, line `at`).
+ * @typedef {{ name: string, line: string, file: string, at: number }} RiskNotice
+ */
+/** Sent to every page after the crossed thresholds changed. @typedef {{ kind: 'risks', risks: RiskNotice[] }} RisksEvent */
+
 /** A scratchpad's text; `rev` names this exact text (a hash of it). @typedef {{ text: string, rev: string }} Scratchpad */
 /** @typedef {{ id: string, title: string, modifiedAt: number, size: number }} ScratchpadSummary */
 /** Sent to every page after a pad changes (a deleted pad arrives empty). @typedef {{ kind: 'scratchpad', id: string } & Scratchpad} ScratchpadEvent */
@@ -398,7 +423,8 @@
 
 /** Sent to every page after a prompt was scheduled, changed, sent or deleted, with all of them. @typedef {{ kind: 'schedule', tasks: ScheduledTask[] }} ScheduleEvent */
 
-/** Sent to every page after a problem was reported or dismissed, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
+/** Sent to every page after a problem was reported, dismissed, withdrawn or moved by a rewind, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
+/** Sent to every page after a connector choice changed (connectors.js): a window showing them reads them again. @typedef {{ kind: 'connectors' }} ConnectorsEvent */
 
 /** Sent to every page as the Setup window's `omp login` starts, prints, is answered or ends. @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
 
@@ -418,7 +444,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | ConnectorsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
@@ -506,8 +532,34 @@
 /**
  * A problem an agent reported with its task or its environment (`text`, see `problems.js`), from
  * the conversation omp knows as `ompId`, at `createdAt` (epoch milliseconds); kept until its user
- * dismisses it.
+ * dismisses it or its agent withdraws it.
  * @typedef {{ id: string, ompId: string, text: string, createdAt: number }} ProblemReport
  */
+
+/** What the Connectors window chooses for: an MCP server, a skill, or a boolean setting of omp's. @typedef {'mcp' | 'skill' | 'setting'} ConnectorKind */
+/**
+ * On or off, chosen for all projects or one: by whom (`you`, `enabled by an agent in “…”`, a new
+ * item's rule) and when (epoch ms); `rule` marks the all-projects off a new item's rule set, which
+ * a project holding the item in its own files overrides. See `connectors.js`.
+ * @typedef {{ on: boolean, by: string, at: number, rule?: true }} ConnectorChoice
+ */
+/**
+ * One item as a project has it (or all projects): what omp finds (`level`: the project's files or
+ * the user's; `file` a skill's SKILL.md), `ompOff` when omp's own config turns it off, the
+ * choices for all projects and for this one, the value in force and where it comes from, how
+ * often the project's agents used it (null: not counted) and how it came (`added outside an agent`).
+ * @typedef {{
+ *   kind: ConnectorKind, name: string, description: string, level: 'project' | 'user' | null, file: string | null,
+ *   ompOff: boolean, all: ConnectorChoice | null, here: ConnectorChoice | null, on: boolean,
+ *   from: 'omp' | 'project' | 'all' | 'default', uses: number | null, note: string | null,
+ * }} ConnectorItem
+ */
+/**
+ * The Connectors window's view of a project (null: all projects): the projects to pick from (most
+ * recently active first), how many conversations this one had (null for all projects), its items.
+ * @typedef {{ project: string | null, projects: string[], sessions: number | null, items: ConnectorItem[] }} ConnectorsView
+ */
+/** A choice made or (`on: null`) taken back. @typedef {{ kind: ConnectorKind, name: string, on: boolean | null }} ConnectorChange */
+/** What the model suggests for one item, and why. @typedef {{ kind: 'mcp' | 'skill', name: string, on: boolean, reason: string }} ConnectorProposal */
 
 export {};

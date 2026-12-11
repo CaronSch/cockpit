@@ -33,6 +33,9 @@ export const mailIcon = () => icon('M2.5 4h11v8h-11zM2.75 4.5L8 8.5l5.25-4', 16)
 /** An open envelope: mark as read. */
 export const mailOpenIcon = () => icon('M2.5 7L8 3l5.5 4v6h-11zM2.75 7.25L8 10.75l5.25-3.5', 16);
 
+/** A page with lines of text on it: a conversation's recap. */
+export const recapIcon = () => icon('M3.5 2.5h9v11h-9zM5.75 5.5h4.5M5.75 8h4.5M5.75 10.5h2.5', 16);
+
 /** Two panes, one behind the other: the workspace switcher. */
 export const workspacesIcon = () => icon('M5 3.5h8.5v6.5H5zM2.5 6v6.5H11', 16);
 
@@ -53,3 +56,6 @@ export const fileIcon = () => icon('M4 2h5.5L12.5 5v9H4zM9.5 2v3h3', 16);
 
 /** Four bars of a chart: Stats. */
 export const statsIcon = () => icon('M3 13.5V9M6.5 13.5V3.5M10 13.5V7M13.5 13.5V5', 16);
+
+/** A plug, its two prongs up and its cord down: Connectors. */
+export const plugIcon = () => icon('M6 2v3M10 2v3M4 5h8v2.5a4 4 0 0 1-8 0zM8 11.5V14', 16);

@@ -71,7 +71,9 @@ export async function askAgent(question, { ompPath, history, timeoutMs = ASK_TIM
   try {
     await writeFile(join(dir, 'index.tsv'), indexOf(sessions));
     const proc = Bun.spawn(
-      [ompPath, '-p', '--no-session', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--tools', 'read,grep,glob', '--auto-approve', '--thinking', 'low', '--system-prompt', askSystemPrompt(timeoutMs), question],
+      // `--no-tools` makes the tools `--tools` names the whole of them: alone, `--tools` leaves the
+      // user's MCP and custom tools on, which `--auto-approve` would run.
+      [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--tools', 'read,grep,glob', '--auto-approve', '--thinking', 'low', '--system-prompt', askSystemPrompt(timeoutMs), question],
       { cwd: dir, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
     );
     const [output, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);

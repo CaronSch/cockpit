@@ -1,7 +1,7 @@
 /**
  * A conversation's recap (daemon/recaps.js) drawn into a card: its whole name, then Goal,
  * Approach and Now, a sentence each, and how long ago it was written. The Sessions window shows
- * one under a row the pointer rests on; the agent window, under its Recap button, with a button
+ * one under a row whose recap icon is pointed at or pressed; the agent window, under its Recap button, with a button
  * that recaps it again.
  */
 import { button, el } from './dom.js';
