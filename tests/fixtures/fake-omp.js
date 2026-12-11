@@ -426,10 +426,10 @@ async function countdownCall() {
  * after the turn.
  */
 function backgroundCall() {
-  const result = { content: [{ type: 'text', text: 'Backgrounded as job bg_1' }], details: { async: { state: 'running', jobId: 'bg_1', type: 'bash' }, timeoutSeconds: 900 } };
+  const result = { content: [{ type: 'text', text: '[backgrounded as deploy-1, deadline 900s total; result arrives as follow-up; never poll]' }], details: { async: { state: 'running', jobId: 'deploy-1', type: 'bash' }, timeoutSeconds: 900 } };
   runTool('bash', { command: './deploy.sh' }, 'Deploying', result);
   setTimeout(() => {
-    const delivery = { role: 'custom', customType: 'async-result', content: 'bg_1 completed', display: true, details: { jobs: [{ jobId: 'bg_1', status: 'completed' }] }, timestamp: Date.now() };
+    const delivery = { role: 'custom', customType: 'async-result', content: 'deploy-1 completed', display: true, details: { jobs: [{ jobId: 'deploy-1', status: 'completed' }] }, timestamp: Date.now() };
     const deliveryId = record(delivery);
     out({ type: 'message_start', message: delivery, messageId: deliveryId });
     out({ type: 'message_end', message: delivery, messageId: deliveryId });

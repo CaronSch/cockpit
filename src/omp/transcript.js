@@ -1192,8 +1192,8 @@ function startedHere(state, id) {
  * a message revived is known here: omp runs the revival as a job of its own (`<agent>-2`).
  * The call each was handed off from keeps how it ended and what it printed: the record's own
  * `resultText` (a `wait`'s), else `delivered`, the message that brought it (an `async-result`).
- * omp numbers a conversation's jobs from one again (`bg_1`), so a job is its call's only until
- * it is reported ended.
+ * omp names a job from its command (`sh-1`, `bun-test`; on 19.4.0 `bg_1`), and a woken
+ * conversation may name one again, so a job is its call's only until it is reported ended.
  * @param {Transcript} state @param {unknown} jobs @param {boolean} byStatus @param {string | null} [delivered]
  */
 function endJobs(state, jobs, byStatus, delivered = null) {

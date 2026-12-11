@@ -5,8 +5,9 @@ they do. Policy is in `CLAUDE.md` ("How we decide"). In short: read the section
 whose threshold a change approaches (omp's, the largest, in the part for what you
 change, or whole when omp itself is upgraded). `bun run risks` measures the thresholds
 a machine can, reading their numbers from the headings below, so keep those headings' form;
-the daemon measures them too, and the top bar names a crossed one. A crossed threshold is raised
-with the owner before other work. A fixed risk is deleted from this file.
+the daemon measures them too, and the top bar names a crossed one while Config's *Risk notices* is
+on and its user has not dismissed it (`bun run risks` reports it either way). A crossed threshold
+is raised with the owner before other work. A fixed risk is deleted from this file.
 
 Each entry gives: what goes wrong, and the planned response once the threshold is reached.
 
@@ -67,26 +68,29 @@ Each entry gives: what goes wrong, and the planned response once the threshold i
   memory, the appended prompt), cut it or turn it off for the projects that do not use it, and
   raise this number only with the owner.
 
-## When omp is upgraded past 19.4.0
+## When omp is upgraded past 19.4.9
 
-omp is installed on its own, not pinned by the workbench (`install.sh` and Setup want 19.4.0 or
+omp is installed on its own, not pinned by the workbench (`install.sh` and Setup want 19.4.9 or
 later, `OMP_MIN` in `daemon/setup.js`); the threshold is crossed when the omp the daemon runs (on
-PATH, or `--omp`/`COCKPIT_OMP`) is newer. The daemon prints its version at start. 19.4.0 was
-checked live, run as the daemon runs it, with Claude Haiku 4.5: startup and setup, models and
-thinking levels, streamed turns with `bash` and `todo` calls, an abort, `btw` with a follow-up,
-`/rename` and the automatic title, `/dirs`, `compact`, `branch`, `--resume` and `--fork`, a host
-tool call, a follow-up prompt while busy, RPC `bash`, `@` attachments, the decision reviewer,
-Spotlight's `omp -p`, `omp models --json`, `omp login`'s provider list, and the `ask` tool's
-`form` answered, refused and cancelled. Replayed through the transcript, nothing was unrecognised.
-Not checked on 19.4.0: deep research's gatherer guard, subagents, revivals, notices,
-`set_editor_text`, `confirm` dialogs, automatic retries, image attachments and
-`pythonExecution`. omp 18.20.2 announced itself to Anthropic as Claude Code 2.1.321, which
+PATH, or `--omp`/`COCKPIT_OMP`) is newer. The daemon prints its version at start. 19.4.9 was
+checked against 19.4.0's source for every entry below, and live, run as the daemon runs it, with
+Claude Haiku 4.5: startup and setup, `get_state`, a turn with parallel `bash`, `todo` and host
+tool calls, an abort, `btw` with a follow-up, `/rename` (typed, and the daemon's own) and `/dirs`,
+`compact` and a no-op `/compact`, `branch`, `--resume` and `--fork`, a follow-up prompt idle and
+while busy, a backgrounded shell with a long output, the decision reviewer, Spotlight's `omp -p`,
+deep research's gatherer guard, `omp models --json`, `omp login`'s provider list and
+`omp skill list --json`. Replayed through the transcript, nothing was unrecognised. Checked live
+on 19.4.0 only: models and thinking levels, RPC `bash`, `@` attachments, and the `ask` tool's
+`form` answered, refused and cancelled. Not checked live on
+19.4.9: subagents, revivals, notices, `set_editor_text`, `confirm` dialogs, automatic retries,
+image attachments and `pythonExecution`. omp 18.20.2 announced itself to Anthropic as Claude Code 2.1.321, which
 Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ### The fake omp: any change to what the daemon reads from omp
 
 - **The fake omp drifts from the real one.** `tests/fixtures/fake-omp.js`
-  copies frame shapes recorded from omp 18.19.0 with a working model: startup, setup
+  copies frame shapes recorded from omp 18.19.0 with a working model, checked against a recording
+  of omp 19.4.9: startup, setup
   commands, `get_state`, models, thinking levels, login providers, answered turns (an
   assistant `message_start` holding only the first piece streamed, each block's
   `*_start`/`*_end` carrying it as `block`, `toolcall_delta`), `bash`, `todo` and host
@@ -94,12 +98,15 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `session_info_update` and its output) and `/dirs`, `compact` (now between
   `manual_compaction_start` and `_end`), `branch` (a new journal whose header names the
   old one by path), `--resume` and `--fork` (the fork's header names its source by id). Its
-  `ask` tool is omp 19.4.0's: one `form` request carrying the model's HTML (19.4.0 sends it
+  `ask` tool is omp 19.4.9's: one `form` request carrying the model's HTML (19.4.0 sends it
   before `tool_execution_start`, the fake after), answered with `data`; a reply of the wrong shape
   fails the call (`Form field "x" must carry …`) and the turn goes on, a cancel fails it and aborts
-  the turn. The `ask` dialog method is now only an extension's `ui.askDialog`. Where 19.4.0 differs
-  from the rest, the transcript reads both: an assistant `message_start` holds the whole first
-  block and each `*_end` carries its `content` too, `tool_execution_start` had no `intent`, and a
+  the turn. The `ask` dialog method is now only an extension's `ui.askDialog`. Where omp 19 differs
+  from the rest, the transcript reads both: an assistant `message_start` held the whole first
+  block on 19.4.0 (19.4.9 sends the first piece, as the fake does), each `*_end` carries its
+  `content` too, `tool_execution_start` has no `intent`, omp runs one message's several tool
+  calls at once (their `tool_execution_*` interleaved, `host_tool_call` before its call's
+  `tool_execution_start`) where the fake makes one call per message, and a
   background job's `tool_execution_update`s go on after its `tool_execution_end`, its
   `async-result` delivery (`attribution: 'agent'`) starting an agent turn of its own. Subagents,
   revivals, notices and `set_editor_text` keep the shapes of 18.12.6's source and earlier
@@ -110,24 +117,27 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ### Session upkeep: titles, compaction, unread marks
 
-- **Auto-titles lean on omp's `/rename` and `session_settled`.** After the first turn
-  of an untitled session the daemon sends `/rename` with no title, once. That relies on
-  omp generating a title for it in the background in RPC mode (and reporting it with
-  `session_info_update`), and on `session_settled` following only agent activity, so
-  the first one ends the first turn (both checked live against 18.19.0). A change shows up as sessions that stay untitled
-  (they keep showing their first prompt) or a title asked for before the conversation
-  says anything. A title model may also decline to name one (`<title/>`; omp logs
-  `model-returned-none`): on 18.19.0, Claude Haiku 4.5 through OpenRouter declined a question
-  Gemini 2.5 Flash named, so which model omp titles with matters, not the protocol.
-  *Response:* re-read omp's `slash-commands/builtin-lifecycle.ts`
-  (`rename`) and `modes/rpc/rpc-session-settle.ts`, then update `daemon/omp-session.js`
-  and the fake.
+- **Auto-titles lean on omp's `/rename`.** Once a prompt of an untitled session is in its
+  conversation (its user `message_end`), the daemon sends `/rename` with no title, and again with
+  each prompt until the session is named. That relies on omp generating a title for it in the
+  background in RPC mode while the turn runs, reporting it with `session_info_update`, and saving
+  it as a user title, which omp's own retitling on a todo replan never replaces (checked live
+  against 19.4.9). omp may also name an untitled session itself on a replan, with no
+  `session_info_update`: `get_state`'s `sessionName` shows it. A change shows up as sessions that
+  stay untitled (they keep showing their first prompt). A title model may also decline to name
+  one (`<title/>`; omp logs `model-returned-none`): on 19.4.9, Claude Haiku 4.5 declined "what is a
+  Bloom filter?", which the default title model named, so which model omp titles with matters,
+  not the protocol. The daemon does not read `session_settled`, which since 19.4.9 also follows a
+  `get_state` that found the session busy. *Response:* re-read omp's
+  `slash-commands/builtin-lifecycle.ts` (`handleRename`) and `session/agent-session.ts`
+  (`renameTitle`, `#scheduleTitleRefresh`), then update `daemon/omp-session.js` and the fake.
 
 - **Plain titles lean on omp's `--config` overlay and `title.icons`.** Every session is launched
   with `--config daemon/omp-overlay.yml`, whose `title.icons: boring` keeps generated titles
-  free of title cards (an emoji and an ALL-CAPS code before the title). Checked live against
-  18.19.0: `/rename` gave "Explain Bloom filter" with the overlay and "🌸 BLOOM: Define Bloom
-  filter" without. A change shows up as new sessions titled with an emoji and a
+  free of title cards (an icon and an ALL-CAPS code before the title). Checked live against
+  19.4.9: `/rename` gave "Explain what a Bloom filter is" with the overlay and a Nerd Font icon
+  plus "BLOOM: Explain Bloom filter concept" without (`title.icons` defaults to `nf+emoji`). A
+  change shows up as new sessions titled with an icon and a
   code again, or omp refusing to start ("Config overlay not found" / "must be a YAML mapping").
   *Response:* check `omp --help` (`--config`) and `omp config list` (`title.icons`), and update
   the overlay's keys.
@@ -140,7 +150,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   compaction itself). omp 18.19.0 moved its idle compaction into the session
   (`session/idle-maintenance.ts`), but only its TUI turns it on
   (`AgentSession.enableIdleMaintenance`, called from `modes/interactive-mode.ts`), so an RPC
-  session is still compacted by the daemon alone (so on 19.4.0). omp 19.4.0 compacts with
+  session is still compacted by the daemon alone (so on 19.4.9: only the TUI and its thread views
+  call it, and `session/idle-maintenance.ts` is unchanged since 19.4.0). omp 19.4.0 compacts with
   `snapcompact` (where the user's omp settings leave it): the history goes onto images kept as
   blobs, with no model call, so the warm cache saves that compaction nothing, and its `summary` is
   a preamble for the model (the note shows `shortSummary`). A change shows up as long sessions never
@@ -151,7 +162,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **Unread marks lean on omp's conversation id.** A session's mark is kept under
   `get_state`'s `sessionId`, which must be its journal header's `id` (what the Sessions
   window lists a past session by), also when resumed (`SessionManager` sets it from the
-  header); both held live on 18.19.0. A change shows up as a session that is unread while it runs but read once it
+  header); both held live on 19.4.9 (the journal may open with a `title` record before the
+  `session` header). A change shows up as a session that is unread while it runs but read once it
   stops, or the reverse. *Response:* re-read `session/session-manager.ts`
   (`#applyEntries`) and `modes/rpc/rpc-mode.ts` (`get_state`), then update
   `daemon/omp-session.js` and the fake.
@@ -161,35 +173,37 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **The Sessions window reads omp's private journal format.** `daemon/history.js`
   parses `~/.omp/agent/sessions/<project>/*.jsonl` directly (the `title` and
   `session` records, user messages and their `attribution`); omp has no rpc for
-  listing past sessions. Fresh 18.19.0 journals list with their title, directory and
+  listing past sessions. Journals omp 19.4.9 wrote list with their title, directory and
   prompts. A format change shows up as sessions with no title,
   no directory, or missing from the list. *Response:* compare a fresh journal
-  with `tests/history.test.js`'s fixtures and update both.
+  with the journal fixtures in `tests/daemon.test.js` and update both.
 
 - **The session-start threshold reads the head of every recent journal.** `daemon/risks.js`
   takes a session's start from its file name (`<ISO time, dashes for colons>_<id>.jsonl`),
   leaves out a fork or rewind by its `session` record's `parentSession`, and counts the first
   assistant message's `usage` (`input`, `cacheRead`, `cacheWrite`) within the first 256 KB. A
   change shows up as "no agent sessions in the last 14 days" when there are some, or a median
-  far from what a session's first request shows in omp. *Response:* compare a fresh journal's
-  head with what `sessionStart` reads and update it.
+  far from what a session's first request shows in omp. Checked against omp 19.4.9's journals.
+  *Response:* compare a fresh journal's head with what `sessionStart` reads and update it.
 
 - **An asleep conversation is read from its journal as omp would resume it.**
   `daemon/conversation.js` follows the entry tree (`id`/`parentId`) from the newest
   entry and turns the path into messages as omp's session context does
-  (`message`, `custom_message`, `branch_summary`, `compaction`; tool results marked
-  `useless` dropped); on 18.19.0 a fresh journal and a rewound one drew the same
-  transcript from `conversationOf` as from omp's `get_messages`. A change shows up as a window whose conversation looks
+  (`message`, `custom_message`, `branch_summary`, `compaction`); on 19.4.9 a fresh journal, a
+  rewound one and compacted ones drew the same transcript from `conversationOf` as from omp's
+  `get_messages` (which keeps tool results marked `useless`: so does `conversationOf`). A change
+  shows up as a window whose conversation looks
   different asleep than awake, or a rewind that misses its prompt after waking (the
   pending rewind is found again by its place and text). omp's own `get_messages`
-  leaves out an aborted reply the journal holds ("Previous OMP process exited
-  before completing the turn"; on 19.4.0 also one with text); asleep, the window shows it. An empty
-  `branch_summary`, which omp 19.4.0 writes for a turn it discards, is none, in omp's context and
+  leaves out every reply that ended aborted or in error ("Previous OMP process exited
+  before completing the turn", an interrupted reply even with text or thinking, an empty provider
+  error), with its tool results; asleep, the window shows them. An empty
+  `branch_summary`, which omp writes for a turn it discards, is none, in omp's context and
   in `conversationOf`. Around a compaction, `get_messages` puts the summary first and
   `conversationOf` where it happened. *Response:* resume a
   journal with `omp --mode rpc-ui --resume` on a copy, compare `get_messages` with
-  `conversationOf`, and update `tests/conversation.test.js`. A rewind (`branch`)
-  moving the session onto a new journal is omp 18.19.0's behaviour too; if it
+  `conversationOf`, and update `daemon/conversation.js`. A rewind (`branch`)
+  moving the session onto a new journal is omp 19.4.9's behaviour too; if it
   rewinds in place again, `onRewound` never fires and nothing is archived.
 
 - **Archiving leans on omp's session layout, and `omp gc` cannot see the archive.**
@@ -203,15 +217,18 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   restored, it would show those as missing. `omp gc` never runs by itself. Archiving
   checks only the daemon's own sessions, so a session open in omp in another terminal
   can be archived; that omp then writes on into the moved file or starts a new one at
-  the old path (nothing is lost, but the conversation may be split). *Response:* re-read `cli/gc-cli.ts` (`moveSessionWithArtifacts`,
-  `runBlobGc`) and `session/session-storage.ts`; if blobs matter, register archived
+  the old path (nothing is lost, but the conversation may be split). Unchanged on omp 19.4.9,
+  which keeps every per-session file inside `<name>/` (`session/artifacts-dir-entries.ts`).
+  *Response:* re-read `cli/gc-cli.ts` (`moveSessionWithArtifacts`, `runBlobGc`),
+  `session/artifacts-dir-entries.ts` and `session/session-storage.ts`; if blobs matter, register archived
   journals with omp or archive into omp's own `archive/sessions/`.
 
 ### Agent windows: what they ask, send and draw
 
 - **The agent's questions lean on omp's form reader.** An `ask` call's `form` request carries the
-  model's HTML, and the Agent window draws it with `src/omp/html-form.js`: omp 19.4.0's
-  `tools/html-form/parse.ts` and `data.ts`, ported, so the card has the fields omp checks the
+  model's HTML, and the Agent window draws it with `src/omp/html-form.js`: omp 19.4.9's
+  `tools/html-form/parse.ts` and `data.ts`, ported (19.4.9 labels a radio or checkbox group running
+  down a table column by its rows' text, not its column header),
   answer against (which controls make one field, which give an array, which get an Other) and
   answers in the shape `parseFormDialogResponse` (`modes/rpc/rpc-mode.ts`) accepts. The tree comes
   from the browser's parser, after the character references are made the ones omp's own (pi-utils
@@ -225,13 +242,15 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `carries unknown field`), a field missing from the card, or a new element shown as plain text.
   *Response:* diff omp's `tools/html-form/parse.ts`, `data.ts`, `parseFormDialogResponse` and
   pi-utils' `dom/parser.ts` (`NAMED_ENTITIES`, `decodeEntities`) at the new version against
-  19.4.0's, and port the change.
+  19.4.9's, and port the change.
 
 - **Attachments, `@` mentions, Ask, Fork, `!` commands, the responses-only view, window names and todo progress lean on omp internals.** Attachments rely on `@"<absolute path>"` mentions
   being read when a prompt starts a turn; `@` mentions typed in the draft also rely on a
   bare `@path` ending at whitespace or `@`, with quotes, brackets and sentence
   punctuation trimmed from its ends (a path that would lose any is sent quoted), and on
-  relative and `~/` paths resolving against the session's directory (`resolveReadPath`). Ask relies on the `btw` / `btw_cancel`
+  relative and `~/` paths resolving against the session's directory (`resolveReadPath`). Since
+  19.4.9 omp skips a mention starting `@s:` (any case, quoted too) as a secrets mention, so a
+  relative path starting `s:` must be written `./s:…`. Ask relies on the `btw` / `btw_cancel`
   commands and the `btw_record` / `btw_delta` frames, and on `btw` answering from
   an ephemeral turn that leaves the session's history alone. Its follow-ups rely on
   `btw` with a `recordId` appending a turn to that topic's record (the record is the
@@ -287,23 +306,23 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `src/omp/visibility.js`, `src/widgets/omp.js` and the fake.
 
 - **The Shell command window leans on omp's shell tools and job reports.** `src/widgets/shell.js`
-  shows a `bash` call's `command` and `cwd` and an `eval` call's `code` and `language` (19.4.0's
-  arguments), its output from `tool_execution_update`'s `partialResult` (all of it so far) and its
-  result; for a call handed off (`details.async.jobId` on its result), what its job printed from
-  the `async-result` message that names the job (`details.jobs[].jobId`, the text between
-  `<system-notice>` tags) or from a `wait`'s or `proc://`'s record of it (`id`, `status`,
-  `resultText`), as 19.4.0's journals have them (`src/omp/transcript.js` `handoff`). Job ids start
-  from `bg_1` again within a conversation, so a job is matched to the latest call it was handed
-  off from. Not checked live on 19.4.0: that a job's progress frames go on after its call has
-  ended (this file's note on the fake says so), and what they carry for a long output (all of it,
-  or its tail). A subagent's shell shows no output until it ends: its journal holds none. A change
+  shows a `bash` call's `command` and an `eval` call's `code` and `language` (19.4.9's arguments;
+  `bash` has no `cwd`), its output from `tool_execution_update`'s `partialResult` (all of it so
+  far) and its result; for a call handed off (`details.async.jobId` on its result), what its job
+  printed from its progress frames, which go on after its call has ended and carry all of a long
+  output, the `async-result` message that names the job (`details.jobs[].jobId`, the text between
+  `<system-notice>` tags) or a `wait`'s or `proc://`'s record of it (`id`, `status`,
+  `resultText`), as 19.4.9's journals have them, checked live (`src/omp/transcript.js`
+  `handoff`). omp names a job from its command (`sh-1`, `bun-test`; `bg_1` on 19.4.0), and a woken
+  conversation may name one again, so a job is matched to the latest call it was handed off from.
+  A subagent's shell shows no output until it ends: its journal holds none. A change
   shows up as a window with no command, a background shell that stays "Running in the background"
   or "Stopped" after it ended, or one whose output is another job's. *Response:* run a short and
   a backgrounded shell in a session, compare the frames and the journal with `noteJobs` and
   `endJobs`, and update them and the fake.
 
 - **Shortened paths in replies lean on omp's file tools' arguments.** `src/omp/tool-files.js`
-  finds the files a conversation worked on in its tool calls as 19.4.0's journals have them: the
+  finds the files a conversation worked on in its tool calls as 19.4.0's and 19.4.9's journals have them: the
   `path` of `read`, `write`, `edit`, `grep`, `glob`, `ast_grep` and `ast_edit` (a `;` list, a read's
   selector after it, a hashline header's brackets and tag around it), and the `[path#TAG]` headers
   of a hashline `edit`'s `input`. A change shows up as a shortened path in a reply that opens the
@@ -318,9 +337,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 - **Messages from outside an agent window lean on `prompt`'s `streamingBehavior`.** The pull
   request window's review, Bugbot's findings and scheduled prompts reach a conversation through the daemon
-  (`daemon/deliver.js`) as a `prompt` with `streamingBehavior: 'followUp'`, which omp 18.10.3
-  runs at once when idle and queues after the turn while the agent works (18.19.0's source keeps
-  it, and live it ran one at once when idle). A change shows up as
+  (`daemon/deliver.js`) as a `prompt` with `streamingBehavior: 'followUp'`, which omp
+  runs at once when idle and queues after the turn while the agent works (on 19.4.9 live, one
+  sent idle ran at once and one sent mid-turn was queued and ran after the turn). A change shows up as
   a review refused mid-turn ("Agent is already processing") or one that interrupts the turn.
   *Response:* re-read `session/agent-session.ts` (`prompt`) and update `deliver.js`.
 
@@ -331,7 +350,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   called through `host_tool_call` (`id`, `toolCallId`, `toolName`, `arguments`) and answered with
   `host_tool_result` (`{ content, details }`, `isError`), as omp 18.10.3's `modes/rpc/host-tools.ts`
   and `rpc-types.ts` have them; a live 18.10.3 session accepted the tool and called it unprompted
-  for a CI check, and a live 18.19.0 one called it with the same frames. The fake omp's frames follow that source. A change shows up as a `set_host_tools
+  for a CI check, and live 18.19.0 and 19.4.9 ones called it with the same frames. The fake omp's frames follow that source. A change shows up as a `set_host_tools
   failed` note in every agent window, or an agent whose schedule calls never answer. *Response:*
   re-read those files and `tools/essential-tools.ts`, then update `omp-session.js` and the fake.
 
@@ -359,13 +378,18 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research
 
-- **Spotlight's Ask leans on `omp -p` with `--tools` and `--auto-approve`.** `daemon/ask.js` runs
-  `omp -p --no-session … --tools read,grep,find --auto-approve --thinking low` in a temporary
-  directory holding `index.tsv`, and reads the conversations it names from `CONVERSATION: <path>`
-  lines in its stdout. If `--tools` stops limiting the agent to those, it could run more than reads
-  on the user's behalf from a question; if read-only tools start asking for approval in print mode,
-  every question hangs until its three-minute timeout. *Response:* re-read `main.ts` (print mode,
-  `--tools`, `--auto-approve`) and check a question still answers with only read and grep calls.
+- **Spotlight's Ask leans on `omp -p` with `--no-tools`, `--tools` and `--auto-approve`.** `daemon/ask.js` runs
+  `omp -p --no-session --no-tools … --tools read,grep,glob --auto-approve --thinking low` in a
+  temporary directory holding `index.tsv`, and reads the conversations it names from
+  `CONVERSATION: <path>` lines in its stdout. `--tools` alone limits only omp's built-in tools: the
+  user's MCP servers and custom tools stay on, and `--auto-approve` would run them (19.4.9 live:
+  Railway, Linear and BitGo write tools were offered, as 19.4.0's source would too). `--no-tools`
+  with `--tools` makes the named built-ins the whole tool surface (19.4.9 live: only read, grep
+  and glob). If that pairing stops limiting the agent, it could run more than reads on the user's
+  behalf from a question; if read-only tools start asking for approval in print mode, every
+  question hangs until its three-minute timeout. *Response:* re-read `main.ts` (print mode,
+  `--tools`, `--no-tools`, `--auto-approve`) and `sdk.ts` (`restrictToolNames`), and check a
+  question still answers with only read and grep calls and the agent lists no other tool.
 
 - **Deep research leans on omp's extension packages, extension events and read tool.** `/research`
   runs on `daemon/research/`, given to every omp with `-e`: omp 18.20.2 takes the directory as an
@@ -383,16 +407,17 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   or reads a new kind of list in one path, the guard lets a gatherer through. *Response:* re-read
   omp's `extensibility/extensions/types.ts`, `task/executor.ts`, `tools/read.ts`,
   `tools/path-utils.ts` and `eval/js/tool-bridge.ts`, run a small `/research`, and have a gatherer
-  try to read a file outside `~/research/`, alone and in a list (it must be refused).
+  try to read a file outside `~/research/`, alone and in a list (it must be refused; on 19.4.9 live
+  both were, a web page was read, and `tool.read` in eval gave `{ text, details }` with
+  `details.method` and `details.meta.truncation`'s `artifactId` and `totalLines`).
 
 - **Decision reviews lean on `omp -p` and message timestamps.** `daemon/decisions.js` runs
   `omp -p --no-session --no-tools … --model @smol --thinking off --system-prompt <prompt> <turn>`
   and reads the decisions from its stdout, one a line; a turn is named by its user message's
-  `timestamp` (ms), which live frames and journals carry alike (omp 18.10.3; on 18.19.0 the
-  reviewer still answers one decision a line, and a failed `@smol` model's error is the reason
-  shown). `--no-tools` does
-  not stop omp connecting the user's MCP servers, so each review takes about 5 s more than its
-  model call. A change shows up as reviews that all fail (the reason is omp's last stderr line),
+  `timestamp` (ms), which live frames and journals carry alike (on 19.4.9 live the reviewer
+  answers one decision a line, in under 2 s, and a failed `@smol` model's error is the reason
+  shown). `--no-tools` also keeps omp from connecting the
+  user's MCP servers. A change shows up as reviews that all fail (the reason is omp's last stderr line),
   that list omp's own output as decisions, or that show under no turn. *Response:* re-read
   `main.ts` (print mode, `--system-prompt`, `@role` model patterns) and `session/messages.ts`,
   then update `decisions.js` and the fake's `-p`.
@@ -406,13 +431,14 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `omp models --json` (a `models` list whose entries carry `provider` and `kind: 'chat'`, only
   for providers with credentials) and drives `omp login` over a pipe: its numbered provider
   list, `Enter number (1-N):`, and the code prompt some providers ask, each answered with a line
-  on stdin, as omp 18.10.3's `cli/oauth-terminal.ts` reads them. `daemon/browser.js` sets
+  on stdin, as omp 18.10.3's `cli/oauth-terminal.ts` reads them (19.4.9 live: the same shapes; its
+  picker leaves out providers not listed yet). `daemon/browser.js` sets
   `PI_BROWSER_RELAY`, `PI_BROWSER_CMUX` and `PI_BROWSER_TERN`, which override omp's
   `browser.relay`, `browser.cmux` and `browser.tern` settings (`tools/browser/relay/kind.ts`,
   `cmux/rpc.ts`, `tern/kind.ts`); a new way for omp to reach the user's browser is not covered.
   omp 18.19.0 added one more browser of its own, its WebKit engine (`tools/browser/webkit/kind.ts`,
   `PI_BROWSER_WEBKIT`), which an agent may get instead of Chrome for Testing: still a separate
-  browser, so nothing is set for it. omp 19.4.0 reaches a browser through `browser.cdpUrl` too (a
+  browser, so nothing is set for it. omp 19.4.0 (unchanged in 19.4.9) reaches a browser through `browser.cdpUrl` too (a
   CDP endpoint, after the relay and before Tern), which no `PI_BROWSER_*` variable overrides: a user
   who sets it gets that browser with *A separate browser* chosen. Nobody sets it now; the fix is
   to clear it in the `--config` overlay for *A separate browser*.
@@ -528,13 +554,14 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   across many conversations. *Response:* unfollow, and drop the buffers of, conversations
   not shown for a while.
 
-## When Tailscale is upgraded past 1.104
+## When Tailscale is upgraded past 1.106
 
 - **Phone access reads the Tailscale CLI's JSON.** `daemon/remote.js` reads `tailscale
   status --json` (`BackendState`, `Self.TailscaleIPs`, `Self.DNSName`, `Self.UserID`,
   `Self.Tags`, `User[…].LoginName`) and `tailscale whois --json <ip>`
   (`UserProfile.LoginName`, `Node.Tags`; exit 1 for an address it does not know), as
-  1.104 gives them; `tests/fixtures/fake-tailscale.js` copies those shapes. A change shows
+  1.104 gives them, and 1.106.4 the same (checked live: an untagged device's `Self` and `whois`
+  `Node` leave `Tags` out, as the fake does); `tests/fixtures/fake-tailscale.js` copies those shapes. A change shows
   up as Phone access stuck in its error, or every phone request refused. *Response:*
   compare the real output with the fake's and update both.
 

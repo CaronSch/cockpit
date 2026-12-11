@@ -14,7 +14,7 @@
  * address at `--remote-port`, the daemon's port unless given.
  * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
- * (which conversation each fork came from), settings.json, bugbot.json (the Bugbot reviews watched for), schedule.json
+ * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled), problems.json (the problems agents reported), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
  * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
@@ -63,7 +63,7 @@ import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
 import { createUpdates } from './updates.js';
-import { createRisks } from './risks.js';
+import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
 import { connectorTools, loadConnectors } from './connectors.js';
 import pkg from '../package.json' with { type: 'json' };
@@ -233,8 +233,11 @@ const agentsAtWork = () => Object.values(hub.activity()).some((a) => (a.working 
 const updates = createUpdates({ root: ROOT, restart, busy: agentsAtWork });
 hub.onActivity(() => updates.activityChanged());
 // The thresholds in RISKS.md a machine can measure, as the daemon starts and every day: a crossed
-// one shows in the top bar.
-const risks = createRisks({ risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionRoots: [ompSessions, archivedSessions] });
+// one shows in the top bar while Risk notices is on, until its user dismisses it.
+const risks = await loadRisks(
+  { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionRoots: [ompSessions, archivedSessions] },
+  { file: join(stateDir, 'risks-seen.json') },
+).catch(unreadable);
 const daemon = createDaemon({
   hub,
   history,

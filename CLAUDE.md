@@ -178,10 +178,11 @@ widget list below name the rest, and the modules' leading comments hold the deta
     skill bounds.
   - The daemon's switches (`daemon/settings.js`, the same for every browser): idle compaction,
     decision reviews, plans, *I have ADHD* (`daemon/adhd.js`), which browser agents drive
-    (`daemon/browser.js`) and Phone access. omp fixes its system prompt, environment and tools
-    as it starts, so a change reaches a running conversation by putting it to sleep once idle
-    (`launchWith`, `daemon/hub.js`). Accounts runs the daemon's `omp login`; the rest of Config
-    is per browser (`src/ui/settings.js`).
+    (`daemon/browser.js`), Phone access and Risk notices: a crossed RISKS.md threshold in the top
+    bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp
+    fixes its system prompt, environment and tools as it starts, so a change reaches a running
+    conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts runs
+    the daemon's `omp login`; the rest of Config is per browser (`src/ui/settings.js`).
 - Features that spend model calls, each a one-shot `omp -p` with no session that wakes no
   session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn
@@ -310,7 +311,7 @@ telemetry views, cmux-parity features beyond the above.
     needs no dependency: Bun has one (`Bun.spawn`'s `terminal`).
 - omp is not a dependency: the user installs it on its own (https://omp.sh; `install.sh` runs
   omp's installer) and the daemon runs the `omp` on PATH, else `~/.local/bin/omp`. Cockpit needs
-  omp 19.4.0 or later, the one it was checked against (`OMP_MIN` in
+  omp 19.4.9 or later, the one it was checked against (`OMP_MIN` in
   `daemon/setup.js`: Setup flags an older one, the daemon says so at start, and `install.sh` updates
   it). The version the fake omp in `tests/` was
   recorded from is in `RISKS.md`; a newer installed omp means re-recording frames. GitHub's
