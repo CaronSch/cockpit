@@ -67,7 +67,7 @@ import { todoProgress, turnProgress } from '../omp/todos.js';
 import { runningWork } from '../omp/running-work.js';
 import { runningChips, tickChips } from '../omp/running-chips.js';
 import { subagentJournal } from '../omp/subagents.js';
-import { whenLabel } from '../timeline/time.js';
+import { duration, whenLabel } from '../timeline/time.js';
 import { linkScheduled, scheduledName } from '../timeline/scheduled-window.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
@@ -591,6 +591,8 @@ function createPane(body, ctx, daemon) {
     progressEl.hidden = true;
     const contextEl = el('span', 'omp-meter');
     const costEl = el('span', 'omp-meter');
+    // How long ago the conversation's latest message was, the user's or the agent's.
+    const lastEl = el('span', 'omp-meter');
     const errorBadge = el('span', 'omp-badge-error', 'error');
     const spacer = el('span', 'omp-spacer');
     // The conversation's forks and the one it was forked from; forks start from `/fork <prompt>`
@@ -611,7 +613,7 @@ function createPane(body, ctx, daemon) {
     const stopBtn = toolButton('Stop', 'omp-stop');
     // Shown only while the session's model has no account signed in to talk to it with.
     const signInBtn = toolButton('Sign in');
-    toolbar.append(cwdEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, errorBadge, spacer, signInBtn);
+    toolbar.append(cwdEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, lastEl, errorBadge, spacer, signInBtn);
     // Previous/next response: in a long conversation, steps through the agent's answers.
     const navKey = MAC ? '⌘' : 'Ctrl+';
     const prevBtn = navButton('↑', `Previous response (${navKey}↑)`, () => toResponse('previous'));
@@ -1742,6 +1744,13 @@ function createPane(body, ctx, daemon) {
     let runningTimer = null;
     /** Ticks a running compaction's time in the transcript while one runs. @type {ReturnType<typeof setInterval> | undefined} */
     let compactionTimer;
+    /** When the conversation's latest message was sent (omp's timestamp), if one says. @type {number | null} */
+    let lastAt = null;
+    /** Says again each second how long ago that was, while the window shows. */
+    const lastTimer = setInterval(() => ctx.shown && tickLast(), 1000);
+    function tickLast() {
+      setText(lastEl, lastAt === null ? '' : `last message ${duration(Date.now() - lastAt)} ago`);
+    }
     let stripKey = '';
     let bannerKey = '';
     let loginKey = '';
@@ -2131,6 +2140,12 @@ function createPane(body, ctx, daemon) {
       }
       setText(contextEl, s.contextPercent !== null ? `ctx ${s.contextPercent.toFixed(1)}%` : '');
       setText(costEl, state.cost > 0 ? `$${state.cost < 1 ? state.cost.toFixed(3) : state.cost.toFixed(2)}` : '');
+      lastAt = null;
+      for (let i = state.items.length - 1; i >= 0 && lastAt === null; i--) {
+        const item = state.items[i];
+        if ((item.kind === 'user' || item.kind === 'assistant') && item.at !== null) lastAt = item.at;
+      }
+      tickLast();
       errorBadge.hidden = !state.lastError;
       const live = ready();
       // Only an awake session knows whether its model needs an account; the menus wake it.
@@ -2352,6 +2367,7 @@ function createPane(body, ctx, daemon) {
         unsubscribe();
         if (runningTimer) clearInterval(runningTimer);
         clearInterval(compactionTimer);
+        clearInterval(lastTimer);
         ctx.headActions.replaceChildren();
         ctx.setFamily(null);
         ctx.headActions.removeEventListener('keydown', onNavKey);
