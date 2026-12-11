@@ -40,7 +40,7 @@ const SETTINGS = [
   },
 ];
 
-/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'plans' | 'adhd'} DaemonSwitch */
+/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
 /** @typedef {{ key: DaemonSwitch, label: string, detail: string }} DaemonSetting */
 
 /** The daemon's switches, in the order the menu lists them. @type {readonly DaemonSetting[]} */
@@ -64,6 +64,11 @@ export const DAEMON_SETTINGS = [
     key: 'adhd',
     label: 'I have ADHD',
     detail: 'Replies lead with the next step: numbered, short, no preamble',
+  },
+  {
+    key: 'riskNotice',
+    label: 'Risk notices',
+    detail: 'For developing Cockpit: say when a threshold in RISKS.md is crossed (tool versions, ~/.cockpit size, default model, session size)',
   },
 ];
 

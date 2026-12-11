@@ -141,6 +141,8 @@
  *   PUT    /api/update/scheduled       → { update }: takes the update the first time no agent has been
  *                                      at work for a few seconds (409 as POST); DELETE → { update }
  *                                      cancels that
+ *   POST   /api/risks/dismissed        → 204: the risk notices shown stay away until what each measured
+ *                                      moves on (a newer version, another model…; `risks.js`)
  *   PATCH  /api/schedule/:id           { prompt?, dueAt? } → ScheduledTask: the user changed a scheduled
  *                                      prompt (its text, its time in epoch ms, or both; it is no longer
  *                                      missed); 400 for an empty prompt or a time past

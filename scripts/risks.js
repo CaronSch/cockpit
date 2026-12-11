@@ -3,7 +3,7 @@
  * Prints the thresholds in RISKS.md that a machine can measure (`bun run risks`), one line each,
  * and exits 1 if any is crossed; that threshold's section in RISKS.md says what to do. What they
  * are and how each is measured is daemon/risks.js, which the daemon also runs, to show a crossed
- * one in the top bar.
+ * one in the top bar. A threshold dismissed there is printed here all the same.
  *
  *   bun run risks
  *

@@ -5,8 +5,9 @@ they do. Policy is in `CLAUDE.md` ("How we decide"). In short: read the section
 whose threshold a change approaches (omp's, the largest, in the part for what you
 change, or whole when omp itself is upgraded). `bun run risks` measures the thresholds
 a machine can, reading their numbers from the headings below, so keep those headings' form;
-the daemon measures them too, and the top bar names a crossed one. A crossed threshold is raised
-with the owner before other work. A fixed risk is deleted from this file.
+the daemon measures them too, and the top bar names a crossed one while Config's *Risk notices* is
+on and its user has not dismissed it (`bun run risks` reports it either way). A crossed threshold
+is raised with the owner before other work. A fixed risk is deleted from this file.
 
 Each entry gives: what goes wrong, and the planned response once the threshold is reached.
 
