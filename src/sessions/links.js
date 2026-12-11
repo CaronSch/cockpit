@@ -1,9 +1,9 @@
 /**
  * Which agent windows show which conversations: on this screen, so the Sessions window can mark
- * its rows and point at their windows; and in a workspace, so it can list only the
- * conversations a workspace shows. A window shows the conversation its settings name
- * (`conversationKey`: its journal, else a new one's session); one still starting a fork has
- * none yet, and shows nothing here.
+ * its rows, and it and the Timeline can point at the windows of a row or label; and in a
+ * workspace, so Sessions can list only the conversations a workspace shows. A window shows the
+ * conversation its settings name (`conversationKey`: its journal, else a new one's session); one
+ * still starting a fork has none yet, and shows nothing here.
  *
  * "Current" is the conversation in the agent window this screen used last: the one a click in
  * Sessions shows conversations in. That is not always the focused window (focus may be in

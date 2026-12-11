@@ -19,9 +19,11 @@
  * below (none under one with another at work below it), as many as fit, the last saying how
  * many more there are; in a window one row tall, none is listed.
  *
- * A label is the start of its conversation's name; pointing at it shows the whole. An unread one
- * is ringed in blue until it is read, here or anywhere; its × marks it read without showing it. A
- * report stays until its × dismisses it or its agent withdraws it.
+ * A label is the start of its conversation's name; pointing at it shows the whole. Pointing at a
+ * label (the pointer on it, or keyboard focus) also outlines the agent windows on this screen
+ * that show its conversation, as pointing at a Sessions row does. An unread one is ringed in blue
+ * until it is read, here or anywhere; its × marks it read without showing it. A report stays
+ * until its × dismisses it or its agent withdraws it.
  * Any label dragged out of the window says what dropping it there does, and dropping does it:
  * the scheduled prompt is deleted, the report dismissed, the conversation archived; one dropped back
  * inside stays as it was. A click on a conversation or a report shows it in the agent window this screen used last (which reads
@@ -38,6 +40,7 @@ import { errorMessage } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { displayTitle, sortSessions } from '../sessions/order.js';
 import { conversationMatch, listConversations, runningState, showConversation } from '../sessions/running.js';
+import { sessionLinks } from '../sessions/links.js';
 import { ago, dayLabel, dueLabel, toLocalInput } from '../timeline/time.js';
 import { elapsed } from '../omp/running-work.js';
 import { orbit } from '../ui/orbit.js';
@@ -458,6 +461,7 @@ function createTimeline(body, ctx, daemon) {
     const reported = drawReports(conversations, at);
     activeList.classList.toggle('is-empty', working + asking + unread + reported === 0);
     const { scheduled, busiestDay } = drawFuture(conversations, at);
+    drawOutline(); // the label pointed at may be gone
     layout(Math.max(unread, asking, reported, busiestDay));
     if (followNow) active.scrollLeft = active.scrollWidth;
     status.textContent = actionError ?? error ?? '';
@@ -477,6 +481,44 @@ function createTimeline(body, ctx, daemon) {
   const chipAt = (target) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (target)?.closest?.('.timeline-chip'));
   /** @param {EventTarget | null} target */
   const isDismiss = (target) => Boolean(/** @type {Element} */ (target)?.closest?.('.timeline-dismiss'));
+
+  // Pointing at a label outlines the agent windows on this screen that show its conversation.
+  /** Where conversations are shown on this screen. */
+  let links = sessionLinks(ctx.screen.get());
+  /** The labels pointed at: under the pointer, and holding keyboard focus. @type {{ hovered: HTMLElement | null, focused: HTMLElement | null }} */
+  const pointing = { hovered: null, focused: null };
+  /** Outlines the windows showing the pointed label's conversation: none once the label is gone. */
+  function drawOutline() {
+    const chip = pointing.hovered ?? pointing.focused;
+    const key = chip && shown.get(chip)?.conversation.key;
+    ctx.outline(key ? (links.windows.get(key) ?? []) : []);
+  }
+  const offScreen = ctx.screen.subscribe((screen) => {
+    links = sessionLinks(screen);
+    drawOutline();
+  });
+  root.addEventListener('pointerover', (event) => {
+    const chip = chipAt(event.target);
+    if (chip === pointing.hovered) return;
+    pointing.hovered = chip;
+    drawOutline();
+  });
+  root.addEventListener('pointerleave', () => {
+    pointing.hovered = null;
+    drawOutline();
+  });
+  // Only keyboard focus points: a click focuses its label too, and that focus would otherwise
+  // keep its windows outlined after the pointer has moved on.
+  root.addEventListener('focusin', (event) => {
+    const target = /** @type {Element} */ (event.target);
+    pointing.focused = target.matches(':focus-visible') ? chipAt(target) : null;
+    drawOutline();
+  });
+  root.addEventListener('focusout', (event) => {
+    if (root.contains(/** @type {Node | null} */ (event.relatedTarget))) return; // focusin follows
+    pointing.focused = null;
+    drawOutline();
+  });
 
   active.addEventListener('scroll', () => {
     followNow = active.scrollLeft + active.clientWidth >= active.scrollWidth - 4;
@@ -787,6 +829,7 @@ function createTimeline(body, ctx, daemon) {
       offUnread();
       offHistory();
       offStatus();
+      offScreen();
       clearInterval(clock);
       resized.disconnect();
       cancelAnimationFrame(frame);
