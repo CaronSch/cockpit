@@ -161,6 +161,7 @@ export class DaemonError extends Error {
  *   applyUpdate(): Promise<void>,
  *   risks(): readonly RiskNotice[],
  *   onRisks(fn: () => void): () => void,
+ *   dismissRisks(): Promise<void>,
  *   scheduleUpdate(on: boolean): Promise<void>,
  *   pulls(at: { repo: string } | { cwd: string }): Promise<PullList>,
  *   repos(cwd: string): Promise<RepoList>,
@@ -1069,6 +1070,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     onRisks(fn) {
       riskListeners.add(fn);
       return () => riskListeners.delete(fn);
+    },
+    /** Dismisses the risk notices shown, until what they measured moves on: the daemon says so with `risks`. */
+    async dismissRisks() {
+      await request('/api/risks/dismissed', { method: 'POST' });
     },
     /** Has the daemon count again what the checkout lacks: a `git pull` made by hand ends the offer. */
     async checkUpdate() {

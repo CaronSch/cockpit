@@ -11,10 +11,19 @@
  * The numbers come from RISKS.md's headings, so after checking Cockpit against a newer omp,
  * raising the version in that heading is the whole update. A heading it cannot find counts as
  * crossed, not as a skipped check.
+ *
+ * Only who develops Cockpit can act on a crossed threshold, so the top bar shows them only while
+ * the *Risk notices* setting is on (settings.js `riskNotice`, src/ui/risk-notice.js). Its user may
+ * also dismiss them without changing RISKS.md: a dismissed threshold stays out of the top bar
+ * until what it measured moves on (`seen`: a newer version, another model, another gigabyte or
+ * ten thousand tokens more). Only the top bar: `bun run risks` reports every crossed threshold,
+ * for an agent changing what it covers. Kept in `<file>` (state-file.js):
+ * `{ version: 1, seen: { [name]: seen } }`.
  */
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ompDefaultModel, ompVersion } from './setup.js';
+import { loadStateFile } from './state-file.js';
 /** @import { RiskNotice } from './wire.js' */
 
 /** How often the daemon measures again. */
@@ -30,7 +39,11 @@ const JOURNAL_HEAD_BYTES = 256 * 1024;
  * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, stateDir: string, sessionRoots: string[] }} Places
  */
 
-/** A threshold measured: the line to show and whether it is crossed. @typedef {{ line: string, crossed: boolean }} Measure */
+/**
+ * A threshold measured: the line to show, whether it is crossed, and what a dismissal of it
+ * covers (`seen`: it shows again once that differs).
+ * @typedef {{ line: string, crossed: boolean, seen: string }} Measure
+ */
 
 /** The dotted numbers in `text` (`omp/19.4.9` → [19, 4, 9]), or null. @param {string | null} text */
 const versionOf = (text) => /\d+(?:\.\d+)+/.exec(text ?? '')?.[0].split('.').map(Number) ?? null;
@@ -52,7 +65,7 @@ async function versionPast(name, printed, limit) {
   const version = versionOf(await printed);
   if (!version) return null;
   const crossed = isPast(version, versionOf(limit) ?? []);
-  return { line: `${name} ${version.join('.')}: ${crossed ? 'newer than' : 'not newer than'} ${limit}`, crossed };
+  return { line: `${name} ${version.join('.')}: ${crossed ? 'newer than' : 'not newer than'} ${limit}`, crossed, seen: version.join('.') };
 }
 
 /** Bytes of every file under `dir`. @param {string} dir */
@@ -130,7 +143,7 @@ const THRESHOLDS = [
     heading: /^## (When `~\/\.cockpit` passes (\d+) GB)$/m,
     measure: async (limit, p) => {
       const bytes = await sizeOf(p.stateDir);
-      return { line: `${p.stateDir}: ${Math.round(bytes / 1e6)} MB, of ${limit} GB`, crossed: bytes > Number(limit) * 1e9 };
+      return { line: `${p.stateDir}: ${Math.round(bytes / 1e6)} MB, of ${limit} GB`, crossed: bytes > Number(limit) * 1e9, seen: `${Math.floor(bytes / 1e9)} GB` };
     },
   },
   {
@@ -141,7 +154,7 @@ const THRESHOLDS = [
       // selector, and fallbacks after `,`: the model is the first one's name alone.
       const model = (await ompDefaultModel(p.ompPath))?.split(',')[0].trim().replace(/[:@].*$/, '').split('/').at(-1);
       if (!model) return null;
-      return { line: `default model ${model}: ${model === limit ? 'the one' : 'not the one'} the instructions were weighed for`, crossed: model !== limit };
+      return { line: `default model ${model}: ${model === limit ? 'the one' : 'not the one'} the instructions were weighed for`, crossed: model !== limit, seen: model };
     },
   },
   {
@@ -149,8 +162,8 @@ const THRESHOLDS = [
     heading: /^## (When agent sessions on this machine start above (\d+)K tokens)$/m,
     measure: async (limit, p) => {
       const { median, count } = await sessionsStart(p);
-      if (median === null) return { line: `no agent sessions in the last ${SESSIONS_WITHIN_DAYS} days`, crossed: false };
-      return { line: `agent sessions start at ${Math.round(median / 1000)}K tokens (median of ${count} in ${SESSIONS_WITHIN_DAYS} days), of ${limit}K`, crossed: median > Number(limit) * 1000 };
+      if (median === null) return { line: `no agent sessions in the last ${SESSIONS_WITHIN_DAYS} days`, crossed: false, seen: '' };
+      return { line: `agent sessions start at ${Math.round(median / 1000)}K tokens (median of ${count} in ${SESSIONS_WITHIN_DAYS} days), of ${limit}K`, crossed: median > Number(limit) * 1000, seen: `${Math.floor(median / 10_000) * 10}K` };
     },
   },
 ];
@@ -173,41 +186,65 @@ export async function measureRisks(places) {
         const at = text.slice(0, found.index).split('\n').length;
         return { name, heading: found[1], at, measured: await measure(found[2], places) };
       } catch (err) {
-        return { name, heading: name, at: 1, measured: { line: `${name} not measured: ${err instanceof Error ? err.message : err}`, crossed: true } };
+        const line = `${name} not measured: ${err instanceof Error ? err.message : err}`;
+        return { name, heading: name, at: 1, measured: { line, crossed: true, seen: line } };
       }
     }),
   );
 }
 
+const SEEN_VERSION = 1;
+
+/** @param {any} seen parsed untrusted JSON @returns {seen is Record<string, string>} */
+const isSeen = (seen) => Boolean(seen) && typeof seen === 'object' && !Array.isArray(seen) && Object.values(seen).every((s) => typeof s === 'string');
+
 /**
- * The crossed thresholds, kept current for the top bar: measured as the daemon starts and every
- * day.
- * @param {Places} places
+ * The crossed thresholds for the top bar, kept current: measured as the daemon starts and every
+ * day, less those its user dismissed until they move on.
+ * @param {Places} places @param {{ file: string }} options
  */
-export function createRisks(places) {
-  /** @type {RiskNotice[]} */
+export async function loadRisks(places, { file }) {
+  const dismissed = await loadStateFile({
+    file,
+    what: 'a dismissed-risks file',
+    initial: /** @type {Record<string, string>} */ ({}),
+    read: (data) => (data?.version === SEEN_VERSION && isSeen(data.seen) ? data.seen : null),
+    write: (seen) => ({ version: SEEN_VERSION, seen }),
+  });
+  /** Every threshold crossed, as last measured, and what dismissing it covers. @type {Array<RiskNotice & { seen: string }>} */
   let crossed = [];
-  /** @type {Set<(crossed: RiskNotice[]) => void>} */
+  /** @type {RiskNotice[]} */
+  let shown = [];
+  /** @type {Set<(shown: RiskNotice[]) => void>} */
   const listeners = new Set();
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let timer;
 
+  function publish() {
+    const seen = dismissed.get();
+    const next = crossed.filter((r) => seen[r.name] !== r.seen).map(({ seen: _, ...notice }) => notice);
+    if (JSON.stringify(next) === JSON.stringify(shown)) return;
+    shown = next;
+    for (const fn of listeners) fn(shown);
+  }
+
   async function check() {
-    const next = (await measureRisks(places))
-      .filter((r) => r.measured?.crossed)
-      .map((r) => ({ name: r.name, line: /** @type {Measure} */ (r.measured).line, file: places.risks, at: r.at }));
-    if (JSON.stringify(next) === JSON.stringify(crossed)) return;
-    crossed = next;
-    for (const fn of listeners) fn(crossed);
+    crossed = (await measureRisks(places)).flatMap((r) => (r.measured?.crossed ? [{ name: r.name, line: r.measured.line, file: places.risks, at: r.at, seen: r.measured.seen }] : []));
+    publish();
   }
 
   return {
     /** @returns {RiskNotice[]} */
-    state: () => crossed,
-    /** @param {(crossed: RiskNotice[]) => void} fn */
+    state: () => shown,
+    /** @param {(shown: RiskNotice[]) => void} fn */
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    /** Dismisses every threshold crossed now, until what it measured moves on. */
+    async dismiss() {
+      await dismissed.set({ ...dismissed.get(), ...Object.fromEntries(crossed.map((r) => [r.name, r.seen])) });
+      publish();
     },
     start() {
       void check();
@@ -219,4 +256,4 @@ export function createRisks(places) {
   };
 }
 
-/** @typedef {ReturnType<typeof createRisks>} Risks */
+/** @typedef {Awaited<ReturnType<typeof loadRisks>>} Risks */

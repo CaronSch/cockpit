@@ -36,7 +36,7 @@ import { createSetup } from '../daemon/setup.js';
 import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
 import { createUpdates } from '../daemon/updates.js';
-import { createRisks } from '../daemon/risks.js';
+import { loadRisks } from '../daemon/risks.js';
 import { loadStats } from '../daemon/stats.js';
 import { loadConnectors } from '../daemon/connectors.js';
 /** @import { RemoteState, RpcResponse, StreamEvent, SessionEvent, SessionMeta } from '../daemon/wire.js' */
@@ -289,7 +289,10 @@ beforeAll(async () => {
     // A temporary directory is no git checkout: never an update to offer.
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),
     // Never started: nothing measured, nothing crossed.
-    risks: createRisks({ risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] }),
+    risks: await loadRisks(
+      { risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] },
+      { file: join(cwd, 'state', 'risks-seen.json') },
+    ),
     stats,
     connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats }),
     scratchpads: createScratchpads({ dir: join(cwd, 'state', 'scratchpads') }),

@@ -44,6 +44,7 @@ every browser:
 - *Agents’ browser*: where agents open web pages: a separate Chrome (default), your own, or as
   omp is set up.
 - *Phone access* (off): see **Phone** below.
+- *Risk notices* (off): for developing Cockpit, see **Risks** below.
 - *Accounts*: signs omp in to a model provider, or with another account (`omp login`).
 
 **Workspaces.** A workspace is a named layout of windows, like a macOS desktop. The switcher in
@@ -68,8 +69,9 @@ instead, and its tooltip says why.
 once a day, it measures the thresholds this machine can: omp's, `gh`'s and Tailscale's versions
 against those Cockpit was checked with, the size of `~/.cockpit`, omp's default model against the
 one Cockpit's instructions were weighed for, and how many tokens agent sessions start with. While
-one is crossed (or cannot be measured), the top bar shows **RISKS.md: <names>** in the warning
-colour, which opens RISKS.md at that section. `bun run risks` prints them all.
+one is crossed (or cannot be measured), `bun run risks` says so, and with Config's *Risk notices*
+on, the top bar shows **RISKS.md: <names>** in the warning colour, which opens RISKS.md at that
+section; its × hides them there (not from `bun run risks`) until what each measured changes.
 
 **Phone.** Read and answer your agents from an Android phone over
 [Tailscale](https://tailscale.com), as an app of its own. The phone gets the Sessions list and
