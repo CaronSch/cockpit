@@ -323,8 +323,30 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* In the agent window's toolbar, padded as its buttons are, so they stand as far apart. */
+.omp-agent-bar > .omp-meter {
+  padding-inline: 8px;
+}
+
 .omp-meter:empty {
   display: none;
+}
+
+/* How long ago the latest message was: a clock and `5h 12m ago`. */
+.omp-toolbar > .omp-last {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+  color: var(--color-text-dim);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.omp-last .stroke-icon {
+  width: 13px;
+  height: 13px;
 }
 
 .omp-badge-error {
