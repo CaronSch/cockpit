@@ -217,7 +217,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   runs, read only, from the conversation's events while awake or its journal while not.
 - Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`), a name cut short
   (`src/ui/full-name.js`) and a conversation's recap card (the Agent window's Recap, a Sessions
-  row): no `title` tooltips, though a few older controls still have one. Controls named only by
+  row's recap icon): no `title` tooltips, though a few older controls still have one. Controls named only by
   a symbol carry an `aria-label`.
 - Pull request windows (the `github` widget, `src/github/`, `daemon/github.js`,
   `daemon/bugbot.js`): review a pull request beside the agent that works on it and send the
