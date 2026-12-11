@@ -230,16 +230,17 @@ const PENDING_SAYS = {
 /**
  * A prompt not yet in the conversation, at the end of the transcript, as the prompt it will be,
  * dimmed, with when it goes beside it: one omp holds to send later (a steer reaches the agent at
- * its next step, a follow-up once the turn ends; Cancel takes it back), or one sent that omp has
- * yet to start on (`sending`, `compacting`: omp compacts the conversation first). A continue
- * reads as the `.` it was sent as.
- * @param {string} text @param {keyof typeof PENDING_SAYS} which @param {boolean} continues @param {(() => void) | null} cancel
+ * its next step, a follow-up once the turn ends; Send now stops the step under way and sends it,
+ * Cancel takes it back), or one sent that omp has yet to start on (`sending`, `compacting`: omp
+ * compacts the conversation first). A continue reads as the `.` it was sent as.
+ * @param {string} text @param {keyof typeof PENDING_SAYS} which @param {boolean} continues
+ * @param {{ sendNow: () => void, cancel: () => void } | null} actions
  */
-export function renderPending(text, which, continues, cancel) {
-  const node = el('div', `omp-msg omp-user is-pending${cancel ? '' : ' is-sent'}`);
+export function renderPending(text, which, continues, actions) {
+  const node = el('div', `omp-msg omp-user is-pending${actions ? '' : ' is-sent'}`);
   const side = el('div', 'omp-pending-side');
   side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
-  if (cancel) side.append(button('omp-pending-cancel', 'Cancel', cancel));
+  if (actions) side.append(button('omp-pending-btn', 'Send now', actions.sendNow), button('omp-pending-btn', 'Cancel', actions.cancel));
   node.append(continues ? el('div', 'omp-md', '. (continue)') : promptBody(text), side);
   return node;
 }

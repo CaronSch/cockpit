@@ -1901,8 +1901,7 @@ img.omp-form-image,
   }
 }
 
-.omp-pending-cancel {
-  margin-inline-start: auto;
+.omp-pending-btn {
   padding: 1px 8px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-s);
@@ -1912,7 +1911,11 @@ img.omp-form-image,
   cursor: pointer;
 }
 
-.omp-pending-cancel:hover {
+.omp-pending-btn:first-of-type {
+  margin-inline-start: auto;
+}
+
+.omp-pending-btn:hover {
   border-color: var(--color-line-strong);
   color: var(--color-text);
 }
