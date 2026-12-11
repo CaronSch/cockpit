@@ -21,7 +21,7 @@
  *
  * A label is the start of its conversation's name; pointing at it shows the whole. An unread one
  * is ringed in blue until it is read, here or anywhere; its × marks it read without showing it. A
- * report stays until its × dismisses it.
+ * report stays until its × dismisses it or its agent withdraws it.
  * Any label dragged out of the window says what dropping it there does, and dropping does it:
  * the scheduled prompt is deleted, the report dismissed, the conversation archived; one dropped back
  * inside stays as it was. A click on a conversation or a report shows it in the agent window this screen used last (which reads

@@ -423,7 +423,7 @@
 
 /** Sent to every page after a prompt was scheduled, changed, sent or deleted, with all of them. @typedef {{ kind: 'schedule', tasks: ScheduledTask[] }} ScheduleEvent */
 
-/** Sent to every page after a problem was reported or dismissed, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
+/** Sent to every page after a problem was reported, dismissed, withdrawn or moved by a rewind, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
 /** Sent to every page after a connector choice changed (connectors.js): a window showing them reads them again. @typedef {{ kind: 'connectors' }} ConnectorsEvent */
 
 /** Sent to every page as the Setup window's `omp login` starts, prints, is answered or ends. @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
@@ -532,7 +532,7 @@
 /**
  * A problem an agent reported with its task or its environment (`text`, see `problems.js`), from
  * the conversation omp knows as `ompId`, at `createdAt` (epoch milliseconds); kept until its user
- * dismisses it.
+ * dismisses it or its agent withdraws it.
  * @typedef {{ id: string, ompId: string, text: string, createdAt: number }} ProblemReport
  */
 
