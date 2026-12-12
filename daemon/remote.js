@@ -16,7 +16,8 @@
  * `tailscale whois --json`, must be a device signed in as the Mac's owner and not a tagged one.
  * Anything else, a lookup that fails or takes over two seconds included, gets a plain 403 and
  * none of the app. Verdicts are kept a minute per address, and one lookup serves every request
- * waiting on it. The token is required on top, as on loopback (guard.js).
+ * waiting on it. The token is required on top, as on loopback (guard.js), and then the phone's
+ * passkey (phone-lock.js).
  */
 import { renderSVG } from 'uqr';
 import { certificateDer, fingerprint } from './phone-tls.js';
@@ -25,6 +26,7 @@ import { certificateDer, fingerprint } from './phone-tls.js';
 /** @import { RemoteInfo, RemoteState, TaildropDevice } from './wire.js' */
 /** @import { SettingsStore } from './settings.js' */
 /** @import { PhoneTlsStore } from './phone-tls.js' */
+/** @import { PhoneLock, Site } from './phone-lock.js' */
 
 /** How often the Tailscale status is read while Phone access is on. */
 const HEALTH_CHECK_MS = 30_000;
@@ -174,15 +176,16 @@ async function whois(tailscale, env, address, timeoutMs) {
 /**
  * Phone access, following the `remote` setting from now on. `serve` starts a listener with the
  * daemon's routes (server.js `createDaemon`); `port` is the remote listener's (0: any free one);
- * `phoneTls` keeps the certificates it serves HTTPS with (phone-tls.js).
+ * `phoneTls` keeps the certificates it serves HTTPS with (phone-tls.js); `lock` keeps the phone's
+ * passkeys (phone-lock.js), whose one-time ticket the sign-in QR code carries.
  * `env`: what the Tailscale CLI runs in; `checkEveryMs` and `whoisTimeoutMs` are shorter in tests.
  * @param {{
  *   tailscale: string, port: number, token: string, settings: Pick<SettingsStore, 'all' | 'subscribe'>,
- *   phoneTls: PhoneTlsStore, serve: (listener: Listener) => Server<undefined>, env?: Env, checkEveryMs?: number,
+ *   phoneTls: PhoneTlsStore, lock: Pick<PhoneLock, 'ticket' | 'passkeys'>, serve: (listener: Listener) => Server<undefined>, env?: Env, checkEveryMs?: number,
  *   whoisTimeoutMs?: number, now?: () => number,
  * }} options
  */
-export function createRemoteAccess({ tailscale, port, token, settings, phoneTls, serve, env = process.env, checkEveryMs = HEALTH_CHECK_MS, whoisTimeoutMs = WHOIS_TIMEOUT_MS, now = Date.now }) {
+export function createRemoteAccess({ tailscale, port, token, settings, phoneTls, lock, serve, env = process.env, checkEveryMs = HEALTH_CHECK_MS, whoisTimeoutMs = WHOIS_TIMEOUT_MS, now = Date.now }) {
   let on = false;
   /** @type {RemoteState} */
   let state = { state: 'off', error: null };
@@ -249,8 +252,8 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
     if (!on) return;
     if (live && sameTailnet(live.tailnet, tailnet)) return setState('on');
     close();
-    // Issued once per address and kept (phone-tls.js): a new address means a new CA on the phone.
-    const tls = await phoneTls.for(tailnet.ipv4);
+    // Issued once per address and name and kept (phone-tls.js): a new one means a new CA on the phone.
+    const tls = await phoneTls.for(tailnet.ipv4, tailnet.dnsName);
     if (!on) return;
     try {
       live = { server: serve({ hostname: tailnet.ipv4, port, hosts: hostsOf(tailnet), admit, remote: true, tls: { cert: tls.cert, key: tls.key } }), tailnet, ca: tls.ca };
@@ -290,14 +293,22 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
       return () => listeners.delete(fn);
     },
     /**
-     * The state, and while on: the phone's URL, the owner's login, the sign-in QR code, and the
-     * SHA-256 fingerprint of the CA certificate the phone installs.
+     * The state, and while on: the phone's URL (at the Mac's MagicDNS name, its address without
+     * one), the owner's login, the sign-in QR code (with the token and the passkey ticket), the
+     * SHA-256 fingerprint of the CA certificate the phone installs, and the passkeys registered.
      * @returns {RemoteInfo}
      */
     info() {
-      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, fingerprint: null };
-      const url = `https://${live.tailnet.ipv4}:${live.server.port}/phone`;
-      return { ...state, url, login: live.tailnet.login, qr: renderSVG(`${url}?token=${token}`), fingerprint: fingerprint(live.ca) };
+      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, fingerprint: null, magicDns: false, passkeys: 0 };
+      const { ipv4, dnsName, login } = live.tailnet;
+      const url = `https://${dnsName || ipv4}:${live.server.port}/phone`;
+      const qr = renderSVG(`${url}?token=${token}${dnsName ? `&enrol=${lock.ticket()}` : ''}`);
+      return { ...state, url, login, qr, fingerprint: fingerprint(live.ca), magicDns: dnsName !== '', passkeys: dnsName ? lock.passkeys(dnsName).length : 0 };
+    },
+    /** The name and origin the phone's passkeys are checked against, or null: off, or no MagicDNS name. @returns {Site | null} */
+    site() {
+      if (!live || !live.tailnet.dnsName) return null;
+      return { rpId: live.tailnet.dnsName, origin: `https://${live.tailnet.dnsName}:${live.server.port}` };
     },
     /** The owner's devices the CA certificate can be sent to, as Tailscale lists them. */
     devices: () => fileTargets(tailscale, env),

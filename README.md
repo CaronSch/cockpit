@@ -73,10 +73,13 @@ Then **Start an agent**, pick a directory, and chat.
 Sign in to Tailscale on the Mac and in the phone's Tailscale app with the same account, and in
 Android's VPN settings turn on **Always-on VPN** and **Block connections without VPN** for it.
 Then turn on **Phone access** (in Setup or Config): a popup walks the phone through the rest,
-installing this Mac's certificate (sent over Tailscale) and signing in with a QR code. Only your
-own Tailscale devices get in, and nothing is hosted: it works while the Mac is awake and the
-daemon runs. Never go past a certificate warning on the phone: either it lacks this Mac's
-certificate, or something else is answering for the Mac.
+installing this Mac's certificate (sent over Tailscale) and signing in with a QR code, which makes
+a passkey on the phone. From then on the phone's fingerprint or face unlocks Cockpit, and is asked
+again before anything is sent; **Fingerprint or face lasts** in Config lets one ask cover a few
+minutes of sending. It needs MagicDNS on in Tailscale. Lost the phone? **Forget passkeys** in the
+phone setup. Only your own Tailscale devices get in, and nothing is hosted: it works while the Mac
+is awake and the daemon runs. Never go past a certificate warning on the phone: either it lacks
+this Mac's certificate, or something else is answering for the Mac.
 
 ### Options
 

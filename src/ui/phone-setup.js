@@ -2,8 +2,9 @@
  * Phone setup: a popup over the workbench (a modal <dialog>, as Spotlight is) that takes a phone
  * in while Phone access is on, in two steps. First this Mac's CA certificate, sent over Taildrop
  * to one of the owner's devices (a button each, as Tailscale lists them), with its SHA-256
- * fingerprint to check once installed. Then the sign-in QR code (an image, never markup), its
- * address and whose devices get in. Turning Phone access on (settings.js `phoneAccess`, in
+ * fingerprint to check once installed. Then the sign-in QR code (an image, never markup), which
+ * also makes the phone's passkey (daemon/phone-lock.js), its address and whose devices get in,
+ * and Forget passkeys, for a lost phone. Turning Phone access on (settings.js `phoneAccess`, in
  * Config and Setup) opens it, and so does Set up a phone while it is on. Done, Esc or a click
  * outside closes it, and so does Phone access going off. What it shows is asked of the daemon
  * each time Phone access comes on (the Mac's address may change).
@@ -85,14 +86,18 @@ export function openPhoneSetup(daemon) {
           ),
           el('p', 'phone-setup-fingerprint', info.fingerprint),
           el('h3', 'phone-setup-step', '2. Sign in'),
+          ...(info.magicDns
+            ? []
+            : [el('p', 'phone-setup-detail phone-setup-warning', 'Turn MagicDNS on in Tailscale’s admin console first: the phone’s passkey needs this Mac’s Tailscale name, and the phone stays locked without it.')]),
           qr,
           el('p', 'phone-setup-url', info.url),
           el(
             'p',
             'phone-setup-detail',
-            `Scan it with the phone’s camera and open it in Chrome; in Chrome’s menu, Add to home screen → Install makes it an app. Only ${info.login}’s devices get in.`,
+            `Scan it with the phone’s camera and open it in Chrome, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. In Chrome’s menu, Add to home screen → Install makes it an app. Only ${info.login}’s devices get in.`,
           ),
           el('p', 'phone-setup-detail phone-setup-warning', 'A certificate warning when it opens means the phone lacks this Mac’s certificate: never go past it.'),
+          forgetPasskeys(daemon, info.passkeys),
         );
       })
       .catch(() => {
@@ -144,5 +149,33 @@ function sendCertificate(daemon) {
       row.append(send);
     }
   }, fail);
+  return root;
+}
+
+/**
+ * How many passkeys can unlock the phone's page, and Forget them, for a lost phone: it opens
+ * nothing any more, and a phone kept gets a new one from the QR code.
+ * @param {DaemonClient} daemon @param {number} count
+ */
+function forgetPasskeys(daemon, count) {
+  const root = el('div', 'phone-setup-passkeys');
+  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more.`);
+  root.append(line);
+  if (count > 0) {
+    const forget = button('btn', 'Forget passkeys', () => {
+      forget.disabled = true;
+      daemon.forgetPasskeys().then(
+        () => {
+          forget.remove();
+          line.textContent = 'Forgotten: no phone opens Cockpit until one scans the QR code again.';
+        },
+        (err) => {
+          forget.disabled = false;
+          line.textContent = `Not forgotten: ${err instanceof Error ? err.message : String(err)}`;
+        },
+      );
+    });
+    root.append(forget);
+  }
   return root;
 }

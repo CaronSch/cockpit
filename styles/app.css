@@ -648,6 +648,24 @@ input[type='radio']:checked {
   color: var(--color-danger);
 }
 
+/* How long the phone's passkey unlocks sending: a whole number of minutes, inline. */
+.config-phone-unlock {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.config-phone-minutes {
+  width: 5em;
+  padding: 2px 6px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: var(--color-field);
+  color: var(--color-text);
+  font: inherit;
+}
+
 /* Phone setup (ui/phone-setup.js): a panel over the workbench, on Spotlight's dimmed backdrop.
    The dialog has no padding of its own, so a click on it is a click outside its body. */
 .phone-setup {

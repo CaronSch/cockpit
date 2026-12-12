@@ -39,6 +39,8 @@ import { createUpdates } from '../daemon/updates.js';
 import { loadRisks } from '../daemon/risks.js';
 import { loadStats } from '../daemon/stats.js';
 import { loadConnectors } from '../daemon/connectors.js';
+import { loadPhoneLock } from '../daemon/phone-lock.js';
+import { fakePasskey } from './fixtures/fake-passkey.js';
 /** @import { RemoteState, RpcResponse, StreamEvent, SessionEvent, SessionMeta } from '../daemon/wire.js' */
 /** @import { DaemonOptions } from '../daemon/server.js' */
 /** @import { RemoteAccess } from '../daemon/remote.js' */
@@ -87,6 +89,8 @@ let recaps;
 let setup;
 /** Phone access of the suite's daemon, on the fake Tailscale. @type {RemoteAccess} */
 let remote;
+/** The passkeys that unlock the suite's phone page. @type {import('../daemon/phone-lock.js').PhoneLock} */
+let phoneLock;
 /** The suite's terminals: plain `sh`, whatever the user's shell. @type {import('../daemon/terminals.js').Terminals} */
 let terminals;
 /** How many times the suite's daemon was asked to restart (`POST /api/restart`). */
@@ -250,12 +254,14 @@ beforeAll(async () => {
   setup = createSetup({ ompPath: FAKE_OMP, ghPath: FAKE_GH, tailscalePath: FAKE_TAILSCALE, env: { ...process.env, FAKE_OMP_AUTH: join(cwd, 'fake-omp-auth') } });
   tailscaleStatus = join(cwd, 'tailscale-status.json');
   await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
+  phoneLock = await loadPhoneLock({ file: join(cwd, 'state', 'phone-passkeys.json'), settings });
   remote = createRemoteAccess({
     tailscale: FAKE_TAILSCALE,
     port: 0,
     token: TOKEN,
     settings,
     phoneTls: await loadPhoneTls({ file: join(cwd, 'state', 'phone-tls.json') }),
+    lock: phoneLock,
     serve: (listener) => daemon.serve(listener),
     env: { ...process.env, FAKE_TAILSCALE_STATUS_FILE: tailscaleStatus, FAKE_TAILSCALE_FILES: join(cwd, 'taildrop') },
     checkEveryMs: 100,
@@ -282,6 +288,7 @@ beforeAll(async () => {
     problems,
     setup,
     remote,
+    phoneLock,
     terminals,
     ask: (question) => askAgent(question, { ompPath: FAKE_OMP, history }),
     suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath: FAKE_OMP }),
@@ -475,6 +482,21 @@ describe('Phone access', () => {
     await remote.settled();
   }
   /**
+   * Unlocks the phone's page on the tailnet listener at `rp` as the phone does: its passkey made
+   * with the QR code's ticket, then asked. Writes need no passkey of their own for `minutes`.
+   * @param {{ rp?: number, lock?: import('../daemon/phone-lock.js').PhoneLock, own?: import('../daemon/settings.js').SettingsStore, minutes?: number }} [options]
+   */
+  async function unlockPhone({ rp = remotePort(), lock = phoneLock, own = settings, minutes = 5 } = {}) {
+    await own.set({ phoneUnlockMinutes: minutes });
+    const passkey = fakePasskey({ rpId: 'mac.example.ts.net', origin: `https://mac.example.ts.net:${rp}` });
+    const at = { daemon: rp, name: 'mac.example.ts.net', secure: true };
+    const challenge = async () => /** @type {string} */ ((await call({ ...at, path: '/api/phone/challenge' })).json.challenge);
+    assert.equal((await call({ ...at, method: 'POST', path: '/api/phone/passkey', body: passkey.register(await challenge(), lock.ticket()) })).status, 201);
+    const res = await call({ ...at, method: 'POST', path: '/api/phone/unlock', body: passkey.answer(await challenge(), 'unlock') });
+    assert.equal(res.status, 200);
+    return { unlock: /** @type {string} */ (res.json.unlock), passkey, challenge };
+  }
+  /**
    * Another daemon on the suite's sessions with Phone access on (its own settings), serving
    * `phoneRoot`, whose fake Tailscale (or `tailscale`, run in its place) runs with `env` added.
    * @param {{ env?: Record<string, string>, whoisTimeoutMs?: number, tailscale?: string }} [options]
@@ -483,24 +505,26 @@ describe('Phone access', () => {
     const stateDir = await mkdtemp(join(cwd, 'phone-state-'));
     const own = await loadSettings({ file: join(stateDir, 'settings.json') });
     await own.set({ remote: true });
+    const ownLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings: own });
     const access = createRemoteAccess({
       tailscale,
       port: 0,
       token: TOKEN,
       settings: own,
       phoneTls: await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }),
+      lock: ownLock,
       serve: (listener) => app.serve(listener),
       env: { ...process.env, ...env },
       ...(whoisTimeoutMs ? { whoisTimeoutMs } : {}),
     });
-    const app = createDaemon({ ...daemonOptions, settings: own, remote: access, root: phoneRoot });
+    const app = createDaemon({ ...daemonOptions, settings: own, remote: access, phoneLock: ownLock, root: phoneRoot });
     await access.settled();
     assert.equal(access.state().state, 'on');
     return { access, app, port: remotePort(access) };
   }
 
   test('off by default: Config hears it is off, with no address', async () => {
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null, magicDns: false, passkeys: 0 });
     const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
     const hello = events.find((e) => e.kind === 'hello');
     assert.deepEqual(hello?.kind === 'hello' && hello.remote, { state: 'off', error: null });
@@ -513,13 +537,14 @@ describe('Phone access', () => {
       const info = (await call({ path: '/api/remote' })).json;
       assert.equal(info.state, 'on');
       assert.equal(info.error, null);
-      assert.match(info.url, /^https:\/\/127\.0\.0\.1:\d+\/phone$/);
+      assert.match(info.url, /^https:\/\/mac\.example\.ts\.net:\d+\/phone$/, 'at the Mac’s MagicDNS name, which its passkey needs');
+      assert.equal(info.magicDns, true);
       assert.equal(info.login, 'owner@example.com');
       assert.match(info.qr, /^<svg/);
       const { events } = await stream.until((events) => events.some((e) => e.kind === 'remote' && e.state === 'on'));
       const told = events.flatMap((e) => (e.kind === 'remote' ? [e] : []));
       assert.deepEqual(told, [{ kind: 'remote', state: 'starting', error: null }, { kind: 'remote', state: 'on', error: null }], 'no address, no token');
-      assert.equal((await call({ daemon: remotePort(), name: 'mac.example.ts.net', secure: true, path: '/api/config' })).status, 200);
+      assert.equal((await call({ daemon: remotePort(), name: 'mac.example.ts.net', secure: true, path: '/api/phone/challenge' })).status, 200);
     } finally {
       await switchRemote(false);
     }
@@ -527,7 +552,7 @@ describe('Phone access', () => {
 
   test('Config sends the owner’s online phone, over Taildrop, the CA that signed what the tailnet listener serves; the fingerprint it shows is that file’s', async () => {
     const taildrop = join(cwd, 'taildrop');
-    /** @param {string} to @param {{ daemon?: number, name?: string, secure?: boolean }} [at] */
+    /** @param {string} to @param {{ daemon?: number, name?: string, secure?: boolean, headers?: Record<string, string> }} [at] */
     const send = (to, at = {}) => call({ ...at, method: 'POST', path: '/api/remote/certificate', body: { to } });
     assert.equal((await send('100.64.0.2')).status, 409, 'not while Phone access is off');
     await switchRemote(true);
@@ -538,7 +563,8 @@ describe('Phone access', () => {
         { address: '100.64.0.3', name: 'tablet', online: false },
       ]);
       for (const to of ['100.64.0.3', '100.64.0.9']) assert.equal((await send(to)).status, 400, `${to}: offline, or not the owner’s`);
-      const tailnet = { daemon: remotePort(), name: 'mac', secure: true };
+      // Even unlocked, with writes needing no passkey of their own.
+      const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: { 'x-cockpit-unlock': (await unlockPhone()).unlock } };
       assert.equal((await call({ ...tailnet, path: '/api/remote/devices' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
       assert.equal((await send('100.64.0.2', tailnet)).status, 404);
       assert.deepEqual(await readdir(taildrop).catch(() => []), [], 'nothing sent yet');
@@ -551,6 +577,7 @@ describe('Phone access', () => {
       const served = await servedCertificate(remotePort());
       assert.ok(served.checkIssued(ca) && served.verify(ca.publicKey), 'the HTTPS listener’s certificate is signed by the CA the phone installs');
       assert.ok(served.checkIP('127.0.0.1'), 'for the Mac’s tailnet address');
+      assert.ok(served.checkHost('mac.example.ts.net'), 'and its MagicDNS name');
     } finally {
       await switchRemote(false);
     }
@@ -562,11 +589,12 @@ describe('Phone access', () => {
       const rp = remotePort();
       const tailnet = { daemon: rp, secure: true };
       const same = { setupDone: settings.all().setupDone };
+      const headers = { 'x-cockpit-unlock': (await unlockPhone()).unlock };
       for (const name of ['mac.example.ts.net', 'mac', '127.0.0.1']) {
-        assert.equal((await call({ ...tailnet, name, path: '/api/config' })).status, 200, name);
-        assert.equal((await call({ ...tailnet, name, path: '/api/config', auth: false })).status, 401, name);
-        assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same })).status, 200, name);
-        assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same, origin: false })).status, 403, name);
+        assert.equal((await call({ ...tailnet, name, path: '/api/config', headers })).status, 200, name);
+        assert.equal((await call({ ...tailnet, name, path: '/api/config', headers, auth: false })).status, 401, name);
+        assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same, headers })).status, 200, name);
+        assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same, headers, origin: false })).status, 403, name);
       }
       for (const name of ['localhost', 'cockpit.localhost', 'evil.example', 'mac.example.ts.net.evil.example']) {
         for (const path of ['/api/config', '/phone']) assert.equal((await call({ ...tailnet, name, path })).status, 403, `${name} ${path}`);
@@ -586,15 +614,20 @@ describe('Phone access', () => {
     }
   });
 
-  test('on the tailnet, Phone access is neither told nor switched, and / is the phone’s page', async () => {
+  test('on the tailnet, Phone access and its lock are neither told nor set, and / is the phone’s page', async () => {
     await switchRemote(true);
     try {
       const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true };
-      assert.equal((await call({ ...at, path: '/api/remote' })).status, 404);
-      const refused = await call({ ...at, method: 'PUT', path: '/api/settings', body: { remote: false } });
+      const headers = { 'x-cockpit-unlock': (await unlockPhone()).unlock };
+      assert.equal((await call({ ...at, path: '/api/remote', headers })).status, 404);
+      assert.equal((await call({ ...at, method: 'DELETE', path: '/api/remote/passkeys', headers })).status, 404);
+      const refused = await call({ ...at, method: 'PUT', path: '/api/settings', body: { remote: false }, headers });
       assert.equal(refused.status, 403);
       assert.equal(refused.json.error, 'Phone access is switched on the Mac');
       assert.equal(settings.all().remote, true);
+      const widened = await call({ ...at, method: 'PUT', path: '/api/settings', body: { phoneUnlockMinutes: 60 }, headers });
+      assert.equal(widened.status, 403, 'the phone cannot lengthen what its passkey unlocks');
+      assert.equal(settings.all().phoneUnlockMinutes, 5);
       const home = await call({ ...at, path: '/', auth: false });
       assert.equal(home.status, 302);
       assert.equal(home.headers.get('location'), '/phone');
@@ -622,6 +655,35 @@ describe('Phone access', () => {
     } finally {
       await loopback.stop(true);
       await phone.access.stop();
+    }
+  });
+
+  test('on the tailnet, the API is locked until the phone’s passkey unlocks the page, and each write asks it again', async () => {
+    await switchRemote(true);
+    try {
+      const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true };
+      assert.equal((await call({ ...at, path: '/api/sessions' })).json.locked, true, 'not before the passkey');
+      const { unlock, passkey, challenge } = await unlockPhone({ minutes: 0 });
+      const headers = { 'x-cockpit-unlock': unlock };
+      assert.equal((await call({ ...at, path: '/api/sessions', headers })).status, 200, 'reading, once unlocked');
+      assert.equal((await call({ path: '/api/sessions' })).status, 200, 'loopback has no lock');
+      const body = { setupDone: settings.all().setupDone };
+      const unconfirmed = await call({ ...at, method: 'PUT', path: '/api/settings', body, headers });
+      assert.equal(unconfirmed.status, 401);
+      assert.equal(unconfirmed.json.confirm, true);
+      const signed = passkey.answer(await challenge(), 'PUT /api/settings\n', { body: new TextEncoder().encode(JSON.stringify(body)) });
+      const confirmed = { ...headers, 'x-cockpit-passkey': Buffer.from(JSON.stringify(signed)).toString('base64url') };
+      assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 200);
+      assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 401, 'that answer, again');
+      assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/seen', headers })).status, 401, 'what was seen needs no passkey');
+      const wake = await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd, resume: join(cwd, 'no-such-journal.jsonl') }, headers });
+      assert.equal(wake.status, 400, 'waking a conversation needs no passkey: it gets as far as its journal');
+      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd }, headers })).json.confirm, true, 'starting one does');
+      assert.equal((await call({ method: 'DELETE', path: '/api/remote/passkeys' })).status, 204);
+      assert.equal((await call({ ...at, path: '/api/sessions', headers })).json.locked, true, 'forgotten on the Mac, the phone is locked out');
+      assert.deepEqual((await call({ ...at, path: '/api/phone/challenge' })).json.passkeys, []);
+    } finally {
+      await switchRemote(false);
     }
   });
 
@@ -655,7 +717,7 @@ describe('Phone access', () => {
     for (const [who, env, whoisTimeoutMs] of strangers) {
       const phone = await phoneDaemon({ env, whoisTimeoutMs });
       try {
-        for (const path of ['/phone', `/phone?token=${TOKEN}`, '/', '/api/config', '/api/stream', '/api/sessions']) {
+        for (const path of ['/phone', `/phone?token=${TOKEN}`, '/', '/api/config', '/api/stream', '/api/sessions', '/api/phone/challenge']) {
           const res = await call({ daemon: phone.port, name: 'mac.example.ts.net', secure: true, path });
           assert.equal(res.status, 403, `${who}: ${path}`);
           assert.match(res.headers.get('content-type') ?? '', /^text\/plain/, `${who}: ${path}`);
@@ -668,7 +730,7 @@ describe('Phone access', () => {
     const owner = await phoneDaemon();
     try {
       assert.equal((await call({ daemon: owner.port, name: 'mac.example.ts.net', secure: true, path: '/phone', auth: false })).status, 200);
-      assert.equal((await call({ daemon: owner.port, name: 'mac.example.ts.net', secure: true, path: '/api/config' })).status, 200);
+      assert.equal((await call({ daemon: owner.port, name: 'mac.example.ts.net', secure: true, path: '/api/phone/challenge' })).status, 200);
     } finally {
       await owner.access.stop();
     }
@@ -692,7 +754,7 @@ describe('Phone access', () => {
     const log = join(cwd, 'tailscale-calls.log');
     const phone = await phoneDaemon({ env: { FAKE_TAILSCALE_LOG: log } });
     try {
-      const at = { daemon: phone.port, name: 'mac.example.ts.net', secure: true, path: '/api/config' };
+      const at = { daemon: phone.port, name: 'mac.example.ts.net', secure: true, path: '/api/phone/challenge' };
       const together = await Promise.all(Array.from({ length: 5 }, () => call(at)));
       assert.deepEqual(together.map((res) => res.status), [200, 200, 200, 200, 200]);
       for (let i = 0; i < 3; i++) assert.equal((await call(at)).status, 200);
@@ -706,12 +768,12 @@ describe('Phone access', () => {
   test('switched off, the tailnet listener ends its open streams and stops accepting', async () => {
     await switchRemote(true);
     const rp = remotePort();
-    const stream = await openStream({ daemon: rp, secure: true });
+    const stream = await openStream({ daemon: rp, secure: true, query: `?unlock=${(await unlockPhone()).unlock}` });
     const ended = assert.rejects(stream.until(() => false));
     await switchRemote(false);
     await ended;
     await assert.rejects(fetch(`https://127.0.0.1:${rp}/phone`, { tls: { rejectUnauthorized: false } }));
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null, magicDns: false, passkeys: 0 });
   });
 
   test('Tailscale stopping takes the listener down, with the reason; running again brings it back', async () => {
@@ -721,11 +783,20 @@ describe('Phone access', () => {
       await writeFile(tailscaleStatus, JSON.stringify({ ...RUNNING_TAILSCALE, BackendState: 'Stopped' }));
       await reaches(remote, 'error');
       assert.equal(remote.state().error, 'Tailscale is not connected (Stopped)');
-      assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'error', error: 'Tailscale is not connected (Stopped)', url: null, login: null, qr: null, fingerprint: null });
+      assert.deepEqual((await call({ path: '/api/remote' })).json, {
+        state: 'error',
+        error: 'Tailscale is not connected (Stopped)',
+        url: null,
+        login: null,
+        qr: null,
+        fingerprint: null,
+        magicDns: false,
+        passkeys: 0,
+      });
       await assert.rejects(fetch(`https://127.0.0.1:${before}/phone`, { tls: { rejectUnauthorized: false } }));
       await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
       await reaches(remote, 'on');
-      assert.equal((await call({ daemon: remotePort(), name: 'mac', secure: true, path: '/api/config' })).status, 200);
+      assert.equal((await call({ daemon: remotePort(), name: 'mac', secure: true, path: '/api/phone/challenge' })).status, 200);
     } finally {
       await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
       await switchRemote(false);

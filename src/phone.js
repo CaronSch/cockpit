@@ -10,6 +10,7 @@
  * reply only: no agent is started from the phone.
  */
 import { getDaemon, useScopedDaemon } from './daemon/client.js';
+import { unlockPhone } from './phone-lock.js';
 import { setSetting, settings, storedSetting } from './ui/settings.js';
 import { el } from './ui/dom.js';
 import { WIDGETS } from './widgets/registry.js';
@@ -17,7 +18,8 @@ import { WIDGETS } from './widgets/registry.js';
 /** @import { ScreenWindows, WidgetContext } from './widgets/registry.js' */
 /** @import { ConnectionStatus } from './daemon/client.js' */
 
-useScopedDaemon();
+// Nothing is asked of the daemon until the phone's passkey unlocks the page.
+useScopedDaemon(await unlockPhone(/** @type {HTMLElement} */ (document.querySelector('.phone-view'))));
 const daemon = getDaemon();
 // Prompts and responses only, until this browser chooses otherwise: a phone is for reading.
 if (storedSetting('onlyResponses') === null) setSetting('onlyResponses', true);
