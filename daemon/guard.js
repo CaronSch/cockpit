@@ -25,8 +25,8 @@ export const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', 'localhost', 'cockpit.
 /** @param {string | null} host @param {readonly string[]} names the listener's `host:port` names */
 export const isAllowedHost = (host, names) => host !== null && names.includes(host);
 
-/** @param {string | null} header @returns {Map<string, string>} */
-function parseCookies(header) {
+/** The cookies a request carries, by name. @param {string | null} header @returns {Map<string, string>} */
+export function parseCookies(header) {
   const cookies = new Map();
   for (const part of (header ?? '').split(';')) {
     const eq = part.indexOf('=');

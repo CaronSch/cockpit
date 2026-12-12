@@ -332,6 +332,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `tests/tool-files.test.js`. `daemon/connector-usage.js` reads the files an agent's `write` or
   `edit` changed through it too (which conversation added an MCP server or skill), so check
   `tests/connectors.test.js` as well.
+- **The phone's lock lets omp's read commands through.** `READ_COMMANDS` (`daemon/omp-session.js`)
+  names the `get_*` commands the windows send, which the phone's page may send without the
+  passkey; every other command asks for it. In omp 19.4.9 each only reads (`modes/rpc/rpc-mode.ts`).
+  A change that makes one write shows up nowhere. *Response:* on an upgrade, check that each
+  command in the set still only reads, and add a new read the windows send only once it does.
 
 ### Prompts and tools from the daemon: deliveries, `schedule`, `report_problem`, `connectors`
 
@@ -575,7 +580,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 - **Phone access reads the Tailscale CLI's JSON.** `daemon/remote.js` reads `tailscale
   status --json` (`BackendState`, `Self.TailscaleIPs`, `Self.DNSName`, `Self.UserID`,
-  `Self.Tags`, `User[…].LoginName`) and `tailscale whois --json <ip>`
+  `Self.Tags`, `User[…].LoginName`, `CurrentTailnet.MagicDNSEnabled`) and `tailscale whois --json <ip>`
   (`UserProfile.LoginName`, `Node.Tags`; exit 1 for an address it does not know), as
   1.104 gives them, and 1.106.4 the same (checked live: an untagged device's `Self` and `whois`
   `Node` leave `Tags` out, as the fake does); `tests/fixtures/fake-tailscale.js` copies those shapes. A change shows
@@ -585,9 +590,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 ## When the phone reaches Phone access without its Tailscale tunnel up
 
 - **Going past Chrome's certificate warning undoes HTTPS.** With the Mac's CA installed, a
-  network answering for the Mac's address cannot show a valid certificate, so Chrome warns;
-  going on anyway hands it the token cookie and the page, whose scripts drive agents that run
-  commands. HSTS cannot forbid that for an IP address. *Response for now:* the README and the
+  network answering for the Mac's address or name cannot show a valid certificate, so Chrome
+  warns; going on anyway hands it the token cookie and the page, whose scripts drive agents that
+  run commands. HSTS is not sent. *Response for now:* the README and the
   phone setup say never to go past that warning, and the always-on VPN keeps the address inside
   the tunnel.
 
@@ -595,17 +600,40 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 - **Its name constraints may go unchecked.** Chrome on Android adds the user's CA certificates
   as plain trust anchors, and may not hold them to their own name constraints (one IPv4
-  address, no DNS name). What limits the CA is that its private key exists only while
+  address and the Mac's MagicDNS name). What limits the CA is that its private key exists only while
   `daemon/phone-tls.js` signs: never written, so nothing else can ever be signed with it.
   Storing or reusing that key (to renew without a reinstall, say) would make the phone trust
   whatever it signs later. *Response:* keep it dropped.
 - **The server's key is on the Mac's disk.** `phone-tls.json` in the state directory
   (owner-only) holds it: whoever reads it can pose as the daemon to the phone at the Mac's
   tailnet address, where the token file beside it already gives them the daemon itself.
-- **A new tailnet address needs a new certificate.** The daemon issues one for the new
-  address, from a new CA: until the phone installs it, Chrome warns on every visit, and the old
-  CA stays in the phone's list. *Response:* send the new one from the phone setup (**Set up a
-  phone**); remove the old CA under Trusted credentials → User.
+- **A new tailnet address or name needs a new certificate.** The daemon issues one for the new
+  address or name, from a new CA: until the phone installs it, Chrome warns on every visit, and
+  the old CA stays in the phone's list. *Response:* send the new one from the phone setup (**Set
+  up a phone**); remove the old CA under Trusted credentials → User. A new name also needs a new
+  passkey, made from the sign-in QR code: passkeys are tied to the name.
+
+## When the phone is lost or stolen
+
+- **The phone's screen lock stands in for its fingerprint.** The passkey that unlocks the phone's
+  page asks for the phone's own user verification (`daemon/phone-lock.js`), which Android lets the
+  screen-lock PIN or pattern give: whoever knows it passes. *Response:* on the Mac, **Forget
+  passkeys** in the phone setup, and remove the phone from the tailnet.
+- **An open page keeps reading.** A page the passkey unlocked shows new events without asking
+  again while its stream stays open, and its unlock cookie reads for two minutes after; every
+  write still asks (unless the minutes set in Config have not passed). The cookie is the
+  browser's, so a script run in a page of the phone's (a `javascript:` URL) reads too, though a
+  URL typed in the address bar does not (a navigation is refused). **Forget passkeys** cuts
+  every open page off at once, and drops every phone's notifications. *Response:* none planned:
+  the phone's own screen lock guards it.
+- **Some writes pass without the passkey.** Writes that come with viewing (`view` in
+  `daemon/server.js`) need an unlocked page only: read marks, `seen`, watching a subagent or
+  terminal, reply suggestions (a small model call on the conversation), omp's read commands,
+  a push subscription handed over again (one already kept: a new one asks), and waking a
+  conversation (a journal the Sessions list knows, resumed, as focusing its message
+  box does). None sends an agent anything, though a wake starts omp, its MCP servers included, in
+  the directory the request names. *Response:* keep the list to writes that send nothing; resume
+  a journal in its own directory if a wake elsewhere ever matters.
 
 ## When the Mac restarts while away from it
 

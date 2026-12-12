@@ -27,6 +27,7 @@ if (process.env.FAKE_TAILSCALE_LOG) appendFileSync(process.env.FAKE_TAILSCALE_LO
 const DEFAULT_STATUS = {
   BackendState: 'Running',
   Self: { TailscaleIPs: ['127.0.0.1', 'fd7a::1'], DNSName: 'mac.example.ts.net.', UserID: 1 },
+  CurrentTailnet: { MagicDNSEnabled: true },
   User: { 1: { LoginName: 'owner@example.com', DisplayName: 'Owner' } },
 };
 const DEFAULT_PEERS = { '127.0.0.1': { login: 'owner@example.com' } };

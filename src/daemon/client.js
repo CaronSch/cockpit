@@ -197,6 +197,7 @@ export class DaemonError extends Error {
  *   remoteInfo(): Promise<RemoteInfo>,
  *   phoneDevices(): Promise<TaildropDevice[]>,
  *   sendCertificate(to: string): Promise<void>,
+ *   forgetPasskeys(): Promise<void>,
  *   pushKey(): Promise<string>,
  *   subscribePush(subscription: Subscription): Promise<void>,
  *   unsubscribePush(endpoint: string): Promise<void>,
@@ -210,7 +211,7 @@ export class DaemonError extends Error {
  * }} DaemonClient
  */
 
-/** The browser globals the client uses, injectable for tests. @typedef {{ fetch: typeof fetch, EventSource: typeof EventSource, setTimeout: typeof setTimeout }} ClientEnv */
+/** The browser globals the client uses, injectable for tests. @typedef {{ fetch: (path: string, init?: RequestInit) => Promise<Response>, EventSource: typeof EventSource, setTimeout: typeof setTimeout }} ClientEnv */
 
 /**
  * @param {Partial<ClientEnv>} [env]
@@ -1211,11 +1212,14 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       remoteListeners.add(fn);
       return () => remoteListeners.delete(fn);
     },
-    // Answered on the Mac's own (loopback) address only, as the two below: it carries the sign-in QR code.
+    // Answered on the Mac's own (loopback) address only, as the three below: it carries the sign-in QR code.
     remoteInfo: () => request('/api/remote'),
     phoneDevices: async () => (await request('/api/remote/devices')).devices,
     async sendCertificate(to) {
       await request('/api/remote/certificate', { method: 'POST', body: JSON.stringify({ to }) });
+    },
+    async forgetPasskeys() {
+      await request('/api/remote/passkeys', { method: 'DELETE' });
     },
     pushKey: async () => (await request('/api/push')).key,
     async subscribePush(subscription) {
@@ -1269,8 +1273,12 @@ let shared = null;
 /** The page's one connection, opened on first use. */
 export const getDaemon = () => (shared ??= createDaemonClient());
 
-/** Makes the page's one connection a scoped one (the phone's): call before anything uses `getDaemon`. */
-export function useScopedDaemon() {
+/**
+ * Makes the page's one connection a scoped one (the phone's), its requests through `env` (the
+ * phone's lock, src/phone-lock.js): call before anything uses `getDaemon`.
+ * @param {Partial<ClientEnv>} env
+ */
+export function useScopedDaemon(env) {
   if (shared) throw new Error('the page’s daemon connection is already open');
-  shared = createDaemonClient({}, { scoped: true });
+  shared = createDaemonClient(env, { scoped: true });
 }
