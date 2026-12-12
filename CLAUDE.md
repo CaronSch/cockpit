@@ -284,8 +284,9 @@ telemetry views, cmux-parity features beyond the above.
   answered at all (a failed or slow lookup refuses). Behind that gate the same guard
   applies, with the tailnet names (the IPv4 and the MagicDNS name) and `https://` origins in
   place of the loopback ones, and the token cookie still required (`Secure` there). Then the
-  phone's lock (`daemon/phone-lock.js`): every API request but the passkey's own needs a page a
-  passkey on the phone unlocked, its face or fingerprint asked, and every write the passkey's
+  phone's lock (`daemon/phone-lock.js`): every API request but the passkey's own needs the unlock
+  a passkey on the phone gave its page (a cookie, honoured on the page's own requests and never on
+  a navigation), its face or fingerprint asked, and every write the passkey's
   answer for that very request, unless the minutes set in Config (`phoneUnlockMinutes`) have not
   passed since the last; a passkey is made only with the one-time ticket in the sign-in QR code.
   Without it, a stolen phone drives the Mac. The QR code carrying the token and the ticket,
@@ -523,7 +524,7 @@ each line of it is paid for in every session.
 - `src/omp/visibility.js` — Which transcript items an agent pane shows
 - `src/omp/visuals.js` — Diagrams and charts in agent replies: a closed ```mermaid fence is drawn by Mermaid, a closed ```vega-lite fence
 - `src/omp/welcome.js` — What a new conversation's empty transcript shows, as omp's own TUI does in a new session
-- `src/passkey.js` — What the phone's passkey signs, shared by the phone's page
+- `src/passkey.js` — What the phone's passkey signs, shared by the daemon that checks it and the phone's page that asks it
 - `src/phone-lock.js` — The phone page's lock (the daemon's side: daemon/phone-lock.js)
 - `src/phone.js` — The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen, then Back, for a phone reaching the daemon over its owner's tailnet
 - `src/render/drop-indicator.js` — Landing preview for drag & drop, plus the sash snap guide.

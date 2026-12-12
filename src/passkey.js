@@ -1,14 +1,12 @@
 /**
- * What the phone's passkey signs, shared by the phone's page (src/phone-lock.js) and the daemon
- * that checks it (daemon/phone-lock.js), so the two cannot drift apart: a challenge is the
+ * What the phone's passkey signs, shared by the daemon that checks it and the phone's page that
+ * asks it (daemon/phone-lock.js, src/phone-lock.js), so the two cannot drift apart: a challenge is the
  * daemon's one-time nonce, then the SHA-256 of its purpose (`unlock`, or a write's method, path
  * and query) and, for a write, its body. Free of the DOM: Bun and the browser both have WebCrypto.
  */
 
 /** The header a write's passkey answer travels in: the JSON of `PublicKeyCredential.toJSON()`. */
 export const PASSKEY_HEADER = 'x-cockpit-passkey';
-/** COSE's ES256 (ECDSA on P-256 with SHA-256): the only algorithm the daemon checks. */
-export const ES256 = -7;
 /** How long a nonce is, in bytes. */
 export const NONCE_BYTES = 32;
 

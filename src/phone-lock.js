@@ -10,7 +10,7 @@
  * were forgotten on the Mac), the page reloads to its lock screen.
  */
 import { DaemonError } from './daemon/client.js';
-import { ES256, PASSKEY_HEADER, UNLOCK, challengeFor, fromB64u, writePurpose } from './passkey.js';
+import { PASSKEY_HEADER, UNLOCK, challengeFor, fromB64u, writePurpose } from './passkey.js';
 import { button, el } from './ui/dom.js';
 /** @import { ClientEnv } from './daemon/client.js' */
 
@@ -18,19 +18,19 @@ import { button, el } from './ui/dom.js';
 const ASK_MS = 110_000;
 /** How often the lock screen tries again while the Mac cannot be reached. */
 const RETRY_MS = 1_500;
+/** COSE's ES256 (ECDSA on P-256 with SHA-256): the only passkey the daemon checks. */
+const ES256 = -7;
 
 /** What the daemon gives a passkey to answer. @typedef {{ challenge: string, rpId: string, passkeys: string[] }} Challenge */
 
 /** Asks the daemon, without the lock; throws a DaemonError with its reason. @param {string} path @param {unknown} [body] */
 async function ask(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const text = await res.text();
-  /** @type {any} */
-  let answer = null;
-  try {
-    answer = JSON.parse(text);
-  } catch {}
-  if (!res.ok) throw new DaemonError(res.status, answer?.error ?? text);
+  const answer = await res
+    .clone()
+    .json()
+    .catch(() => null);
+  if (!res.ok) throw new DaemonError(res.status, answer?.error ?? (await res.text()));
   return answer;
 }
 
@@ -68,7 +68,6 @@ async function register(given, ticket) {
   });
   if (!(credential instanceof PublicKeyCredential)) throw new Error('no passkey was made');
   const { id, response } = /** @type {RegistrationResponseJSON} */ (credential.toJSON());
-  if (response.publicKeyAlgorithm !== ES256 || !response.publicKey) throw new Error('this phone made a passkey of a kind Cockpit cannot check');
   await ask('/api/phone/passkey', { ticket, id, key: response.publicKey });
 }
 

@@ -90,6 +90,12 @@ const HISTORY_COMMAND = Object.freeze({ type: 'get_messages' });
 const STATE_CHANGING_COMMANDS = new Set(['set_model', 'cycle_model', 'set_thinking_level', 'cycle_thinking_level', 'login', 'new_session', 'switch_session', 'fork', 'branch', 'compact']);
 
 /**
+ * The commands windows send that only read omp's state, so the phone's page sends them without
+ * its passkey (daemon/server.js); a command not named here asks for it.
+ */
+export const READ_COMMANDS = new Set(['get_state', 'get_messages', 'get_branch_messages', 'get_available_models', 'get_available_thinking_levels', 'get_login_providers']);
+
+/**
  * Frames after which `get_state` reports something else: a turn's end (context use, todos), a
  * compaction's end (context use: a `/compact` the user typed ends no turn), the model or thinking
  * level changing, and omp emptying the todo list (`todo_auto_clear`).

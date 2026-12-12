@@ -75,8 +75,13 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
    */
   const unlocks = new Map();
 
-  /** The unlocked page `req` comes from, or null: none, or gone past its grace. @param {Request} req */
+  /**
+   * The unlocked page `req` comes from, or null: none, gone past its grace, or not a page's own
+   * request: the cookie is the browser's, so a URL typed into another tab carries it too.
+   * @param {Request} req
+   */
   function pageOf(req) {
+    if (req.headers.get('sec-fetch-mode') === 'navigate') return null;
     const id = parseCookies(req.headers.get('cookie')).get(UNLOCK_COOKIE) ?? '';
     const page = unlocks.get(id);
     if (page && (page.streams > 0 || now() - page.used < VIEW_GRACE_MS)) return page;

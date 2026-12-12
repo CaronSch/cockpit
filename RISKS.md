@@ -332,6 +332,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `tests/tool-files.test.js`. `daemon/connector-usage.js` reads the files an agent's `write` or
   `edit` changed through it too (which conversation added an MCP server or skill), so check
   `tests/connectors.test.js` as well.
+- **The phone's lock lets omp's read commands through.** `READ_COMMANDS` (`daemon/omp-session.js`)
+  names the `get_*` commands the windows send, which the phone's page may send without the
+  passkey; every other command asks for it. In omp 19.4.9 each only reads (`modes/rpc/rpc-mode.ts`).
+  A change that makes one write shows up nowhere. *Response:* on an upgrade, check that each
+  command in the set still only reads, and add a new read the windows send only once it does.
 
 ### Prompts and tools from the daemon: deliveries, `schedule`, `report_problem`, `connectors`
 
@@ -610,13 +615,14 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   screen-lock PIN or pattern give: whoever knows it passes. *Response:* on the Mac, **Forget
   passkeys** in the phone setup, and remove the phone from the tailnet.
 - **An open page keeps reading.** A page the passkey unlocked shows new events without asking
-  again while its stream stays open, and its unlock cookie reads for two minutes after (a new
-  tab included); every write still asks (unless the minutes set in Config have not passed).
-  **Forget passkeys** cuts every open page off at once. *Response:* none planned: what the page
-  shows, a thief sees on the screen anyway.
+  again while its stream stays open, and its unlock cookie reads for two minutes after; every
+  write still asks (unless the minutes set in Config have not passed). The cookie is the
+  browser's, so a script run in a page of the phone's (a `javascript:` URL) reads too, though a
+  URL typed in the address bar does not (a navigation is refused). **Forget passkeys** cuts
+  every open page off at once. *Response:* none planned: the phone's own screen lock guards it.
 - **Some writes pass without the passkey.** Writes that come with viewing (`view` in
   `daemon/server.js`) need an unlocked page only: read marks, `seen`, watching a subagent or
-  terminal, reply suggestions (a small model call on the conversation), omp's `get_*` commands,
+  terminal, reply suggestions (a small model call on the conversation), omp's read commands,
   and waking a conversation (a journal the Sessions list knows, resumed, as focusing its message
   box does). None sends an agent anything, though a wake starts omp, its MCP servers included, in
   the directory the request names. *Response:* keep the list to writes that send nothing; resume

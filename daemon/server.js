@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { extname, isAbsolute, resolve, sep } from 'node:path';
 import { LOOPBACK_HOSTS, TOKEN_COOKIE, checkApiRequest, isAllowedHost, tokensMatch } from './guard.js';
 import { JournalRefused, readConversation } from './history.js';
-import { SessionNotRunning } from './omp-session.js';
+import { READ_COMMANDS, SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
 import { isSettingsPatch } from './settings.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
@@ -314,14 +314,16 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
    * @type {Map<string, { write: (chunk: string) => void, watches: Map<string, () => void> }>}
    */
   const streams = new Map();
-  // A subagent's journal is in the folder of a conversation the Sessions list lists, or one this daemon's sessions wrote.
-  const subagents = createSubagents({ isConversation: (journal) => history.isJournal(journal) || hub.wrote(journal), isAwake: (journal) => hub.writing(journal) !== null });
+  /** Whether `journal` is a conversation's: one the Sessions list lists, or one this daemon's sessions wrote. @param {string} journal */
+  const isConversation = (journal) => history.isJournal(journal) || hub.wrote(journal);
+  // A subagent's journal is in the folder of a conversation.
+  const subagents = createSubagents({ isConversation, isAwake: (journal) => hub.writing(journal) !== null });
 
   /**
-   * The event stream; on the phone listener (`phone`), it keeps its page unlocked while open.
-   * @param {Request} req @param {Server<undefined>} srv @param {boolean} phone
+   * The event stream; on the phone listener, it keeps its page unlocked while open.
+   * @param {Request} req @param {Server<undefined>} srv
    */
-  async function stream(req, srv, phone) {
+  async function stream(req, srv) {
     const cursors = followed(new URL(req.url).searchParams);
     srv.timeout(req, 0); // an event stream is idle between events; Bun would close it after 10 s
     const ui = await uiVersion.current();
@@ -388,7 +390,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         /** @type {Map<string, () => void>} */
         const watches = new Map();
         streams.set(streamId, { write, watches });
-        const release = phone ? phoneLock.streaming(req) : () => {};
+        const release = phoneLock.streaming(req);
         const heartbeat = setInterval(() => write(': ping\n\n'), HEARTBEAT_MS);
         stop = () => {
           clearInterval(heartbeat);
@@ -533,17 +535,16 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       if (req.method !== 'POST') return 'unlocked';
       const body = await req.clone().json().catch(() => null);
       if (typeof body?.resume !== 'string' || body.fork != null || body.prompt != null) return 'unlocked';
-      const journal = resolvePath(body.resume.trim(), homedir());
-      return history.isJournal(journal) || hub.wrote(journal) ? 'view' : 'unlocked';
+      return isConversation(resolvePath(body.resume.trim(), homedir())) ? 'view' : 'unlocked';
     };
     /**
-     * omp's `get_*` commands only read its state (its models, thinking levels, a branch's
-     * messages): viewing. Every other command asks.
+     * omp's commands that only read its state (`READ_COMMANDS`: its models, thinking levels, a
+     * branch's messages) come with viewing. Every other command asks.
      * @param {Request} req @returns {Promise<PhoneNeeds>}
      */
     const readsOnly = async (req) => {
       const body = await req.clone().json().catch(() => null);
-      return typeof body?.type === 'string' && body.type.startsWith('get_') ? 'view' : 'unlocked';
+      return READ_COMMANDS.has(body?.type) ? 'view' : 'unlocked';
     };
     /** The phone's site, or a 404 off the phone listener. */
     const phoneSite = () => {
@@ -581,7 +582,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
     /** @type {Record<string, Handler>} */
     const routes = {
-        '/api/stream': api({ GET: (req, srv) => stream(req, srv, listener.remote) }),
+        '/api/stream': api({ GET: stream }),
         // A session event the stream sent as a stub (`large`): gone once the log no longer keeps it.
         '/api/events/:seq': api({
           GET: (req) => {

@@ -84,10 +84,15 @@ describe('unlocking the page', () => {
 });
 
 describe('the phone listener’s requests', () => {
-  test('locked without the page’s unlock', async () => {
+  test('locked without the page’s unlock, or when the unlock comes with a URL typed in another tab', async () => {
     const setup = await lockWithPasskey();
     assert.equal((await setup.lock.check(request('/api/config'), SITE, false))?.status, 401);
     assert.equal((await setup.lock.check(request('/api/config', { unlock: 'guessed' }), SITE, false))?.locked, true);
+    const id = await unlock(setup);
+    const typed = request('/api/text?path=~/.ssh/id_ed25519', { unlock: id });
+    typed.headers.set('sec-fetch-mode', 'navigate');
+    assert.equal((await setup.lock.check(typed, SITE, false))?.locked, true);
+    assert.equal(await setup.lock.check(request('/api/config', { unlock: id }), SITE, false), null, 'the page’s own requests still pass');
   });
 
   test('a write needs the passkey’s answer for that very request, unless it comes with viewing', async () => {
