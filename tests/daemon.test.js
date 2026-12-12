@@ -13,6 +13,7 @@ import { loadWorkspaces } from '../daemon/workspace.js';
 import { createDaemon, createDaemonServer, loopbackListener } from '../daemon/server.js';
 import { createRemoteAccess } from '../daemon/remote.js';
 import { fingerprint, loadPhoneTls } from '../daemon/phone-tls.js';
+import { loadPush } from '../daemon/push.js';
 import { loadToken } from '../daemon/token.js';
 import { loadUnread } from '../daemon/unread.js';
 import { loadSettings } from '../daemon/settings.js';
@@ -282,6 +283,7 @@ beforeAll(async () => {
     problems,
     setup,
     remote,
+    push: await loadPush({ file: join(cwd, 'state', 'push.json'), hub, unread, settings }),
     terminals,
     ask: (question) => askAgent(question, { ompPath: FAKE_OMP, history }),
     suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath: FAKE_OMP }),

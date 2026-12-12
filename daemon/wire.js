@@ -190,6 +190,11 @@
  *                                      over Taildrop to the device at address `to`; 409 while Phone
  *                                      access is off, 400 for a device not listed online, 502 with
  *                                      Tailscale's reason (see `remote.js`)
+ *   GET    /api/push                   → { key }: the VAPID public key (base64url) a phone subscribes to
+ *                                      notifications with (see `push.js`)
+ *   PUT    /api/push                   { endpoint, p256dh, auth } → 204: a phone's push subscription is
+ *                                      kept, and sent notifications from now on; 400 for one that is not
+ *   DELETE /api/push                   { endpoint } → 204: the subscription at `endpoint` is not
  *   POST   /api/terminals              { cwd?, cols, rows } → 201 { terminal: TerminalInfo }: the user's login
  *                                      shell started in a pseudo-terminal of that size, in `cwd` (as
  *                                      above; home when not given); see `terminals.js`

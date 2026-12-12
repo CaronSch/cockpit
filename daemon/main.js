@@ -15,7 +15,7 @@
  * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
  * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
- * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), decisions/
+ * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), push.json (the phones' notification subscriptions and the daemon's key for them), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
  * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
@@ -58,6 +58,7 @@ import { createForker, loadForks } from './forks.js';
 import { nameFork } from './fork-title.js';
 import { suggestReply } from './reply-suggestion.js';
 import { loadPhoneTls } from './phone-tls.js';
+import { loadPush } from './push.js';
 import { loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
@@ -230,6 +231,8 @@ remote.subscribe((state) => {
   if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);
   else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
 });
+// The phone's notifications: sent while Phone access is on and its owner is away from the Mac.
+const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread, settings }).catch(unreadable);
 const terminals = createTerminals();
 // Whether this checkout is behind the newest `main`, and taking it from the top bar: at once, or
 // the first time no agent is at work (on a turn not waiting on its user, or running shells or
@@ -267,6 +270,7 @@ const daemon = createDaemon({
   problems,
   setup,
   remote,
+  push,
   terminals,
   ask: (question) => askAgent(question, { ompPath, history }),
   suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath }),

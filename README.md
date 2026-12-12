@@ -34,7 +34,8 @@ replaying a recorded session in your browser, with nothing to install.
 - **Workspaces.** Named layouts, like macOS desktops: **⌃⌥←** / **⌃⌥→** switch, and agents keep
   running in the ones not shown.
 - **Your phone.** Read and answer your agents from an Android phone over
-  [Tailscale](https://tailscale.com), as an app of its own.
+  [Tailscale](https://tailscale.com), as an app of its own, which can buzz when an agent finishes
+  or asks you something while you're away from the Mac.
 
 Long conversations left idle are compacted just before their prompt cache expires, so picking one
 up again stays cheap. **Config** in the top bar holds the switches; **Update** appears there when
@@ -80,6 +81,11 @@ installing this Mac's certificate (sent over Tailscale) and signing in with a QR
 own Tailscale devices get in, and nothing is hosted: it works while the Mac is awake and the
 daemon runs. Never go past a certificate warning on the phone: either it lacks this Mac's
 certificate, or something else is answering for the Mac.
+
+Tap the bell above the phone's session list to have it notified when an agent finishes or asks
+you something, once the Mac has had no keyboard or mouse input for five minutes and you still
+haven't read it. Notifications reach the phone through Google's push service (the only way to wake
+a Chrome app), encrypted for the phone: Google sees when one is sent, not what it says.
 
 ### Options
 
