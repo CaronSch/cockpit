@@ -680,7 +680,8 @@ describe('Phone access', () => {
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 200);
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 401, 'that answer, again');
       assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/seen', headers })).status, 401, 'what was seen needs no passkey');
-      assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_state' }, headers })).status, 401, 'reading omp’s state needs none');
+      assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_available_models' }, headers })).status, 401, 'reading omp’s models needs none');
+      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_messages' }, headers })).json.confirm, true, 'a read no window sends asks');
       assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'prompt', message: 'hi' }, headers })).json.confirm, true, 'a prompt does');
       const journal = join(cwd, 'omp-sessions', 'proj-phone-wake', 'phone-wake.jsonl');
       await mkdir(dirname(journal), { recursive: true });

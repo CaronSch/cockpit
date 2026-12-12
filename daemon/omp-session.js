@@ -93,7 +93,7 @@ const STATE_CHANGING_COMMANDS = new Set(['set_model', 'cycle_model', 'set_thinki
  * The commands windows send that only read omp's state, so the phone's page sends them without
  * its passkey (daemon/server.js); a command not named here asks for it.
  */
-export const READ_COMMANDS = new Set(['get_state', 'get_messages', 'get_branch_messages', 'get_available_models', 'get_available_thinking_levels', 'get_login_providers']);
+export const READ_COMMANDS = new Set(['get_branch_messages', 'get_available_models', 'get_available_thinking_levels', 'get_login_providers']);
 
 /**
  * Frames after which `get_state` reports something else: a turn's end (context use, todos), a
