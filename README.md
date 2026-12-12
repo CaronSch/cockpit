@@ -10,6 +10,9 @@ Cockpit runs [omp](https://omp.sh) coding agents from a local daemon and shows t
 browser, and optionally on your phone. Everything is a window: agents, past sessions, notes, pull
 requests and files are widgets you drag, split, stack and resize on a snapping grid, side by side.
 
+**[Try the live demo](https://caronsch.github.io/cockpit-www/)**: Cockpit's own interface
+replaying a recorded session in your browser, with nothing to install.
+
 ![Cockpit: an agent adds due dates to a small todo CLI, then schedules a quiet check and a daily summary; under each reply, the decisions it took without asking, and the quiet check folded into one line; beside it, todo.js and the Scheduled runs window](docs/screenshot.png)
 
 - **Agents, rendered, not scraped.** Each Agent window draws omp's event stream: replies with
