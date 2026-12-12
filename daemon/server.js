@@ -21,6 +21,7 @@ import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
 import { RemoteRefused } from './remote.js';
 import { UNLOCK_COOKIE } from './phone-lock.js';
+import { isSubscription } from './push.js';
 import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
@@ -36,6 +37,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
 /** @import { PhoneLock } from './phone-lock.js' */
+/** @import { PushStore } from './push.js' */
 /** @import { Updates } from './updates.js' */
 /** @import { Risks } from './risks.js' */
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
@@ -294,16 +296,17 @@ function errorResponse(err) {
 export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, phoneLock, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
+  const phoneWorker = resolve(rootDir, 'app/sw.js');
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
   const uiVersion = createUiVersion(rootDir);
 
@@ -485,7 +488,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     const type = CONTENT_TYPES[extname(path)];
     const file = Bun.file(path);
     if (!allowed || !type || !(await file.exists())) return text('not found', 404);
-    return new Response(file, { headers: { ...BASE_HEADERS, 'content-type': type } });
+    // The phone app's service worker may serve the phone page, outside its own folder (sessions/phone-notify.js).
+    const scope = /** @type {Record<string, string>} */ (path === phoneWorker ? { 'service-worker-allowed': '/phone' } : {});
+    return new Response(file, { headers: { ...BASE_HEADERS, 'content-type': type, ...scope } });
   }
 
   /**
@@ -546,6 +551,13 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       const body = await req.clone().json().catch(() => null);
       return READ_COMMANDS.has(body?.type) ? 'view' : 'unlocked';
     };
+    /**
+     * Handing over a push subscription the daemon keeps already, as the phone's page does each time
+     * it opens, comes with viewing; a new one asks, as it is told of every conversation from then on,
+     * Forget passkeys or not.
+     * @param {Request} req @returns {Promise<PhoneNeeds>}
+     */
+    const resendsOnly = async (req) => (req.method === 'PUT' && push.kept(await req.clone().json().catch(() => null)) ? 'view' : 'unlocked');
     /** The phone's site, or a 404 off the phone listener. */
     const phoneSite = () => {
       const site = listener.remote ? remote.site() : null;
@@ -669,6 +681,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const at = (await readJson(req))?.at;
             if (!Number.isFinite(at)) throw new HttpError(400, 'expected { at: a time in daemon milliseconds }');
             await unread.read(id, at);
+            if (listener.remote) push.readOnPhone(id, at);
             return noContent();
           },
         }),
@@ -750,6 +763,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           DELETE: async () => {
             if (listener.remote) throw new HttpError(404, 'no such route');
             await phoneLock.forget();
+            // A lost phone is told of no conversation either: a phone set up again subscribes anew.
+            await push.forgetAll();
             // A phone page open now holds its stream: cut every connection, so it finds itself locked.
             await remote.reopen();
             return noContent();
@@ -784,6 +799,25 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             },
           },
           'open',
+        ),
+        '/api/push': api(
+          {
+            GET: async () => json({ key: await push.key() }),
+            PUT: async (req) => {
+              const { endpoint, p256dh, auth } = (await readJson(req)) ?? {};
+              const subscription = { endpoint, p256dh, auth };
+              if (!isSubscription(subscription)) throw new HttpError(400, 'expected { endpoint: an https URL, p256dh: a P-256 public key, auth: 16 bytes }, keys in base64url');
+              await push.subscribe(subscription);
+              return noContent();
+            },
+            DELETE: async (req) => {
+              const endpoint = (await readJson(req))?.endpoint;
+              if (typeof endpoint !== 'string') throw new HttpError(400, 'expected { endpoint: string }');
+              await push.unsubscribe(endpoint);
+              return noContent();
+            },
+          },
+          resendsOnly,
         ),
         '/api/setup': api({ GET: async () => json(await setup.check()) }),
         '/api/setup/login': api({

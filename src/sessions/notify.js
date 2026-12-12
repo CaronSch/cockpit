@@ -21,20 +21,17 @@
  */
 import { readPref, writePref } from '../ui/prefs.js';
 import { tildeHome } from '../ui/format.js';
-import { awaitsUser } from '../omp/activity.js';
+import { alertOf, alertText, awaitsUser } from '../omp/activity.js';
 import { formQuestion } from '../omp/html-form.js';
 import { conversationKey, follow, followedName, isRunning, noteEvent, showConversation } from './running.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
+/** @import { Alert as AlertText } from '../omp/activity.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { Followed } from './running.js' */
 /** @typedef {ReturnType<typeof createNotifier>} Notifier */
 
-/**
- * What a notification says: the agent is done, or asks something (the question, if it gave one);
- * `at`, the event's time, as the daemon marks the conversation unread for it.
- * @typedef {{ kind: 'done' | 'asking', question: string | null, at: number }} Alert
- */
+/** What a notification says (omp/activity.js), and `at`, the event's time, as the daemon marks the conversation unread for it. @typedef {AlertText & { at: number }} Alert */
 
 /** Where the choice is kept, per browser. */
 const NOTIFY_KEY = 'cockpit.notify';
@@ -48,14 +45,8 @@ const SETTLE_MS = 1000;
  */
 function alertFor(event, replayed) {
   if (replayed || event.kind !== 'frame' || !awaitsUser(event)) return null;
-  const frame = /** @type {Record<string, any>} */ (event.frame);
-  if (frame.type === 'agent_end') return { kind: 'done', question: null, at: event.at };
-  const question = frame.method === 'ask' ? frame.questions?.[0]?.question : frame.method === 'form' ? formQuestion(String(frame.html ?? '')) : frame.title;
-  return { kind: 'asking', question: typeof question === 'string' && question.trim() ? question.trim() : null, at: event.at };
+  return { ...alertOf(event.frame, formQuestion), at: event.at };
 }
-
-/** The notification's text under the session's name. @param {Alert} alert */
-const alertText = (alert) => (alert.kind === 'done' ? 'Finished' : alert.question ? `Needs your input: ${alert.question}` : 'Needs your input');
 
 /**
  * Whether the user is looking at a conversation here: this tab is in front and focused, and

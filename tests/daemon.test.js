@@ -13,6 +13,7 @@ import { loadWorkspaces } from '../daemon/workspace.js';
 import { createDaemon, createDaemonServer, loopbackListener } from '../daemon/server.js';
 import { createRemoteAccess } from '../daemon/remote.js';
 import { fingerprint, loadPhoneTls } from '../daemon/phone-tls.js';
+import { loadPush } from '../daemon/push.js';
 import { loadToken } from '../daemon/token.js';
 import { loadUnread } from '../daemon/unread.js';
 import { loadSettings } from '../daemon/settings.js';
@@ -292,6 +293,7 @@ beforeAll(async () => {
     setup,
     remote,
     phoneLock,
+    push: await loadPush({ file: join(cwd, 'state', 'push.json'), hub, unread, settings }),
     terminals,
     ask: (question) => askAgent(question, { ompPath: FAKE_OMP, history }),
     suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath: FAKE_OMP }),
@@ -690,6 +692,10 @@ describe('Phone access', () => {
       const notJournal = await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd, resume: tailscaleStatus }, headers });
       assert.equal(notJournal.json.confirm, true, 'resuming a file that is no conversation’s does');
       assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd }, headers })).json.confirm, true, 'and so does starting one');
+      const subscription = { endpoint: 'https://push.example/phone', p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+      assert.equal((await call({ ...at, method: 'PUT', path: '/api/push', body: subscription, headers })).json.confirm, true, 'a new push subscription asks: it outlives the unlock');
+      assert.equal((await call({ method: 'PUT', path: '/api/push', body: subscription })).status, 204);
+      assert.equal((await call({ ...at, method: 'PUT', path: '/api/push', body: subscription, headers })).status, 204, 'handing one kept over again does not');
       // A page open on the phone holds its stream: forgetting the passkeys on the Mac cuts it.
       const stream = await openStream({ daemon: at.daemon, secure: true, unlock });
       const ended = assert.rejects(stream.until(() => false));

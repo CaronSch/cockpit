@@ -232,7 +232,12 @@ widget list below name the rest, and the modules' leading comments hold the deta
   Sessions and Agent widgets on the owner's phone over Tailscale, behind the gate and the lock in
   Invariants. The phone opens it at the Mac's MagicDNS name, as a passkey cannot be made for an
   address. The web-app manifest and its icons (`app/`) are served as `src/` is, without the
-  token, because Chrome fetches a manifest without cookies. The page registers no service worker.
+  token, because Chrome fetches a manifest without cookies.
+  A phone's bell turns on its notifications (`daemon/push.js`, `src/sessions/phone-notify.js`,
+  the service worker `app/sw.js`): Web Push, since only its push service (Google's) wakes a Chrome
+  app in the background; encrypted for the phone, so Google sees when, never what. By the owner's
+  choice they go only while the Mac has had no input for five minutes, the desktop's own
+  notifications covering the rest. Subscriptions and the daemon's VAPID key: `~/.cockpit/push.json`.
 - Stats (`src/ui/stats.js`, `daemon/stats.js`, `daemon/stats-journals.js`): how hooked the
   user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. It is a
   modal dialog rather than a grid widget by the owner's choice.
@@ -535,6 +540,7 @@ each line of it is paid for in every session.
 - `src/sessions/links.js` — Which agent windows show which conversations
 - `src/sessions/notify.js` — Desktop notifications when an agent is done or needs its user
 - `src/sessions/order.js` — Sorting and labels for the Sessions window, kept free of the DOM so they can be tested.
+- `src/sessions/phone-notify.js` — Notifications on the phone (daemon/push.js), as the phone page's bell
 - `src/sessions/running.js` — Conversations as the Sessions window lists them, kept free of the DOM so they can be tested
 - `src/sessions/snippet.js` — The passage a search matched, as a line of DOM, shared by the Sessions window and Spotlight
 - `src/state/atom.js` — Tiny observable cell: get/set/subscribe.
@@ -618,6 +624,7 @@ each line of it is paid for in every session.
 - `daemon/plans.js` — Plans: for a large task, an agent keeps a plan its user watches live beside the conversation
 - `daemon/problems.js` — Problems agents report: through the `report_problem` tool the daemon gives every omp it launches
 - `daemon/projects.js` — The project a directory belongs to, so the worktrees of one repository share their settings
+- `daemon/push.js` — Phone notifications: once the phone app (phone.html) turns them on, the daemon tells the owner's phone when an agent is done or asks something
 - `daemon/recaps.js` — Recaps: what a conversation is for, in three sentences
 - `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback
 - `daemon/reply-suggestion.js` — A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, greyed in the empty message box, and Tab takes it
@@ -669,13 +676,13 @@ each line of it is paid for in every session.
 - `bun run context-eval` — `bun scripts/context-eval.js`
 - `bun run test` — `bun test`
 - `bun run test:coverage` — `bun test --coverage`
-- `bun run typecheck` — `tsc -p .`
+- `bun run typecheck` — `tsc -p . && tsc -p app`
 - `bun run claude-md` — `bun scripts/update-claude-md.js`
 - `bun run claude-md:check` — `bun scripts/update-claude-md.js --check`
 - `bun run prepare` — `git config core.hooksPath .githooks`
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

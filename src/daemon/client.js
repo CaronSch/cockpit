@@ -46,6 +46,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
+/** @import { Subscription } from '../../daemon/push.js' */
 /** @import { Origins } from '../../daemon/origins.js' */
 /** @import { Forks } from '../../daemon/forks.js' */
 /** @import { DaemonSettings } from '../../daemon/settings.js' */
@@ -197,6 +198,9 @@ export class DaemonError extends Error {
  *   phoneDevices(): Promise<TaildropDevice[]>,
  *   sendCertificate(to: string): Promise<void>,
  *   forgetPasskeys(): Promise<void>,
+ *   pushKey(): Promise<string>,
+ *   subscribePush(subscription: Subscription): Promise<void>,
+ *   unsubscribePush(endpoint: string): Promise<void>,
  *   terminals(): readonly TerminalInfo[],
  *   onTerminals(fn: () => void): () => void,
  *   startTerminal(options: { cwd: string, cols: number, rows: number }): Promise<TerminalInfo>,
@@ -1216,6 +1220,13 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async forgetPasskeys() {
       await request('/api/remote/passkeys', { method: 'DELETE' });
+    },
+    pushKey: async () => (await request('/api/push')).key,
+    async subscribePush(subscription) {
+      await request('/api/push', { method: 'PUT', body: JSON.stringify(subscription) });
+    },
+    async unsubscribePush(endpoint) {
+      await request('/api/push', { method: 'DELETE', body: JSON.stringify({ endpoint }) });
     },
     terminals: () => terminals,
     onTerminals(fn) {

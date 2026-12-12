@@ -552,6 +552,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   while a page is open keeps hearing until it disconnects; its new requests are refused within
   the verdict's minute. Removing a device from the tailnet ends its streams with its route.
   *Response:* run the gate again on the stream's heartbeat and close the stream when it refuses.
+- **A phone's push subscription outlives its whois verdict.** Notifications go to every
+  subscription kept (`daemon/push.js`) through the push service, never past the gate: a device
+  that stops being the owner's keeps getting conversation names and agents' questions until it
+  turns them off. *Response:* note which device handed each subscription over, and drop it once
+  the gate refuses that device.
 - **The telemetry store holds secrets.** Prompts, file contents, env values and
   tool output are stored in plain text, with the same trust as omp's own
   `~/.omp` session files. *Response:* redaction before storage or display to
@@ -619,11 +624,13 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   write still asks (unless the minutes set in Config have not passed). The cookie is the
   browser's, so a script run in a page of the phone's (a `javascript:` URL) reads too, though a
   URL typed in the address bar does not (a navigation is refused). **Forget passkeys** cuts
-  every open page off at once. *Response:* none planned: the phone's own screen lock guards it.
+  every open page off at once, and drops every phone's notifications. *Response:* none planned:
+  the phone's own screen lock guards it.
 - **Some writes pass without the passkey.** Writes that come with viewing (`view` in
   `daemon/server.js`) need an unlocked page only: read marks, `seen`, watching a subagent or
   terminal, reply suggestions (a small model call on the conversation), omp's read commands,
-  and waking a conversation (a journal the Sessions list knows, resumed, as focusing its message
+  a push subscription handed over again (one already kept: a new one asks), and waking a
+  conversation (a journal the Sessions list knows, resumed, as focusing its message
   box does). None sends an agent anything, though a wake starts omp, its MCP servers included, in
   the directory the request names. *Response:* keep the list to writes that send nothing; resume
   a journal in its own directory if a wake elsewhere ever matters.
@@ -644,7 +651,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **Name collisions.** The project is now plain "Cockpit", which is also Red
   Hat's Linux admin UI, and the npm name `cockpit` may be taken. *Response:*
   check npm, GitHub and trademark conflicts before announcing, not after.
-- **macOS only.** Process sampling and file tracing are written for macOS first.
+- **macOS only.** Process sampling and file tracing are written for macOS first, and the phone's
+  notifications read whether the owner is away from IOKit (`ioreg`): elsewhere every one goes.
   *Response:* state supported platforms in the README; add Linux backends when
   someone needs them.
 - **Outside contributions.** No contribution guide, no security policy.

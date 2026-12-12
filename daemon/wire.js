@@ -190,8 +190,9 @@
  *                                      over Taildrop to the device at address `to`; 409 while Phone
  *                                      access is off, 400 for a device not listed online, 502 with
  *                                      Tailscale's reason (see `remote.js`)
- *   DELETE /api/remote/passkeys        → 204: every passkey of the phone's forgotten, and every unlock
- *                                      (loopback only, as the three above; see `phone-lock.js`)
+ *   DELETE /api/remote/passkeys        → 204: every passkey of the phone's forgotten, every unlock, and
+ *                                      every push subscription (loopback only, as the three above;
+ *                                      see `phone-lock.js`)
  *   GET    /api/phone/challenge        → { challenge, rpId, passkeys }: a nonce for the phone's passkey
  *                                      to sign once, the name it is made for and those registered
  *                                      (the phone listener only, as the two below, which need no unlock)
@@ -202,6 +203,11 @@
  *                                      on the phone listener needs it, and a write the passkey's own
  *                                      answer for it (`x-cockpit-passkey`, src/passkey.js) once
  *                                      `phoneUnlockMinutes` has passed; else 401 `{ locked }` or `{ confirm }`
+ *   GET    /api/push                   → { key }: the VAPID public key (base64url) a phone subscribes to
+ *                                      notifications with (see `push.js`)
+ *   PUT    /api/push                   { endpoint, p256dh, auth } → 204: a phone's push subscription is
+ *                                      kept, and sent notifications from now on; 400 for one that is not
+ *   DELETE /api/push                   { endpoint } → 204: the subscription at `endpoint` is not
  *   POST   /api/terminals              { cwd?, cols, rows } → 201 { terminal: TerminalInfo }: the user's login
  *                                      shell started in a pseudo-terminal of that size, in `cwd` (as
  *                                      above; home when not given); see `terminals.js`

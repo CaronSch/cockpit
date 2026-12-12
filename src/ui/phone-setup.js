@@ -157,7 +157,7 @@ function sendCertificate(daemon) {
  */
 function forgetPasskeys(daemon, count) {
   const root = el('div', 'phone-setup-passkeys');
-  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more.`);
+  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, and gets no notifications.`);
   root.append(line);
   if (count > 0) {
     const forget = button('btn', 'Forget passkeys', () => {

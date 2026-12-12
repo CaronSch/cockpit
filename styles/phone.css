@@ -19,7 +19,8 @@
 }
 
 .phone-back,
-.phone-work {
+.phone-work,
+.phone-notify {
   flex: none;
   min-width: 36px;
   min-height: 32px;
@@ -36,9 +37,22 @@
   font-size: var(--text-base);
 }
 
-.phone-work[aria-pressed='true'] {
+.phone-work[aria-pressed='true'],
+.phone-notify[aria-pressed='true'] {
   border-color: var(--color-accent);
   background: var(--color-surface-raised);
+}
+
+/* The bell: on while this phone is sent notifications (sessions/phone-notify.js). */
+.phone-notify .stroke-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+}
+
+.phone-notify[aria-pressed='false'] {
+  color: var(--color-text-dim);
 }
 
 .phone-title {

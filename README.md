@@ -10,6 +10,9 @@ Cockpit runs [omp](https://omp.sh) coding agents from a local daemon and shows t
 browser, and optionally on your phone. Everything is a window: agents, past sessions, notes, pull
 requests and files are widgets you drag, split, stack and resize on a snapping grid, side by side.
 
+**[Try the live demo](https://caronsch.github.io/cockpit-www/)**: Cockpit's own interface
+replaying a recorded session in your browser, with nothing to install.
+
 ![Cockpit: an agent adds due dates to a small todo CLI, then schedules a quiet check and a daily summary; under each reply, the decisions it took without asking, and the quiet check folded into one line; beside it, todo.js and the Scheduled runs window](docs/screenshot.png)
 
 - **Agents, rendered, not scraped.** Each Agent window draws omp's event stream: replies with
@@ -31,7 +34,8 @@ requests and files are widgets you drag, split, stack and resize on a snapping g
 - **Workspaces.** Named layouts, like macOS desktops: **⌃⌥←** / **⌃⌥→** switch, and agents keep
   running in the ones not shown.
 - **Your phone.** Read and answer your agents from an Android phone over
-  [Tailscale](https://tailscale.com), as an app of its own.
+  [Tailscale](https://tailscale.com), as an app of its own, which can buzz when an agent finishes
+  or asks you something while you're away from the Mac.
 
 Long conversations left idle are compacted just before their prompt cache expires, so picking one
 up again stays cheap. **Config** in the top bar holds the switches; **Update** appears there when
@@ -80,6 +84,11 @@ minutes of sending. It needs MagicDNS on in Tailscale. Lost the phone? **Forget 
 phone setup. Only your own Tailscale devices get in, and nothing is hosted: it works while the Mac
 is awake and the daemon runs. Never go past a certificate warning on the phone: either it lacks
 this Mac's certificate, or something else is answering for the Mac.
+
+Tap the bell above the phone's session list to have it notified when an agent finishes or asks
+you something, once the Mac has had no keyboard or mouse input for five minutes and you still
+haven't read it. Notifications reach the phone through Google's push service (the only way to wake
+a Chrome app), encrypted for the phone: Google sees when one is sent, not what it says.
 
 ### Options
 
