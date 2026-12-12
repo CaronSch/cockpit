@@ -143,12 +143,19 @@
  *                                      cancels that
  *   POST   /api/risks/dismissed        → 204: the risk notices shown stay away until what each measured
  *                                      moves on (a newer version, another model…; `risks.js`)
- *   PATCH  /api/schedule/:id           { prompt?, dueAt? } → ScheduledTask: the user changed a scheduled
- *                                      prompt (its text, its time in epoch ms, or both; it is no longer
- *                                      missed); 400 for an empty prompt or a time past
+ *   PATCH  /api/schedule/:id           { prompt?, dueAt?, notify? } → ScheduledTask: the user changed a
+ *                                      scheduled prompt (its text, its time in epoch ms, whether its run
+ *                                      notifies; it is no longer missed); 400 for an empty prompt or a
+ *                                      time past
  *   DELETE /api/schedule/:id           → 204: the user deleted it; both 404 for one that is not
  *                                      scheduled, 409 while it is being sent (see `schedule.js`; agents
  *                                      schedule them with their `schedule` tool)
+ *   GET    /api/schedule/runs?sessionFile= → { runs: ScheduledRun[] }: the scheduled runs of that conversation
+ *                                      (without `sessionFile`: of all of them), oldest first
+ *   POST   /api/schedule/runs/seen     { sessionFile: string | null } → 204: the user looked at the
+ *                                      scheduled runs of that conversation (null: of all of them)
+ *   PUT    /api/schedule/main-chat     { sessionFile, on } → 204: that conversation's scheduled runs
+ *                                      all show in its main chat (`on`), or quiet ones stay out of it
  *   DELETE /api/problems/:id           → 204: the user dismissed a problem an agent reported (see
  *                                      `problems.js`); 404 for one that is not kept
  *   GET    /api/connectors?project=dir → ConnectorsView: the MCP servers, skills and omp settings agents
@@ -339,14 +346,14 @@
  * `pinned` holds the pinned conversations' omp ids; `forks` every fork: the conversation it
  * came from and its title (see `forks.js`). `settings` are the daemon's (see `settings.js`).
  * `bugbot` holds the Bugbot reviews watched for (see `bugbot.js`); `schedule` the prompts agents
- * scheduled (see `schedule.js`); `problems` the problems agents reported (see `problems.js`); `login` the Setup window's
+ * scheduled and their runs (see `schedule.js`); `problems` the problems agents reported (see `problems.js`); `login` the Setup window's
  * `omp login`, null if none ran since the daemon started (see `setup.js`). `activity` holds
  * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`);
  * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`); `risks` the
  * measured thresholds in RISKS.md that are crossed (`risks.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduledTask[], problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**
@@ -421,7 +428,7 @@
 
 /** Sent to every page after a Bugbot watch started or changed, with all of them. @typedef {{ kind: 'bugbot', watches: BugbotWatch[] }} BugbotEvent */
 
-/** Sent to every page after a prompt was scheduled, changed, sent or deleted, with all of them. @typedef {{ kind: 'schedule', tasks: ScheduledTask[] }} ScheduleEvent */
+/** Sent to every page after a prompt was scheduled, changed, sent or deleted, a run of one ended or was seen, or a conversation's main-chat switch flipped, with all of them. @typedef {{ kind: 'schedule' } & ScheduleView} ScheduleEvent */
 
 /** Sent to every page after a problem was reported, dismissed, withdrawn or moved by a rewind, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
 /** Sent to every page after a connector choice changed (connectors.js): a window showing them reads them again. @typedef {{ kind: 'connectors' }} ConnectorsEvent */
@@ -525,8 +532,26 @@
  * A prompt an agent scheduled for its own conversation (`target`, see `schedule.js`), to be sent
  * at `dueAt`; `createdAt` is when it was scheduled (epoch milliseconds, both). `missedAt`: when it
  * was first due, for one missed while the daemon was off or the Mac slept and moved to later;
- * `error`: why its last delivery failed, retried at `dueAt`. Null when neither.
- * @typedef {{ id: string, target: ConversationTarget, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null }} ScheduledTask
+ * `error`: why its last delivery failed, retried at `dueAt`. Null when neither. `notify`: its
+ * user asked for what it produces, so its run shows in their chat; else it runs quiet.
+ * `every`: it repeats every `ms`, counted from `from` (when it was first due); null: it runs once.
+ * @typedef {{ id: string, target: ConversationTarget, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null, notify: boolean, every: { ms: number, from: number } | null }} ScheduledTask
+ */
+
+/**
+ * A scheduled prompt that was sent (`schedule.js`): its task, the conversation, the prompt (cut
+ * short), whether it ran as a notify run (`notify`, else quiet), when it was sent and when its
+ * turn ended (null: not yet), the agent's answer (cut short; null: none, or the daemon stopped
+ * first), whether it failed, and whether its user has `seen` it (a notify run, in its chat, at once).
+ * @typedef {{ id: string, taskId: string, target: ConversationTarget, prompt: string, notify: boolean, sentAt: number, endedAt: number | null, answer: string | null, failed: boolean, seen: boolean }} ScheduledRun
+ */
+
+/**
+ * What every page is told of what is scheduled: the prompts waiting, the journals of the
+ * conversations whose scheduled runs all show in their main chat, and by journal how many runs
+ * each conversation has and how many of those that ended its user has not seen. The runs
+ * themselves are read when shown (GET /api/schedule/runs), so their text never rides the stream.
+ * @typedef {{ tasks: ScheduledTask[], mainChat: string[], runCounts: Record<string, { runs: number, unseen: number }> }} ScheduleView
  */
 
 /**

@@ -13,7 +13,8 @@
  *
  * Whenever a session waits on its user (its final response, or a question: omp/activity.js),
  * its conversation becomes unread (`unread.js`) until the user reads it, whether or not a
- * window was open on it.
+ * window was open on it; but for a turn of quiet scheduled runs alone (omp/scheduled-runs.js),
+ * which is not for its user to read unless it asks them something.
  *
  * How each awake session is doing (`SessionActivity`: working, asking, its running work and its
  * name) is summed up after each of its events and told to `onActivity` listeners whenever it
@@ -49,8 +50,9 @@ import { awaitsUser } from '../src/omp/activity.js';
 import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
 import { applyEvent, conversationName, createTranscript, handsTurnBack } from '../src/omp/transcript.js';
 import { runningWork } from '../src/omp/running-work.js';
+import { quietTurn } from '../src/omp/scheduled-runs.js';
 /** @import { SessionActivity, SessionEvent, SessionMeta } from './wire.js' */
-/** @import { Transcript } from '../src/omp/transcript.js' */
+/** @import { Item, Transcript } from '../src/omp/transcript.js' */
 /** @import { TodoPhase } from '../src/omp/todos.js' */
 /** @import { HostTools, LaunchWith, OmpSession, SessionEventBody } from './omp-session.js' */
 /** @import { IdleCompaction, IdleCompactionOptions } from './idle-compaction.js' */
@@ -104,10 +106,11 @@ const sameActivity = (a, b) =>
  * @param {{
  *   ompPath: string, unread: Pick<UnreadStore, 'awaited'>, now?: () => number, launch?: typeof launchOmp,
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
- *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript) => void,
+ *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript, turn: Item[], quiet: boolean) => void,
  *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string) => LaunchWith, onLaunch?: (cwd: string) => void,
  * }} options `idleCompaction`: compacts while `on()` (the user's setting); none when null.
- *   `onTurnEnded` hears each time a session's agent hands its turn back, with the session as its events tell it.
+ *   `onTurnEnded` hears each time a session's agent hands its turn back, with the session as its events tell it,
+ *   the items of that turn (empty if the hub did not see it start) and whether it was quiet scheduled runs alone.
  *   `launchWith` is how an omp launched now runs.
  * @returns {Hub}
  */
@@ -120,9 +123,10 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   const sessions = new Map();
   /**
    * How each session is doing (read from its events, as windows read them), when it last did
-   * anything or was used, when it compacts while idle, and the journal and id it left in a
-   * rewind until it reports its new ones.
-   * @type {Map<string, { transcript: Transcript, usedAt: number, compaction: IdleCompaction, summary?: SessionActivity, rewoundFrom?: string | null, rewoundId?: string | null }>}
+   * anything or was used, when it compacts while idle, the journal and id it left in a rewind
+   * until it reports its new ones, where in its transcript the turn under way started, and whether
+   * the turn handed back waits on a background job, whose result carries it on (`resumes`).
+   * @type {Map<string, { transcript: Transcript, usedAt: number, compaction: IdleCompaction, summary?: SessionActivity, rewoundFrom?: string | null, rewoundId?: string | null, turnFrom?: number, resumes?: boolean }>}
    */
   const activity = new Map();
   /** @type {Set<(event: SessionEvent) => void>} */
@@ -140,9 +144,18 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     const seen = activity.get(session);
     /** How the session's activity changed with this event: undefined if it did not. @type {SessionActivity | null | undefined} */
     let changed;
+    /** Whether this event ends a turn of quiet scheduled runs alone, which hands nothing back to the user. */
+    let quiet = false;
     if (seen) {
       const file = seen.transcript.meta?.sessionFile ?? null;
       const todo = seen.transcript.todo;
+      // omp starts a turn before it adds the prompt that starts it; the prompts it takes while the
+      // agent works (follow-ups) join the turn under way, and so does what a background job's
+      // result has the agent do after a turn that waited on it.
+      if (event.kind === 'frame' && event.frame.type === 'agent_start' && !seen.transcript.streaming) {
+        if (!seen.resumes) seen.turnFrom = seen.transcript.items.length;
+        seen.resumes = false;
+      }
       applyEvent(seen.transcript, event);
       const conversation = seen.transcript.meta?.ompId;
       if (seen.transcript.todo && seen.transcript.todo !== todo && conversation && OMP_ID.test(conversation)) onTodo(conversation, seen.transcript.todo.phases);
@@ -162,7 +175,12 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
         }
       }
       if (event.kind === 'frame' && event.frame.type === 'agent_end') {
-        if (handsTurnBack(event.frame)) onTurnEnded(seen.transcript);
+        if (handsTurnBack(event.frame)) {
+          const turn = seen.turnFrom === undefined ? [] : seen.transcript.items.slice(seen.turnFrom);
+          quiet = quietTurn(turn);
+          seen.resumes = event.frame.awaitingAsyncWork === true;
+          onTurnEnded(seen.transcript, turn, quiet);
+        }
         sleepIfOutdated(session);
       }
       // A session that ended has nothing left to follow.
@@ -179,7 +197,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     for (const fn of listeners) fn(event);
     if (changed !== undefined) for (const fn of activityListeners) fn(session, changed);
     const ompId = seen?.transcript.meta?.ompId;
-    if (ompId && OMP_ID.test(ompId) && awaitsUser(event)) void unread.awaited(ompId, event.at);
+    if (ompId && OMP_ID.test(ompId) && awaitsUser(event) && !quiet) void unread.awaited(ompId, event.at);
   }
 
   const metas = () => [...sessions.values()].map((s) => s.meta());

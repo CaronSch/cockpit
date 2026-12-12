@@ -8,7 +8,8 @@
  * reported (daemon/problems.js), the oldest first, each with its conversation's name, the start of
  * the report and how long ago it was made; nearest now, those asking their user something. A conversation read and idle is not shown: the Sessions window lists it.
  * Right of now, the prompts agents scheduled for their conversations (daemon/schedule.js), the
- * soonest first, under the day each runs.
+ * soonest first, under the day each runs, a bell on those whose run notifies their user and ↻ on
+ * those that repeat.
  *
  * The window fits its height. Unread conversations, reports, those asking, and each day's prompts stack
  * down as many rows as it holds (as many as the longest of them needs, at most), then go on in
@@ -27,7 +28,7 @@
  * Any label dragged out of the window says what dropping it there does, and dropping does it:
  * the scheduled prompt is deleted, the report dismissed, the conversation archived; one dropped back
  * inside stays as it was. A click on a conversation or a report shows it in the agent window this screen used last (which reads
- * it); on a scheduled prompt it edits the prompt and its time, in place.
+ * it); on a scheduled prompt it edits the prompt, its time and whether it notifies, in place.
  *
  * Archived conversations are not shown, nor the reports and prompts scheduled for them, which wait until the
  * conversation is restored. A prompt missed while the daemon was off or the Mac slept is marked
@@ -38,12 +39,13 @@ import { button, el } from '../ui/dom.js';
 import { swallowReleaseClick } from '../interaction/drag-controller.js';
 import { errorMessage } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
-import { displayTitle, sortSessions } from '../sessions/order.js';
-import { conversationMatch, listConversations, runningState, showConversation } from '../sessions/running.js';
+import { sortSessions } from '../sessions/order.js';
+import { conversationMatch, conversationOf, listConversations, listedName, runningState, showConversation } from '../sessions/running.js';
 import { sessionLinks } from '../sessions/links.js';
-import { ago, dayLabel, dueLabel, toLocalInput } from '../timeline/time.js';
+import { ago, dayLabel, dueLabel, duration, toLocalInput } from '../timeline/time.js';
 import { elapsed } from '../omp/running-work.js';
 import { orbit } from '../ui/orbit.js';
+import { bellIcon } from '../ui/icons.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { PastSession, ProblemReport, ScheduledTask } from '../../daemon/wire.js' */
@@ -156,7 +158,7 @@ function createTimeline(body, ctx, daemon) {
   const listed = () => sortSessions(listConversations(sessions, daemon.sessions(), { directory: null }), 'active', 'asc');
 
   /** @param {Listed} c */
-  const nameOf = (c) => (c.meta && daemon.activity(c.meta.id)?.name) ?? (c.title || c.firstPrompt ? displayTitle(c) : 'New session');
+  const nameOf = (c) => listedName(c, c.meta && daemon.activity(c.meta.id));
   /** @param {Listed} c */
   const ompIdOf = (c) => c.meta?.ompId ?? (c.id || null);
   /** When its news came, if its user has not read it. @param {Listed} c */
@@ -184,17 +186,10 @@ function createTimeline(body, ctx, daemon) {
   };
 
   /**
-   * The conversation a prompt is scheduled for, if it is listed: by its journal, else (a new one
-   * omp has not named one for) by the session that scheduled it.
-   * @param {ScheduledTask} task @param {Listed[]} conversations
-   */
-  const conversationOf = (task, conversations) =>
-    conversations.find((c) => (task.target.sessionFile ? c.file === task.target.sessionFile : c.meta?.id === task.target.session)) ?? null;
-
-  /**
    * A new label: a state dot, a name, and a note after it (how long ago its news came or its
    * report was made, or when its prompt runs); a report's has the start of its text after the
-   * name; a conversation's has an × that marks it read, a report's one that dismisses it.
+   * name, a scheduled prompt's its marks (a bell, ↻); a conversation's has an × that marks it
+   * read, a report's one that dismisses it.
    * @param {'conversation' | 'scheduled' | 'report'} kind
    */
   function newLabel(kind) {
@@ -204,6 +199,11 @@ function createTimeline(body, ctx, daemon) {
     dot.setAttribute('aria-hidden', 'true');
     chip.append(dot, el('span', 'timeline-name'));
     if (kind === 'report') chip.append(el('span', 'timeline-report-text'));
+    if (kind === 'scheduled') {
+      const marks = el('span', 'timeline-marks');
+      marks.setAttribute('aria-hidden', 'true');
+      chip.append(marks);
+    }
     chip.append(el('span', 'timeline-note'));
     if (kind !== 'scheduled') {
       const what = kind === 'report' ? 'Dismiss' : 'Mark read';
@@ -232,16 +232,16 @@ function createTimeline(body, ctx, daemon) {
 
   /**
    * Shows conversation `c` in label `chip`: its name, how it is doing, its note, and `classes`
-   * besides.
-   * @param {HTMLElement} chip @param {Listed} c @param {string} classes @param {string} note
+   * besides; `said` follows the name in what the label is called (what its marks show).
+   * @param {HTMLElement} chip @param {Listed} c @param {string} classes @param {string} note @param {string} [said]
    */
-  function paint(chip, c, classes, note) {
+  function paint(chip, c, classes, note, said = '') {
     const state = stateOf(c);
     const name = nameOf(c);
     // Dragged, it stays dimmed as it is redrawn.
     const dragged = chip.classList.contains('is-drag-source') ? ' is-drag-source' : '';
     put(chip, 'className', `timeline-chip ${classes}${state ? ` is-${state}` : ''}${isUnread(c) ? ' is-unread' : ''}${dragged}`);
-    if (chip.getAttribute('aria-label') !== name) chip.setAttribute('aria-label', name);
+    if (chip.getAttribute('aria-label') !== name + said) chip.setAttribute('aria-label', name + said);
     put(/** @type {HTMLElement} */ (chip.querySelector('.timeline-name')), 'textContent', name);
     put(/** @type {HTMLElement} */ (chip.querySelector('.timeline-note')), 'textContent', note);
   }
@@ -335,7 +335,7 @@ function createTimeline(body, ctx, daemon) {
     const tasks = daemon
       .schedule()
       .flatMap((task) => {
-        const conversation = conversationOf(task, conversations);
+        const conversation = conversationOf(task.target, conversations);
         return conversation ? [{ task, conversation }] : [];
       })
       .sort((a, b) => a.task.dueAt - b.task.dueAt);
@@ -360,7 +360,9 @@ function createTimeline(body, ctx, daemon) {
         let chip = futureNodes.get(task.id);
         if (!chip) futureNodes.set(task.id, (chip = newLabel('scheduled')));
         const due = dueLabel(task.dueAt, at);
-        paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`, task.missedAt === null ? due : `missed · ${due}`);
+        const said = `${task.notify ? ', notifies you' : ''}${task.every ? `, repeats every ${duration(task.every.ms)}` : ''}`;
+        paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`, task.missedAt === null ? due : `missed · ${due}`, said);
+        drawMarks(/** @type {HTMLElement} */ (chip.querySelector('.timeline-marks')), task);
         chip.title = task.error ? `Last delivery failed: ${task.error}` : task.prompt;
         shown.set(chip, { conversation, task, report: null });
         if (stack.children[i] !== chip) stack.insertBefore(chip, stack.children[i] ?? null);
@@ -379,6 +381,14 @@ function createTimeline(body, ctx, daemon) {
     }
     nothing.hidden = tasks.length > 0;
     return { scheduled: tasks.length, busiestDay: Math.max(0, ...[...days.values()].map((d) => d.length)) };
+  }
+
+  /** A scheduled prompt's marks: a bell if its run notifies, ↻ if it repeats. @param {HTMLElement} marks @param {ScheduledTask} task */
+  function drawMarks(marks, task) {
+    const key = `${task.notify}${task.every !== null}`;
+    if (marks.dataset.key === key) return;
+    marks.dataset.key = key;
+    marks.replaceChildren(...(task.notify ? [bellIcon()] : []), ...(task.every ? ['↻'] : []));
   }
 
   /**
@@ -712,8 +722,9 @@ function createTimeline(body, ctx, daemon) {
   });
 
   /**
-   * The editor of a scheduled prompt, opened in place under its label: its prompt and when it
-   * runs. Saved, it is no longer marked missed or failed: its user has looked at it.
+   * The editor of a scheduled prompt, opened in place under its label: its prompt, when it runs
+   * and whether its run notifies its user. Saved, it is no longer marked missed or failed: its
+   * user has looked at it.
    */
   function createEditor() {
     const form = el('div', 'timeline-editor');
@@ -726,11 +737,15 @@ function createTimeline(body, ctx, daemon) {
     const when = el('input', 'timeline-editor-when');
     when.type = 'datetime-local';
     when.setAttribute('aria-label', 'Runs at');
+    const notify = el('input');
+    notify.type = 'checkbox';
+    const notifyLabel = el('label', 'timeline-editor-notify');
+    notifyLabel.append(notify, 'Notify me');
     const problem = el('p', 'timeline-editor-error');
     const cancel = button('timeline-editor-cancel', 'Cancel');
     const save = button('timeline-editor-save', 'Save');
     const actions = el('div', 'timeline-editor-actions');
-    actions.append(when, cancel, save);
+    actions.append(when, notifyLabel, cancel, save);
     form.append(prompt, actions, problem);
 
     /** The time the field showed when it opened: unchanged, the prompt keeps its exact time. */
@@ -747,6 +762,7 @@ function createTimeline(body, ctx, daemon) {
         from = chip;
         prompt.value = task.prompt;
         when.value = opened = toLocalInput(task.dueAt);
+        notify.checked = task.notify;
         problem.textContent = '';
         save.disabled = false;
         const box = chip.getBoundingClientRect();
@@ -769,8 +785,8 @@ function createTimeline(body, ctx, daemon) {
     async function commit() {
       const id = state.editing;
       if (!id) return;
-      /** @type {{ prompt: string, dueAt?: number }} */
-      const patch = { prompt: prompt.value };
+      /** @type {{ prompt: string, notify: boolean, dueAt?: number }} */
+      const patch = { prompt: prompt.value, notify: notify.checked };
       if (when.value !== opened) {
         const at = new Date(when.value).getTime();
         if (!Number.isFinite(at)) {

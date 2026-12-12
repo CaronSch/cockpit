@@ -1,5 +1,6 @@
 /* scheduled prompt window: a prompt an agent scheduled, to read and edit (widgets/scheduled.js):
-   when it runs over its text, which fills the window; from the palette, the list of them. */
+   when it runs and whether it notifies over its text, which fills the window; from the palette,
+   the list of them. */
 
 .widget-body:has(> .sched) {
   padding: 0;
@@ -44,6 +45,21 @@
 .sched-due {
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+}
+
+/* Notify me: a switch saved as it flips. */
+.sched-notify {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-dim);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.sched-notify input {
+  margin: 0;
+  accent-color: var(--color-accent-fill);
 }
 
 .sched-status {
@@ -124,6 +140,14 @@
   font-weight: 500;
 }
 
+/* A prompt whose run notifies its user. */
+.sched-bell {
+  display: inline-flex;
+  margin-inline-end: 4px;
+  color: var(--color-accent);
+  vertical-align: -1px;
+}
+
 .sched-item-meta {
   display: flex;
   flex-wrap: wrap;
@@ -134,6 +158,10 @@
 
 .sched-item-when {
   color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.sched-item-every {
   font-variant-numeric: tabular-nums;
 }
 

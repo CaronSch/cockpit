@@ -62,3 +62,6 @@ export const plugIcon = () => icon('M6 2v3M10 2v3M4 5h8v2.5a4 4 0 0 1-8 0zM8 11.
 
 /** A clock face, its hands at three: how long ago. */
 export const clockIcon = () => icon('M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11zM8 5v3h2.5', 16);
+
+/** A bell: a scheduled prompt whose run notifies its user. */
+export const bellIcon = () => icon('M8 2v1.5M3 12.5h10M4.5 12.5V7a3.5 3.5 0 0 1 7 0v5.5M6.75 14.5h2.5', 16);

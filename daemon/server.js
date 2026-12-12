@@ -31,7 +31,7 @@ import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
 import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
 import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
-/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, RiskNotice, ScheduledTask, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
+/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
 /** @import { Updates } from './updates.js' */
@@ -333,7 +333,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.all(), problems: problems.all(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -364,7 +364,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         );
         const offSettings = settings.subscribe((/** @type {DaemonSettings} */ all) => write(`data: ${JSON.stringify({ kind: 'settings', settings: all })}\n\n`));
         const offBugbot = bugbot.subscribe((/** @type {readonly BugbotWatch[]} */ watches) => write(`data: ${JSON.stringify({ kind: 'bugbot', watches })}\n\n`));
-        const offSchedule = schedule.subscribe((/** @type {readonly ScheduledTask[]} */ tasks) => write(`data: ${JSON.stringify({ kind: 'schedule', tasks })}\n\n`));
+        const offSchedule = schedule.subscribe((/** @type {ScheduleView} */ view) => write(`data: ${JSON.stringify({ kind: 'schedule', ...view })}\n\n`));
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
         const offConnectors = connectors.subscribe(() => write(`data: ${JSON.stringify({ kind: 'connectors' })}\n\n`));
         const offLogin = setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
@@ -872,6 +872,27 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/risks/dismissed': api({
           POST: async () => {
             await risks.dismiss();
+            return noContent();
+          },
+        }),
+        // A conversation's scheduled runs (none given: every conversation's); its user looked at
+        // them; or switched whether its scheduled runs all show in its main chat (schedule.js).
+        '/api/schedule/runs': api({
+          GET: async (req) => json({ runs: schedule.runs(new URL(req.url).searchParams.get('sessionFile')) }),
+        }),
+        '/api/schedule/runs/seen': api({
+          POST: async (req) => {
+            const { sessionFile } = (await readJson(req)) ?? {};
+            if (!(sessionFile === null || (typeof sessionFile === 'string' && isAbsolute(sessionFile)))) throw new HttpError(400, 'expected { sessionFile: string | null }');
+            await schedule.seen(sessionFile);
+            return noContent();
+          },
+        }),
+        '/api/schedule/main-chat': api({
+          PUT: async (req) => {
+            const { sessionFile, on } = (await readJson(req)) ?? {};
+            if (!(typeof sessionFile === 'string' && isAbsolute(sessionFile)) || typeof on !== 'boolean') throw new HttpError(400, 'expected { sessionFile: string, on: boolean }');
+            await schedule.setMainChat(sessionFile, on);
             return noContent();
           },
         }),

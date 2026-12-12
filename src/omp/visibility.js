@@ -2,7 +2,8 @@
  * Which transcript items an agent pane shows: everything, each stretch of work folded into one
  * line (`compactWork`); or only prompts and responses: what the user said and ran, and what the
  * agent finally answered, without the work in between. A view over `transcript.js` items, computed at render time: switching back
- * shows everything again, because nothing is ever removed from the transcript.
+ * shows everything again, because nothing is ever removed from the transcript. Either way, quiet
+ * scheduled runs come folded into a line of their own (scheduled-runs.js `foldQuietRuns`), which shows.
  *
  * Shown:
  * - the user's prompts (`user` items the agent did not write); comments travel inside the
@@ -33,20 +34,21 @@
  * user's prompt is summarised as `working`.
  */
 /** @import { AssistantItem, Item, NoteItem, ToolItem } from './transcript.js' */
+/** @import { RunsItem } from './scheduled-runs.js' */
 
 /**
  * `working` is set while a turn runs: its work so far, counted in steps (assistant
  * messages, each one model call with the tool calls it made).
- * @typedef {{ items: Item[], working: { steps: number } | null }} PromptsAndResponses
+ * @typedef {{ items: Array<Item | RunsItem>, working: { steps: number } | null }} PromptsAndResponses
  */
 
 /**
- * @param {readonly Item[]} items a transcript's items, in order
+ * @param {ReadonlyArray<Item | RunsItem>} items a transcript's items, in order, quiet runs folded
  * @param {boolean} streaming whether the agent is still running its turn (transcript `streaming`)
  * @returns {PromptsAndResponses}
  */
 export function promptsAndResponses(items, streaming) {
-  /** @type {Item[]} */
+  /** @type {Array<Item | RunsItem>} */
   const shown = [];
   /** Assistant messages since the user's last prompt. */
   let steps = 0;
@@ -54,6 +56,11 @@ export function promptsAndResponses(items, streaming) {
     switch (item.kind) {
       case 'user':
         if (item.byAgent) break;
+        shown.push(item);
+        steps = 0;
+        break;
+      // A fold of quiet runs: the work after it is for those runs, not for the user's last prompt.
+      case 'runs':
         shown.push(item);
         steps = 0;
         break;
@@ -103,8 +110,8 @@ export const isNarration = (item) => item.ended && item.stopReason === 'toolUse'
  * answer begins. A response straight after the prompt, or after thinking alone, needs no mark.
  * A message still coming in after such work may yet be a response: it is `coming`, and gets the
  * mark's room without the mark, so that a mark arriving as it ends does not push down text being
- * read (the pane holds a long reply where it starts).
- * @param {ReadonlyArray<Item | WorkItem>} items as shown (compactWork's, or promptsAndResponses')
+ * read (the pane holds a long reply where it starts). A fold of quiet runs starts afresh, as a prompt does.
+ * @param {ReadonlyArray<Item | WorkItem | RunsItem>} items as shown (compactWork's, or promptsAndResponses')
  * @param {boolean} streaming whether the agent is still running its turn (transcript `streaming`)
  * @returns {Map<string, 'here' | 'coming'>} by their keys
  */
@@ -113,9 +120,8 @@ export function responseStarts(items, streaming) {
   const starts = new Map();
   let worked = false;
   for (const item of items) {
-    if (item.kind === 'user') {
-      if (!item.byAgent) worked = false;
-    } else if (item.kind === 'work') {
+    if (item.kind === 'runs' || (item.kind === 'user' && !item.byAgent)) worked = false;
+    else if (item.kind === 'work') {
       // omp's own notes folded in are not the agent working.
       if (item.parts.some((p) => p.kind === 'tool' || (p.kind === 'assistant' && p.blocks.some((b) => b.kind === 'toolCall')))) worked = true;
     } else if (item.kind === 'assistant') {
@@ -162,11 +168,18 @@ const isWork = (block) => block.kind === 'thinking' || block.kind === 'toolCall'
  * The items with the agent's work folded: every run of thinking and tool calls between two
  * things it said (or the user did) becomes one WorkItem; what it says stays as it is. An
  * assistant message is split where its text and its work meet; how it ended (an error, aborted)
- * shows after its last piece, outside any fold.
+ * shows after its last piece, outside any fold. A fold of quiet runs (the agent pane's
+ * transcript has them) stays as it is.
+ * @overload
  * @param {readonly Item[]} items @returns {Array<Item | WorkItem>}
  */
+/**
+ * @overload
+ * @param {ReadonlyArray<Item | RunsItem>} items @returns {Array<Item | WorkItem | RunsItem>}
+ */
+/** @param {ReadonlyArray<Item | RunsItem>} items @returns {Array<Item | WorkItem | RunsItem>} */
 export function compactWork(items) {
-  /** @type {Array<Item | WorkItem>} */
+  /** @type {Array<Item | WorkItem | RunsItem>} */
   const out = [];
   /** @type {WorkItem | null} */
   let work = null;

@@ -270,6 +270,25 @@
   display: none;
 }
 
+/* A scheduled prompt's marks: a bell for one whose run notifies, ↻ for one that repeats. */
+.timeline-marks {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+.timeline-marks:empty {
+  display: none;
+}
+
+.timeline-marks .stroke-icon {
+  width: 9px;
+  height: 9px;
+}
+
 .timeline-chip.is-unread .timeline-name {
   color: var(--color-text);
   font-weight: 500;
@@ -473,6 +492,21 @@
   display: flex;
   gap: var(--space-1);
   align-items: center;
+}
+
+.timeline-editor-notify {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  color: var(--color-text-dim);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+.timeline-editor-notify input {
+  margin: 0;
+  accent-color: var(--color-accent-fill);
 }
 
 .timeline-editor-cancel,

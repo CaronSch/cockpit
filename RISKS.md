@@ -343,6 +343,18 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   a review refused mid-turn ("Agent is already processing") or one that interrupts the turn.
   *Response:* re-read `session/agent-session.ts` (`prompt`) and update `deliver.js`.
 
+- **Quiet scheduled runs lean on omp starting a turn before its prompt.** The hub (`daemon/hub.js`)
+  counts a turn's prompts from omp's `agent_start` to the `agent_end` that hands the turn back,
+  and marks nothing unread for a turn whose prompts were all quiet scheduled runs
+  (`src/omp/scheduled-runs.js` `quietTurn`); a prompt taken mid-turn (`followUp`) joins the turn
+  under way, so the user's own prompt in it still marks it. That needs `agent_start` before the
+  prompt's `message_start`, as the fake omp sends them and omp 19.4.9 did live; and a turn that
+  waits on a background job (`agent_end` with `awaitingAsyncWork`, omp's `agent_pause`) to carry
+  on as the same turn once its result comes. A change fails safe: a turn whose prompts the hub
+  did not see is not quiet, and marks unread as any turn does; quiet runs then show up as unread
+  conversations again. *Response:* re-read omp's agent loop (`agent_start`, follow-ups,
+  `agent_pause`) and where `hub.js` sets `turnFrom` and `resumes`.
+
 - **Scheduled prompts and reported problems lean on omp's RPC host tools.** Every agent's `schedule`
   and `report_problem` tools are host tools (`daemon/schedule.js`, `daemon/problems.js`,
   `daemon/omp-session.js`): sent with `set_host_tools` as the session is set

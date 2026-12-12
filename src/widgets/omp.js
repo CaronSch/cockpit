@@ -15,12 +15,14 @@
  * starting a copy of another journal, and `prompt` while a fork waits to send the message it
  * was dragged off another pane's Send with. What the pane shows follows the app's settings
  * (ui/settings.js), the same in every agent window. Each turn's decision review, when the
- * daemon made one (daemon/decisions.js), shows where the turn ends (omp/decisions.js). At the
+ * daemon made one (daemon/decisions.js), shows where the turn ends (omp/decisions.js). Quiet
+ * scheduled runs, the checks an agent scheduled for itself, fold into one line
+ * (omp/scheduled-runs.js), unless the conversation shows its runs in its main chat. At the
  * foot of the transcript, lines of chips say what goes with the conversation: the shells and
- * subagents running now, the prompts scheduled for it, and its plan while its agent keeps one
- * (daemon/plans.js), with how far its steps are and the one under way. A chip opens what it names
- * in a window of its own (ui/window-link.js): a click shows it as a tab here, or brings forward
- * the window showing it; a drag places one where it is dropped.
+ * subagents running now, the prompts scheduled for it and the runs they sent, and its plan while
+ * its agent keeps one (daemon/plans.js), with how far its steps are and the one under way. A chip
+ * opens what it names in a window of its own (ui/window-link.js): a click shows it as a tab here,
+ * or brings forward the window showing it; a drag places one where it is dropped.
  *
  * A window behind another tab of its stack builds nothing until it is first shown (no journal
  * read, no transcript), its tab kept saying what it shows and whether it is unread; once
@@ -35,13 +37,13 @@
  * message box suggests the repository's pull requests (omp/pr-suggest.js).
  */
 import { button, el, setText, svg } from '../ui/dom.js';
-import { clockIcon, crossIcon } from '../ui/icons.js';
+import { bellIcon, clockIcon, crossIcon } from '../ui/icons.js';
 import { linkWindow } from '../ui/window-link.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
 import { addAsides, addNote, applyEvent, conversationName, createTranscript, handsTurnBack, needsLogin, seedConversation } from '../omp/transcript.js';
-import { renderItem, renderPending, renderResponseMark, renderReview, renderWork, tickCompactions } from '../omp/items-view.js';
+import { renderItem, renderPending, renderResponseMark, renderReview, renderRuns, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
@@ -60,6 +62,7 @@ import { attachFileRefs } from '../files/file-window.js';
 import { toolFiles } from '../omp/tool-files.js';
 import { awaitedAfter } from '../omp/activity.js';
 import { compactWork, isNarration, isResponse, promptsAndResponses, responseStarts } from '../omp/visibility.js';
+import { foldQuietRuns, readScheduled } from '../omp/scheduled-runs.js';
 import { responseTarget } from '../omp/response-nav.js';
 import { placeReviews } from '../omp/decisions.js';
 import { coldAt } from '../omp/cold.js';
@@ -67,8 +70,8 @@ import { todoProgress, turnProgress } from '../omp/todos.js';
 import { runningWork } from '../omp/running-work.js';
 import { runningChips, tickChips } from '../omp/running-chips.js';
 import { subagentJournal } from '../omp/subagents.js';
-import { agoPrecise, whenLabel } from '../timeline/time.js';
-import { linkScheduled, scheduledName } from '../timeline/scheduled-window.js';
+import { agoPrecise, duration, whenLabel } from '../timeline/time.js';
+import { linkRuns, linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
@@ -84,7 +87,9 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { RpcResponse, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { SlashCommand } from '../omp/transcript.js' */
+/** @import { Item, SlashCommand } from '../omp/transcript.js' */
+/** @import { WorkItem } from '../omp/visibility.js' */
+/** @import { RunsItem } from '../omp/scheduled-runs.js' */
 
 /**
  * `fork` is a journal to fork into a new conversation as soon as the window is placed (set by
@@ -260,7 +265,8 @@ function createPane(body, ctx, daemon) {
   const offForks = daemon.onForks(() => heard('forks'));
   // Recaps (daemon/recaps.js): the Recap button's card, for this conversation's.
   const offRecaps = daemon.onRecaps(() => heard('recaps'));
-  // Prompts agents scheduled (daemon/schedule.js): the Scheduled line, for this conversation's.
+  // Prompts agents scheduled and the runs they sent (daemon/schedule.js): the Scheduled line, for
+  // this conversation's, and its transcript as its main-chat switch flips.
   const offSchedule = daemon.onSchedule(() => heard('schedule'));
   // Plans agents keep (daemon/plans.js): the Plan line, for this conversation's.
   const offPlans = daemon.onPlans(() => heard('plan'));
@@ -1642,6 +1648,9 @@ function createPane(body, ctx, daemon) {
       suggestion = null;
       const after = lastSaid();
       const start = state.items.findLastIndex((i) => i.kind === 'user' && !i.byAgent);
+      // A quiet scheduled run hands nothing back to its user: no reply to suggest.
+      const prompt = state.items[start];
+      if (prompt?.kind === 'user' && readScheduled(prompt.text)?.quiet) return;
       const reply = state.items
         .slice(start + 1)
         .flatMap((i) => (i.kind === 'assistant' ? i.blocks.flatMap((b) => (b.kind === 'text' && b.text.trim() ? [b.text.trim()] : [])) : []))
@@ -1769,6 +1778,8 @@ function createPane(body, ctx, daemon) {
     let drawnDecisions = null;
     /** @type {unknown} */
     let drawnAnnotations = null;
+    /** Whether the transcript was drawn with every scheduled run in full (the main-chat switch). */
+    let drawnMainChat = false;
     let forksKey = '';
     /** The recap state the Recap button was last drawn from. @type {import('../../daemon/recaps.js').RecapState | null | undefined} */
     let drawnRecap;
@@ -1811,15 +1822,20 @@ function createPane(body, ctx, daemon) {
         drawnView = view;
         clearDrawn();
       }
-      // omp's continue directive (a `.` sent) is never shown, in any view.
-      const everything = state.items.filter((i) => i.kind !== 'user' || !i.continues);
+      // omp's continue directive (a `.` sent) is never shown, in any view. Quiet scheduled runs
+      // fold into a line, unless the conversation shows its runs in its main chat.
+      drawnMainChat = daemon.inMainChat(file);
+      const visible = state.items.filter((i) => i.kind !== 'user' || !i.continues);
+      const everything = drawnMainChat ? visible : foldQuietRuns(visible, { open: openDetails, streaming: state.streaming });
       const folded = onlyResponses ? null : compactWork(everything);
       // A turn still running has the agent at it: its latest stretch of work still goes, and a
-      // turn with nothing to show yet says it is working.
+      // turn with nothing to show yet says it is working. A quiet run under way is not work for
+      // its user, and its line says it is going.
       const last = folded?.at(-1);
       const liveWork = state.streaming && last?.kind === 'work' ? last.key : null;
-      /** @type {{ items: Array<import('../omp/transcript.js').Item | import('../omp/visibility.js').WorkItem>, working: { steps: number } | null }} */
-      const shown = folded ? { items: folded, working: state.streaming && last?.kind === 'user' ? { steps: 0 } : null } : promptsAndResponses(state.items, state.streaming);
+      /** @type {{ items: Array<Item | WorkItem | RunsItem>, working: { steps: number } | null }} */
+      const shown = folded ? { items: folded, working: state.streaming && last?.kind === 'user' ? { steps: 0 } : null } : promptsAndResponses(everything, state.streaming);
+      if (everything.some((i) => i.kind === 'runs' && i.runs.some((r) => r.going))) shown.working = null;
       // Every response, for ⌘↑ / ⌘↓ (toResponse); the latest turn's, for the arrow back to its
       // start (drawTop); and the message the transcript ends with, held at its start (pin): a
       // response or one still coming in, with none of the agent's work after it. What only omp
@@ -1828,7 +1844,7 @@ function createPane(body, ctx, daemon) {
       lastResponse = null;
       ending = null;
       for (const item of shown.items) {
-        if (item.kind === 'user' && !item.byAgent) lastResponse = ending = null;
+        if ((item.kind === 'user' && !item.byAgent) || item.kind === 'runs') lastResponse = ending = null;
         else if (item.kind === 'assistant') {
           if (isResponse(item)) {
             responses.push(item.key);
@@ -1864,7 +1880,19 @@ function createPane(body, ctx, daemon) {
         entries.push(
           item.kind === 'work'
             ? { key: item.key, rev: item.key === liveWork ? `${item.rev}:live` : item.rev, render: () => renderWork(item, itemCtx, item.key === liveWork) }
-            : { key: item.key, rev: item.rev, render: () => renderItem(item, itemCtx) },
+            : item.kind === 'runs'
+              ? // The line opens and closes itself, keeping the focus: only its runs build it again.
+                {
+                  key: item.key,
+                  rev: JSON.stringify(item.runs),
+                  render: () =>
+                    renderRuns(item, (open) => {
+                      if (open) openDetails.add(item.key);
+                      else openDetails.delete(item.key);
+                      schedule('transcript');
+                    }),
+                }
+              : { key: item.key, rev: item.rev, render: () => renderItem(item, itemCtx) },
         );
       });
       for (const review of reviews.get(shown.items.length) ?? []) entries.push(review);
@@ -2000,50 +2028,90 @@ function createPane(body, ctx, daemon) {
       }
     }
 
-    /** The prompts scheduled for this conversation, soonest first, and what the Scheduled line says of each. */
+    /**
+     * The prompts scheduled for this conversation, soonest first, and what the Scheduled line says
+     * of each; how many runs they sent and how many quiet ones its user has yet to see; and whether
+     * the conversation shows its runs in its main chat.
+     */
     function scheduledNow() {
       const at = Date.now();
       const tasks = daemon
         .schedule()
         .filter((t) => (t.target.sessionFile ? t.target.sessionFile === file : t.target.session !== null && t.target.session === session))
         .sort((a, b) => a.dueAt - b.dueAt);
-      const shown = tasks.map((t) => ({ id: t.id, prompt: t.prompt, when: whenLabel(t.dueAt, at), missed: t.missedAt !== null, failed: Boolean(t.error) }));
-      return { tasks, shown, key: JSON.stringify(shown) };
+      const { runs, unseen } = daemon.runCounts(file);
+      const mainChat = daemon.inMainChat(file);
+      const shown = tasks.map((t) => ({
+        id: t.id,
+        prompt: t.prompt,
+        when: whenLabel(t.dueAt, at),
+        missed: t.missedAt !== null,
+        failed: Boolean(t.error),
+        notify: t.notify,
+        every: t.every ? duration(t.every.ms) : null,
+      }));
+      return { tasks, shown, runs, unseen, mainChat, key: JSON.stringify([shown, runs, unseen, mainChat, file]) };
     }
 
     /**
      * The prompts scheduled for this conversation (its agent's `schedule` tool), soonest first,
-     * each with when it runs and an × that removes it: it never runs, and nothing wakes the agent.
-     * A click on one shows it in a Scheduled prompt window, to read whole and edit; a drag places one.
+     * each with when it runs (and how often, for one that repeats), a bell for one that notifies
+     * its user, and an × that removes it: it never runs, and nothing wakes the agent. A click on
+     * one shows it in a Scheduled prompt window, to read whole and edit; a drag places one. Then
+     * the runs they sent: a ◷ chip counting the quiet ones its user has yet to see (`Runs` once
+     * none is left), which shows them in a Scheduled runs window; and Runs in chat, which shows
+     * every run in the chat in full, each sent as a notify run, instead of folding quiet ones away.
      */
     function drawScheduled() {
-      const { tasks, shown, key } = scheduledNow();
+      const { tasks, shown, runs, unseen, mainChat, key } = scheduledNow();
       if (key === scheduledKey) return;
       scheduledKey = key;
-      scheduled.replaceChildren(
-        ...(tasks.length ? [el('span', 'omp-label', 'Scheduled')] : []),
-        ...tasks.map((t, i) => {
-          const { when, missed, failed } = shown[i];
-          const c = el('span', `omp-chip is-scheduled${missed ? ' is-missed' : ''}${failed ? ' is-failed' : ''}`);
-          const open = button('omp-chip-open');
-          open.append(el('span', 'omp-chip-kind', missed ? `missed · ${when}` : when), el('span', 'omp-chip-text', t.prompt));
-          linkScheduled(open, ctx, t);
-          open.setAttribute('aria-label', `Prompt scheduled for ${when}: ${scheduledName(t.prompt)}. Opens it to read and edit`);
-          const remove = button('omp-chip-remove', '', () => {
-            remove.disabled = true;
-            daemon.unschedule(t.id).catch((err) => {
-              remove.disabled = false;
-              addNote(state, 'error', 'schedule', `Could not remove the scheduled prompt: ${errorMessage(err)}`);
-              schedule();
-            });
+      /** @type {HTMLElement[]} */
+      const chips = tasks.map((t, i) => {
+        const { when, missed, failed, notify, every } = shown[i];
+        const time = missed ? `missed · ${when}` : when;
+        const c = el('span', `omp-chip is-scheduled${missed ? ' is-missed' : ''}${failed ? ' is-failed' : ''}`);
+        const open = button('omp-chip-open');
+        open.append(el('span', 'omp-chip-kind', every ? `${time} · every ${every}` : time), ...(notify ? [bellIcon()] : []), el('span', 'omp-chip-text', t.prompt));
+        linkScheduled(open, ctx, t);
+        open.setAttribute('aria-label', scheduledLabel(t, when));
+        const remove = button('omp-chip-remove', '', () => {
+          remove.disabled = true;
+          daemon.unschedule(t.id).catch((err) => {
+            remove.disabled = false;
+            addNote(state, 'error', 'schedule', `Could not remove the scheduled prompt: ${errorMessage(err)}`);
+            schedule();
           });
-          remove.append(crossIcon());
-          remove.setAttribute('aria-label', `Remove the prompt scheduled for ${when}`);
-          c.append(open, remove);
-          return c;
-        }),
-      );
-      scheduled.hidden = tasks.length === 0;
+        });
+        remove.append(crossIcon());
+        remove.setAttribute('aria-label', `Remove the prompt scheduled for ${when}`);
+        c.append(open, remove);
+        return c;
+      });
+      if (runs) {
+        const chip = button(`omp-chip is-link is-runs${unseen ? ' is-unseen' : ''}`);
+        if (unseen) chip.append(clockIcon(), el('span', 'omp-chip-kind', String(unseen)));
+        else chip.append(el('span', 'omp-chip-text', 'Runs'));
+        chip.setAttribute('aria-label', unseen ? `${unseen} quiet scheduled run${unseen === 1 ? '' : 's'} you have not seen. Opens them` : 'Scheduled runs. Opens them');
+        linkRuns(chip, ctx, () => (file ? { sessionFile: file, name: params().name } : null));
+        chips.push(chip);
+      }
+      // A conversation without a journal yet has nothing to name it by.
+      if (file) {
+        const journal = file;
+        const toggle = button('omp-runs-switch', 'Runs in chat', () => {
+          toggle.disabled = true;
+          daemon.setMainChat(journal, !mainChat).catch((err) => {
+            toggle.disabled = false;
+            addNote(state, 'error', 'schedule', `Could not change where scheduled runs show: ${errorMessage(err)}`);
+            schedule();
+          });
+        });
+        toggle.setAttribute('aria-pressed', String(mainChat));
+        chips.push(toggle);
+      }
+      scheduled.replaceChildren(el('span', 'omp-label', 'Scheduled'), ...chips);
+      scheduled.hidden = tasks.length === 0 && runs === 0;
     }
 
     /** This conversation's plan as the Plan line shows it; none while plans are switched off (Config), even one kept before. */
@@ -2263,6 +2331,8 @@ function createPane(body, ctx, daemon) {
         case 'recaps':
           return daemon.recap(id) !== drawnRecap ? 'toolbar' : null;
         case 'schedule':
+          // The main-chat switch folds quiet runs away or shows them in full: the transcript too.
+          if (daemon.inMainChat(file) !== drawnMainChat) return 'all';
           return scheduledNow().key !== scheduledKey ? 'scheduled' : null;
       }
     }

@@ -4,7 +4,19 @@
  * omp-session.js `HostTools`). Agents use it when the user asks for something later, and instead
  * of asking the user to ping them once CI, a deploy or a review is done. When a prompt comes due
  * the daemon sends it to the conversation (deliver.js): woken from its journal if it sleeps, after
- * the turn if its agent works.
+ * the turn if its agent works. One that repeats (`every`) is then due again, its cadence kept
+ * however late this run was; any other is done.
+ *
+ * A prompt runs quiet unless its agent says its user asked for it (`notify`: a report, a
+ * reminder): the prompt it is sent as says so (src/omp/scheduled-runs.js), its turn marks nothing
+ * unread (hub.js) and the agent window folds it away, so the checks agents schedule for
+ * themselves stay out of their user's way. A conversation switched to its main chat (`mainChat`,
+ * by its journal) gets every prompt as a notify one.
+ *
+ * Each prompt sent is a run, kept with its answer once its turn ends (`turnEnded`), for the
+ * Scheduled runs window, which reads them (`runs`); a quiet one is unseen (the agent window's ◷
+ * count) until its user looks at the runs (`seen`). The newest `MAX_RUNS` are kept. Pages hear of
+ * the prompts and, per conversation, how many runs it has (`view`), never the runs' text.
  *
  * A prompt runs only if it comes due while the daemon is up: one due while the daemon was off or
  * the Mac slept (found more than `MISSED_AFTER_MS` late) is missed, and moved to
@@ -17,14 +29,18 @@
  * The prompts are kept in one small file in the state directory (state-file.js), so they outlive
  * a daemon restart, and every page shows them (the timeline window).
  *
- * `<file>`: `{ version: 1, tasks: [ScheduledTask, …] }`, in the order they were scheduled.
+ * `<file>`: `{ version: 1, tasks: [ScheduledTask, …], runs: [ScheduledRun, …], mainChat: [journal, …] }`,
+ * tasks in the order they were scheduled, runs in the order they were sent. Tasks kept before
+ * runs were quiet or notify read as notify, as they ran then; `runs` and `mainChat` may be absent.
  */
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
 import { DeliveryRefused } from './deliver.js';
 import { duration } from '../src/timeline/time.js';
-/** @import { ConversationTarget, ScheduledTask, SessionMeta } from './wire.js' */
+import { runAnswer, runFailed, scheduledRuns, scheduledText } from '../src/omp/scheduled-runs.js';
+/** @import { ConversationTarget, ScheduledRun, ScheduledTask, ScheduleView, SessionMeta } from './wire.js' */
 /** @import { HostToolResult, HostTools } from './omp-session.js' */
+/** @import { Item } from '../src/omp/transcript.js' */
 
 const VERSION = 1;
 /** How late a prompt may run: later than this, the daemon was off or the Mac slept when it came due. */
@@ -35,6 +51,12 @@ const MISSED_DELAY_MS = 10 * 60_000;
 const SCHEDULE_TICK_MS = 30_000;
 /** The longest prompt kept: a message, not a document. */
 const MAX_PROMPT_CHARS = 20_000;
+/** The shortest a prompt may repeat: a check more often than this belongs in the agent's own turn. */
+const MIN_EVERY_MS = 5 * 60_000;
+/** How many runs are kept, the newest; and how much of each one's prompt and answer. */
+const MAX_RUNS = 200;
+const MAX_RUN_PROMPT_CHARS = 2000;
+const MAX_ANSWER_CHARS = 4000;
 
 /** A request about a scheduled prompt that cannot be met: `status` is the HTTP status saying why. */
 export class ScheduleRefused extends Error {
@@ -57,6 +79,8 @@ const SCHEDULE_TOOL = Object.freeze({
     'Sends a prompt to this conversation later: at a set time (`at`) or after a while (`in`), the workbench delivers `prompt` here as a new user message, waking the conversation if it sleeps, or after the current turn if you are working. ' +
     'Use it whenever something has to happen later: when the user asks for it ("in two hours, check CI", "tomorrow at 9, rerun the import"), and whenever you would otherwise ask the user to ping you or come back (CI still running, a deploy rolling out, a review pending, a long job): schedule the check yourself, then tell them when it will run. ' +
     'A time you choose yourself needs no question. A time the user gave that leaves the moment unclear (no time of day, am or pm, "next week", another time zone, a time already past) does: ask them with the ask tool before scheduling; never guess. ' +
+    'Set `notify` when the user asked for what the run produces (a report, a reminder, "tell me when it is deployed"): its answer then shows in their chat and marks it unread. Without it the run is quiet, for checks you schedule for yourself: its answer is folded away, and reaches the user only if you ask them something or report a problem. ' +
+    '`every` repeats it (1d for a daily report, at least 5m) until cancelled. ' +
     'Write `prompt` to stand alone: what to do and why, with the paths, links, ids and commands you will need, as the conversation may have been compacted by then. ' +
     "The answer says when it will run, in this machine's time zone. `list` shows the time now and what is scheduled in this conversation; `cancel` removes one by its id (to move one, cancel it and add it again).",
   parameters: {
@@ -66,6 +90,8 @@ const SCHEDULE_TOOL = Object.freeze({
       prompt: { type: 'string', description: 'What to send then: a message to yourself that stands alone' },
       at: { type: 'string', description: "When: a date and time, YYYY-MM-DDTHH:MM, in this machine's time zone unless it ends in Z or an offset such as +01:00" },
       in: { type: 'string', description: 'Or after how long from now: numbers with units, such as 45s, 10m, 1h 30m, 2d or 1w' },
+      notify: { type: 'boolean', description: 'True when the user asked for the result: it shows in their chat. Default: a quiet run' },
+      every: { type: 'string', description: 'Repeat this often after the first run, such as 1d or 12h (at least 5m)' },
       id: { type: 'string', description: 'The scheduled prompt to cancel, as add or list named it' },
     },
     required: ['op'],
@@ -116,7 +142,10 @@ function localTime(ms) {
 /** @param {any} t @returns {t is ConversationTarget} */
 const isTarget = (t) => (t?.sessionFile === null || typeof t?.sessionFile === 'string') && (t.session === null || typeof t.session === 'string') && typeof t.cwd === 'string';
 
-/** @param {any} t @returns {t is ScheduledTask} */
+/** @param {any} e @returns {boolean} */
+const isEvery = (e) => e === null || e === undefined || (Number.isFinite(e?.ms) && e.ms > 0 && Number.isFinite(e.from));
+
+/** @param {any} t @returns {boolean} */
 const isTask = (t) =>
   typeof t?.id === 'string' &&
   isTarget(t.target) &&
@@ -124,28 +153,66 @@ const isTask = (t) =>
   Number.isFinite(t.dueAt) &&
   Number.isFinite(t.createdAt) &&
   (t.missedAt === null || Number.isFinite(t.missedAt)) &&
-  (t.error === null || typeof t.error === 'string');
+  (t.error === null || typeof t.error === 'string') &&
+  (t.notify === undefined || typeof t.notify === 'boolean') &&
+  isEvery(t.every);
+
+/** @param {any} r @returns {r is ScheduledRun} */
+const isRun = (r) =>
+  typeof r?.id === 'string' &&
+  typeof r.taskId === 'string' &&
+  isTarget(r.target) &&
+  typeof r.prompt === 'string' &&
+  typeof r.notify === 'boolean' &&
+  Number.isFinite(r.sentAt) &&
+  (r.endedAt === null || Number.isFinite(r.endedAt)) &&
+  (r.answer === null || typeof r.answer === 'string') &&
+  typeof r.failed === 'boolean' &&
+  typeof r.seen === 'boolean';
 
 /**
- * The opening words of every scheduled prompt the agent is sent, by which Stats tells them from
- * typed prompts in the journals (stats-journals.js).
+ * What the schedule file holds: the prompts waiting, the runs sent (oldest first), and the
+ * journals of the conversations whose scheduled runs all show in their main chat.
+ * @typedef {{ tasks: ScheduledTask[], runs: ScheduledRun[], mainChat: string[] }} ScheduleState
  */
-export const SCHEDULED_PROMPT = 'Scheduled prompt, set ';
+
+/** The schedule file's value, or null if it is not one; older tasks get the fields they lack. @param {any} data @returns {ScheduleState | null} */
+function readState(data) {
+  if (data?.version !== VERSION || !Array.isArray(data.tasks) || !data.tasks.every(isTask)) return null;
+  const runs = data.runs ?? [];
+  const mainChat = data.mainChat ?? [];
+  if (!Array.isArray(runs) || !runs.every(isRun) || !Array.isArray(mainChat) || !mainChat.every((f) => typeof f === 'string')) return null;
+  return {
+    tasks: data.tasks.map((/** @type {any} */ t) => ({ ...t, notify: t.notify ?? true, every: t.every ?? null })),
+    runs,
+    mainChat,
+  };
+}
+
+/** `text` cut to `max` characters. @param {string} text @param {number} max */
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/**
+ * When a prompt repeating `every` is next due after `at` (once it came due): a whole number of
+ * repeats after it was first due, so a late run does not move the ones after it.
+ * @param {{ ms: number, from: number }} every @param {number} at
+ */
+const nextDue = (every, at) => every.from + (Math.floor((at - every.from) / every.ms) + 1) * every.ms;
 
 /**
  * What the agent is sent when `task` comes due, at `at`: when it was set and when it is sent and,
  * for one sent late, why (and when it was due, if it was missed), so the agent can tell how stale
  * its check is: its prompt reminders carry the date alone.
- * @param {ScheduledTask} task @param {number} at
+ * @param {ScheduledTask} task @param {number} at @param {boolean} quiet
  */
-function scheduledMessage(task, at) {
+function scheduledMessage(task, at, quiet) {
   const late =
     task.missedAt !== null
       ? ` (late: due ${localTime(task.missedAt)}, when the daemon was off, the Mac asleep or the conversation archived)`
       : task.error
-        ? ` (late: an earlier try failed, ${task.error})`
+        ? ` (late: an earlier try failed, ${task.error.replace(/\s+/g, ' ')})`
         : '';
-  return `${SCHEDULED_PROMPT}${localTime(task.createdAt)}, sent ${localTime(at)}${late}:\n\n${task.prompt}`;
+  return scheduledText({ id: task.id, quiet, when: `set ${localTime(task.createdAt)}, sent ${localTime(at)}${late}`, prompt: task.prompt });
 }
 
 /** @param {string} message @returns {HostToolResult} */
@@ -167,15 +234,36 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
   const store = await loadStateFile({
     file,
     what: 'a schedule file',
-    initial: /** @type {readonly ScheduledTask[]} */ ([]),
-    read: (data) => (data?.version === VERSION && Array.isArray(data.tasks) && data.tasks.every(isTask) ? /** @type {readonly ScheduledTask[]} */ (data.tasks) : null),
-    write: (tasks) => ({ version: VERSION, tasks }),
+    initial: /** @type {ScheduleState} */ ({ tasks: [], runs: [], mainChat: [] }),
+    read: readState,
+    write: (state) => ({ version: VERSION, ...state }),
   });
+  const tasks = () => store.get().tasks;
+  /** @param {readonly ScheduledTask[]} next */
+  const setTasks = (next) => store.set({ ...store.get(), tasks: [...next] });
+  /** @param {readonly ScheduledRun[]} next */
+  const setRuns = (next) => store.set({ ...store.get(), runs: next.slice(-MAX_RUNS) });
+  // A run whose turn the daemon did not see end (it stopped first) has no answer to wait for.
+  if (store.get().runs.some((r) => r.endedAt === null)) await setRuns(store.get().runs.map((r) => (r.endedAt === null ? { ...r, endedAt: now() } : r)));
+
+  /** What pages are told: the prompts, the main-chat switches, and each conversation's runs, counted. @returns {ScheduleView} */
+  function view() {
+    const { tasks: waiting, runs, mainChat } = store.get();
+    /** @type {ScheduleView['runCounts']} */
+    const runCounts = {};
+    for (const r of runs) {
+      if (r.target.sessionFile === null) continue;
+      const count = (runCounts[r.target.sessionFile] ??= { runs: 0, unseen: 0 });
+      count.runs++;
+      if (!r.seen && r.endedAt !== null) count.unseen++;
+    }
+    return { tasks: waiting, mainChat, runCounts };
+  }
 
   /** @param {string} id @param {Partial<ScheduledTask>} patch */
-  const change = (id, patch) => store.set(store.get().map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  const change = (id, patch) => setTasks(tasks().map((t) => (t.id === id ? { ...t, ...patch } : t)));
   /** @param {string} id */
-  const drop = (id) => store.set(store.get().filter((t) => t.id !== id));
+  const drop = (id) => setTasks(tasks().filter((t) => t.id !== id));
 
   /** Prompts being sent now, so none is sent twice. @type {Set<string>} */
   const running = new Set();
@@ -188,10 +276,10 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
   function arm() {
     clearTimeout(timer);
     timer = undefined;
-    if (stopped || store.get().length === 0) return;
+    if (stopped || tasks().length === 0) return;
     const at = now();
     // Overdue ones (waiting on an archived conversation, or being sent) are looked at each tick.
-    const next = Math.min(...store.get().flatMap((t) => (t.dueAt > at ? [t.dueAt - at] : [])), tickMs);
+    const next = Math.min(...tasks().flatMap((t) => (t.dueAt > at ? [t.dueAt - at] : [])), tickMs);
     timer = setTimeout(() => void sweep(), next);
     timer.unref();
   }
@@ -199,10 +287,19 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
   /** @param {ScheduledTask} task */
   async function run(task) {
     running.add(task.id);
+    const at = now();
+    const notify = task.notify || (task.target.sessionFile !== null && store.get().mainChat.includes(task.target.sessionFile));
+    // Kept before it is sent, so a turn that ends before the delivery returns still finds it.
+    const runId = randomBytes(4).toString('hex');
+    await setRuns([
+      ...store.get().runs,
+      { id: runId, taskId: task.id, target: task.target, prompt: clip(task.prompt, MAX_RUN_PROMPT_CHARS), notify, sentAt: at, endedAt: null, answer: null, failed: false, seen: notify },
+    ]);
     try {
-      await deliver(task.target, scheduledMessage(task, now()));
-      await drop(task.id);
+      await deliver(task.target, scheduledMessage(task, at, !notify));
+      await (task.every ? change(task.id, { dueAt: nextDue(task.every, now()), missedAt: null, error: null }) : drop(task.id));
     } catch (err) {
+      await setRuns(store.get().runs.filter((r) => r.id !== runId));
       const reason = err instanceof Error ? err.message : String(err);
       if (err instanceof DeliveryRefused && err.status === 404) {
         console.error(`[daemon] dropped scheduled prompt ${task.id}: ${reason}`);
@@ -222,7 +319,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
     sweeping = true;
     try {
       const at = now();
-      for (const task of store.get()) {
+      for (const task of tasks()) {
         if (task.dueAt > at || running.has(task.id)) continue;
         // An archived conversation takes nothing: it waits, and is missed once restored.
         if (task.target.sessionFile && (await archivedFrom(task.target.sessionFile))) continue;
@@ -240,7 +337,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
 
   /** @param {string} id */
   function owned(id) {
-    const task = store.get().find((t) => t.id === id);
+    const task = tasks().find((t) => t.id === id);
     if (!task) throw new ScheduleRefused(404, 'no such scheduled prompt');
     if (running.has(id)) throw new ScheduleRefused(409, 'it is being sent now');
     return task;
@@ -255,7 +352,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
 
   /** A line about `task` for the agent. @param {ScheduledTask} task @param {number} at */
   const describe = (task, at) =>
-    `- ${task.id}: ${localTime(task.dueAt)} (in ${duration(task.dueAt - at)})${task.missedAt === null ? '' : `, missed at ${localTime(task.missedAt)}`}${task.error ? `, last try failed: ${task.error}` : ''}: ${task.prompt.split('\n')[0]}`;
+    `- ${task.id}: ${localTime(task.dueAt)} (in ${duration(task.dueAt - at)})${task.every ? `, then every ${duration(task.every.ms)}` : ''}, ${task.notify ? 'notify' : 'quiet'}${task.missedAt === null ? '' : `, missed at ${localTime(task.missedAt)}`}${task.error ? `, last try failed: ${task.error}` : ''}: ${task.prompt.split('\n')[0]}`;
 
   /**
    * The agent of session `meta` called the schedule tool with `args` (untrusted: the model wrote them).
@@ -281,6 +378,9 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
           return refused(hasAt ? 'Nothing scheduled: `at` must read YYYY-MM-DDTHH:MM (local time), optionally with Z or an offset such as +01:00.' : 'Nothing scheduled: `in` must be numbers with units (s, m, h, d, w), such as 10m or 1h 30m.');
         }
         if (dueAt <= at) return refused(`Nothing scheduled: that time has passed. It is now ${localTime(at)}.`);
+        const everyMs = typeof args.every === 'string' && args.every.trim() !== '' ? (parseDelay(args.every) ?? NaN) : null;
+        if (everyMs !== null && !(everyMs >= MIN_EVERY_MS)) return refused('Nothing scheduled: `every` must be numbers with units (m, h, d, w) of at least 5m, such as 1d or 12h.');
+        const notify = args.notify === true;
         /** @type {ScheduledTask} */
         const task = {
           id: randomBytes(4).toString('hex'),
@@ -290,19 +390,23 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
           createdAt: at,
           missedAt: null,
           error: null,
+          notify,
+          every: everyMs === null ? null : { ms: everyMs, from: dueAt },
         };
-        await store.set([...store.get(), task]);
-        return { text: `Scheduled ${task.id}: it runs ${localTime(dueAt)}, in ${duration(dueAt - at)}. Tell the user when.`, details: { op: 'add', task } };
+        await setTasks([...tasks(), task]);
+        const repeats = task.every ? `, then every ${duration(task.every.ms)}` : '';
+        const how = notify ? 'Its answer shows in your user’s chat.' : 'A quiet run: its answer is folded away unless you ask your user something or report a problem.';
+        return { text: `Scheduled ${task.id}: it runs ${localTime(dueAt)}, in ${duration(dueAt - at)}${repeats}. ${how} Tell the user when.`, details: { op: 'add', task } };
       }
       case 'list': {
-        const tasks = store.get().filter(here).sort((a, b) => a.dueAt - b.dueAt);
+        const listed = tasks().filter(here).sort((a, b) => a.dueAt - b.dueAt);
         const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        const lines = tasks.length ? ['Scheduled in this conversation:', ...tasks.map((t) => describe(t, at))] : ['Nothing is scheduled in this conversation.'];
-        return { text: [`It is now ${localTime(at)} (${zone}).`, ...lines].join('\n'), details: { op: 'list', tasks } };
+        const lines = listed.length ? ['Scheduled in this conversation:', ...listed.map((t) => describe(t, at))] : ['Nothing is scheduled in this conversation.'];
+        return { text: [`It is now ${localTime(at)} (${zone}).`, ...lines].join('\n'), details: { op: 'list', tasks: listed } };
       }
       case 'cancel': {
         const id = typeof args.id === 'string' ? args.id.trim() : '';
-        const task = store.get().find((t) => t.id === id && here(t));
+        const task = tasks().find((t) => t.id === id && here(t));
         if (!task) return refused(`No scheduled prompt ${String(args.id ?? '')} in this conversation: \`list\` shows them.`);
         if (running.has(task.id)) return refused(`${task.id} is being sent now: too late to cancel it.`);
         await drop(task.id);
@@ -314,28 +418,40 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
   }
 
   return {
-    all: store.get,
-    /** Hears every change, with every scheduled prompt. */
-    subscribe: store.subscribe,
+    view,
+    /** Hears every change, with what pages are told of it. @param {(view: ScheduleView) => void} fn */
+    subscribe: (fn) => store.subscribe(() => fn(view())),
+    /**
+     * The runs of the conversation kept in journal `sessionFile` (null: of every conversation),
+     * oldest first.
+     * @param {string | null} sessionFile
+     */
+    runs: (sessionFile) => store.get().runs.filter((r) => sessionFile === null || r.target.sessionFile === sessionFile),
     call,
     /**
-     * The user changed scheduled prompt `id` (its prompt, its time, or both): looked at, it is no
-     * longer missed, and its last failure is history.
-     * @param {string} id @param {{ prompt?: unknown, dueAt?: unknown }} patch untrusted
+     * The user changed scheduled prompt `id`: its prompt, its time, or whether it notifies.
+     * Looked at, it is no longer missed, and its last failure is history. A repeating one moved
+     * repeats from its new time.
+     * @param {string} id @param {{ prompt?: unknown, dueAt?: unknown, notify?: unknown }} patch untrusted
      * @returns {Promise<ScheduledTask>}
      */
     async edit(id, patch) {
-      owned(id);
+      const task = owned(id);
       /** @type {Partial<ScheduledTask>} */
       const next = { missedAt: null, error: null };
       if (patch.prompt !== undefined) next.prompt = promptOf(patch.prompt);
+      if (patch.notify !== undefined) {
+        if (typeof patch.notify !== 'boolean') throw new ScheduleRefused(400, 'expected notify true or false');
+        next.notify = patch.notify;
+      }
       if (patch.dueAt !== undefined) {
         if (typeof patch.dueAt !== 'number' || !Number.isFinite(patch.dueAt)) throw new ScheduleRefused(400, 'expected dueAt in epoch milliseconds');
         if (patch.dueAt <= now()) throw new ScheduleRefused(400, 'that time has passed');
         next.dueAt = patch.dueAt;
+        if (task.every) next.every = { ms: task.every.ms, from: patch.dueAt };
       }
       await change(id, next);
-      return /** @type {ScheduledTask} */ (store.get().find((t) => t.id === id));
+      return /** @type {ScheduledTask} */ (tasks().find((t) => t.id === id));
     },
     /** The user deleted scheduled prompt `id`. @param {string} id */
     async remove(id) {
@@ -343,12 +459,61 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
       await drop(id);
     },
     /**
-     * A rewind moved a conversation from journal `from` onto `to`: its scheduled prompts go with it.
+     * A turn of the conversation ended (hub.js), with `turn` its items: each scheduled run in it
+     * keeps its answer, and whether it failed. A task's prompts in the turn are its newest runs,
+     * in order: two of a repeating one may wait for one turn, and a turn that waited on a
+     * background job ends again, its prompt with it, with the answer the job let it give.
+     * @param {readonly Item[]} turn
+     */
+    turnEnded(turn) {
+      const at = now();
+      const ran = scheduledRuns(turn);
+      const runs = [...store.get().runs];
+      let changed = false;
+      for (const id of new Set(ran.map((r) => r.id))) {
+        const prompts = ran.filter((r) => r.id === id);
+        const kept = runs.flatMap((r, i) => (r.taskId === id ? [i] : [])).slice(-prompts.length);
+        kept.forEach((index, n) => {
+          const { items } = prompts[prompts.length - kept.length + n];
+          const answer = runAnswer(items);
+          runs[index] = { ...runs[index], endedAt: at, answer: answer === null ? null : clip(answer, MAX_ANSWER_CHARS), failed: runFailed(items), seen: runs[index].notify };
+          changed = true;
+        });
+      }
+      return changed ? setRuns(runs) : Promise.resolve();
+    },
+    /**
+     * Its user looked at the runs of the conversation kept in journal `sessionFile` (null: of
+     * every conversation): those that ended are seen.
+     * @param {string | null} sessionFile
+     */
+    seen(sessionFile) {
+      /** @param {ScheduledRun} r */
+      const hit = (r) => !r.seen && r.endedAt !== null && (sessionFile === null || r.target.sessionFile === sessionFile);
+      const runs = store.get().runs;
+      return runs.some(hit) ? setRuns(runs.map((r) => (hit(r) ? { ...r, seen: true } : r))) : Promise.resolve();
+    },
+    /**
+     * Its user switched the conversation kept in journal `sessionFile` to show its scheduled
+     * runs in its main chat (`on`), or back to quiet ones staying out of it.
+     * @param {string} sessionFile @param {boolean} on
+     */
+    setMainChat(sessionFile, on) {
+      const { mainChat } = store.get();
+      if (mainChat.includes(sessionFile) === on) return Promise.resolve();
+      return store.set({ ...store.get(), mainChat: on ? [...mainChat, sessionFile] : mainChat.filter((f) => f !== sessionFile) });
+    },
+    /**
+     * A rewind moved a conversation from journal `from` onto `to`: its scheduled prompts, runs
+     * and main-chat switch go with it.
      * @param {string} from @param {string} to
      */
     moved(from, to) {
-      if (!store.get().some((t) => t.target.sessionFile === from)) return Promise.resolve();
-      return store.set(store.get().map((t) => (t.target.sessionFile === from ? { ...t, target: { ...t.target, sessionFile: to } } : t)));
+      const { tasks: all, runs, mainChat } = store.get();
+      if (!all.some((t) => t.target.sessionFile === from) && !runs.some((r) => r.target.sessionFile === from) && !mainChat.includes(from)) return Promise.resolve();
+      /** @template {{ target: ConversationTarget }} T @param {T} x @returns {T} */
+      const move = (x) => (x.target.sessionFile === from ? { ...x, target: { ...x.target, sessionFile: to } } : x);
+      return store.set({ tasks: all.map(move), runs: runs.map(move), mainChat: mainChat.map((f) => (f === from ? to : f)) });
     },
     stop() {
       stopped = true;

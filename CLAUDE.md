@@ -202,10 +202,14 @@ widget list below name the rest, and the modules' leading comments hold the deta
   conversation in one list, live from the daemon. Search is Spotlight's (`src/ui/spotlight.js`,
   ranked by `daemon/search.js`). Archive moves a journal into `~/.cockpit/archive/sessions/`;
   nothing is ever deleted, there is no delete.
-- Scheduled prompts and the Timeline (the `timeline` and `scheduled` widgets,
+- Scheduled prompts and the Timeline (the `timeline`, `scheduled` and `runs` widgets,
   `daemon/schedule.js`, `daemon/deliver.js`, `src/timeline/`): an agent's `schedule` tool sends
-  its own conversation a prompt later; the Timeline shows what wants looking at, what is at work
-  and what is scheduled. Kept in `~/.cockpit/schedule.json`.
+  its own conversation a prompt later, once or repeating; the Timeline shows what wants looking
+  at, what is at work and what is scheduled. A run is quiet unless its user asked for it
+  (`notify`): it runs in the same conversation, for its context, but marks nothing unread and is
+  folded in the agent window, its answer kept for the Scheduled runs window
+  (`src/omp/scheduled-runs.js`; the prompt's own opening says which, so journals tell too). Kept
+  in `~/.cockpit/schedule.json`.
 - Plans (the `plan` widget, `daemon/plans.js`): a running plan an agent keeps for a large task,
   with its decisions and why, while the *Plans* switch is on. Kept in `~/.cockpit/plans/`; a
   fork starts without one.
@@ -497,6 +501,7 @@ each line of it is paid for in every session.
 - `src/omp/rewind.js` — Rewinding an omp conversation to one of the user's prompts, as omp's `/branch` does
 - `src/omp/running-chips.js` — The Running line at the foot of an agent window and of a subagent window
 - `src/omp/running-work.js` — What an agent has running now, for the agent window's Running line and the Sessions list
+- `src/omp/scheduled-runs.js` — Scheduled runs as a conversation holds them
 - `src/omp/selection-popup.js` — Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons appear at the end of the selection
 - `src/omp/selection-watch.js` — One `selectionchange` listener for every agent window
 - `src/omp/shell-progress.js` — How far along a running shell command is, as its agent guesses
@@ -526,7 +531,7 @@ each line of it is paid for in every session.
 - `src/state/atom.js` — Tiny observable cell: get/set/subscribe.
 - `src/stats/charts.js` — Charts for the Stats window (ui/stats.js)
 - `src/stats/derive.js` — The arithmetic behind the Stats window (ui/stats.js), kept free of the DOM so it can be tested
-- `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) as other windows open it
+- `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) and the Scheduled runs window
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
 - `src/ui/click-focus.js` — Click-to-focus, as in a terminal: a plain click on a window's own surface puts the caret at the end of its main text box, while clicks on controls, in boxes of their own, and those that end a text selection do what they did before.
@@ -561,6 +566,7 @@ each line of it is paid for in every session.
 - `src/widgets/omp.js` — The agent pane: a conversation with an omp coding agent in a chosen directory, through the daemon, rendered from omp's structured event stream.
 - `src/widgets/plan.js` — An agent's plan for a large task, live beside the conversation it is for
 - `src/widgets/registry.js` — Widgets the palette can add, keyed by type.
+- `src/widgets/runs.js` — The scheduled runs of a conversation, or of every conversation
 - `src/widgets/scheduled.js` — A prompt an agent scheduled for its conversation
 - `src/widgets/scratchpad.js` — Notes beside the agents: text with screenshots and files in it, filling its window.
 - `src/widgets/sessions.js` — omp conversations, one list, sortable and narrowed to a directory.
@@ -636,6 +642,7 @@ each line of it is paid for in every session.
 - `sessions` — Sessions: Agent conversations: click or drag one to show it in an agent window
 - `timeline` — Timeline: Conversations with news to read, agents at work and their subagents, the problems they reported, and the prompts they scheduled: drag a label out to archive, dismiss or delete it
 - `scheduled` — Scheduled prompt: A prompt an agent scheduled, to read and edit: its text, and when it runs. Opened from its chip in an agent window
+- `runs` — Scheduled runs: What scheduled prompts answered, the newest first, and the prompts still to come: of one conversation, or of all of them
 - `plan` — Plan: An agent’s plan for a large task, live: its steps as they finish, and the decisions it took along the way and why
 - `subagent` — Subagent: A subagent at work, live: what it was asked, each step it takes and what it answers. Opened from its chip in an agent window
 - `shell` — Shell command: A shell command an agent runs, live and read only: the command and its output. Opened from its chip in an agent window
@@ -659,6 +666,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

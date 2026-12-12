@@ -1,17 +1,22 @@
 /**
  * DOM for one transcript item of the agent pane (messages, tool cards, shell runs, notes,
- * compactions, unrecognised frames), a stretch of folded work (visibility.js `compactWork`), and a
- * turn's decision review, built from text nodes only.
+ * compactions, unrecognised frames), a stretch of folded work (visibility.js `compactWork`), quiet
+ * scheduled runs folded into a line (scheduled-runs.js `foldQuietRuns`), and a turn's decision
+ * review, built from text nodes only.
  */
 import { button, el } from '../ui/dom.js';
+import { clockIcon } from '../ui/icons.js';
 import { json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
 import { splitAttachments } from './message.js';
+import { readScheduled } from './scheduled-runs.js';
 import { isNarration } from './visibility.js';
+import { timeOfDay } from '../timeline/time.js';
 /** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
 /** @import { WorkItem } from './visibility.js' */
+/** @import { RunsItem } from './scheduled-runs.js' */
 
 /**
  * `open` remembers which collapsible parts the user expanded, so redrawing an item while
@@ -44,7 +49,14 @@ export function renderItem(item, ctx) {
       node.dataset.key = item.key;
       // The user's own prompts need no label (the band and its edge say it); another agent's do.
       if (item.byAgent) node.append(el('div', 'omp-role', ctx.sender?.(item) ?? 'another agent →'));
-      node.append(promptBody(item.text, item.images));
+      // A scheduled prompt says so, and shows the prompt without the opening the daemon sent it with.
+      const scheduled = item.byAgent ? null : readScheduled(item.text);
+      if (scheduled) {
+        const role = el('div', 'omp-role omp-scheduled-role');
+        role.append(clockIcon(), scheduled.quiet ? 'Scheduled · quiet run' : 'Scheduled');
+        node.append(role);
+      }
+      node.append(promptBody(scheduled ? scheduled.prompt : item.text, item.images));
       // The pane acts on it (omp/rewind.js); the user's own prompts can be reworded, not an agent's.
       if (!item.byAgent) {
         const rewind = button('omp-rewind-btn', 'Rewind');
@@ -300,6 +312,41 @@ export function renderWork(work, ctx, live = false) {
       ? part.blocks.flatMap((b) => (b.kind === 'thinking' ? [el('div', 'omp-thinking-text', b.redacted ? 'Thinking (redacted)' : b.text)] : []))
       : [renderItem(part, ctx)];
   return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
+}
+
+/**
+ * Quiet scheduled runs in a row (scheduled-runs.js `foldQuietRuns`) as one line, as quiet as a
+ * stretch of work: a clock, how many checks ran and between which times, and the first line of
+ * the last one's answer, or a spinner while it is still going. A click opens it, the runs' own
+ * items then following it, and another folds them again. The line shows which at once and tells
+ * `onToggle`, so it keeps the focus while the transcript draws the runs, or takes them away.
+ * @param {RunsItem} item @param {(open: boolean) => void} onToggle @returns {HTMLElement}
+ */
+export function renderRuns(item, onToggle) {
+  const { runs } = item;
+  const last = runs[runs.length - 1];
+  const times = runs.flatMap((r) => (r.at === null ? [] : [timeOfDay(r.at)]));
+  const span = times.length === 0 ? null : times[0] === times[times.length - 1] ? times[0] : `${times[0]}–${times[times.length - 1]}`;
+  const label = [runs.length === 1 ? 'Quiet check' : `${runs.length} quiet checks`, span].filter(Boolean).join(' · ');
+  const answer = el('span', 'omp-runs-answer');
+  const head = button('omp-fold-head');
+  head.append(clockIcon(), el('span', 'omp-runs-summary', label), ...spinnerIf(last.going ? 'running' : ''), answer);
+  // Its line looks as a fold's does (`collapsible`), its runs following it rather than inside it.
+  const node = el('div', 'omp-fold omp-runs');
+  node.append(head);
+  /** @param {boolean} open */
+  const show = (open) => {
+    node.classList.toggle('is-open', open);
+    head.setAttribute('aria-expanded', String(open));
+    answer.textContent = open ? 'fold again' : last.going ? 'running…' : last.answer ? clip(last.answer.trim().split('\n')[0]) : 'no answer';
+  };
+  show(item.open);
+  head.addEventListener('click', () => {
+    const open = !node.classList.contains('is-open');
+    show(open);
+    onToggle(open);
+  });
+  return node;
 }
 
 /**
