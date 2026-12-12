@@ -12,8 +12,8 @@ const DAY = 24 * HOUR;
 /** Midnight starting the local day `at` falls on. @param {number} at */
 const dayStart = (at) => new Date(at).setHours(0, 0, 0, 0);
 
-/** @param {number} at */
-const timeOfDay = (at) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+/** A time of day: `09:30`. @param {number} at */
+export const timeOfDay = (at) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 /**
  * When a prompt runs, briefly, for its label: the time today, else the weekday and time within

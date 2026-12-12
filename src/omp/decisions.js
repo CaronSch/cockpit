@@ -101,7 +101,8 @@ export function parseDecisions(answer) {
 
 /**
  * Where each review shows among `items` (a transcript's, or those it shows): before the
- * user's next prompt after the one it reviews, else at the end; in order.
+ * user's next prompt after the one it reviews, or the next fold of quiet scheduled runs
+ * (scheduled-runs.js), else at the end; in order.
  * @param {ReadonlyArray<Item | { kind: string }>} items @param {Reviews} reviews
  * @returns {Array<{ index: number, at: number, review: Review }>}
  */
@@ -110,7 +111,7 @@ export function placeReviews(items, reviews) {
   const placed = [];
   items.forEach((item, i) => {
     if (!isPrompt(item) || item.at === null || !Object.hasOwn(reviews, String(item.at))) return;
-    const next = items.findIndex((later, n) => n > i && isPrompt(later));
+    const next = items.findIndex((later, n) => n > i && (isPrompt(later) || later.kind === 'runs'));
     placed.push({ index: next < 0 ? items.length : next, at: item.at, review: reviews[String(item.at)] });
   });
   return placed.sort((a, b) => a.index - b.index);

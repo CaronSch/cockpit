@@ -4,7 +4,8 @@
  * (omp/activity.js), as they happen.
  *
  * Every awake session's events are followed. A notification waits
- * a moment after the event, and is shown only if the conversation is still unread then and
+ * a moment after the event, and is shown only if the daemon marked the conversation unread for
+ * it (a turn of quiet scheduled runs alone is not marked: daemon/hub.js), it is still unread then and
  * the user is not looking at it: an agent window the user is reading reads it at once (wherever
  * that window is, in this tab or another), which clears the mark. Events the daemon replays
  * on (re)connecting happened before this page heard of them, so they never notify. A
@@ -29,7 +30,11 @@ import { conversationKey, follow, followedName, isRunning, noteEvent, showConver
 /** @import { Followed } from './running.js' */
 /** @typedef {ReturnType<typeof createNotifier>} Notifier */
 
-/** What a notification says: the agent is done, or asks something (the question, if it gave one). @typedef {{ kind: 'done' | 'asking', question: string | null }} Alert */
+/**
+ * What a notification says: the agent is done, or asks something (the question, if it gave one);
+ * `at`, the event's time, as the daemon marks the conversation unread for it.
+ * @typedef {{ kind: 'done' | 'asking', question: string | null, at: number }} Alert
+ */
 
 /** Where the choice is kept, per browser. */
 const NOTIFY_KEY = 'cockpit.notify';
@@ -44,9 +49,9 @@ const SETTLE_MS = 1000;
 function alertFor(event, replayed) {
   if (replayed || event.kind !== 'frame' || !awaitsUser(event)) return null;
   const frame = /** @type {Record<string, any>} */ (event.frame);
-  if (frame.type === 'agent_end') return { kind: 'done', question: null };
+  if (frame.type === 'agent_end') return { kind: 'done', question: null, at: event.at };
   const question = frame.method === 'ask' ? frame.questions?.[0]?.question : frame.method === 'form' ? formQuestion(String(frame.html ?? '')) : frame.title;
-  return { kind: 'asking', question: typeof question === 'string' && question.trim() ? question.trim() : null };
+  return { kind: 'asking', question: typeof question === 'string' && question.trim() ? question.trim() : null, at: event.at };
 }
 
 /** The notification's text under the session's name. @param {Alert} alert */
@@ -141,7 +146,8 @@ export function createNotifier({ daemon, shown, show }) {
     const meta = daemon.meta(id);
     const ompId = meta?.ompId;
     if (!entry || !meta || !ompId || !on || Notification.permission !== 'granted') return;
-    if (daemon.unreadSince(ompId) === null) return; // read already
+    // Read already, or not marked: a turn of quiet scheduled runs the daemon left read.
+    if ((daemon.unreadSince(ompId) ?? -Infinity) < alert.at) return;
     const key = /** @type {string} */ (conversationKey({ sessionFile: meta.sessionFile, session: meta.id }));
     if (watching({ visible: document.visibilityState === 'visible', focused: document.hasFocus(), shown: shown() }, key)) return;
     const name = followedName(entry.followed);

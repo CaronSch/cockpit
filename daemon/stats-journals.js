@@ -29,7 +29,7 @@ import { mkdir, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isContinueDirective } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
-import { SCHEDULED_PROMPT } from './schedule.js';
+import { readScheduled } from '../src/omp/scheduled-runs.js';
 import { skillInvoked, usesOf } from './connector-usage.js';
 
 const VERSION = 2;
@@ -222,7 +222,7 @@ function readMessage(journal, message, key, at, sub) {
       journal.pending = journal.prompts.length;
       journal.turnAt = when;
     }
-    journal.prompts.push([key, when, isContinueDirective(text) ? 'c' : text.startsWith(SCHEDULED_PROMPT) ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
+    journal.prompts.push([key, when, isContinueDirective(text) ? 'c' : readScheduled(text) ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
     const invoked = skillInvoked(text);
     if (invoked) pushUses(journal, { mcp: [], skill: [invoked] }, key, at);
   }

@@ -14,7 +14,8 @@
  * journal, else the session.
  */
 import { applyEvent, conversationName, createTranscript } from '../omp/transcript.js';
-/** @import { PastSession, SessionActivity, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
+import { displayTitle } from './order.js';
+/** @import { ConversationTarget, PastSession, SessionActivity, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { Transcript } from '../omp/transcript.js' */
 
@@ -58,6 +59,21 @@ export function listConversations(past, metas, { directory }) {
     })),
   ].filter((c) => !directory || c.cwd === directory);
 }
+
+/**
+ * The listed conversation something was sent to or scheduled for (`target`), if it is listed: by
+ * its journal, else (a new one omp has not named one for) by the session it came from.
+ * @param {ConversationTarget} target @param {readonly Listed[]} conversations
+ */
+export const conversationOf = (target, conversations) =>
+  conversations.find((c) => (target.sessionFile ? c.file === target.sessionFile : c.meta?.id === target.session)) ?? null;
+
+/**
+ * What a listed conversation is called: the name the daemon has for it while awake (`activity`),
+ * else its title or first prompt, else `New session`.
+ * @param {Listed} c @param {SessionActivity | null} activity
+ */
+export const listedName = (c, activity) => activity?.name ?? (c.title || c.firstPrompt ? displayTitle(c) : 'New session');
 
 /** @returns {Followed} */
 export const follow = () => ({ transcript: createTranscript() });

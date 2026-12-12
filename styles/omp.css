@@ -810,6 +810,19 @@
   font-size: var(--text-xs);
 }
 
+/* A scheduled prompt's label (items-view.js): a clock, `Scheduled`, and `quiet run` for a quiet one. */
+.omp-scheduled-role {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.omp-scheduled-role .stroke-icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
 .omp-md {
   overflow-wrap: anywhere;
 }
@@ -1190,6 +1203,26 @@
 .omp-work-failed {
   flex: none;
   color: var(--color-danger);
+}
+
+/* Quiet scheduled runs folded into a line (items-view.js `renderRuns`), as quiet as a stretch of
+   work: a clock, how many ran and when, then the last answer's first line, fainter. */
+.omp-runs > .omp-fold-head .stroke-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.omp-runs-summary {
+  flex: none;
+}
+
+.omp-runs-answer {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .omp-tool-name {
@@ -2026,6 +2059,70 @@ img.omp-form-image,
 
 .omp-chip.is-scheduled.is-failed {
   border-color: var(--color-danger);
+}
+
+/* A prompt whose run notifies its user: a small bell after when it runs. */
+.omp-chip.is-scheduled .omp-chip-open > .stroke-icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  color: var(--color-accent);
+}
+
+/* The runs the conversation's prompts sent, behind a clock the quiet ones its user has yet to see. */
+.omp-chip.is-runs {
+  padding-right: 6px;
+}
+
+.omp-chip.is-runs .stroke-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.omp-chip.is-runs.is-unseen {
+  border-color: var(--color-accent);
+}
+
+.omp-chip.is-runs .omp-chip-kind {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Runs in chat, at the end of the line: a small box before its words, filled while it is on. */
+.omp-runs-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: auto;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--color-text-dim);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+.omp-runs-switch::before {
+  content: '';
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: 2px;
+}
+
+.omp-runs-switch:hover:enabled,
+.omp-runs-switch[aria-pressed='true'] {
+  color: var(--color-text);
+}
+
+.omp-runs-switch[aria-pressed='true']::before {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.omp-runs-switch:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* A subagent or a shell running now: a click shows it in a window of its own (a subagent's work,

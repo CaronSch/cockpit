@@ -42,7 +42,7 @@
  * on a new connection); the window then reads what is new over HTTP.
  */
 import { withoutSpent } from '../omp/event-log.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledTask, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -171,8 +171,13 @@ export class DaemonError extends Error {
  *   onBugbot(fn: () => void): () => void,
  *   askBugbot(request: { repo: string, number: number, target: ConversationTarget }): Promise<BugbotWatch>,
  *   schedule(): readonly ScheduledTask[],
+ *   runCounts(sessionFile: string | null): { runs: number, unseen: number },
+ *   scheduledRuns(sessionFile: string | null): Promise<ScheduledRun[]>,
+ *   inMainChat(sessionFile: string | null): boolean,
  *   onSchedule(fn: () => void): () => void,
- *   editScheduled(id: string, patch: { prompt?: string, dueAt?: number }): Promise<ScheduledTask>,
+ *   editScheduled(id: string, patch: { prompt?: string, dueAt?: number, notify?: boolean }): Promise<ScheduledTask>,
+ *   setMainChat(sessionFile: string, on: boolean): Promise<void>,
+ *   seeRuns(sessionFile: string | null): Promise<void>,
  *   unschedule(id: string): Promise<void>,
  *   problems(): readonly ProblemReport[],
  *   onProblems(fn: () => void): () => void,
@@ -335,11 +340,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     watches = next;
     for (const fn of bugbotListeners) fn();
   };
-  /** @type {readonly ScheduledTask[]} */
-  let scheduled = [];
+  /** @type {ScheduleView} */
+  let scheduled = { tasks: [], mainChat: [], runCounts: {} };
   /** @type {Set<() => void>} */
   const scheduleListeners = new Set();
-  /** @param {readonly ScheduledTask[]} next */
+  /** @param {ScheduleView} next */
   const setScheduled = (next) => {
     scheduled = next;
     for (const fn of scheduleListeners) fn();
@@ -574,7 +579,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'recap') return setRecaps({ ...recaps, [event.ompId]: event.state });
     if (event.kind === 'settings') return setSettings(event.settings);
     if (event.kind === 'bugbot') return setWatches(event.watches);
-    if (event.kind === 'schedule') return setScheduled(event.tasks);
+    if (event.kind === 'schedule') return setScheduled({ tasks: event.tasks, mainChat: event.mainChat, runCounts: event.runCounts });
     if (event.kind === 'problems') return setProblems(event.reports);
     if (event.kind === 'connectors') return connectorListeners.forEach((fn) => fn());
     if (event.kind === 'login') return setLogin(event.login);
@@ -1145,12 +1150,21 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return () => bugbotListeners.delete(fn);
     },
     askBugbot: ({ repo, number, target }) => request('/api/github/bugbot', { method: 'POST', body: JSON.stringify({ repo, number, target }) }),
-    schedule: () => scheduled,
+    schedule: () => scheduled.tasks,
+    runCounts: (sessionFile) => (sessionFile !== null && scheduled.runCounts[sessionFile]) || { runs: 0, unseen: 0 },
+    scheduledRuns: async (sessionFile) => (await request(`/api/schedule/runs${sessionFile === null ? '' : `?${new URLSearchParams({ sessionFile })}`}`)).runs,
+    inMainChat: (sessionFile) => sessionFile !== null && scheduled.mainChat.includes(sessionFile),
     onSchedule(fn) {
       scheduleListeners.add(fn);
       return () => scheduleListeners.delete(fn);
     },
     editScheduled: (id, patch) => request(`/api/schedule/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    async setMainChat(sessionFile, on) {
+      await request('/api/schedule/main-chat', { method: 'PUT', body: JSON.stringify({ sessionFile, on }) });
+    },
+    async seeRuns(sessionFile) {
+      await request('/api/schedule/runs/seen', { method: 'POST', body: JSON.stringify({ sessionFile }) });
+    },
     async unschedule(id) {
       await request(`/api/schedule/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },

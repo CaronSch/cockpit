@@ -15,7 +15,7 @@
  * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
  * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
- * (the prompts agents scheduled), problems.json (the problems agents reported), decisions/
+ * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
  * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
@@ -149,10 +149,15 @@ const hub = createHub({
     void problems.moved(from, to).catch((err) => console.error(`[daemon] could not move the reported problems of conversation ${from}:`, err));
     void origins.moved(from, to);
   },
-  // Each turn handed back is reviewed for decisions (when on) and the conversation recapped.
-  onTurnEnded: (transcript) => {
-    decisions.turnEnded(transcript);
-    recaps.turnEnded(transcript);
+  // Each turn handed back is reviewed for decisions (when on) and the conversation recapped, but
+  // for one of quiet scheduled runs alone, which is not for its user to read; the scheduled runs
+  // in it keep their answers.
+  onTurnEnded: (transcript, turn, quiet) => {
+    if (!quiet) {
+      decisions.turnEnded(transcript);
+      recaps.turnEnded(transcript);
+    }
+    void schedule.turnEnded(turn).catch((err) => console.error('[daemon] could not keep the answer of a scheduled run:', err));
   },
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
   // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
