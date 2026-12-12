@@ -195,13 +195,13 @@
  *   GET    /api/phone/challenge        → { challenge, rpId, passkeys }: a nonce for the phone's passkey
  *                                      to sign once, the name it is made for and those registered
  *                                      (the phone listener only, as the two below, which need no unlock)
- *   POST   /api/phone/passkey          { ticket, id, key, algorithm, clientDataJSON, authenticatorData }
- *                                      → 201 once the passkey made with the QR code's ticket is kept
- *   POST   /api/phone/unlock           Assertion → { unlock }: the passkey answered, the page's unlock.
- *                                      Every other request on the phone listener carries it (the
- *                                      `x-cockpit-unlock` header; the stream: `?unlock=`), and a write
- *                                      the passkey's own answer for it while `phoneUnlockMinutes` has
- *                                      passed (`x-cockpit-passkey`); else 401 `{ locked }` or `{ confirm }`
+ *   POST   /api/phone/passkey          { ticket, id, key } → 201 once the passkey made with the QR
+ *                                      code's ticket is kept (`key`: its public key, P-256 SPKI)
+ *   POST   /api/phone/unlock           the passkey's answer (`PublicKeyCredential.toJSON()`) → 200 with
+ *                                      the page's unlock in the `ac_unlock` cookie. Every other request
+ *                                      on the phone listener needs it, and a write the passkey's own
+ *                                      answer for it (`x-cockpit-passkey`, src/passkey.js) once
+ *                                      `phoneUnlockMinutes` has passed; else 401 `{ locked }` or `{ confirm }`
  *   POST   /api/terminals              { cwd?, cols, rows } → 201 { terminal: TerminalInfo }: the user's login
  *                                      shell started in a pseudo-terminal of that size, in `cwd` (as
  *                                      above; home when not given); see `terminals.js`
@@ -386,11 +386,10 @@
 /**
  * GET /api/remote, loopback only: the state, and while `on` the phone's address (`url`, HTTPS,
  * no token, at the Mac's MagicDNS name), the Tailscale login whose devices get in, `qr`, an SVG
- * of the sign-in URL (with the token and the ticket that registers a passkey), the SHA-256
+ * of the sign-in URL (with the token and the ticket that registers a passkey), and the SHA-256
  * `fingerprint` of the CA certificate the phone installs (colon-separated hex, as Android shows
- * it), all null otherwise; whether the Mac has a MagicDNS name (`magicDns`: the phone's passkey
- * needs one), and how many `passkeys` are registered for it.
- * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, fingerprint: string | null, magicDns: boolean, passkeys: number }} RemoteInfo
+ * it), all null otherwise; and how many `passkeys` can unlock the phone's page.
+ * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, fingerprint: string | null, passkeys: number }} RemoteInfo
  */
 /**
  * One of the owner's devices Taildrop can send to (`tailscale file cp --targets`): its tailnet

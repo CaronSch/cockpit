@@ -40,9 +40,6 @@ describe('the phone’s certificates', () => {
     const ca = (await openssl('x509', '-noout', '-text', '-in', join(dir, 'ca.pem'))).out;
     assert.match(ca, /CA:TRUE, pathlen:0/);
     assert.match(ca, new RegExp(`Permitted:\\s+IP:${ADDRESS.replaceAll('.', '\\.')}/255\\.255\\.255\\.255\\s+DNS:${NAME.replaceAll('.', '\\.')}\\s`), 'one address, one name');
-    await writeFile(join(dir, 'unnamed.pem'), issuePhoneTls(ADDRESS, '').ca);
-    const unnamed = (await openssl('x509', '-noout', '-text', '-in', join(dir, 'unnamed.pem'))).out;
-    assert.match(unnamed, /\s+DNS:invalid\s/, 'without a MagicDNS name, no DNS name');
   });
 
   test('stored owner-only, with the server’s private key and never the CA’s', async () => {
@@ -75,10 +72,10 @@ describe('the phone’s certificates', () => {
 
   test('a file kept before the name was certified is read, and its address gets a new CA for the name', async () => {
     const file = join(await scratch(), 'phone-tls.json');
-    const { dnsName, ...before } = issuePhoneTls(ADDRESS, '');
+    const { dnsName, ...before } = issuePhoneTls(ADDRESS, NAME);
     await writeFile(file, JSON.stringify(before));
     const store = await loadPhoneTls({ file });
-    assert.deepEqual(await store.for(ADDRESS, ''), { ...before, dnsName }, 'read, as issued for no name');
+    assert.deepEqual(await store.for(ADDRESS, ''), { ...before, dnsName: '' }, 'read, as issued for no name');
     const named = await store.for(ADDRESS, NAME);
     assert.notEqual(fingerprint(named.ca), fingerprint(before.ca));
     assert.ok(new X509Certificate(named.cert).checkHost(NAME));

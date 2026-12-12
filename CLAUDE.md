@@ -523,6 +523,7 @@ each line of it is paid for in every session.
 - `src/omp/visibility.js` — Which transcript items an agent pane shows
 - `src/omp/visuals.js` — Diagrams and charts in agent replies: a closed ```mermaid fence is drawn by Mermaid, a closed ```vega-lite fence
 - `src/omp/welcome.js` — What a new conversation's empty transcript shows, as omp's own TUI does in a new session
+- `src/passkey.js` — What the phone's passkey signs, shared by the phone's page
 - `src/phone-lock.js` — The phone page's lock (the daemon's side: daemon/phone-lock.js)
 - `src/phone.js` — The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen, then Back, for a phone reaching the daemon over its owner's tailnet
 - `src/render/drop-indicator.js` — Landing preview for drag & drop, plus the sash snap guide.

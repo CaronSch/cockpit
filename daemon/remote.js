@@ -61,7 +61,7 @@ export function isTailnetAddress(address) {
 }
 
 /** The environment the Tailscale CLI runs in. @typedef {Record<string, string | undefined>} Env */
-/** The Mac on its tailnet: its address, its MagicDNS name (empty without one) and its owner's login. @typedef {{ ipv4: string, dnsName: string, login: string }} Tailnet */
+/** The Mac on its tailnet: its address, its MagicDNS name and its owner's login. @typedef {{ ipv4: string, dnsName: string, login: string }} Tailnet */
 
 /**
  * Runs the Tailscale CLI, with `stdin` as its input if given; null if it cannot be started, and
@@ -143,7 +143,9 @@ export async function readTailnet(tailscale, env) {
   if (!ipv4) throw new Error('Tailscale gave this Mac no IPv4 address');
   const login = status.User?.[String(self.UserID)]?.LoginName;
   if (typeof login !== 'string' || !login) throw new Error('Tailscale names no owner for this Mac');
+  // The phone's passkey is made for a name (phone-lock.js), never an address.
   const dnsName = typeof self.DNSName === 'string' ? self.DNSName.replace(/\.$/, '') : '';
+  if (!dnsName || status.CurrentTailnet?.MagicDNSEnabled === false) throw new Error('Turn MagicDNS on in Tailscale: the phone’s passkey needs this Mac’s Tailscale name');
   return { ipv4, dnsName, login };
 }
 
@@ -210,11 +212,13 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
     for (const fn of listeners) fn(state);
   }
 
+  /** Stops the listener, ending its connections. */
   function close() {
     if (!live) return;
-    void live.server.stop(true);
+    const stopped = live.server.stop(true);
     live = null;
     verdicts.clear();
+    return stopped;
   }
 
   /**
@@ -293,22 +297,27 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
       return () => listeners.delete(fn);
     },
     /**
-     * The state, and while on: the phone's URL (at the Mac's MagicDNS name, its address without
-     * one), the owner's login, the sign-in QR code (with the token and the passkey ticket), the
-     * SHA-256 fingerprint of the CA certificate the phone installs, and the passkeys registered.
+     * The state, and while on: the phone's URL (at the Mac's MagicDNS name), the owner's login,
+     * the sign-in QR code (with the token and the passkey ticket), the SHA-256 fingerprint of the
+     * CA certificate the phone installs, and how many passkeys are registered.
      * @returns {RemoteInfo}
      */
     info() {
-      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, fingerprint: null, magicDns: false, passkeys: 0 };
-      const { ipv4, dnsName, login } = live.tailnet;
-      const url = `https://${dnsName || ipv4}:${live.server.port}/phone`;
-      const qr = renderSVG(`${url}?token=${token}${dnsName ? `&enrol=${lock.ticket()}` : ''}`);
-      return { ...state, url, login, qr, fingerprint: fingerprint(live.ca), magicDns: dnsName !== '', passkeys: dnsName ? lock.passkeys(dnsName).length : 0 };
+      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, fingerprint: null, passkeys: 0 };
+      const { dnsName, login } = live.tailnet;
+      const url = `https://${dnsName}:${live.server.port}/phone`;
+      return { ...state, url, login, qr: renderSVG(`${url}?token=${token}&enrol=${lock.ticket()}`), fingerprint: fingerprint(live.ca), passkeys: lock.passkeys(dnsName).length };
     },
-    /** The name and origin the phone's passkeys are checked against, or null: off, or no MagicDNS name. @returns {Site | null} */
+    /** The name and origin the phone's passkeys are checked against, or null while not serving. @returns {Site | null} */
     site() {
-      if (!live || !live.tailnet.dnsName) return null;
-      return { rpId: live.tailnet.dnsName, origin: `https://${live.tailnet.dnsName}:${live.server.port}` };
+      if (!live) return null;
+      return { rpId: live.tailnet.dnsName, origin: new URL(`https://${live.tailnet.dnsName}:${live.server.port}`).origin };
+    },
+    /** Ends every connection to the listener, which serves again at once: open phone pages lose their streams. */
+    async reopen() {
+      if (!live) return;
+      await close();
+      return recheck();
     },
     /** The owner's devices the CA certificate can be sent to, as Tailscale lists them. */
     devices: () => fileTargets(tailscale, env),

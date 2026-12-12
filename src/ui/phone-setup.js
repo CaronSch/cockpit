@@ -10,6 +10,7 @@
  * each time Phone access comes on (the Mac's address may change).
  */
 import { button, el } from './dom.js';
+import { errorMessage } from './format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { RemoteState } from '../../daemon/wire.js' */
 
@@ -86,9 +87,6 @@ export function openPhoneSetup(daemon) {
           ),
           el('p', 'phone-setup-fingerprint', info.fingerprint),
           el('h3', 'phone-setup-step', '2. Sign in'),
-          ...(info.magicDns
-            ? []
-            : [el('p', 'phone-setup-detail phone-setup-warning', 'Turn MagicDNS on in Tailscale’s admin console first: the phone’s passkey needs this Mac’s Tailscale name, and the phone stays locked without it.')]),
           qr,
           el('p', 'phone-setup-url', info.url),
           el(
@@ -171,7 +169,7 @@ function forgetPasskeys(daemon, count) {
         },
         (err) => {
           forget.disabled = false;
-          line.textContent = `Not forgotten: ${err instanceof Error ? err.message : String(err)}`;
+          line.textContent = `Not forgotten: ${errorMessage(err)}`;
         },
       );
     });

@@ -40,6 +40,7 @@ import { loadRisks } from '../daemon/risks.js';
 import { loadStats } from '../daemon/stats.js';
 import { loadConnectors } from '../daemon/connectors.js';
 import { loadPhoneLock } from '../daemon/phone-lock.js';
+import { PASSKEY_HEADER, UNLOCK, writePurpose } from '../src/passkey.js';
 import { fakePasskey } from './fixtures/fake-passkey.js';
 /** @import { RemoteState, RpcResponse, StreamEvent, SessionEvent, SessionMeta } from '../daemon/wire.js' */
 /** @import { DaemonOptions } from '../daemon/server.js' */
@@ -138,15 +139,16 @@ async function call({ method = 'GET', path, headers = {}, body, raw, auth = true
  * Connects to the event stream as a page does (resuming after `lastEventId`, if given). Once
  * it resolves, the daemon sends this connection everything new, so whatever happens next is
  * on it; `until` reads until `done` holds. `daemon` is the port of a daemon other than the
- * suite's (`secure`: the tailnet listener, as `call` reaches it); `query` is the stream's (`?follow=…`).
- * @param {{ lastEventId?: string, daemon?: number, secure?: boolean, query?: string }} [options]
+ * suite's (`secure`: the tailnet listener, as `call` reaches it, `unlock` the phone page's unlock);
+ * `query` is the stream's (`?follow=…`).
+ * @param {{ lastEventId?: string, daemon?: number, secure?: boolean, unlock?: string, query?: string }} [options]
  */
-async function openStream({ lastEventId, daemon = port, secure = false, query = '' } = {}) {
+async function openStream({ lastEventId, daemon = port, secure = false, unlock, query = '' } = {}) {
   /** @type {StreamEvent[]} */
   const events = [];
   /** @type {string[]} */
   const ids = [];
-  const headers = { cookie: `ac_token=${TOKEN}`, ...(lastEventId ? { 'last-event-id': lastEventId } : {}) };
+  const headers = { cookie: `ac_token=${TOKEN}${unlock ? `; ac_unlock=${unlock}` : ''}`, ...(lastEventId ? { 'last-event-id': lastEventId } : {}) };
   const connection = new AbortController();
   const res = await fetch(`${secure ? 'https' : 'http'}://127.0.0.1:${daemon}/api/stream${query}`, { headers, signal: connection.signal, ...(secure ? { tls: { rejectUnauthorized: false } } : {}) });
   assert.equal(res.status, 200);
@@ -482,19 +484,22 @@ describe('Phone access', () => {
     await remote.settled();
   }
   /**
-   * Unlocks the phone's page on the tailnet listener at `rp` as the phone does: its passkey made
+   * Unlocks the phone's page on the suite's tailnet listener as the phone does: its passkey made
    * with the QR code's ticket, then asked. Writes need no passkey of their own for `minutes`.
-   * @param {{ rp?: number, lock?: import('../daemon/phone-lock.js').PhoneLock, own?: import('../daemon/settings.js').SettingsStore, minutes?: number }} [options]
+   * @param {{ minutes?: number }} [options]
    */
-  async function unlockPhone({ rp = remotePort(), lock = phoneLock, own = settings, minutes = 5 } = {}) {
-    await own.set({ phoneUnlockMinutes: minutes });
+  async function unlockPhone({ minutes = 5 } = {}) {
+    await settings.set({ phoneUnlockMinutes: minutes });
+    const rp = remotePort();
     const passkey = fakePasskey({ rpId: 'mac.example.ts.net', origin: `https://mac.example.ts.net:${rp}` });
     const at = { daemon: rp, name: 'mac.example.ts.net', secure: true };
     const challenge = async () => /** @type {string} */ ((await call({ ...at, path: '/api/phone/challenge' })).json.challenge);
-    assert.equal((await call({ ...at, method: 'POST', path: '/api/phone/passkey', body: passkey.register(await challenge(), lock.ticket()) })).status, 201);
-    const res = await call({ ...at, method: 'POST', path: '/api/phone/unlock', body: passkey.answer(await challenge(), 'unlock') });
+    assert.equal((await call({ ...at, method: 'POST', path: '/api/phone/passkey', body: passkey.register(phoneLock.ticket()) })).status, 201);
+    const res = await call({ ...at, method: 'POST', path: '/api/phone/unlock', body: await passkey.answer(await challenge(), UNLOCK) });
     assert.equal(res.status, 200);
-    return { unlock: /** @type {string} */ (res.json.unlock), passkey, challenge };
+    const unlock = /** @type {string} */ (res.headers.get('set-cookie')?.match(/^ac_unlock=([^;]+); HttpOnly; Secure; SameSite=Strict; Path=\/$/)?.[1]);
+    assert.ok(unlock, 'the unlock is an HttpOnly, Secure, strict cookie');
+    return { unlock, cookie: { cookie: `ac_token=${TOKEN}; ac_unlock=${unlock}` }, passkey, challenge };
   }
   /**
    * Another daemon on the suite's sessions with Phone access on (its own settings), serving
@@ -524,7 +529,7 @@ describe('Phone access', () => {
   }
 
   test('off by default: Config hears it is off, with no address', async () => {
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null, magicDns: false, passkeys: 0 });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null, passkeys: 0 });
     const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
     const hello = events.find((e) => e.kind === 'hello');
     assert.deepEqual(hello?.kind === 'hello' && hello.remote, { state: 'off', error: null });
@@ -538,7 +543,6 @@ describe('Phone access', () => {
       assert.equal(info.state, 'on');
       assert.equal(info.error, null);
       assert.match(info.url, /^https:\/\/mac\.example\.ts\.net:\d+\/phone$/, 'at the Mac’s MagicDNS name, which its passkey needs');
-      assert.equal(info.magicDns, true);
       assert.equal(info.login, 'owner@example.com');
       assert.match(info.qr, /^<svg/);
       const { events } = await stream.until((events) => events.some((e) => e.kind === 'remote' && e.state === 'on'));
@@ -564,7 +568,7 @@ describe('Phone access', () => {
       ]);
       for (const to of ['100.64.0.3', '100.64.0.9']) assert.equal((await send(to)).status, 400, `${to}: offline, or not the owner’s`);
       // Even unlocked, with writes needing no passkey of their own.
-      const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: { 'x-cockpit-unlock': (await unlockPhone()).unlock } };
+      const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: (await unlockPhone()).cookie };
       assert.equal((await call({ ...tailnet, path: '/api/remote/devices' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
       assert.equal((await send('100.64.0.2', tailnet)).status, 404);
       assert.deepEqual(await readdir(taildrop).catch(() => []), [], 'nothing sent yet');
@@ -589,10 +593,10 @@ describe('Phone access', () => {
       const rp = remotePort();
       const tailnet = { daemon: rp, secure: true };
       const same = { setupDone: settings.all().setupDone };
-      const headers = { 'x-cockpit-unlock': (await unlockPhone()).unlock };
+      const { unlock, cookie: headers } = await unlockPhone();
       for (const name of ['mac.example.ts.net', 'mac', '127.0.0.1']) {
         assert.equal((await call({ ...tailnet, name, path: '/api/config', headers })).status, 200, name);
-        assert.equal((await call({ ...tailnet, name, path: '/api/config', headers, auth: false })).status, 401, name);
+        assert.equal((await call({ ...tailnet, name, path: '/api/config', headers: { cookie: `ac_unlock=${unlock}` } })).status, 401, `${name}: the unlock without the token`);
         assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same, headers })).status, 200, name);
         assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same, headers, origin: false })).status, 403, name);
       }
@@ -618,7 +622,7 @@ describe('Phone access', () => {
     await switchRemote(true);
     try {
       const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true };
-      const headers = { 'x-cockpit-unlock': (await unlockPhone()).unlock };
+      const headers = (await unlockPhone()).cookie;
       assert.equal((await call({ ...at, path: '/api/remote', headers })).status, 404);
       assert.equal((await call({ ...at, method: 'DELETE', path: '/api/remote/passkeys', headers })).status, 404);
       const refused = await call({ ...at, method: 'PUT', path: '/api/settings', body: { remote: false }, headers });
@@ -663,25 +667,35 @@ describe('Phone access', () => {
     try {
       const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true };
       assert.equal((await call({ ...at, path: '/api/sessions' })).json.locked, true, 'not before the passkey');
-      const { unlock, passkey, challenge } = await unlockPhone({ minutes: 0 });
-      const headers = { 'x-cockpit-unlock': unlock };
+      const { unlock, cookie: headers, passkey, challenge } = await unlockPhone({ minutes: 0 });
       assert.equal((await call({ ...at, path: '/api/sessions', headers })).status, 200, 'reading, once unlocked');
       assert.equal((await call({ path: '/api/sessions' })).status, 200, 'loopback has no lock');
       const body = { setupDone: settings.all().setupDone };
       const unconfirmed = await call({ ...at, method: 'PUT', path: '/api/settings', body, headers });
       assert.equal(unconfirmed.status, 401);
       assert.equal(unconfirmed.json.confirm, true);
-      const signed = passkey.answer(await challenge(), 'PUT /api/settings\n', { body: new TextEncoder().encode(JSON.stringify(body)) });
-      const confirmed = { ...headers, 'x-cockpit-passkey': Buffer.from(JSON.stringify(signed)).toString('base64url') };
+      const signed = await passkey.answer(await challenge(), writePurpose('PUT', '/api/settings'), { body: new TextEncoder().encode(JSON.stringify(body)) });
+      const confirmed = { ...headers, [PASSKEY_HEADER]: JSON.stringify(signed) };
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 200);
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 401, 'that answer, again');
       assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/seen', headers })).status, 401, 'what was seen needs no passkey');
-      const wake = await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd, resume: join(cwd, 'no-such-journal.jsonl') }, headers });
-      assert.equal(wake.status, 400, 'waking a conversation needs no passkey: it gets as far as its journal');
-      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd }, headers })).json.confirm, true, 'starting one does');
+      assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_state' }, headers })).status, 401, 'reading omp’s state needs none');
+      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'prompt', message: 'hi' }, headers })).json.confirm, true, 'a prompt does');
+      const journal = join(cwd, 'omp-sessions', 'proj-phone-wake', 'phone-wake.jsonl');
+      await mkdir(dirname(journal), { recursive: true });
+      await writeFile(journal, `${JSON.stringify({ type: 'session', version: 3, id: 'phone-wake', timestamp: '2026-12-02T10:00:00.000Z', cwd })}\n`);
+      assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd, resume: journal }, headers })).status, 401, 'waking a conversation needs none');
+      const notJournal = await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd, resume: tailscaleStatus }, headers });
+      assert.equal(notJournal.json.confirm, true, 'resuming a file that is no conversation’s does');
+      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions', body: { cwd }, headers })).json.confirm, true, 'and so does starting one');
+      // A page open on the phone holds its stream: forgetting the passkeys on the Mac cuts it.
+      const stream = await openStream({ daemon: at.daemon, secure: true, unlock });
+      const ended = assert.rejects(stream.until(() => false));
       assert.equal((await call({ method: 'DELETE', path: '/api/remote/passkeys' })).status, 204);
-      assert.equal((await call({ ...at, path: '/api/sessions', headers })).json.locked, true, 'forgotten on the Mac, the phone is locked out');
-      assert.deepEqual((await call({ ...at, path: '/api/phone/challenge' })).json.passkeys, []);
+      await ended;
+      const after = { ...at, daemon: remotePort() };
+      assert.equal((await call({ ...after, path: '/api/sessions', headers })).json.locked, true, 'forgotten on the Mac, the phone is locked out');
+      assert.deepEqual((await call({ ...after, path: '/api/phone/challenge' })).json.passkeys, []);
     } finally {
       await switchRemote(false);
     }
@@ -768,12 +782,12 @@ describe('Phone access', () => {
   test('switched off, the tailnet listener ends its open streams and stops accepting', async () => {
     await switchRemote(true);
     const rp = remotePort();
-    const stream = await openStream({ daemon: rp, secure: true, query: `?unlock=${(await unlockPhone()).unlock}` });
+    const stream = await openStream({ daemon: rp, secure: true, unlock: (await unlockPhone()).unlock });
     const ended = assert.rejects(stream.until(() => false));
     await switchRemote(false);
     await ended;
     await assert.rejects(fetch(`https://127.0.0.1:${rp}/phone`, { tls: { rejectUnauthorized: false } }));
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null, magicDns: false, passkeys: 0 });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, qr: null, fingerprint: null, passkeys: 0 });
   });
 
   test('Tailscale stopping takes the listener down, with the reason; running again brings it back', async () => {
@@ -790,7 +804,6 @@ describe('Phone access', () => {
         login: null,
         qr: null,
         fingerprint: null,
-        magicDns: false,
         passkeys: 0,
       });
       await assert.rejects(fetch(`https://127.0.0.1:${before}/phone`, { tls: { rejectUnauthorized: false } }));

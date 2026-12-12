@@ -570,7 +570,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 - **Phone access reads the Tailscale CLI's JSON.** `daemon/remote.js` reads `tailscale
   status --json` (`BackendState`, `Self.TailscaleIPs`, `Self.DNSName`, `Self.UserID`,
-  `Self.Tags`, `User[…].LoginName`) and `tailscale whois --json <ip>`
+  `Self.Tags`, `User[…].LoginName`, `CurrentTailnet.MagicDNSEnabled`) and `tailscale whois --json <ip>`
   (`UserProfile.LoginName`, `Node.Tags`; exit 1 for an address it does not know), as
   1.104 gives them, and 1.106.4 the same (checked live: an untagged device's `Self` and `whois`
   `Node` leave `Tags` out, as the fake does); `tests/fixtures/fake-tailscale.js` copies those shapes. A change shows
@@ -610,16 +610,17 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   screen-lock PIN or pattern give: whoever knows it passes. *Response:* on the Mac, **Forget
   passkeys** in the phone setup, and remove the phone from the tailnet.
 - **An open page keeps reading.** A page the passkey unlocked shows new events without asking
-  again while its stream stays open, and for two minutes after; every write still asks (unless
-  the minutes set in Config have not passed). *Response:* none planned: what the page shows, a
-  thief sees on the screen anyway.
+  again while its stream stays open, and its unlock cookie reads for two minutes after (a new
+  tab included); every write still asks (unless the minutes set in Config have not passed).
+  **Forget passkeys** cuts every open page off at once. *Response:* none planned: what the page
+  shows, a thief sees on the screen anyway.
 - **Some writes pass without the passkey.** Writes that come with viewing (`view` in
   `daemon/server.js`) need an unlocked page only: read marks, `seen`, watching a subagent or
-  terminal, reply suggestions (a small model call on the conversation), and waking a conversation
-  (its journal resumed, as focusing its message box does). None sends an agent anything, though
-  a wake starts omp, its MCP servers included, in the directory the request names. *Response:*
-  keep the list to writes that send nothing; resume a journal in its own directory if a wake
-  elsewhere ever matters.
+  terminal, reply suggestions (a small model call on the conversation), omp's `get_*` commands,
+  and waking a conversation (a journal the Sessions list knows, resumed, as focusing its message
+  box does). None sends an agent anything, though a wake starts omp, its MCP servers included, in
+  the directory the request names. *Response:* keep the list to writes that send nothing; resume
+  a journal in its own directory if a wake elsewhere ever matters.
 
 ## When the Mac restarts while away from it
 

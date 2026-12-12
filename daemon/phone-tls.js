@@ -7,8 +7,8 @@
  *
  * The CA's private key lives only in `issuePhoneTls` while it signs: it is never written,
  * returned or kept, so the CA can vouch for nothing but the one certificate it signed, whatever
- * the client does with the CA's name constraints (one IPv4 address, and the one MagicDNS name, or
- * no DNS name but under `.invalid` without one). Keeping it, to renew without a reinstall say,
+ * the client does with the CA's name constraints (one IPv4 address and the one MagicDNS name).
+ * Keeping it, to renew without a reinstall say,
  * would make the phone trust whatever it signs later: renewing issues a new CA. The server's own
  * key is kept, owner-only, with the certificates in `phone-tls.json` in the state directory; a new
  * tailnet address or name gets a new CA, which the phone installs again.
@@ -28,7 +28,7 @@ const RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 const BACKDATE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The phone's certificates for `address` and `dnsName` (empty: no MagicDNS name): the CA
+ * The phone's certificates for `address` and `dnsName` (empty in a file kept before the name was certified): the CA
  * certificate the phone installs, and the server's certificate and private key (PEM), valid until
  * `notAfter` (ISO).
  * @typedef {{ address: string, dnsName: string, ca: string, cert: string, key: string, notAfter: string }} PhoneTls
@@ -114,7 +114,7 @@ const pem = (der) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').repl
 
 /**
  * New certificates for `address` and `dnsName`, from a CA made for them and then dropped.
- * @param {string} address the Mac's tailnet IPv4 @param {string} dnsName its MagicDNS name, or empty
+ * @param {string} address the Mac's tailnet IPv4 @param {string} dnsName its MagicDNS name
  * @param {Date} [now] @returns {PhoneTls}
  */
 export function issuePhoneTls(address, dnsName, now = new Date()) {
@@ -133,12 +133,11 @@ export function issuePhoneTls(address, dnsName, now = new Date()) {
     extensions: [
       extension('2.5.29.19', true, sequence(tlv(0x01, Buffer.from([0xff])), integer(Buffer.from([0])))),
       extension('2.5.29.15', true, namedBits(KEY_USAGE_CERT_AND_CRL_SIGN)),
-      // Permitted: this address alone (address, then mask), and the MagicDNS name (or, without
-      // one, DNS names under `.invalid`, so none).
+      // Permitted: this address alone (address, then mask), and the MagicDNS name.
       extension(
         '2.5.29.30',
         true,
-        sequence(tlv(0xa0, sequence(tlv(0x87, ipv4Bytes(address), Buffer.from([255, 255, 255, 255]))), sequence(tlv(0x82, Buffer.from(dnsName || 'invalid'))))),
+        sequence(tlv(0xa0, sequence(tlv(0x87, ipv4Bytes(address), Buffer.from([255, 255, 255, 255]))), sequence(tlv(0x82, Buffer.from(dnsName))))),
       ),
       extension('2.5.29.14', false, octetString(keyId(ca.publicKey))),
     ],
@@ -155,7 +154,7 @@ export function issuePhoneTls(address, dnsName, now = new Date()) {
       extension('2.5.29.19', true, sequence()),
       extension('2.5.29.15', true, namedBits(KEY_USAGE_DIGITAL_SIGNATURE)),
       extension('2.5.29.37', false, sequence(oid('1.3.6.1.5.5.7.3.1'))),
-      extension('2.5.29.17', false, sequence(tlv(0x87, ipv4Bytes(address)), ...(dnsName ? [tlv(0x82, Buffer.from(dnsName))] : []))),
+      extension('2.5.29.17', false, sequence(tlv(0x87, ipv4Bytes(address)), tlv(0x82, Buffer.from(dnsName)))),
       extension('2.5.29.35', false, sequence(tlv(0x80, keyId(ca.publicKey)))),
     ],
   });

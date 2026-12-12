@@ -20,6 +20,7 @@ import { AnnotationRefused } from './annotations.js';
 import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
 import { RemoteRefused } from './remote.js';
+import { UNLOCK_COOKIE } from './phone-lock.js';
 import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
@@ -316,8 +317,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   // A subagent's journal is in the folder of a conversation the Sessions list lists, or one this daemon's sessions wrote.
   const subagents = createSubagents({ isConversation: (journal) => history.isJournal(journal) || hub.wrote(journal), isAwake: (journal) => hub.writing(journal) !== null });
 
-  /** @type {Handler} */
-  async function stream(req, srv) {
+  /**
+   * The event stream; on the phone listener (`phone`), it keeps its page unlocked while open.
+   * @param {Request} req @param {Server<undefined>} srv @param {boolean} phone
+   */
+  async function stream(req, srv, phone) {
     const cursors = followed(new URL(req.url).searchParams);
     srv.timeout(req, 0); // an event stream is idle between events; Bun would close it after 10 s
     const ui = await uiVersion.current();
@@ -384,6 +388,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         /** @type {Map<string, () => void>} */
         const watches = new Map();
         streams.set(streamId, { write, watches });
+        const release = phone ? phoneLock.streaming(req) : () => {};
         const heartbeat = setInterval(() => write(': ping\n\n'), HEARTBEAT_MS);
         stop = () => {
           clearInterval(heartbeat);
@@ -412,6 +417,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offRisks();
           offTerminals();
           streams.delete(streamId);
+          release();
           for (const stopWatching of watches.values()) stopWatching();
         };
       },
@@ -518,11 +524,31 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     };
     /** An API route whose writes come with viewing (`api`'s `view`). @param {Partial<Record<string, Handler>>} methods */
     const viewing = (methods) => api(methods, 'view');
-    /** The phone's passkey and site, or a 404 off the phone listener. */
+    /**
+     * Waking a conversation (a journal the Sessions list knows, resumed, nothing else) comes with
+     * viewing it, as focusing its window's message box wakes it; starting or forking one does not.
+     * @param {Request} req @returns {Promise<PhoneNeeds>}
+     */
+    const wakesOnly = async (req) => {
+      if (req.method !== 'POST') return 'unlocked';
+      const body = await req.clone().json().catch(() => null);
+      if (typeof body?.resume !== 'string' || body.fork != null || body.prompt != null) return 'unlocked';
+      const journal = resolvePath(body.resume.trim(), homedir());
+      return history.isJournal(journal) || hub.wrote(journal) ? 'view' : 'unlocked';
+    };
+    /**
+     * omp's `get_*` commands only read its state (its models, thinking levels, a branch's
+     * messages): viewing. Every other command asks.
+     * @param {Request} req @returns {Promise<PhoneNeeds>}
+     */
+    const readsOnly = async (req) => {
+      const body = await req.clone().json().catch(() => null);
+      return typeof body?.type === 'string' && body.type.startsWith('get_') ? 'view' : 'unlocked';
+    };
+    /** The phone's site, or a 404 off the phone listener. */
     const phoneSite = () => {
-      if (!listener.remote) throw new HttpError(404, 'no such route');
-      const site = remote.site();
-      if (!site) throw new HttpError(403, 'The phone’s passkey needs the Mac’s Tailscale name: turn MagicDNS on in Tailscale');
+      const site = listener.remote ? remote.site() : null;
+      if (!site) throw new HttpError(404, 'no such route');
       return site;
     };
 
@@ -555,7 +581,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
     /** @type {Record<string, Handler>} */
     const routes = {
-        '/api/stream': api({ GET: stream }),
+        '/api/stream': api({ GET: (req, srv) => stream(req, srv, listener.remote) }),
         // A session event the stream sent as a stub (`large`): gone once the log no longer keeps it.
         '/api/events/:seq': api({
           GET: (req) => {
@@ -723,6 +749,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           DELETE: async () => {
             if (listener.remote) throw new HttpError(404, 'no such route');
             await phoneLock.forget();
+            // A phone page open now holds its stream: cut every connection, so it finds itself locked.
+            await remote.reopen();
             return noContent();
           },
         }),
@@ -747,9 +775,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/phone/unlock': api(
           {
             POST: async (req) => {
-              const unlock = phoneLock.unlock(phoneSite(), await readJson(req));
+              const unlock = await phoneLock.unlock(phoneSite(), await readJson(req));
               if (!unlock) throw new HttpError(403, 'passkey refused');
-              return json({ unlock });
+              const res = json({});
+              res.headers.append('set-cookie', `${UNLOCK_COOKIE}=${unlock}; HttpOnly; Secure; SameSite=Strict; Path=/`);
+              return res;
             },
           },
           'open',
@@ -879,13 +909,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               return json({ session }, 201);
             },
           },
-          // Waking a conversation (its journal resumed, nothing else) comes with viewing it, as
-          // its window's message box focused wakes it; starting or forking one does not.
-          async (req) => {
-            if (req.method !== 'POST') return 'unlocked';
-            const body = await req.clone().json().catch(() => null);
-            return body?.resume != null && body.fork == null && body.prompt == null ? 'view' : 'unlocked';
-          },
+          wakesOnly,
         ),
         '/api/sessions/:id': api({
           DELETE: async (req) => {
@@ -915,7 +939,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             tally(`rpc:${commandKind(command)}`);
             return json({ id }, 202);
           },
-        }),
+        }, readsOnly),
         '/api/deliver': api({
           POST: async (req) => {
             const body = (await readJson(req)) ?? {};
