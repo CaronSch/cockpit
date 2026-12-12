@@ -17,7 +17,8 @@
  * Mac has had no keyboard or mouse input for five minutes (IOKit's HIDIdleTime; a machine whose
  * idle time cannot be read counts as away). A read on the Mac with no input there since the event
  * does not count: an agent window left in front reads what lands under it after its owner has
- * gone. A read on the phone drops the notification (`readOnPhone`). While its owner is at the Mac,
+ * gone, so the notification goes and marks the conversation unread again. A read on the phone
+ * drops what waits from before it (`readOnPhone`). While its owner is at the Mac,
  * the newest one of each conversation waits until they have been away five minutes, and goes then
  * if they still have not read it. Waiting ones end with the daemon.
  *
@@ -26,6 +27,7 @@
  */
 import { homedir } from 'node:os';
 import { loadStateFile } from './state-file.js';
+import { daemonNow } from './clock.js';
 import { alertOf, alertText, awaitsUser } from '../src/omp/activity.js';
 import { tildeHome } from '../src/ui/format.js';
 /** @import { Hub } from './hub.js' */
@@ -160,7 +162,7 @@ const clip = (text) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}
 /**
  * Loads the phone subscriptions kept in `file` and sends them notifications from now on.
  * @param {{
- *   file: string, hub: Pick<Hub, 'subscribe' | 'get' | 'activity'>, unread: Pick<UnreadStore, 'all' | 'subscribe'>,
+ *   file: string, hub: Pick<Hub, 'subscribe' | 'get' | 'activity'>, unread: Pick<UnreadStore, 'all' | 'subscribe' | 'awaited'>,
  *   settings: Pick<SettingsStore, 'all'>,
  * }} options
  */
@@ -221,12 +223,9 @@ export async function loadPush({ file, hub, unread, settings }) {
     );
   }
 
-  /**
-   * The latest notification of each conversation's events, until the daemon marks the
-   * conversation unread for it (by omp id). @type {Map<string, PhoneNote>}
-   */
-  const heard = new Map();
-  /** Notifications waiting to go, the newest per conversation, each with when it was marked and when it may go (wall clock). @type {Map<string, { note: PhoneNote, markedAt: number, dueAt: number }>} */
+  /** The notification of the event the hub's listeners just heard, until the hub marks it unread, at once, or not (a quiet run). @type {PhoneNote | null} */
+  let heard = null;
+  /** Notifications waiting to go, the newest per conversation (omp id), each with when it may go. @type {Map<string, { note: PhoneNote, dueAt: number }>} */
   const waiting = new Map();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -249,13 +248,22 @@ export async function loadPush({ file, hub, unread, settings }) {
     for (const [id, w] of due) {
       if (waiting.get(id) !== w) continue; // a newer one came while the idle time was read
       // Read on the Mac only if someone was at it since the event (see the module comment).
-      const unseen = (marks[id] ?? -Infinity) >= w.note.at || (idle !== null && idle >= Date.now() - w.markedAt);
+      const stillUnread = (marks[id] ?? -Infinity) >= w.note.at;
+      const unseen = stillUnread || (idle !== null && idle >= Date.now() - w.note.at);
       if (sending && unseen && awayIn > 0) {
         w.dueAt = Date.now() + awayIn;
         continue;
       }
       waiting.delete(id);
-      if (sending && unseen) void send(w.note);
+      if (!sending || !unseen) continue;
+      if (stillUnread) {
+        void send(w.note);
+        continue;
+      }
+      // Read by a window nobody was at: unread again, so the phone lists it and keeps its notification.
+      const at = daemonNow();
+      void unread.awaited(id, at);
+      void send({ ...w.note, at });
     }
     arm();
   }
@@ -264,23 +272,21 @@ export async function loadPush({ file, hub, unread, settings }) {
     if (event.kind !== 'frame' || !awaitsUser(event) || state.get().subscriptions.length === 0) return;
     const meta = hub.get(event.session)?.meta();
     if (!meta?.ompId) return;
-    heard.set(meta.ompId, {
+    heard = {
       tag: meta.ompId,
       title: clip(hub.activity()[event.session]?.name ?? tildeHome(meta.cwd, home)),
       body: clip(alertText(alertOf(event.frame))),
       file: meta.sessionFile,
       cwd: meta.cwd,
       at: event.at,
-    });
+    };
   });
   // The hub marks the conversation right after its listeners hear the event, under the event's time.
   unread.subscribe((marks) => {
-    for (const [id, note] of heard) {
-      if (marks[id] !== note.at) continue;
-      heard.delete(id);
-      waiting.set(id, { note, markedAt: Date.now(), dueAt: Date.now() + SETTLE_MS });
-      arm();
-    }
+    if (!heard || marks[heard.tag] !== heard.at) return;
+    waiting.set(heard.tag, { note: heard, dueAt: Date.now() + SETTLE_MS });
+    heard = null;
+    arm();
   });
 
   return {
@@ -295,10 +301,9 @@ export async function loadPush({ file, hub, unread, settings }) {
     },
     /** Forgets the subscription at `endpoint`. */
     unsubscribe,
-    /** The phone read conversation `id` (omp id): nothing waits to tell it. @param {string} id */
-    readOnPhone(id) {
-      waiting.delete(id);
-      heard.delete(id);
+    /** The phone read conversation `id` (omp id) as it was at `at` (daemon time): nothing older waits to tell it. @param {string} id @param {number} at */
+    readOnPhone(id, at) {
+      if ((waiting.get(id)?.note.at ?? Infinity) <= at) waiting.delete(id);
     },
   };
 }

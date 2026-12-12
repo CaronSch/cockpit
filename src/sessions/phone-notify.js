@@ -18,11 +18,7 @@ import { errorMessage } from '../ui/format.js';
 /** @import { Subscription } from '../../daemon/push.js' */
 
 const WORKER = '/app/sw.js';
-/**
- * The service worker's scope: the installed app's own (app/phone.webmanifest), so Android shows its
- * notifications as the app's rather than Chrome's. It handles no fetches, so it never stands
- * between the page and the daemon.
- */
+/** The service worker's scope: the installed app's own (app/phone.webmanifest), so Android shows its notifications as the app's rather than Chrome's. */
 const SCOPE = '/phone';
 
 /** A conversation a tapped notification opens: its journal, directory and omp id, and its event's daemon time. @typedef {{ file: string, cwd: string, id: string, at: number }} Tapped */

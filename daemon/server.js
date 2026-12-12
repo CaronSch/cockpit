@@ -621,7 +621,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const at = (await readJson(req))?.at;
             if (!Number.isFinite(at)) throw new HttpError(400, 'expected { at: a time in daemon milliseconds }');
             await unread.read(id, at);
-            if (listener.remote) push.readOnPhone(id);
+            if (listener.remote) push.readOnPhone(id, at);
             return noContent();
           },
         }),
