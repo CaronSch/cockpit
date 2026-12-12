@@ -1,8 +1,8 @@
 /**
  * The phone app's service worker: shows the notifications the daemon pushes (daemon/push.js) and
  * opens a tapped one's conversation in the phone page (src/phone.js). The page registers it only
- * once its user turns notifications on (src/sessions/phone-notify.js). Its scope, `/app/`, holds
- * no page and it handles no fetches, so it never stands between a page and the daemon.
+ * once its user turns notifications on (src/sessions/phone-notify.js), with the installed app's
+ * scope, `/phone`. It handles no fetches, so it never stands between the page and the daemon.
  *
  * A tap shows the conversation in the phone page open already, brought to the front and told by
  * message (`{ open }`), else in a new one (`/phone?file=…&cwd=…&id=…&at=…`); the page reads it as

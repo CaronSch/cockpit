@@ -299,6 +299,7 @@ export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts:
 export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
+  const phoneWorker = resolve(rootDir, 'app/sw.js');
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
   const uiVersion = createUiVersion(rootDir);
 
@@ -473,7 +474,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     const type = CONTENT_TYPES[extname(path)];
     const file = Bun.file(path);
     if (!allowed || !type || !(await file.exists())) return text('not found', 404);
-    return new Response(file, { headers: { ...BASE_HEADERS, 'content-type': type } });
+    // The phone app's service worker may serve the phone page, outside its own folder (sessions/phone-notify.js).
+    const scope = /** @type {Record<string, string>} */ (path === phoneWorker ? { 'service-worker-allowed': '/phone' } : {});
+    return new Response(file, { headers: { ...BASE_HEADERS, 'content-type': type, ...scope } });
   }
 
   /**
@@ -618,6 +621,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const at = (await readJson(req))?.at;
             if (!Number.isFinite(at)) throw new HttpError(400, 'expected { at: a time in daemon milliseconds }');
             await unread.read(id, at);
+            if (listener.remote) push.readOnPhone(id);
             return noContent();
           },
         }),

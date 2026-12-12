@@ -18,8 +18,12 @@ import { errorMessage } from '../ui/format.js';
 /** @import { Subscription } from '../../daemon/push.js' */
 
 const WORKER = '/app/sw.js';
-/** The service worker's scope: its own folder, where no page is. */
-const SCOPE = '/app/';
+/**
+ * The service worker's scope: the installed app's own (app/phone.webmanifest), so Android shows its
+ * notifications as the app's rather than Chrome's. It handles no fetches, so it never stands
+ * between the page and the daemon.
+ */
+const SCOPE = '/phone';
 
 /** A conversation a tapped notification opens: its journal, directory and omp id, and its event's daemon time. @typedef {{ file: string, cwd: string, id: string, at: number }} Tapped */
 
@@ -55,7 +59,7 @@ function handed(subscription) {
 
 /** The service worker's registration, once its worker is active: subscribing needs one. */
 async function register() {
-  const registration = await navigator.serviceWorker.register(WORKER);
+  const registration = await navigator.serviceWorker.register(WORKER, { scope: SCOPE });
   const pending = registration.installing ?? registration.waiting;
   if (!registration.active && pending) {
     await new Promise((resolve) => pending.addEventListener('statechange', () => (pending.state === 'activated' || pending.state === 'redundant') && resolve(undefined)));

@@ -11,12 +11,15 @@
  * with. The phone's service worker (app/sw.js) shows it. A subscription the push service says is
  * gone (404, 410) is dropped.
  *
- * A notification waits a few seconds after its event, as a window its user is reading reads the
- * conversation at once. It goes if the daemon marked the conversation unread for that event and
- * it is still unread, Phone access is on, and the Mac has had no keyboard or mouse input for five
- * minutes (IOKit's HIDIdleTime; a machine whose idle time cannot be read counts as away). While its
- * owner is at the Mac, the newest one of each conversation waits until they have been away five
- * minutes, and goes then if the conversation is still unread. Waiting ones end with the daemon.
+ * A notification is for an event the daemon marked the conversation unread for (not a turn of
+ * quiet scheduled runs alone). It waits a few seconds, as a window its user is reading reads the
+ * conversation at once, and goes if the conversation is still unread, Phone access is on, and the
+ * Mac has had no keyboard or mouse input for five minutes (IOKit's HIDIdleTime; a machine whose
+ * idle time cannot be read counts as away). A read on the Mac with no input there since the event
+ * does not count: an agent window left in front reads what lands under it after its owner has
+ * gone. A read on the phone drops the notification (`readOnPhone`). While its owner is at the Mac,
+ * the newest one of each conversation waits until they have been away five minutes, and goes then
+ * if they still have not read it. Waiting ones end with the daemon.
  *
  * `<file>` (state-file.js), owner-only: `{ version: 1, vapid: JsonWebKey | null, subscriptions:
  * Subscription[] }`. The VAPID key, a P-256 private key, is made the first time a phone asks for it.
@@ -36,8 +39,6 @@ const SETTLE_MS = 5_000;
 const AWAY_MS = 5 * 60_000;
 /** How long the push service keeps a notification for a phone it cannot reach. */
 const TTL_S = 12 * 3600;
-/** How long a push service has to take a notification. */
-const SEND_TIMEOUT_MS = 15_000;
 /** RFC 8292's `sub` claim: who runs the sender, for the push service to contact. */
 const SUBJECT = 'https://github.com/CaronSch/cockpit';
 /** The record size in the message's header: more than any one notification here, so it is one record (RFC 8291 §4). */
@@ -73,7 +74,6 @@ export const isSubscription = (value) =>
   value !== null &&
   typeof value === 'object' &&
   typeof value.endpoint === 'string' &&
-  value.endpoint.length <= 2048 &&
   URL.canParse(value.endpoint) &&
   new URL(value.endpoint).protocol === 'https:' &&
   isBase64url(value.p256dh, 65) &&
@@ -160,11 +160,11 @@ const clip = (text) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}
 /**
  * Loads the phone subscriptions kept in `file` and sends them notifications from now on.
  * @param {{
- *   file: string, hub: Pick<Hub, 'subscribe' | 'get' | 'activity'>, unread: Pick<UnreadStore, 'all'>,
- *   settings: Pick<SettingsStore, 'all'>, idleMs?: () => Promise<number | null>, home?: string,
- * }} options `idleMs`: how long the Mac has had no input (null: cannot tell)
+ *   file: string, hub: Pick<Hub, 'subscribe' | 'get' | 'activity'>, unread: Pick<UnreadStore, 'all' | 'subscribe'>,
+ *   settings: Pick<SettingsStore, 'all'>,
+ * }} options
  */
-export async function loadPush({ file, hub, unread, settings, idleMs = macIdleMs, home = homedir() }) {
+export async function loadPush({ file, hub, unread, settings }) {
   const state = await loadStateFile({
     file,
     what: 'a push file',
@@ -172,18 +172,15 @@ export async function loadPush({ file, hub, unread, settings, idleMs = macIdleMs
     read: readPushFile,
     write: (value) => ({ version: VERSION, ...value }),
   });
-  /** @type {Promise<JsonWebKey> | null} */
-  let making = null;
+  const home = homedir();
 
   /** The VAPID key, made the first time it is needed. */
-  function vapid() {
+  async function vapid() {
     const kept = state.get().vapid;
-    if (kept) return Promise.resolve(kept);
-    making ??= newVapidKey().then(async (key) => {
-      await state.set({ ...state.get(), vapid: key });
-      return key;
-    });
-    return making;
+    if (kept) return kept;
+    const key = await newVapidKey();
+    await state.set({ ...state.get(), vapid: key });
+    return key;
   }
 
   /** @param {string} endpoint */
@@ -214,7 +211,6 @@ export async function loadPush({ file, hub, unread, settings, idleMs = macIdleMs
               topic,
             },
             body: await encryptPush(payload, subscription),
-            signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
           });
           if (res.status === 404 || res.status === 410) await unsubscribe(subscription.endpoint);
           else if (!res.ok) console.error(`[daemon] a push service refused a phone notification (${res.status}): ${(await res.text()).slice(0, 300)}`);
@@ -225,7 +221,12 @@ export async function loadPush({ file, hub, unread, settings, idleMs = macIdleMs
     );
   }
 
-  /** Notifications waiting to go, the newest per conversation (omp id), each with when it may go. @type {Map<string, { note: PhoneNote, dueAt: number }>} */
+  /**
+   * The latest notification of each conversation's events, until the daemon marks the
+   * conversation unread for it (by omp id). @type {Map<string, PhoneNote>}
+   */
+  const heard = new Map();
+  /** Notifications waiting to go, the newest per conversation, each with when it was marked and when it may go (wall clock). @type {Map<string, { note: PhoneNote, markedAt: number, dueAt: number }>} */
   const waiting = new Map();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -238,22 +239,23 @@ export async function loadPush({ file, hub, unread, settings, idleMs = macIdleMs
     timer.unref();
   }
 
-  /** Sends what is due, if its owner is away and it is still unread; what is due while they are at the Mac waits until they would be away. */
+  /** Sends what is due, if its owner is away and has not read it; what is due while they are at the Mac waits until they would be away. */
   async function flush() {
     const due = [...waiting].filter(([, w]) => w.dueAt <= Date.now());
     const sending = settings.all().remote && state.get().subscriptions.length > 0;
-    const idle = sending && due.length > 0 ? await idleMs() : null;
+    const idle = sending && due.length > 0 ? await macIdleMs() : null;
     const awayIn = idle === null ? 0 : Math.max(0, AWAY_MS - idle);
     const marks = unread.all();
     for (const [id, w] of due) {
       if (waiting.get(id) !== w) continue; // a newer one came while the idle time was read
-      const stillUnread = (marks[id] ?? -Infinity) >= w.note.at;
-      if (sending && stillUnread && awayIn > 0) {
+      // Read on the Mac only if someone was at it since the event (see the module comment).
+      const unseen = (marks[id] ?? -Infinity) >= w.note.at || (idle !== null && idle >= Date.now() - w.markedAt);
+      if (sending && unseen && awayIn > 0) {
         w.dueAt = Date.now() + awayIn;
         continue;
       }
       waiting.delete(id);
-      if (sending && stillUnread) void send(w.note);
+      if (sending && unseen) void send(w.note);
     }
     arm();
   }
@@ -262,16 +264,23 @@ export async function loadPush({ file, hub, unread, settings, idleMs = macIdleMs
     if (event.kind !== 'frame' || !awaitsUser(event) || state.get().subscriptions.length === 0) return;
     const meta = hub.get(event.session)?.meta();
     if (!meta?.ompId) return;
-    const note = {
+    heard.set(meta.ompId, {
       tag: meta.ompId,
       title: clip(hub.activity()[event.session]?.name ?? tildeHome(meta.cwd, home)),
       body: clip(alertText(alertOf(event.frame))),
       file: meta.sessionFile,
       cwd: meta.cwd,
       at: event.at,
-    };
-    waiting.set(meta.ompId, { note, dueAt: Date.now() + SETTLE_MS });
-    arm();
+    });
+  });
+  // The hub marks the conversation right after its listeners hear the event, under the event's time.
+  unread.subscribe((marks) => {
+    for (const [id, note] of heard) {
+      if (marks[id] !== note.at) continue;
+      heard.delete(id);
+      waiting.set(id, { note, markedAt: Date.now(), dueAt: Date.now() + SETTLE_MS });
+      arm();
+    }
   });
 
   return {
@@ -282,11 +291,15 @@ export async function loadPush({ file, hub, unread, settings, idleMs = macIdleMs
       const { subscriptions } = state.get();
       const same = (/** @type {Subscription} */ s) => s.endpoint === subscription.endpoint && s.p256dh === subscription.p256dh && s.auth === subscription.auth;
       if (subscriptions.some(same)) return Promise.resolve();
-      const { endpoint, p256dh, auth } = subscription;
-      return state.set({ ...state.get(), subscriptions: [...subscriptions.filter((s) => s.endpoint !== endpoint), { endpoint, p256dh, auth }] });
+      return state.set({ ...state.get(), subscriptions: [...subscriptions.filter((s) => s.endpoint !== subscription.endpoint), subscription] });
     },
     /** Forgets the subscription at `endpoint`. */
     unsubscribe,
+    /** The phone read conversation `id` (omp id): nothing waits to tell it. @param {string} id */
+    readOnPhone(id) {
+      waiting.delete(id);
+      heard.delete(id);
+    },
   };
 }
 
