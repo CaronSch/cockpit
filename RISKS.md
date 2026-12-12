@@ -547,6 +547,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   while a page is open keeps hearing until it disconnects; its new requests are refused within
   the verdict's minute. Removing a device from the tailnet ends its streams with its route.
   *Response:* run the gate again on the stream's heartbeat and close the stream when it refuses.
+- **A phone's push subscription outlives its whois verdict.** Notifications go to every
+  subscription kept (`daemon/push.js`) through the push service, never past the gate: a device
+  that stops being the owner's keeps getting conversation names and agents' questions until it
+  turns them off. *Response:* note which device handed each subscription over, and drop it once
+  the gate refuses that device.
 - **The telemetry store holds secrets.** Prompts, file contents, env values and
   tool output are stored in plain text, with the same trust as omp's own
   `~/.omp` session files. *Response:* redaction before storage or display to
@@ -618,7 +623,8 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **Name collisions.** The project is now plain "Cockpit", which is also Red
   Hat's Linux admin UI, and the npm name `cockpit` may be taken. *Response:*
   check npm, GitHub and trademark conflicts before announcing, not after.
-- **macOS only.** Process sampling and file tracing are written for macOS first.
+- **macOS only.** Process sampling and file tracing are written for macOS first, and the phone's
+  notifications read whether the owner is away from IOKit (`ioreg`): elsewhere every one goes.
   *Response:* state supported platforms in the README; add Linux backends when
   someone needs them.
 - **Outside contributions.** No contribution guide, no security policy.

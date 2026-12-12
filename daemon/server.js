@@ -20,6 +20,7 @@ import { AnnotationRefused } from './annotations.js';
 import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
 import { RemoteRefused } from './remote.js';
+import { isSubscription } from './push.js';
 import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
@@ -34,6 +35,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
+/** @import { PushStore } from './push.js' */
 /** @import { Updates } from './updates.js' */
 /** @import { Risks } from './risks.js' */
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
@@ -287,14 +289,14 @@ function errorResponse(err) {
 export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
@@ -689,6 +691,22 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const to = (await readJson(req))?.to;
             if (typeof to !== 'string') throw new HttpError(400, 'expected { to: string }');
             await remote.sendCertificate(to);
+            return noContent();
+          },
+        }),
+        '/api/push': api({
+          GET: async () => json({ key: await push.key() }),
+          PUT: async (req) => {
+            const { endpoint, p256dh, auth } = (await readJson(req)) ?? {};
+            const subscription = { endpoint, p256dh, auth };
+            if (!isSubscription(subscription)) throw new HttpError(400, 'expected { endpoint: an https URL, p256dh: a P-256 public key, auth: 16 bytes }, keys in base64url');
+            await push.subscribe(subscription);
+            return noContent();
+          },
+          DELETE: async (req) => {
+            const endpoint = (await readJson(req))?.endpoint;
+            if (typeof endpoint !== 'string') throw new HttpError(400, 'expected { endpoint: string }');
+            await push.unsubscribe(endpoint);
             return noContent();
           },
         }),

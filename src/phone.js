@@ -7,15 +7,20 @@
  * Opening a conversation pushes a history entry holding its params,
  * so the back gesture returns to the list and a reload reopens the conversation. The page's
  * daemon client is scoped: it streams the events of the conversations opened here only. Read and
- * reply only: no agent is started from the phone.
+ * reply only: no agent is started from the phone. The list's bell turns the phone's notifications
+ * on and off (sessions/phone-notify.js), and a tapped one shows its conversation.
  */
 import { getDaemon, useScopedDaemon } from './daemon/client.js';
 import { setSetting, settings, storedSetting } from './ui/settings.js';
 import { el } from './ui/dom.js';
+import { bellIcon } from './ui/icons.js';
+import { createPhoneNotify, pushSupported, tappedConversation } from './sessions/phone-notify.js';
+import { showConversation } from './sessions/running.js';
 import { WIDGETS } from './widgets/registry.js';
 /** @import { LeafParams } from './layout/grid-model.js' */
 /** @import { ScreenWindows, WidgetContext } from './widgets/registry.js' */
 /** @import { ConnectionStatus } from './daemon/client.js' */
+/** @import { Tapped } from './sessions/phone-notify.js' */
 
 useScopedDaemon();
 const daemon = getDaemon();
@@ -31,6 +36,7 @@ function query(selector) {
 const backBtn = query('.phone-back');
 const titleEl = query('.phone-title');
 const workBtn = query('.phone-work');
+const notifyBtn = /** @type {HTMLButtonElement} */ (query('.phone-notify'));
 const actionsEl = query('.phone-actions');
 const statusEl = query('.phone-status');
 const viewEl = query('.phone-view');
@@ -39,6 +45,10 @@ const viewEl = query('.phone-view');
 const EMPTY = Object.freeze({ windows: [], used: {}, pointed: null });
 const SCREEN = { get: () => EMPTY, subscribe: () => () => {} };
 const noop = () => {};
+
+/** The phone's notifications, where this browser can be sent them. */
+const notify = pushSupported() ? createPhoneNotify({ daemon, onOpen: (tapped) => showTapped(tapped), onChange: () => drawNotify() }) : null;
+notifyBtn.append(bellIcon());
 
 /** What the top bar says while the page cannot use the daemon. @type {Partial<Record<ConnectionStatus, string>>} */
 const STATUS_TEXT = {
@@ -116,6 +126,7 @@ function mount(type, params) {
   view.instance = def.mount(body, ctx);
   backBtn.hidden = type !== 'omp';
   workBtn.hidden = type !== 'omp';
+  notifyBtn.hidden = !notify || type !== 'sessions';
 }
 
 /** Shows what the page's history entry names: a conversation, else the list. */
@@ -130,16 +141,35 @@ function drawWork() {
 }
 
 function drawStatus() {
-  const text = STATUS_TEXT[daemon.status()];
+  const text = STATUS_TEXT[daemon.status()] ?? notify?.problem();
   statusEl.textContent = text ?? '';
   statusEl.hidden = !text;
 }
 
+function drawNotify() {
+  notifyBtn.setAttribute('aria-pressed', String(notify?.on() ?? false));
+  drawStatus();
+}
+
+/** Shows the conversation a tapped notification names, read as it was at the notification. @param {Tapped} tapped */
+function showTapped({ file, cwd, id, at }) {
+  daemon.markRead(id, at).catch(() => {});
+  if (conversationParams()?.sessionFile !== file) show('omp', showConversation({ file, meta: null, cwd, name: null }));
+}
+
 backBtn.addEventListener('click', () => history.back());
 workBtn.addEventListener('click', () => setSetting('onlyResponses', !settings.get().onlyResponses));
+notifyBtn.addEventListener('click', async () => {
+  if (!notify) return;
+  notifyBtn.disabled = true;
+  await notify.set(!notify.on());
+  notifyBtn.disabled = false;
+});
 window.addEventListener('popstate', render);
 settings.subscribe(drawWork);
 daemon.onStatus(drawStatus);
 drawWork();
 drawStatus();
 render();
+const tapped = tappedConversation();
+if (tapped) showTapped(tapped);

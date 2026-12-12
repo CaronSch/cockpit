@@ -58,6 +58,7 @@ import { createForker, loadForks } from './forks.js';
 import { nameFork } from './fork-title.js';
 import { suggestReply } from './reply-suggestion.js';
 import { loadPhoneTls } from './phone-tls.js';
+import { loadPush } from './push.js';
 import { loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
@@ -230,6 +231,8 @@ remote.subscribe((state) => {
   if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);
   else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
 });
+// The phone's notifications: sent while Phone access is on and its owner is away from the Mac.
+const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread, settings }).catch(unreadable);
 const terminals = createTerminals();
 // Whether this checkout is behind the newest `main`, and taking it from the top bar: at once, or
 // the first time no agent is at work (on a turn not waiting on its user, or running shells or
@@ -267,6 +270,7 @@ const daemon = createDaemon({
   problems,
   setup,
   remote,
+  push,
   terminals,
   ask: (question) => askAgent(question, { ompPath, history }),
   suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath }),
