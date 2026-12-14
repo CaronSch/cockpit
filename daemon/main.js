@@ -60,7 +60,7 @@ import { suggestReply } from './reply-suggestion.js';
 import { loadPhoneLock } from './phone-lock.js';
 import { loadPhoneTls } from './phone-tls.js';
 import { loadPush } from './push.js';
-import { loadSettings } from './settings.js';
+import { isSettingsPatch, loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
@@ -167,18 +167,26 @@ const hub = createHub({
   // to every agent's system prompt; the browser choice, its environment. An agent's shell also
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
   // prompts for its own conversation, report problems to its user and turn on a connector its
-  // user agrees to; it loads its project's connector choices.
+  // user agrees to; it loads its project's connector choices. A new conversation starts at the
+  // effort last picked in an agent window.
   launchWith: (cwd) => {
-    const { plans: planning, adhd, browser } = settings.all();
+    const { plans: planning, adhd, browser, thinkingLevel } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
       hostTools: allHostTools(scheduleTools(() => schedule), problemTools(problems), connectorTools(connectors, (meta) => hub.activity()[meta.id]?.name ?? null), ...(planning ? [planTools(() => plans)] : [])),
       config: connectorsOverlay(cwd),
+      thinking: thinkingLevel,
     };
   },
   // New MCP servers and skills are noticed as an omp starts in a directory.
   onLaunch: (cwd) => void connectors.notice(cwd).catch((err) => console.error(`[daemon] could not look at the connectors in ${cwd}:`, err)),
+});
+// The effort a user picks in an agent window is the one the next new conversation starts at.
+hub.subscribe((event) => {
+  if (event.kind !== 'sent' || event.command.type !== 'set_thinking_level') return;
+  const thinkingLevel = event.command.level;
+  if (isSettingsPatch({ thinkingLevel })) void settings.set({ thinkingLevel });
 });
 // Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
 // a connector choice.

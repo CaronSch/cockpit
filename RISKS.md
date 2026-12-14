@@ -337,6 +337,15 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   passkey; every other command asks for it. In omp 19.4.9 each only reads (`modes/rpc/rpc-mode.ts`).
   A change that makes one write shows up nowhere. *Response:* on an upgrade, check that each
   command in the set still only reads, and add a new read the windows send only once it does.
+- **A new conversation's effort leans on omp's `--thinking` and `set_thinking_level`.** The daemon
+  remembers the level last picked in an agent window (`thinkingLevel`, `daemon/settings.js`) and
+  launches only new conversations with `--thinking` (`daemon/omp-session.js`), as the flag outranks
+  the level a resumed or forked journal holds (19.4.9; `sdk.ts` `pickInitialThinkingLevel` in
+  18.20.2). Its levels are copied from `omp --help` (`THINKING_LEVELS`). A change shows up as new
+  conversations failing with omp's flag error (a level omp dropped), a level not remembered (one
+  omp added), or a resumed conversation changing effort. *Response:* compare `omp --help`'s
+  `--thinking` list with `THINKING_LEVELS`, and re-read `pickInitialThinkingLevel` and rpc-mode's
+  `set_thinking_level` (if it starts saving omp's default, drop the setting).
 
 ### Prompts and tools from the daemon: deliveries, `schedule`, `report_problem`, `connectors`
 
