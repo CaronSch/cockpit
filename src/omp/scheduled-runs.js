@@ -1,35 +1,49 @@
 /**
  * Scheduled runs as a conversation holds them: the opening the daemon gives every scheduled
  * prompt it sends (daemon/schedule.js), read back from the prompt's text, and the agent window's
- * fold of quiet runs. The text alone says which prompts were scheduled and which ran quiet, so the
- * daemon, the window and Stats tell them apart the same way, live or from a journal.
+ * fold of quiet runs. The text alone says which prompts were scheduled, what each is for and which
+ * ran quiet, so the daemon, the window and Stats tell them apart the same way, live or from a journal.
  *
  * A quiet run is a check an agent scheduled for itself: its turn hands nothing back to its user
  * (daemon/hub.js marks no unread), and the agent window folds it into one line, unless it failed
- * or its agent asked its user something. A notify run is one its user asked for, shown as any
- * prompt is. Older journals hold prompts opened `Scheduled prompt, set …`, from before runs were
- * either: they read as notify runs, without an id.
+ * or its agent asked its user something. A notify run is one its user asked for, its answer shown
+ * as any is. Either way the window shows the prompt as its title, the prompt itself a click away.
+ * Older journals hold prompts opened `Scheduled prompt, set …`, from before runs were either: they
+ * read as notify runs, without an id; prompts from before titles are named by their first line.
  */
 import { isResponse } from './visibility.js';
 /** @import { AssistantItem, Item, UserItem } from './transcript.js' */
 
 const OPENING = 'Scheduled prompt';
 const QUIET_MARK = ' (quiet run)';
-/** What a quiet run tells its agent, after the opening and before the prompt. */
+/** What a quiet run tells its agent, after the opening and its goal, before the prompt. */
 const QUIET_NOTE = 'A quiet run: your user reads its answer only if you ask them something or report a problem; otherwise it is folded away in their chat, unread.';
-const HEADER = /^Scheduled prompt(?: ([0-9a-f]{8}))?( \(quiet run\))?, set [^\n]*:\n\n/;
+const HEADER = /^Scheduled prompt(?: ([0-9a-f]{8}))?( \(quiet run\))?, set [^\n]*:\n\n(?:Goal: ([^\n]+)\n\n)?/;
+/** The longest title: a line, not a paragraph. */
+const TITLE_CHARS = 100;
+
+/**
+ * What a scheduled prompt is called: the title its agent gave it, or for one scheduled before
+ * titles, its prompt's first line; one line either way, cut to `TITLE_CHARS`.
+ * @param {string | null | undefined} title @param {string} prompt
+ */
+export function scheduledTitle(title, prompt) {
+  const line = (title || prompt.trim().split('\n')[0]).replace(/\s+/g, ' ').trim();
+  return line.length > TITLE_CHARS ? `${line.slice(0, TITLE_CHARS - 1)}…` : line;
+}
 
 /**
  * The message a scheduled prompt is sent as: its opening (`when` says when it was set and sent,
- * and why late), then for a quiet run what that means, then the prompt.
- * @param {{ id: string, quiet: boolean, when: string, prompt: string }} run
+ * and why late), its goal, then for a quiet run what that means, then the prompt.
+ * @param {{ id: string, quiet: boolean, when: string, title: string, prompt: string }} run
  */
-export const scheduledText = ({ id, quiet, when, prompt }) => `${OPENING} ${id}${quiet ? QUIET_MARK : ''}, ${when}:\n\n${quiet ? `${QUIET_NOTE}\n\n` : ''}${prompt}`;
+export const scheduledText = ({ id, quiet, when, title, prompt }) =>
+  `${OPENING} ${id}${quiet ? QUIET_MARK : ''}, ${when}:\n\nGoal: ${scheduledTitle(title, prompt)}\n\n${quiet ? `${QUIET_NOTE}\n\n` : ''}${prompt}`;
 
 /**
  * The scheduled prompt `text` is, or null for any other: its task's id (null in older journals),
- * whether it ran quiet, and the prompt itself.
- * @param {string} text @returns {{ id: string | null, quiet: boolean, prompt: string } | null}
+ * whether it ran quiet, its title, and the prompt itself.
+ * @param {string} text @returns {{ id: string | null, quiet: boolean, title: string, prompt: string } | null}
  */
 export function readScheduled(text) {
   const header = HEADER.exec(text);
@@ -37,7 +51,7 @@ export function readScheduled(text) {
   const quiet = header[2] !== undefined;
   const rest = text.slice(header[0].length);
   const prompt = quiet && rest.startsWith(`${QUIET_NOTE}\n\n`) ? rest.slice(QUIET_NOTE.length + 2) : rest;
-  return { id: header[1] ?? null, quiet, prompt };
+  return { id: header[1] ?? null, quiet, title: scheduledTitle(header[3], prompt), prompt };
 }
 
 /** Whether `item` is a prompt its user typed or a scheduled one: what starts a run. @param {Item} item @returns {item is UserItem} */

@@ -832,17 +832,25 @@
   font-size: var(--text-xs);
 }
 
-/* A scheduled prompt's label (items-view.js): a clock, `Scheduled`, and `quiet run` for a quiet one. */
-.omp-scheduled-role {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.omp-scheduled-role .stroke-icon {
+/* A scheduled prompt, folded to a line (items-view.js): a clock, `Scheduled` (and `quiet`), faint,
+   then its title, one line, cut short with an ellipsis. */
+.omp-scheduled > .omp-fold-head .stroke-icon {
   flex: none;
   width: 11px;
   height: 11px;
+}
+
+.omp-scheduled-kind {
+  flex: none;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.omp-scheduled-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .omp-md {

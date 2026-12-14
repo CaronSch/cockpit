@@ -24,7 +24,7 @@ import { getDaemon } from '../daemon/client.js';
 import { renderMarkdown } from '../omp/markdown-dom.js';
 import { conversationMatch, conversationOf, listConversations, listedName, showConversation } from '../sessions/running.js';
 import { ago, duration, whenLabel } from '../timeline/time.js';
-import { linkScheduled, scheduledLabel, scheduledName } from '../timeline/scheduled-window.js';
+import { linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { PastSession, ScheduledRun } from '../../daemon/wire.js' */
@@ -148,7 +148,7 @@ function createRunsWindow(body, ctx, daemon) {
       .schedule()
       .filter((t) => scope === null || t.target.sessionFile === scope)
       .toSorted((a, b) => a.dueAt - b.dueAt);
-    const rows = tasks.map((t) => ({ id: t.id, prompt: t.prompt, when: whenLabel(t.dueAt, now), notify: t.notify, every: t.every ? duration(t.every.ms) : null }));
+    const rows = tasks.map((t) => ({ id: t.id, title: t.title, when: whenLabel(t.dueAt, now), notify: t.notify, every: t.every ? duration(t.every.ms) : null }));
     const key = JSON.stringify(rows);
     if (key === comingKey) return;
     comingKey = key;
@@ -160,7 +160,7 @@ function createRunsWindow(body, ctx, daemon) {
         open.append(el('span', 'runs-when', row.when));
         if (row.notify) open.append(bellIcon());
         if (row.every) open.append(el('span', 'runs-mark', `every ${row.every}`));
-        open.append(el('span', 'runs-task-prompt', scheduledName(row.prompt)));
+        open.append(el('span', 'runs-task-prompt', row.title));
         open.setAttribute('aria-label', scheduledLabel(t, row.when));
         linkScheduled(open, ctx, t);
         const item = el('li');
@@ -218,12 +218,12 @@ function createRunsWindow(body, ctx, daemon) {
     node.append(head);
     if (where !== null) node.append(el('div', 'runs-where', where));
 
-    const first = scheduledName(run.prompt);
-    if (first === run.prompt.trim()) node.append(el('div', 'runs-prompt', first));
+    const whole = run.prompt.trim();
+    if (run.title === whole) node.append(el('div', 'runs-prompt', whole));
     else {
-      const whole = el('details', 'runs-prompt');
-      whole.append(el('summary', undefined, first), el('div', 'runs-prompt-whole', run.prompt.trim()));
-      node.append(whole);
+      const prompt = el('details', 'runs-prompt');
+      prompt.append(el('summary', undefined, run.title), el('div', 'runs-prompt-whole', whole));
+      node.append(prompt);
     }
 
     if (run.answer) {

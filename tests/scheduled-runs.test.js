@@ -12,9 +12,9 @@ const prompt = (text, n) => ({ kind: 'user', key: `u${n}`, rev: 0, text, images:
 /** The agent's answer. @param {string} text @param {number} n @param {Partial<Extract<Item, { kind: 'assistant' }>>} [rest] @returns {Item} */
 const answer = (text, n, rest = {}) => ({ kind: 'assistant', key: `a${n}`, rev: 0, blocks: [{ kind: 'text', text }], stopReason: 'stop', errorMessage: null, model: null, ended: true, at: n, ...rest });
 /** @param {string} id @param {string} text */
-const quiet = (id, text) => scheduledText({ id, quiet: true, when: 'set Mon 2026-12-07 09:00 CET, sent Mon 2026-12-07 10:00 CET', prompt: text });
+const quiet = (id, text) => scheduledText({ id, quiet: true, when: 'set Mon 2026-12-07 09:00 CET, sent Mon 2026-12-07 10:00 CET', title: 'Watch CI', prompt: text });
 /** @param {string} id @param {string} text */
-const notify = (id, text) => scheduledText({ id, quiet: false, when: 'set Mon 2026-12-07 09:00 CET, sent Mon 2026-12-07 10:00 CET', prompt: text });
+const notify = (id, text) => scheduledText({ id, quiet: false, when: 'set Mon 2026-12-07 09:00 CET, sent Mon 2026-12-07 10:00 CET', title: 'Report', prompt: text });
 
 /** Waits until `done` holds, failing after a few seconds. @param {() => boolean} done */
 async function until(done) {
@@ -23,11 +23,14 @@ async function until(done) {
   }
 }
 
-test('a scheduled prompt reads back with its id, whether it ran quiet, and the prompt alone', () => {
-  assert.deepEqual(readScheduled(quiet('0a1b2c3d', 'Check CI on #12\n\nthen report')), { id: '0a1b2c3d', quiet: true, prompt: 'Check CI on #12\n\nthen report' });
-  assert.deepEqual(readScheduled(notify('0a1b2c3d', 'Daily summary')), { id: '0a1b2c3d', quiet: false, prompt: 'Daily summary' });
+test('a scheduled prompt reads back with its id, whether it ran quiet, its title, and the prompt alone', () => {
+  assert.deepEqual(readScheduled(quiet('0a1b2c3d', 'Check CI on #12\n\nthen report')), { id: '0a1b2c3d', quiet: true, title: 'Watch CI', prompt: 'Check CI on #12\n\nthen report' });
+  assert.deepEqual(readScheduled(notify('0a1b2c3d', 'Daily summary')), { id: '0a1b2c3d', quiet: false, title: 'Report', prompt: 'Daily summary' });
+  // Journals from before titles: named by the prompt's first line, the prompt kept whole.
+  const untitled = 'Scheduled prompt 0a1b2c3d (quiet run), set Mon 2026-12-07 09:00 CET, sent Mon 2026-12-07 10:00 CET:\n\nA quiet run: your user reads its answer only if you ask them something or report a problem; otherwise it is folded away in their chat, unread.\n\nCheck CI on #12\nthen report';
+  assert.deepEqual(readScheduled(untitled), { id: '0a1b2c3d', quiet: true, title: 'Check CI on #12', prompt: 'Check CI on #12\nthen report' });
   // Journals from before quiet runs: their prompts ran in full, and still read so.
-  assert.deepEqual(readScheduled('Scheduled prompt, set Wed 2026-11-11 09:00 CET, sent Wed 2026-11-11 10:12 CET (late: due Wed 2026-11-11 10:00 CET, when the daemon was off):\n\nCheck CI'), { id: null, quiet: false, prompt: 'Check CI' });
+  assert.deepEqual(readScheduled('Scheduled prompt, set Wed 2026-11-11 09:00 CET, sent Wed 2026-11-11 10:12 CET (late: due Wed 2026-11-11 10:00 CET, when the daemon was off):\n\nCheck CI'), { id: null, quiet: false, title: 'Check CI', prompt: 'Check CI' });
   assert.equal(readScheduled('Scheduled prompt for tomorrow: can you set one up?'), null);
 });
 
@@ -97,10 +100,15 @@ test('a schedule file from before quiet runs loads with its prompts as they ran 
       await until(() => schedule.view().tasks.length === 0);
       assert.equal(sent.length, 1);
       assert.equal(readScheduled(sent[0])?.quiet, false);
+      assert.equal(readScheduled(sent[0])?.title, 'Daily summary', 'a task kept before titles is named by its prompt');
       assert.equal(schedule.runs(null)[0].notify, true);
 
+      const meta = /** @type {any} */ ({ id: 's1', sessionFile: '/j/a.jsonl', cwd: '/w' });
+      const untitled = await schedule.call(meta, { op: 'add', prompt: 'Check the import', in: '1h' });
+      assert.ok(untitled.isError, 'a prompt needs a title');
+
       // A daily prompt missed while the Mac slept runs once found, then is due at its own time the next day.
-      const daily = await schedule.call(/** @type {any} */ ({ id: 's1', sessionFile: '/j/a.jsonl', cwd: '/w' }), { op: 'add', prompt: 'Check the import', in: '1h', every: '1d' });
+      const daily = await schedule.call(meta, { op: 'add', title: 'Check the nightly import', prompt: 'Check the import', in: '1h', every: '1d' });
       assert.ok(!daily.isError, daily.text);
       const task = schedule.view().tasks[0];
       assert.equal(task.notify, false, 'an agent’s own check runs quiet unless it says otherwise');

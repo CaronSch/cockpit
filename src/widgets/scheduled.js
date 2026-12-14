@@ -27,7 +27,6 @@ import { errorMessage, tildeHome } from '../ui/format.js';
 import { tabIndent } from '../ui/indent.js';
 import { getDaemon } from '../daemon/client.js';
 import { duration, toLocalInput, whenLabel } from '../timeline/time.js';
-import { scheduledName } from '../timeline/scheduled-window.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ScheduledTask } from '../../daemon/wire.js' */
@@ -230,7 +229,7 @@ function createScheduledWindow(body, ctx, daemon) {
       ctx.setLabel(null);
       return drawList();
     }
-    const name = task ? scheduledName(task.prompt) : typeof ctx.params.name === 'string' ? ctx.params.name : null;
+    const name = task ? task.title : typeof ctx.params.name === 'string' ? ctx.params.name : null;
     ctx.setLabel(name && changed ? `${name} •` : name);
     if (task && name !== ctx.params.name) ctx.setParams({ name });
     text.readOnly = when.disabled = !task;
@@ -255,7 +254,7 @@ function createScheduledWindow(body, ctx, daemon) {
     const tasks = daemon.schedule().toSorted((a, b) => a.dueAt - b.dueAt);
     const rows = tasks.map((t) => ({
       id: t.id,
-      name: scheduledName(t.prompt),
+      name: t.title,
       when: whenLabel(t.dueAt, now),
       where: tildeHome(t.target.cwd, home),
       missed: t.missedAt !== null,

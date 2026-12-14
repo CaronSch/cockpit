@@ -552,21 +552,22 @@
  */
 
 /**
- * A prompt an agent scheduled for its own conversation (`target`, see `schedule.js`), to be sent
+ * A prompt an agent scheduled for its own conversation (`target`, see `schedule.js`), named by its
+ * `title` (its goal, in a line), to be sent
  * at `dueAt`; `createdAt` is when it was scheduled (epoch milliseconds, both). `missedAt`: when it
  * was first due, for one missed while the daemon was off or the Mac slept and moved to later;
  * `error`: why its last delivery failed, retried at `dueAt`. Null when neither. `notify`: its
  * user asked for what it produces, so its run shows in their chat; else it runs quiet.
  * `every`: it repeats every `ms`, counted from `from` (when it was first due); null: it runs once.
- * @typedef {{ id: string, target: ConversationTarget, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null, notify: boolean, every: { ms: number, from: number } | null }} ScheduledTask
+ * @typedef {{ id: string, target: ConversationTarget, title: string, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null, notify: boolean, every: { ms: number, from: number } | null }} ScheduledTask
  */
 
 /**
- * A scheduled prompt that was sent (`schedule.js`): its task, the conversation, the prompt (cut
- * short), whether it ran as a notify run (`notify`, else quiet), when it was sent and when its
+ * A scheduled prompt that was sent (`schedule.js`): its task, the conversation, its task's title,
+ * the prompt (cut short), whether it ran as a notify run (`notify`, else quiet), when it was sent and when its
  * turn ended (null: not yet), the agent's answer (cut short; null: none, or the daemon stopped
  * first), whether it failed, and whether its user has `seen` it (a notify run, in its chat, at once).
- * @typedef {{ id: string, taskId: string, target: ConversationTarget, prompt: string, notify: boolean, sentAt: number, endedAt: number | null, answer: string | null, failed: boolean, seen: boolean }} ScheduledRun
+ * @typedef {{ id: string, taskId: string, target: ConversationTarget, title: string, prompt: string, notify: boolean, sentAt: number, endedAt: number | null, answer: string | null, failed: boolean, seen: boolean }} ScheduledRun
  */
 
 /**

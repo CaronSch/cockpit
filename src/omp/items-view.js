@@ -49,14 +49,13 @@ export function renderItem(item, ctx) {
       node.dataset.key = item.key;
       // The user's own prompts need no label (the band and its edge say it); another agent's do.
       if (item.byAgent) node.append(el('div', 'omp-role', ctx.sender?.(item) ?? 'another agent →'));
-      // A scheduled prompt says so, and shows the prompt without the opening the daemon sent it with.
+      // A scheduled prompt shows as its title, folded: the prompt itself, without the opening the
+      // daemon sent it with, is a click away.
       const scheduled = item.byAgent ? null : readScheduled(item.text);
       if (scheduled) {
-        const role = el('div', 'omp-role omp-scheduled-role');
-        role.append(clockIcon(), scheduled.quiet ? 'Scheduled · quiet run' : 'Scheduled');
-        node.append(role);
-      }
-      node.append(promptBody(scheduled ? scheduled.prompt : item.text, item.images));
+        const label = [clockIcon(), el('span', 'omp-scheduled-kind', scheduled.quiet ? 'Scheduled · quiet' : 'Scheduled'), el('span', 'omp-scheduled-title', scheduled.title)];
+        node.append(collapsible(ctx, item.key, 'omp-scheduled', label, () => [promptBody(scheduled.prompt, item.images)]));
+      } else node.append(promptBody(item.text, item.images));
       // The pane acts on it (omp/rewind.js); the user's own prompts can be reworded, not an agent's.
       if (!item.byAgent) {
         const rewind = button('omp-rewind-btn', 'Rewind');
