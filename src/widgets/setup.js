@@ -11,6 +11,7 @@ import { errorMessage } from '../ui/format.js';
 import { createLogin } from '../ui/login.js';
 import { DAEMON_SETTINGS, browserChoice, phoneAccess, switchRow } from '../ui/settings.js';
 import { getDaemon } from '../daemon/client.js';
+import { backupAvailable } from './backup.js';
 /** @import { SetupCheck, SetupStatus } from '../../daemon/setup.js' */
 /** @import { WidgetContext } from './registry.js' */
 
@@ -61,6 +62,10 @@ export default {
     const daemon = getDaemon();
     const root = el('div', 'setup');
     root.append(el('p', 'setup-lead', 'A few things before your first agent. Each step is checked here; Check again after fixing one in a terminal.'));
+    if (backupAvailable) {
+      const restore = button('btn', 'Restore a backup', () => ctx.openTab('backup', { restore: true }));
+      root.append(para('Moving from another Mac? ', restore));
+    }
 
     const omp = step('1. omp', 'The coding agent every Agent window runs. Cockpit’s installer installs it.');
     omp.todo.append(para('Run the installer again, then Check again: ', shell(INSTALL_COMMAND)));

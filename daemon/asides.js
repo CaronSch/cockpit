@@ -32,7 +32,7 @@ const isAside = (a) =>
   Number.isFinite(a.createdAt);
 
 /** @param {any} data parsed untrusted JSON @returns {data is { version: 1, asides: Aside[] }} */
-const isAsidesFile = (data) => data?.version === VERSION && Array.isArray(data.asides) && data.asides.every(isAside);
+export const isAsidesFile = (data) => data?.version === VERSION && Array.isArray(data.asides) && data.asides.every(isAside);
 
 /**
  * The `/btw` side question omp's `btw_record` reports, once it has ended; null for one still

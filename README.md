@@ -72,6 +72,31 @@ provider (**Sign in…** runs `omp login` from the window, or set `ANTHROPIC_API
 before `bun start`), where agents open web pages, GitHub, your phone, and the daemon's switches.
 Then **Start an agent**, pick a directory, and chat.
 
+### Backup and restore
+
+On the Mac, open **Config → Backup & Restore** (or restore from **Setup**). Pick what to
+include and save the passphrase separately: **there is no reset**. Keep a copy of the
+`.tar.gz.age` download off this machine. Open it in Restore to verify it without changing
+anything. To read it independently, use `age -d backup.tar.gz.age | tar -tzf -` to list
+the files; extract a trusted copy into an empty folder with `-xzf -` instead.
+
+Back up each browser profile separately if you want its drafts and preferences. Project
+memory, omp journals and their files, notes, attachments, layouts, agent setup and
+conversation details come from disk. This is not a backup of your code checkouts, sign-ins,
+phone keys, running shells or installed applications. Links are skipped. Journals and
+configuration may themselves contain secrets. Only restore your own trusted backups:
+agent settings, skills and extensions can run code.
+
+Stop other writers, including standalone omp, before restoring. Review the destination
+folders (check out repositories separately) and any conflicts. Merge adds missing records
+and keeps local conflicts by default. Replace also removes local-only files in selected
+categories, except shared blobs. A restore ends terminal shells and restarts Cockpit.
+Set a new time to resume each imported scheduled prompt. Check Phone access and sign in
+again where needed. The private `rollback-*` directory under the state folder contains
+the original files under their logical roots, `browser.json` and `undo.json` (entries
+with `old: false` are additions). It is not encrypted: keep it private, then remove it
+once you have checked the restore.
+
 ### Phone
 
 Sign in to Tailscale on the Mac and in the phone's Tailscale app with the same account, and in
@@ -103,6 +128,15 @@ a Chrome app), encrypted for the phone: Google sees when one is sent, not what i
 | `--tailscale <path>` / `COCKPIT_TAILSCALE` (Phone access) | `tailscale` on `PATH` |
 
 Pass flags through with `bun start --port 4800 --cwd ~/code/app`.
+
+### Version numbers
+
+The Agent welcome card shows the release calculated from the checkout's first-parent
+history, starting at 0.1.0. Each merged PR advances major for a breaking change (`!` or a
+`BREAKING CHANGE:` footer), minor for `feat` or at least ten runtime paths, otherwise
+patch. Use a squash or merge commit for one bump per PR. On rebase, adjacent commits
+with the same `(#number)` count together; unmarked commits count individually. Without
+the full history Cockpit falls back to the package version.
 
 ## Develop
 

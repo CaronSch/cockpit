@@ -2109,7 +2109,7 @@ function createPane(body, ctx, daemon) {
       const shown = tasks.map((t) => ({
         id: t.id,
         title: t.title,
-        when: whenLabel(t.dueAt, at),
+        when: t.paused ? 'paused' : whenLabel(t.dueAt, at),
         missed: t.missedAt !== null,
         failed: Boolean(t.error),
         notify: t.notify,

@@ -160,6 +160,7 @@ const isTask = (t) =>
   (t.missedAt === null || Number.isFinite(t.missedAt)) &&
   (t.error === null || typeof t.error === 'string') &&
   (t.notify === undefined || typeof t.notify === 'boolean') &&
+  (t.paused === undefined || typeof t.paused === 'boolean') &&
   isEvery(t.every);
 
 /** @param {any} r @returns {r is ScheduledRun} */
@@ -282,7 +283,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
   function arm() {
     clearTimeout(timer);
     timer = undefined;
-    if (stopped || tasks().length === 0) return;
+    if (stopped || !tasks().some(t => !t.paused)) return;
     const at = now();
     // Overdue ones (waiting on an archived conversation, or being sent) are looked at each tick.
     const next = Math.min(...tasks().flatMap((t) => (t.dueAt > at ? [t.dueAt - at] : [])), tickMs);
@@ -326,7 +327,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
     try {
       const at = now();
       for (const task of tasks()) {
-        if (task.dueAt > at || running.has(task.id)) continue;
+        if (task.paused || task.dueAt > at || running.has(task.id)) continue;
         // An archived conversation takes nothing: it waits, and is missed once restored.
         if (task.target.sessionFile && (await archivedFrom(task.target.sessionFile))) continue;
         if (at - task.dueAt > MISSED_AFTER_MS) void change(task.id, { dueAt: at + MISSED_DELAY_MS, missedAt: task.missedAt ?? task.dueAt });
@@ -460,6 +461,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
         if (typeof patch.dueAt !== 'number' || !Number.isFinite(patch.dueAt)) throw new ScheduleRefused(400, 'expected dueAt in epoch milliseconds');
         if (patch.dueAt <= now()) throw new ScheduleRefused(400, 'that time has passed');
         next.dueAt = patch.dueAt;
+        if (task.paused) next.paused = false;
         if (task.every) next.every = { ms: task.every.ms, from: patch.dueAt };
       }
       await change(id, next);

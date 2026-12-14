@@ -340,7 +340,7 @@ function createTimeline(body, ctx, daemon) {
       })
       .sort((a, b) => a.task.dueAt - b.task.dueAt);
     for (const t of tasks) {
-      const day = dayLabel(t.task.dueAt, at);
+      const day = t.task.paused ? 'Paused' : dayLabel(t.task.dueAt, at);
       days.set(day, [...(days.get(day) ?? []), t]);
     }
 
@@ -359,7 +359,7 @@ function createTimeline(body, ctx, daemon) {
         liveTasks.add(task.id);
         let chip = futureNodes.get(task.id);
         if (!chip) futureNodes.set(task.id, (chip = newLabel('scheduled')));
-        const due = dueLabel(task.dueAt, at);
+        const due = task.paused ? 'paused' : dueLabel(task.dueAt, at);
         const said = `${task.notify ? ', notifies you' : ''}${task.every ? `, repeats every ${duration(task.every.ms)}` : ''}`;
         paint(chip, conversation, `is-future${task.missedAt === null ? '' : ' is-missed'}${task.error ? ' is-failed' : ''}`, task.missedAt === null ? due : `missed · ${due}`, said);
         drawMarks(/** @type {HTMLElement} */ (chip.querySelector('.timeline-marks')), task);
@@ -740,12 +740,13 @@ function createTimeline(body, ctx, daemon) {
     notify.type = 'checkbox';
     const notifyLabel = el('label', 'timeline-editor-notify');
     notifyLabel.append(notify, 'Notify me');
+    const paused = el('p', 'omp-muted', 'Paused after restore. Choose a new time and save to resume.');
     const problem = el('p', 'timeline-editor-error');
     const cancel = button('timeline-editor-cancel', 'Cancel');
     const save = button('timeline-editor-save', 'Save');
     const actions = el('div', 'timeline-editor-actions');
     actions.append(when, notifyLabel, cancel, save);
-    form.append(prompt, actions, problem);
+    form.append(paused, prompt, actions, problem);
 
     /** The time the field showed when it opened: unchanged, the prompt keeps its exact time. */
     let opened = '';
@@ -760,6 +761,7 @@ function createTimeline(body, ctx, daemon) {
         state.editing = task.id;
         from = chip;
         prompt.value = task.prompt;
+        paused.hidden = !task.paused;
         when.value = opened = toLocalInput(task.dueAt);
         notify.checked = task.notify;
         problem.textContent = '';

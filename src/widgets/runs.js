@@ -148,7 +148,7 @@ function createRunsWindow(body, ctx, daemon) {
       .schedule()
       .filter((t) => scope === null || t.target.sessionFile === scope)
       .toSorted((a, b) => a.dueAt - b.dueAt);
-    const rows = tasks.map((t) => ({ id: t.id, title: t.title, when: whenLabel(t.dueAt, now), notify: t.notify, every: t.every ? duration(t.every.ms) : null }));
+    const rows = tasks.map((t) => ({ id: t.id, title: t.title, when: t.paused ? 'paused' : whenLabel(t.dueAt, now), notify: t.notify, every: t.every ? duration(t.every.ms) : null }));
     const key = JSON.stringify(rows);
     if (key === comingKey) return;
     comingKey = key;

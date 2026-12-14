@@ -6,7 +6,33 @@
  * as one stops the daemon from starting, naming the file, rather than being replaced.
  */
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
+
+// Reuse the startup readers for backups: installing even one unreadable top-level store would
+// prevent the next daemon from starting. Per-conversation stores are opened lazily, not retained.
+/** @type {Map<string, (data:any) => unknown>} */
+const readers = new Map();
+/** @type {Set<Promise<unknown>>} */
+const pending = new Set();
+let tracked = '';
+let frozen = false;
+
+/** @param {string} dir @param {Record<string,(data:unknown) => boolean>} conversations */
+export function trackStateFiles(dir, conversations) {
+  tracked = resolve(dir);
+  return {
+    /** @param {string} file @param {unknown} data */
+    validate(file, data) {
+      const read = readers.get(file);
+      if (read ? read(data) === null : !conversations[basename(dirname(file))]?.(data)) throw new Error(`Incompatible state file: ${file}`);
+    },
+    /** No cached store from this daemon may overwrite a restore. Only called before a restart. */
+    async freeze() {
+      frozen = true;
+      await Promise.all(pending);
+    },
+  };
+}
 
 /**
  * @template T
@@ -15,6 +41,7 @@ import { dirname } from 'node:path';
  *   file (untrusted JSON) to the value, or null if it is not one; `write` the value to the file's JSON
  */
 export async function loadStateFile({ file, what, initial, read, write }) {
+  if (tracked && dirname(resolve(file)) === tracked) readers.set(resolve(file), read);
   let value = initial;
   const stored = Bun.file(file);
   if (await stored.exists()) {
@@ -48,11 +75,16 @@ export async function loadStateFile({ file, what, initial, read, write }) {
      * @param {T} next
      */
     set(next) {
-      if (next === value) return queue;
+      if (frozen || next === value) return queue;
       value = next;
       for (const fn of listeners) fn(value);
       // Each write stores the value as it is when it runs, so the last one leaves the newest.
       queue = queue.then(store).catch((err) => console.error(`[daemon] could not save ${file}:`, err));
+      if (tracked) {
+        const writing = queue;
+        pending.add(writing);
+        void writing.finally(() => pending.delete(writing));
+      }
       return queue;
     },
     /** Hears every change, with the whole value. @param {(value: T) => void} fn */
