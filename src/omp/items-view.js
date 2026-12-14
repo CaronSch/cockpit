@@ -252,8 +252,16 @@ export function renderPending(text, which, continues, actions) {
   side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
   if (actions) side.append(button('omp-pending-btn', 'Send now', actions.sendNow), button('omp-pending-btn', 'Cancel', actions.cancel));
   const scheduled = continues ? null : readScheduled(text);
-  const body = continues ? el('div', 'omp-md', '. (continue)') : scheduled ? el('div', 'omp-scheduled-prompt omp-scheduled-line') : promptBody(text);
-  if (scheduled) body.append(...scheduledLine(scheduled));
+  /** @type {HTMLElement} */
+  let body;
+  if (continues) body = el('div', 'omp-md', '. (continue)');
+  else if (scheduled) {
+    // Not a fold of the transcript's (nothing remembers it open): the prompt opens in place, for a look before Send now or Cancel.
+    const line = el('summary', 'omp-scheduled-line');
+    line.append(...scheduledLine(scheduled));
+    body = el('details', 'omp-scheduled-prompt');
+    body.append(line, promptBody(scheduled.prompt));
+  } else body = promptBody(text);
   node.append(body, side);
   return node;
 }

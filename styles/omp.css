@@ -833,12 +833,20 @@
 }
 
 /* A scheduled prompt as a line (items-view.js), folded in the transcript or pending: a clock,
-   `Scheduled` (and `quiet`), faint, then its title, cut short as a work stretch's summary is. */
+   `Scheduled` (and `quiet`), faint, then its title, cut short as a work stretch's summary is.
+   Pending, the line is a <summary> without a marker, as a fold's head has none. */
 .omp-scheduled-line {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  color: var(--color-text-dim);
+  cursor: pointer;
+  list-style: none;
+}
+
+.omp-scheduled-line::-webkit-details-marker {
+  display: none;
 }
 
 .omp-scheduled-kind {
