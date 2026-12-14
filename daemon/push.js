@@ -289,16 +289,21 @@ export async function loadPush({ file, hub, unread, settings }) {
     arm();
   });
 
+  /** Whether `subscription` (untrusted) is kept already, its keys too. @param {any} subscription */
+  const kept = (subscription) => state.get().subscriptions.some((s) => s.endpoint === subscription?.endpoint && s.p256dh === subscription?.p256dh && s.auth === subscription?.auth);
+
   return {
     /** The VAPID public key phones subscribe with (base64url). */
     key: async () => publicKeyOf(await vapid()),
+    kept,
     /** Keeps a phone's subscription, in place of any other at its address. @param {Subscription} subscription */
     subscribe(subscription) {
+      if (kept(subscription)) return Promise.resolve();
       const { subscriptions } = state.get();
-      const same = (/** @type {Subscription} */ s) => s.endpoint === subscription.endpoint && s.p256dh === subscription.p256dh && s.auth === subscription.auth;
-      if (subscriptions.some(same)) return Promise.resolve();
       return state.set({ ...state.get(), subscriptions: [...subscriptions.filter((s) => s.endpoint !== subscription.endpoint), subscription] });
     },
+    /** Forgets every phone's subscription, as a lost phone's passkeys are. */
+    forgetAll: () => state.set({ ...state.get(), subscriptions: [] }),
     /** Forgets the subscription at `endpoint`. */
     unsubscribe,
     /** The phone read conversation `id` (omp id) as it was at `at` (daemon time): nothing older waits to tell it. @param {string} id @param {number} at */

@@ -57,6 +57,7 @@ import { loadPins } from './pins.js';
 import { createForker, loadForks } from './forks.js';
 import { nameFork } from './fork-title.js';
 import { suggestReply } from './reply-suggestion.js';
+import { loadPhoneLock } from './phone-lock.js';
 import { loadPhoneTls } from './phone-tls.js';
 import { loadPush } from './push.js';
 import { loadSettings } from './settings.js';
@@ -104,6 +105,7 @@ const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
 const settings = await loadSettings({ file: join(stateDir, 'settings.json') }).catch(unreadable);
 const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
+const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');
 const history = createHistory({ root: ompSessions, archive: archivedSessions });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
@@ -225,7 +227,7 @@ const schedule = await loadSchedule({
 const scratchpadDir = join(stateDir, 'scratchpads');
 const setup = createSetup({ ompPath, ghPath, tailscalePath });
 // Phone access serves the same routes on the tailnet: `daemon` is there by the time it is switched on.
-const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, serve: (listener) => daemon.serve(listener) });
+const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, lock: phoneLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
   if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);
@@ -270,6 +272,7 @@ const daemon = createDaemon({
   problems,
   setup,
   remote,
+  phoneLock,
   push,
   terminals,
   ask: (question) => askAgent(question, { ompPath, history }),

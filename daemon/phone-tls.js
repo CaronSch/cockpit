@@ -1,15 +1,17 @@
 /**
- * The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address, signed by a
- * certificate authority of this Mac's own, which the phone installs once. Nothing is public:
- * Tailscale's own certificates would put the Mac's name in Certificate Transparency logs.
+ * The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address and its MagicDNS
+ * name, signed by a certificate authority of this Mac's own, which the phone installs once.
+ * Nothing is public: Tailscale's own certificates would put the Mac's name in Certificate
+ * Transparency logs. The name is what the phone's page is opened at: its passkey (phone-lock.js)
+ * cannot be made for an address.
  *
  * The CA's private key lives only in `issuePhoneTls` while it signs: it is never written,
  * returned or kept, so the CA can vouch for nothing but the one certificate it signed, whatever
- * the client does with the CA's name constraints (one IPv4 address, and no DNS name but under
- * `.invalid`). Keeping it, to renew without a reinstall say, would make the phone trust whatever
- * it signs later: renewing issues a new CA. The server's own key is kept, owner-only, with the
- * certificates in `phone-tls.json` in the state directory; a new tailnet address gets a new CA,
- * which the phone installs again.
+ * the client does with the CA's name constraints (one IPv4 address and the one MagicDNS name).
+ * Keeping it, to renew without a reinstall say,
+ * would make the phone trust whatever it signs later: renewing issues a new CA. The server's own
+ * key is kept, owner-only, with the certificates in `phone-tls.json` in the state directory; a new
+ * tailnet address or name gets a new CA, which the phone installs again.
  *
  * Certificates are DER-encoded here (X.509 v3, ECDSA P-256 with SHA-256), as node:crypto makes
  * keys and signatures but no certificates.
@@ -26,9 +28,10 @@ const RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 const BACKDATE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The phone's certificates for `address`: the CA certificate the phone installs, and the
- * server's certificate and private key (PEM), valid until `notAfter` (ISO).
- * @typedef {{ address: string, ca: string, cert: string, key: string, notAfter: string }} PhoneTls
+ * The phone's certificates for `address` and `dnsName` (empty in a file kept before the name was certified): the CA
+ * certificate the phone installs, and the server's certificate and private key (PEM), valid until
+ * `notAfter` (ISO).
+ * @typedef {{ address: string, dnsName: string, ca: string, cert: string, key: string, notAfter: string }} PhoneTls
  */
 
 /** DER length octets. @param {number} n */
@@ -110,10 +113,11 @@ const keyId = (publicKey) => createHash('sha256').update(publicKey.export({ type
 const pem = (der) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/.{64}/g, '$&\n').replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
 
 /**
- * New certificates for `address`, from a CA made for them and then dropped.
- * @param {string} address the Mac's tailnet IPv4 @param {Date} [now] @returns {PhoneTls}
+ * New certificates for `address` and `dnsName`, from a CA made for them and then dropped.
+ * @param {string} address the Mac's tailnet IPv4 @param {string} dnsName its MagicDNS name
+ * @param {Date} [now] @returns {PhoneTls}
  */
-export function issuePhoneTls(address, now = new Date()) {
+export function issuePhoneTls(address, dnsName, now = new Date()) {
   const notBefore = new Date(now.getTime() - BACKDATE_MS);
   const notAfter = new Date(now.getTime() + VALID_MS);
   const ca = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -129,11 +133,11 @@ export function issuePhoneTls(address, now = new Date()) {
     extensions: [
       extension('2.5.29.19', true, sequence(tlv(0x01, Buffer.from([0xff])), integer(Buffer.from([0])))),
       extension('2.5.29.15', true, namedBits(KEY_USAGE_CERT_AND_CRL_SIGN)),
-      // Permitted: this address alone (address, then mask), and DNS names under `.invalid`, so none.
+      // Permitted: this address alone (address, then mask), and the MagicDNS name.
       extension(
         '2.5.29.30',
         true,
-        sequence(tlv(0xa0, sequence(tlv(0x87, ipv4Bytes(address), Buffer.from([255, 255, 255, 255]))), sequence(tlv(0x82, Buffer.from('invalid'))))),
+        sequence(tlv(0xa0, sequence(tlv(0x87, ipv4Bytes(address), Buffer.from([255, 255, 255, 255]))), sequence(tlv(0x82, Buffer.from(dnsName))))),
       ),
       extension('2.5.29.14', false, octetString(keyId(ca.publicKey))),
     ],
@@ -150,12 +154,13 @@ export function issuePhoneTls(address, now = new Date()) {
       extension('2.5.29.19', true, sequence()),
       extension('2.5.29.15', true, namedBits(KEY_USAGE_DIGITAL_SIGNATURE)),
       extension('2.5.29.37', false, sequence(oid('1.3.6.1.5.5.7.3.1'))),
-      extension('2.5.29.17', false, sequence(tlv(0x87, ipv4Bytes(address)))),
+      extension('2.5.29.17', false, sequence(tlv(0x87, ipv4Bytes(address)), tlv(0x82, Buffer.from(dnsName)))),
       extension('2.5.29.35', false, sequence(tlv(0x80, keyId(ca.publicKey)))),
     ],
   });
   return {
     address,
+    dnsName,
     ca: pem(caCert),
     cert: pem(serverCert),
     key: String(server.privateKey.export({ type: 'pkcs8', format: 'pem' })),
@@ -176,27 +181,31 @@ export const fingerprint = (certPem) =>
 
 /** @param {any} data @returns {PhoneTls | null} */
 function readPhoneTls(data) {
-  const { address, ca, cert, key, notAfter } = data ?? {};
+  // A file from before the name was certified has no `dnsName`: issued for none.
+  const { address, dnsName = '', ca, cert, key, notAfter } = data ?? {};
   const isCert = (/** @type {unknown} */ v) => typeof v === 'string' && v.startsWith('-----BEGIN CERTIFICATE-----');
-  if (typeof address !== 'string' || !isCert(ca) || !isCert(cert) || typeof key !== 'string' || !key.startsWith('-----BEGIN PRIVATE KEY-----')) return null;
+  if (typeof address !== 'string' || typeof dnsName !== 'string' || !isCert(ca) || !isCert(cert) || typeof key !== 'string' || !key.startsWith('-----BEGIN PRIVATE KEY-----')) return null;
   if (typeof notAfter !== 'string' || Number.isNaN(Date.parse(notAfter))) return null;
-  return { address, ca, cert, key, notAfter };
+  return { address, dnsName, ca, cert, key, notAfter };
 }
 
 /**
- * The phone's certificates, kept in `file`: those for an address are issued once and kept until
- * the address changes or they near their end. An unreadable file stops the daemon, as every
+ * The phone's certificates, kept in `file`: those for an address and name are issued once and
+ * kept until either changes or they near their end. An unreadable file stops the daemon, as every
  * state file does (state-file.js), rather than being replaced by a CA the phone does not have.
  * @param {{ file: string, now?: () => Date }} options
  */
 export async function loadPhoneTls({ file, now = () => new Date() }) {
   const store = await loadStateFile({ file, what: 'a phone certificate file', initial: /** @type {PhoneTls | null} */ (null), read: readPhoneTls, write: (value) => value ?? {} });
   return {
-    /** The certificates for `address`, issued and kept first if there are none for it yet. @param {string} address @returns {Promise<PhoneTls>} */
-    async for(address) {
+    /**
+     * The certificates for `address` and `dnsName`, issued and kept first if there are none for them yet.
+     * @param {string} address @param {string} dnsName @returns {Promise<PhoneTls>}
+     */
+    async for(address, dnsName) {
       const kept = store.get();
-      if (kept && kept.address === address && Date.parse(kept.notAfter) - now().getTime() > RENEW_BEFORE_MS) return kept;
-      const issued = issuePhoneTls(address, now());
+      if (kept && kept.address === address && kept.dnsName === dnsName && Date.parse(kept.notAfter) - now().getTime() > RENEW_BEFORE_MS) return kept;
+      const issued = issuePhoneTls(address, dnsName, now());
       await store.set(issued);
       return issued;
     },

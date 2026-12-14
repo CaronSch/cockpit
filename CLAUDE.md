@@ -227,10 +227,12 @@ widget list below name the rest, and the modules' leading comments hold the deta
   `daemon/bugbot.js`): review a pull request beside the agent that works on it and send the
   review, or Cursor Bugbot's, to that conversation (`daemon/deliver.js`). GitHub is reached only
   through the user's own `gh`; Bugbot watches are kept in `~/.cockpit/bugbot.json`.
-- Phone access (`daemon/remote.js`, `daemon/phone-tls.js`, `src/ui/phone-setup.js`; the page:
-  `phone.html`, `src/phone.js`): the Sessions and Agent widgets on the owner's phone over
-  Tailscale, behind the gate in Invariants. The web-app manifest and its icons (`app/`) are
-  served as `src/` is, without the token, because Chrome fetches a manifest without cookies.
+- Phone access (`daemon/remote.js`, `daemon/phone-tls.js`, `daemon/phone-lock.js`,
+  `src/ui/phone-setup.js`; the page: `phone.html`, `src/phone.js`, `src/phone-lock.js`): the
+  Sessions and Agent widgets on the owner's phone over Tailscale, behind the gate and the lock in
+  Invariants. The phone opens it at the Mac's MagicDNS name, as a passkey cannot be made for an
+  address. The web-app manifest and its icons (`app/`) are served as `src/` is, without the
+  token, because Chrome fetches a manifest without cookies.
   A phone's bell turns on its notifications (`daemon/push.js`, `src/sessions/phone-notify.js`,
   the service worker `app/sw.js`): Web Push, since only its push service (Google's) wakes a Chrome
   app in the background; encrypted for the phone, so Google sees when, never what. By the owner's
@@ -286,9 +288,15 @@ telemetry views, cmux-parity features beyond the above.
   comes from: only a device signed in as the Mac's owner, and not a tagged one, is
   answered at all (a failed or slow lookup refuses). Behind that gate the same guard
   applies, with the tailnet names (the IPv4 and the MagicDNS name) and `https://` origins in
-  place of the loopback ones, and the token cookie still required (`Secure` there). The QR
-  code carrying the token, and sending the CA certificate, are loopback only.
-  A tailnet's other users can reach the Mac's ports: the gate, not the network, keeps
+  place of the loopback ones, and the token cookie still required (`Secure` there). Then the
+  phone's lock (`daemon/phone-lock.js`): every API request but the passkey's own needs the unlock
+  a passkey on the phone gave its page (a cookie, honoured on the page's own requests and never on
+  a navigation), its face or fingerprint asked, and every write the passkey's
+  answer for that very request, unless the minutes set in Config (`phoneUnlockMinutes`) have not
+  passed since the last; a passkey is made only with the one-time ticket in the sign-in QR code.
+  Without it, a stolen phone drives the Mac. The QR code carrying the token and the ticket,
+  sending the CA certificate and forgetting the passkeys are loopback only, and so is setting the
+  minutes. A tailnet's other users can reach the Mac's ports: the gate, not the network, keeps
   them out.
 - Every agent the workbench shows was launched by the daemon.
 - An omp event or message kind the adapter does not know is shown as an
@@ -521,6 +529,8 @@ each line of it is paid for in every session.
 - `src/omp/visibility.js` — Which transcript items an agent pane shows
 - `src/omp/visuals.js` — Diagrams and charts in agent replies: a closed ```mermaid fence is drawn by Mermaid, a closed ```vega-lite fence
 - `src/omp/welcome.js` — What a new conversation's empty transcript shows, as omp's own TUI does in a new session
+- `src/passkey.js` — What the phone's passkey signs, shared by the daemon that checks it and the phone's page that asks it
+- `src/phone-lock.js` — The phone page's lock (the daemon's side: daemon/phone-lock.js)
 - `src/phone.js` — The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen, then Back, for a phone reaching the daemon over its owner's tailnet
 - `src/render/drop-indicator.js` — Landing preview for drag & drop, plus the sash snap guide.
 - `src/render/grid-renderer.js` — Imperative, diffed DOM writer for the grid.
@@ -608,7 +618,8 @@ each line of it is paid for in every session.
 - `daemon/omp-catalog.js` — What omp would load in a directory, for the Connectors window
 - `daemon/omp-session.js` — One omp process in RPC mode: launch, protocol setup, command/response correlation and lifecycle, with everything it does reported as session events.
 - `daemon/origins.js` — Which workspace each conversation was started in
-- `daemon/phone-tls.js` — The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address, signed by a certificate authority of this Mac's own, which the phone installs once.
+- `daemon/phone-lock.js` — The phone's lock: with Phone access on (remote.js), the phone listener answers only a page that a passkey on the owner's phone unlocked, its face or fingerprint asked for every time
+- `daemon/phone-tls.js` — The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address and its MagicDNS name, signed by a certificate authority of this Mac's own, which the phone installs once.
 - `daemon/pins.js` — Which omp conversations the user pinned to the top of the Sessions list
 - `daemon/plans.js` — Plans: for a large task, an agent keeps a plan its user watches live beside the conversation
 - `daemon/problems.js` — Problems agents report: through the `report_problem` tool the daemon gives every omp it launches
@@ -672,6 +683,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

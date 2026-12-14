@@ -163,9 +163,10 @@ const PHONE_SETTING = Object.freeze({
 });
 
 /**
- * The Phone access switch and, while it is on, how it is doing, with Set up a phone, which opens
- * the phone setup (phone-setup.js), as turning the switch on here does. `show` follows the
- * daemon. Config and Setup each show one.
+ * The Phone access switch and, while it is on, how it is doing, how long the phone's passkey
+ * unlocks sending (the daemon's `phoneUnlockMinutes`), and Set up a phone, which opens the phone
+ * setup (phone-setup.js), as turning the switch on here does. `show` follows the daemon. Config
+ * and Setup each show one.
  * @param {DaemonClient} daemon
  */
 export function phoneAccess(daemon) {
@@ -179,15 +180,33 @@ export function phoneAccess(daemon) {
   });
   const panel = el('div', 'config-phone-panel');
   const stateLine = el('p', 'config-detail config-phone-state');
-  panel.append(stateLine, button('btn', 'Set up a phone', () => openPhoneSetup(daemon)));
+  const minutes = el('input', 'config-phone-minutes');
+  minutes.type = 'number';
+  minutes.min = '0';
+  minutes.step = '1';
+  minutes.addEventListener('change', () => {
+    const value = Number(minutes.value);
+    // Refused (not a whole number of minutes, or too long): it goes back to the daemon's.
+    daemon.changeSettings({ phoneUnlockMinutes: value }).catch(show);
+  });
+  const unlockRow = el('label', 'config-phone-unlock');
+  unlockRow.append(el('span', '', 'Fingerprint or face lasts'), minutes, el('span', '', 'minutes'));
+  panel.append(
+    stateLine,
+    unlockRow,
+    el('p', 'config-detail', 'How long the phone sends without asking again; 0 asks before every send.'),
+    button('btn', 'Set up a phone', () => openPhoneSetup(daemon)),
+  );
   root.append(row, panel);
   function show() {
-    const on = daemon.settings()?.remote ?? false;
+    const all = daemon.settings();
+    const on = all?.remote ?? false;
     const remote = daemon.remote();
     box.checked = on;
     panel.hidden = !on;
     stateLine.textContent = remoteText(remote);
     panel.classList.toggle('is-error', remote?.state === 'error');
+    if (document.activeElement !== minutes) minutes.value = String(all?.phoneUnlockMinutes ?? 0);
   }
   show();
   return { root, show };

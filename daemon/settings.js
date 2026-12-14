@@ -19,13 +19,17 @@ const VERSION = 1;
  * large task, with the `plan` tool (plans.js); `browser`: which browser agents
  * drive (browser.js); `setupDone`: the user has been through Setup, so an empty screen no longer
  * opens it; `remote`: Phone access, the daemon also serving the owner's tailnet devices (remote.js);
- * `riskNotice`: the top bar says when a threshold in RISKS.md is crossed, for who develops Cockpit
- * (risks.js).
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean, riskNotice: boolean }} DaemonSettings
+ * `phoneUnlockMinutes`: how long the phone's passkey, once asked, lets the phone send without asking
+ * again (phone-lock.js; 0: it asks before every send); `riskNotice`: the top bar says when a
+ * threshold in RISKS.md is crossed, for who develops Cockpit (risks.js).
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean }} DaemonSettings
  */
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, browser: 'isolated', setupDone: false, remote: false, riskNotice: false });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false });
+
+/** The longest the phone's passkey may unlock sending for: a day. */
+const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
 
 /** Whether each setting may take a value. @type {Readonly<Record<keyof DaemonSettings, (value: unknown) => boolean>>} */
 const VALID = Object.freeze({
@@ -36,6 +40,7 @@ const VALID = Object.freeze({
   browser: (value) => BROWSER_CHOICES.includes(/** @type {BrowserChoice} */ (value)),
   setupDone: (value) => typeof value === 'boolean',
   remote: (value) => typeof value === 'boolean',
+  phoneUnlockMinutes: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0 && /** @type {number} */ (value) <= MAX_PHONE_UNLOCK_MINUTES,
   riskNotice: (value) => typeof value === 'boolean',
 });
 
