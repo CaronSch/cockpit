@@ -585,6 +585,17 @@ describe('Phone access', () => {
       assert.ok(served.checkIssued(ca) && served.verify(ca.publicKey), 'the HTTPS listener’s certificate is signed by the CA the phone installs');
       assert.ok(served.checkIP('127.0.0.1'), 'for the Mac’s tailnet address');
       assert.ok(served.checkHost('mac.example.ts.net'), 'and its MagicDNS name');
+      const renew = (/** @type {{ daemon?: number, name?: string, secure?: boolean, headers?: Record<string, string> }} */ at = {}) => call({ ...at, method: 'POST', path: '/api/remote/certificate/renew' });
+      assert.equal((await renew(tailnet)).status, 404, 'the phone cannot change what it trusts');
+      assert.equal((await renew()).status, 204);
+      const renewed = (await call({ path: '/api/remote' })).json.fingerprint;
+      assert.notEqual(renewed, ca.fingerprint256, 'a new CA');
+      const now = await servedCertificate(remotePort());
+      assert.ok(!now.checkIssued(ca), 'the old CA no longer vouches for the listener');
+      assert.equal((await send('100.64.0.2')).status, 204);
+      const sent = new X509Certificate(await readFile(join(taildrop, '100.64.0.2', 'cockpit-phone.crt')));
+      assert.equal(sent.fingerprint256, renewed, 'the new one is what is sent, and what the Mac shows');
+      assert.ok(now.checkIssued(sent) && now.verify(sent.publicKey), 'and it signs what the listener serves now');
     } finally {
       await switchRemote(false);
     }

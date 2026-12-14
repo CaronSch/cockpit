@@ -197,6 +197,7 @@ export class DaemonError extends Error {
  *   remoteInfo(): Promise<RemoteInfo>,
  *   phoneDevices(): Promise<TaildropDevice[]>,
  *   sendCertificate(to: string): Promise<void>,
+ *   renewCertificate(): Promise<void>,
  *   forgetPasskeys(): Promise<void>,
  *   pushKey(): Promise<string>,
  *   subscribePush(subscription: Subscription): Promise<void>,
@@ -1217,6 +1218,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     phoneDevices: async () => (await request('/api/remote/devices')).devices,
     async sendCertificate(to) {
       await request('/api/remote/certificate', { method: 'POST', body: JSON.stringify({ to }) });
+    },
+    async renewCertificate() {
+      await request('/api/remote/certificate/renew', { method: 'POST' });
     },
     async forgetPasskeys() {
       await request('/api/remote/passkeys', { method: 'DELETE' });

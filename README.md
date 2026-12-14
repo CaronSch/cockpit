@@ -83,7 +83,8 @@ again before anything is sent; **Fingerprint or face lasts** in Config lets one 
 minutes of sending. It needs MagicDNS on in Tailscale. Lost the phone? **Forget passkeys** in the
 phone setup. Only your own Tailscale devices get in, and nothing is hosted: it works while the Mac
 is awake and the daemon runs. Never go past a certificate warning on the phone: either it lacks
-this Mac's certificate, or something else is answering for the Mac.
+this Mac's certificate, or something else is answering for the Mac. If the phone lost it, or you
+went past a warning once, **New certificate** in the phone setup makes another to send and install.
 
 Tap the bell above the phone's session list to have it notified when an agent finishes or asks
 you something, once the Mac has had no keyboard or mouse input for five minutes and you still
