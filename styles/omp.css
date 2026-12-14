@@ -832,25 +832,19 @@
   font-size: var(--text-xs);
 }
 
-/* A scheduled prompt, folded to a line (items-view.js): a clock, `Scheduled` (and `quiet`), faint,
-   then its title, one line, cut short with an ellipsis. */
-.omp-scheduled > .omp-fold-head .stroke-icon {
-  flex: none;
-  width: 11px;
-  height: 11px;
+/* A scheduled prompt as a line (items-view.js), folded in the transcript or pending: a clock,
+   `Scheduled` (and `quiet`), faint, then its title, cut short as a work stretch's summary is. */
+.omp-scheduled-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .omp-scheduled-kind {
   flex: none;
   color: var(--color-text-faint);
   font-size: var(--text-xs);
-}
-
-.omp-scheduled-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .omp-md {
@@ -1223,7 +1217,8 @@
 
 /* A stretch of folded work: what it did, in a line; a step that failed says so in red. */
 .omp-work-summary,
-.omp-tool-summary {
+.omp-tool-summary,
+.omp-scheduled-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1236,8 +1231,10 @@
 }
 
 /* Quiet scheduled runs folded into a line (items-view.js `renderRuns`), as quiet as a stretch of
-   work: a clock, how many ran and when, then the last answer's first line, fainter. */
-.omp-runs > .omp-fold-head .stroke-icon {
+   work: a clock, how many ran and when, then the last answer's first line, fainter. A scheduled
+   prompt's clock is the same. */
+.omp-runs > .omp-fold-head .stroke-icon,
+.omp-scheduled-prompt .stroke-icon {
   flex: none;
   width: 12px;
   height: 12px;

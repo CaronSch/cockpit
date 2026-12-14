@@ -437,7 +437,8 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
     runs: (sessionFile) => store.get().runs.filter((r) => sessionFile === null || r.target.sessionFile === sessionFile),
     call,
     /**
-     * The user changed scheduled prompt `id`: its prompt, its time, or whether it notifies.
+     * The user changed scheduled prompt `id`: its prompt, its time, or whether it notifies. A new
+     * prompt is named by its first line, as its agent's title was for the prompt it replaces.
      * Looked at, it is no longer missed, and its last failure is history. A repeating one moved
      * repeats from its new time.
      * @param {string} id @param {{ prompt?: unknown, dueAt?: unknown, notify?: unknown }} patch untrusted
@@ -447,7 +448,10 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
       const task = owned(id);
       /** @type {Partial<ScheduledTask>} */
       const next = { missedAt: null, error: null };
-      if (patch.prompt !== undefined) next.prompt = promptOf(patch.prompt);
+      if (patch.prompt !== undefined) {
+        next.prompt = promptOf(patch.prompt);
+        if (next.prompt !== task.prompt) next.title = scheduledTitle(null, next.prompt);
+      }
       if (patch.notify !== undefined) {
         if (typeof patch.notify !== 'boolean') throw new ScheduleRefused(400, 'expected notify true or false');
         next.notify = patch.notify;

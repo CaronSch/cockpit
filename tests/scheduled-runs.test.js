@@ -112,6 +112,9 @@ test('a schedule file from before quiet runs loads with its prompts as they ran 
       assert.ok(!daily.isError, daily.text);
       const task = schedule.view().tasks[0];
       assert.equal(task.notify, false, 'an agent’s own check runs quiet unless it says otherwise');
+      // Its user's edits: a save that leaves the prompt as it was keeps the agent's title; a new prompt is named by its first line.
+      assert.equal((await schedule.edit(task.id, { prompt: 'Check the import', notify: false })).title, 'Check the nightly import');
+      assert.equal((await schedule.edit(task.id, { prompt: 'Rerun the import\nthen check it' })).title, 'Rerun the import');
       at = task.dueAt + 40 * 60_000;
       await until(() => schedule.view().tasks[0].missedAt !== null);
       const missed = schedule.view().tasks[0];

@@ -49,13 +49,11 @@ export function renderItem(item, ctx) {
       node.dataset.key = item.key;
       // The user's own prompts need no label (the band and its edge say it); another agent's do.
       if (item.byAgent) node.append(el('div', 'omp-role', ctx.sender?.(item) ?? 'another agent →'));
-      // A scheduled prompt shows as its title, folded: the prompt itself, without the opening the
+      // A scheduled prompt shows as its line, folded: the prompt itself, without the opening the
       // daemon sent it with, is a click away.
       const scheduled = item.byAgent ? null : readScheduled(item.text);
-      if (scheduled) {
-        const label = [clockIcon(), el('span', 'omp-scheduled-kind', scheduled.quiet ? 'Scheduled · quiet' : 'Scheduled'), el('span', 'omp-scheduled-title', scheduled.title)];
-        node.append(collapsible(ctx, item.key, 'omp-scheduled', label, () => [promptBody(scheduled.prompt, item.images)]));
-      } else node.append(promptBody(item.text, item.images));
+      if (scheduled) node.append(collapsible(ctx, item.key, 'omp-scheduled-prompt', scheduledLine(scheduled), () => [promptBody(scheduled.prompt, item.images)]));
+      else node.append(promptBody(item.text, item.images));
       // The pane acts on it (omp/rewind.js); the user's own prompts can be reworded, not an agent's.
       if (!item.byAgent) {
         const rewind = button('omp-rewind-btn', 'Rewind');
@@ -243,7 +241,8 @@ const PENDING_SAYS = {
  * dimmed, with when it goes beside it: one omp holds to send later (a steer reaches the agent at
  * its next step, a follow-up once the turn ends; Send now stops the step under way and sends it,
  * Cancel takes it back), or one sent that omp has yet to start on (`sending`, `compacting`: omp
- * compacts the conversation first). A continue reads as the `.` it was sent as.
+ * compacts the conversation first). A continue reads as the `.` it was sent as, and a scheduled
+ * prompt as its line.
  * @param {string} text @param {keyof typeof PENDING_SAYS} which @param {boolean} continues
  * @param {{ sendNow: () => void, cancel: () => void } | null} actions
  */
@@ -252,9 +251,15 @@ export function renderPending(text, which, continues, actions) {
   const side = el('div', 'omp-pending-side');
   side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
   if (actions) side.append(button('omp-pending-btn', 'Send now', actions.sendNow), button('omp-pending-btn', 'Cancel', actions.cancel));
-  node.append(continues ? el('div', 'omp-md', '. (continue)') : promptBody(text), side);
+  const scheduled = continues ? null : readScheduled(text);
+  const body = continues ? el('div', 'omp-md', '. (continue)') : scheduled ? el('div', 'omp-scheduled-prompt omp-scheduled-line') : promptBody(text);
+  if (scheduled) body.append(...scheduledLine(scheduled));
+  node.append(body, side);
   return node;
 }
+
+/** A scheduled prompt as one line: a clock, `Scheduled` (and `quiet`), then its title. @param {{ quiet: boolean, title: string }} scheduled */
+const scheduledLine = ({ quiet, title }) => [clockIcon(), el('span', 'omp-scheduled-kind', quiet ? 'Scheduled · quiet' : 'Scheduled'), el('span', 'omp-scheduled-title', title)];
 
 /**
  * A stretch of the agent's work as one line: how it went (still going, how many failed), how

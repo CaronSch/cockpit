@@ -37,8 +37,7 @@ export function scheduledTitle(title, prompt) {
  * and why late), its goal, then for a quiet run what that means, then the prompt.
  * @param {{ id: string, quiet: boolean, when: string, title: string, prompt: string }} run
  */
-export const scheduledText = ({ id, quiet, when, title, prompt }) =>
-  `${OPENING} ${id}${quiet ? QUIET_MARK : ''}, ${when}:\n\nGoal: ${scheduledTitle(title, prompt)}\n\n${quiet ? `${QUIET_NOTE}\n\n` : ''}${prompt}`;
+export const scheduledText = ({ id, quiet, when, title, prompt }) => `${OPENING} ${id}${quiet ? QUIET_MARK : ''}, ${when}:\n\nGoal: ${title}\n\n${quiet ? `${QUIET_NOTE}\n\n` : ''}${prompt}`;
 
 /**
  * The scheduled prompt `text` is, or null for any other: its task's id (null in older journals),

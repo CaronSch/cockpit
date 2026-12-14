@@ -200,7 +200,7 @@ function createRunsWindow(body, ctx, daemon) {
 
   /**
    * One run: when it was sent and how, the conversation it went to (every conversation's), its
-   * prompt (the first line, the whole one a click away) and its answer.
+   * prompt (its title, the whole prompt a click away) and its answer.
    * @param {{ sent: string, state: string | null, unseen: boolean, open: boolean, where: string | null, run: ScheduledRun }} shown
    */
   function card({ sent, state, unseen, open, where, run }) {
