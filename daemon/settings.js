@@ -21,12 +21,17 @@ const VERSION = 1;
  * opens it; `remote`: Phone access, the daemon also serving the owner's tailnet devices (remote.js);
  * `phoneUnlockMinutes`: how long the phone's passkey, once asked, lets the phone send without asking
  * again (phone-lock.js; 0: it asks before every send); `riskNotice`: the top bar says when a
- * threshold in RISKS.md is crossed, for who develops Cockpit (risks.js).
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean }} DaemonSettings
+ * threshold in RISKS.md is crossed, for who develops Cockpit (risks.js); `thinkingLevel`: the
+ * effort a new conversation starts at, the one last picked in an agent window (main.js), or omp's
+ * own default while none has been.
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null }} DaemonSettings
  */
 
+/** The levels omp's `--thinking` takes. */
+const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
+
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null });
 
 /** The longest the phone's passkey may unlock sending for: a day. */
 const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
@@ -42,6 +47,7 @@ const VALID = Object.freeze({
   remote: (value) => typeof value === 'boolean',
   phoneUnlockMinutes: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0 && /** @type {number} */ (value) <= MAX_PHONE_UNLOCK_MINUTES,
   riskNotice: (value) => typeof value === 'boolean',
+  thinkingLevel: (value) => value === null || THINKING_LEVELS.includes(/** @type {string} */ (value)),
 });
 
 /**
