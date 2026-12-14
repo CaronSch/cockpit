@@ -7,11 +7,12 @@
  * the turn if its agent works. One that repeats (`every`) is then due again, its cadence kept
  * however late this run was; any other is done.
  *
- * A prompt runs quiet unless its agent says its user asked for it (`notify`: a report, a
- * reminder): the prompt it is sent as says so (src/omp/scheduled-runs.js), its turn marks nothing
- * unread (hub.js) and the agent window folds it away, so the checks agents schedule for
- * themselves stay out of their user's way. A conversation switched to its main chat (`mainChat`,
- * by its journal) gets every prompt as a notify one.
+ * Every prompt has a title its agent gives it, the goal in a few words, which the agent window
+ * shows in place of the prompt (src/omp/scheduled-runs.js). A prompt runs quiet unless its agent
+ * says its user asked for it (`notify`: a report, a reminder): the prompt it is sent as says so,
+ * its turn marks nothing unread (hub.js) and the agent window folds it away, so the checks agents
+ * schedule for themselves stay out of their user's way. A conversation switched to its main chat
+ * (`mainChat`, by its journal) gets every prompt as a notify one.
  *
  * Each prompt sent is a run, kept with its answer once its turn ends (`turnEnded`), for the
  * Scheduled runs window, which reads them (`runs`); a quiet one is unseen (the agent window's ◷
@@ -31,13 +32,14 @@
  *
  * `<file>`: `{ version: 1, tasks: [ScheduledTask, …], runs: [ScheduledRun, …], mainChat: [journal, …] }`,
  * tasks in the order they were scheduled, runs in the order they were sent. Tasks kept before
- * runs were quiet or notify read as notify, as they ran then; `runs` and `mainChat` may be absent.
+ * runs were quiet or notify read as notify, as they ran then; tasks and runs kept before titles are
+ * named by their prompt's first line; `runs` and `mainChat` may be absent.
  */
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
 import { DeliveryRefused } from './deliver.js';
 import { duration } from '../src/timeline/time.js';
-import { runAnswer, runFailed, scheduledRuns, scheduledText } from '../src/omp/scheduled-runs.js';
+import { runAnswer, runFailed, scheduledRuns, scheduledText, scheduledTitle } from '../src/omp/scheduled-runs.js';
 /** @import { ConversationTarget, ScheduledRun, ScheduledTask, ScheduleView, SessionMeta } from './wire.js' */
 /** @import { HostToolResult, HostTools } from './omp-session.js' */
 /** @import { Item } from '../src/omp/transcript.js' */
@@ -79,18 +81,20 @@ const SCHEDULE_TOOL = Object.freeze({
     'Sends a prompt to this conversation later: at a set time (`at`) or after a while (`in`), the workbench delivers `prompt` here as a new user message, waking the conversation if it sleeps, or after the current turn if you are working. ' +
     'Use it whenever something has to happen later: when the user asks for it ("in two hours, check CI", "tomorrow at 9, rerun the import"), and whenever you would otherwise ask the user to ping you or come back (CI still running, a deploy rolling out, a review pending, a long job): schedule the check yourself, then tell them when it will run. ' +
     'A time you choose yourself needs no question. A time the user gave that leaves the moment unclear (no time of day, am or pm, "next week", another time zone, a time already past) does: ask them with the ask tool before scheduling; never guess. ' +
-    'Set `notify` when the user asked for what the run produces (a report, a reminder, "tell me when it is deployed"): its answer then shows in their chat and marks it unread. Without it the run is quiet, for checks you schedule for yourself: its answer is folded away, and reaches the user only if you ask them something or report a problem. ' +
+    '`title` is its goal in a few words, which the user sees in place of the prompt (such as "Check CI on #123 and fix what fails"). ' +
+    'Set `notify` only when the user asked to hear what the run produces (a report, a reminder, "tell me when it is deployed"): its answer then shows in their chat and marks it unread. Leave it off for the checks you schedule for yourself, even when the user cares how they turn out (CI, a merge, a deploy, a review): the run is quiet, its answer folded away, and it reaches the user only if you ask them something or report a problem. ' +
     '`every` repeats it (1d for a daily report, at least 5m) until cancelled. ' +
     'Write `prompt` to stand alone: what to do and why, with the paths, links, ids and commands you will need, as the conversation may have been compacted by then. ' +
     "The answer says when it will run, in this machine's time zone. `list` shows the time now and what is scheduled in this conversation; `cancel` removes one by its id (to move one, cancel it and add it again).",
   parameters: {
     type: 'object',
     properties: {
-      op: { type: 'string', enum: ['add', 'list', 'cancel'], description: 'add (with prompt, and at or in), list, or cancel (with id)' },
+      op: { type: 'string', enum: ['add', 'list', 'cancel'], description: 'add (with title, prompt, and at or in), list, or cancel (with id)' },
+      title: { type: 'string', description: 'Its goal in a few words, shown to the user in place of the prompt' },
       prompt: { type: 'string', description: 'What to send then: a message to yourself that stands alone' },
       at: { type: 'string', description: "When: a date and time, YYYY-MM-DDTHH:MM, in this machine's time zone unless it ends in Z or an offset such as +01:00" },
       in: { type: 'string', description: 'Or after how long from now: numbers with units, such as 45s, 10m, 1h 30m, 2d or 1w' },
-      notify: { type: 'boolean', description: 'True when the user asked for the result: it shows in their chat. Default: a quiet run' },
+      notify: { type: 'boolean', description: 'True only when the user asked to hear the result: it shows in their chat. Default: a quiet run, also for checks whose outcome the user cares about' },
       every: { type: 'string', description: 'Repeat this often after the first run, such as 1d or 12h (at least 5m)' },
       id: { type: 'string', description: 'The scheduled prompt to cancel, as add or list named it' },
     },
@@ -150,6 +154,7 @@ const isTask = (t) =>
   typeof t?.id === 'string' &&
   isTarget(t.target) &&
   typeof t.prompt === 'string' &&
+  (t.title === undefined || typeof t.title === 'string') &&
   Number.isFinite(t.dueAt) &&
   Number.isFinite(t.createdAt) &&
   (t.missedAt === null || Number.isFinite(t.missedAt)) &&
@@ -163,6 +168,7 @@ const isRun = (r) =>
   typeof r.taskId === 'string' &&
   isTarget(r.target) &&
   typeof r.prompt === 'string' &&
+  (r.title === undefined || typeof r.title === 'string') &&
   typeof r.notify === 'boolean' &&
   Number.isFinite(r.sentAt) &&
   (r.endedAt === null || Number.isFinite(r.endedAt)) &&
@@ -176,15 +182,15 @@ const isRun = (r) =>
  * @typedef {{ tasks: ScheduledTask[], runs: ScheduledRun[], mainChat: string[] }} ScheduleState
  */
 
-/** The schedule file's value, or null if it is not one; older tasks get the fields they lack. @param {any} data @returns {ScheduleState | null} */
+/** The schedule file's value, or null if it is not one; older tasks and runs get the fields they lack. @param {any} data @returns {ScheduleState | null} */
 function readState(data) {
   if (data?.version !== VERSION || !Array.isArray(data.tasks) || !data.tasks.every(isTask)) return null;
   const runs = data.runs ?? [];
   const mainChat = data.mainChat ?? [];
   if (!Array.isArray(runs) || !runs.every(isRun) || !Array.isArray(mainChat) || !mainChat.every((f) => typeof f === 'string')) return null;
   return {
-    tasks: data.tasks.map((/** @type {any} */ t) => ({ ...t, notify: t.notify ?? true, every: t.every ?? null })),
-    runs,
+    tasks: data.tasks.map((/** @type {any} */ t) => ({ ...t, title: scheduledTitle(t.title, t.prompt), notify: t.notify ?? true, every: t.every ?? null })),
+    runs: runs.map((/** @type {any} */ r) => ({ ...r, title: scheduledTitle(r.title, r.prompt) })),
     mainChat,
   };
 }
@@ -212,7 +218,7 @@ function scheduledMessage(task, at, quiet) {
       : task.error
         ? ` (late: an earlier try failed, ${task.error.replace(/\s+/g, ' ')})`
         : '';
-  return scheduledText({ id: task.id, quiet, when: `set ${localTime(task.createdAt)}, sent ${localTime(at)}${late}`, prompt: task.prompt });
+  return scheduledText({ id: task.id, quiet, when: `set ${localTime(task.createdAt)}, sent ${localTime(at)}${late}`, title: task.title, prompt: task.prompt });
 }
 
 /** @param {string} message @returns {HostToolResult} */
@@ -293,7 +299,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
     const runId = randomBytes(4).toString('hex');
     await setRuns([
       ...store.get().runs,
-      { id: runId, taskId: task.id, target: task.target, prompt: clip(task.prompt, MAX_RUN_PROMPT_CHARS), notify, sentAt: at, endedAt: null, answer: null, failed: false, seen: notify },
+      { id: runId, taskId: task.id, target: task.target, title: task.title, prompt: clip(task.prompt, MAX_RUN_PROMPT_CHARS), notify, sentAt: at, endedAt: null, answer: null, failed: false, seen: notify },
     ]);
     try {
       await deliver(task.target, scheduledMessage(task, at, !notify));
@@ -352,7 +358,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
 
   /** A line about `task` for the agent. @param {ScheduledTask} task @param {number} at */
   const describe = (task, at) =>
-    `- ${task.id}: ${localTime(task.dueAt)} (in ${duration(task.dueAt - at)})${task.every ? `, then every ${duration(task.every.ms)}` : ''}, ${task.notify ? 'notify' : 'quiet'}${task.missedAt === null ? '' : `, missed at ${localTime(task.missedAt)}`}${task.error ? `, last try failed: ${task.error}` : ''}: ${task.prompt.split('\n')[0]}`;
+    `- ${task.id}: ${localTime(task.dueAt)} (in ${duration(task.dueAt - at)})${task.every ? `, then every ${duration(task.every.ms)}` : ''}, ${task.notify ? 'notify' : 'quiet'}${task.missedAt === null ? '' : `, missed at ${localTime(task.missedAt)}`}${task.error ? `, last try failed: ${task.error}` : ''}: ${task.title}`;
 
   /**
    * The agent of session `meta` called the schedule tool with `args` (untrusted: the model wrote them).
@@ -370,6 +376,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
         } catch (err) {
           return refused(`Nothing scheduled: ${/** @type {Error} */ (err).message}.`);
         }
+        if (typeof args.title !== 'string' || !args.title.trim()) return refused('Nothing scheduled: give `title`, its goal in a few words.');
         const hasAt = typeof args.at === 'string' && args.at.trim() !== '';
         const hasIn = typeof args.in === 'string' && args.in.trim() !== '';
         if (hasAt === hasIn) return refused('Nothing scheduled: give either `at` (a date and time) or `in` (a while from now), not both or neither.');
@@ -385,6 +392,7 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
         const task = {
           id: randomBytes(4).toString('hex'),
           target: { sessionFile: meta.sessionFile, session: meta.id, cwd: meta.cwd },
+          title: scheduledTitle(args.title, prompt),
           prompt,
           dueAt,
           createdAt: at,
@@ -429,7 +437,8 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
     runs: (sessionFile) => store.get().runs.filter((r) => sessionFile === null || r.target.sessionFile === sessionFile),
     call,
     /**
-     * The user changed scheduled prompt `id`: its prompt, its time, or whether it notifies.
+     * The user changed scheduled prompt `id`: its prompt, its time, or whether it notifies. A new
+     * prompt is named by its first line, as its agent's title was for the prompt it replaces.
      * Looked at, it is no longer missed, and its last failure is history. A repeating one moved
      * repeats from its new time.
      * @param {string} id @param {{ prompt?: unknown, dueAt?: unknown, notify?: unknown }} patch untrusted
@@ -439,7 +448,10 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
       const task = owned(id);
       /** @type {Partial<ScheduledTask>} */
       const next = { missedAt: null, error: null };
-      if (patch.prompt !== undefined) next.prompt = promptOf(patch.prompt);
+      if (patch.prompt !== undefined) {
+        next.prompt = promptOf(patch.prompt);
+        if (next.prompt !== task.prompt) next.title = scheduledTitle(null, next.prompt);
+      }
       if (patch.notify !== undefined) {
         if (typeof patch.notify !== 'boolean') throw new ScheduleRefused(400, 'expected notify true or false');
         next.notify = patch.notify;

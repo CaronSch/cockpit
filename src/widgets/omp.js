@@ -15,9 +15,10 @@
  * starting a copy of another journal, and `prompt` while a fork waits to send the message it
  * was dragged off another pane's Send with. What the pane shows follows the app's settings
  * (ui/settings.js), the same in every agent window. Each turn's decision review, when the
- * daemon made one (daemon/decisions.js), shows where the turn ends (omp/decisions.js). Quiet
- * scheduled runs, the checks an agent scheduled for itself, fold into one line
- * (omp/scheduled-runs.js), unless the conversation shows its runs in its main chat. At the
+ * daemon made one (daemon/decisions.js), shows where the turn ends (omp/decisions.js). A
+ * scheduled prompt shows as its title, the prompt a click away, and quiet scheduled runs, the
+ * checks an agent scheduled for itself, fold into one line (omp/scheduled-runs.js), unless the
+ * conversation shows its runs in its main chat. At the
  * foot of the transcript, lines of chips say what goes with the conversation: the shells and
  * subagents running now, the prompts scheduled for it and the runs they sent, and its plan while
  * its agent keeps one (daemon/plans.js), with how far its steps are and the one under way. A chip
@@ -2107,7 +2108,7 @@ function createPane(body, ctx, daemon) {
       const mainChat = daemon.inMainChat(file);
       const shown = tasks.map((t) => ({
         id: t.id,
-        prompt: t.prompt,
+        title: t.title,
         when: whenLabel(t.dueAt, at),
         missed: t.missedAt !== null,
         failed: Boolean(t.error),
@@ -2124,7 +2125,7 @@ function createPane(body, ctx, daemon) {
      * one shows it in a Scheduled prompt window, to read whole and edit; a drag places one. Then
      * the runs they sent: a ◷ chip counting the quiet ones its user has yet to see (`Runs` once
      * none is left), which shows them in a Scheduled runs window; and Runs in chat, which shows
-     * every run in the chat in full, each sent as a notify run, instead of folding quiet ones away.
+     * every run in the chat, each sent as a notify run, instead of folding quiet ones away.
      */
     function drawScheduled() {
       const { tasks, shown, runs, unseen, mainChat, key } = scheduledNow();
@@ -2136,7 +2137,7 @@ function createPane(body, ctx, daemon) {
         const time = missed ? `missed · ${when}` : when;
         const c = el('span', `omp-chip is-scheduled${missed ? ' is-missed' : ''}${failed ? ' is-failed' : ''}`);
         const open = button('omp-chip-open');
-        open.append(el('span', 'omp-chip-kind', every ? `${time} · every ${every}` : time), ...(notify ? [bellIcon()] : []), el('span', 'omp-chip-text', t.prompt));
+        open.append(el('span', 'omp-chip-kind', every ? `${time} · every ${every}` : time), ...(notify ? [bellIcon()] : []), el('span', 'omp-chip-text', t.title));
         linkScheduled(open, ctx, t);
         open.setAttribute('aria-label', scheduledLabel(t, when));
         const remove = button('omp-chip-remove', '', () => {

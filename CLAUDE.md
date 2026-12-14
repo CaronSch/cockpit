@@ -210,11 +210,12 @@ widget list below name the rest, and the modules' leading comments hold the deta
 - Scheduled prompts and the Timeline (the `timeline`, `scheduled` and `runs` widgets,
   `daemon/schedule.js`, `daemon/deliver.js`, `src/timeline/`): an agent's `schedule` tool sends
   its own conversation a prompt later, once or repeating; the Timeline shows what wants looking
-  at, what is at work and what is scheduled. A run is quiet unless its user asked for it
-  (`notify`): it runs in the same conversation, for its context, but marks nothing unread and is
-  folded in the agent window, its answer kept for the Scheduled runs window
-  (`src/omp/scheduled-runs.js`; the prompt's own opening says which, so journals tell too). Kept
-  in `~/.cockpit/schedule.json`.
+  at, what is at work and what is scheduled. The agent names each prompt by its goal (`title`),
+  and the agent window shows a scheduled prompt as that one line, the prompt a click away. A run
+  is quiet unless its user asked for it (`notify`): it runs in the same conversation, for its
+  context, but marks nothing unread and is folded in the agent window, its answer kept for the
+  Scheduled runs window (`src/omp/scheduled-runs.js`; the prompt's own opening says which, and
+  its title, so journals tell too). Kept in `~/.cockpit/schedule.json`.
 - Plans (the `plan` widget, `daemon/plans.js`): a running plan an agent keeps for a large task,
   with its decisions and why, while the *Plans* switch is on. Kept in `~/.cockpit/plans/`; a
   fork starts without one.
