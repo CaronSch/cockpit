@@ -27,8 +27,8 @@
  * until its × dismisses it or its agent withdraws it.
  * Any label dragged out of the window says what dropping it there does, and dropping does it:
  * the scheduled prompt is deleted, the report dismissed, the conversation archived; one dropped back
- * inside stays as it was. A click on a conversation or a report shows it in the agent window this screen used last (which reads
- * it); on a scheduled prompt it edits the prompt, its time and whether it notifies, in place.
+ * inside stays as it was. A click on a conversation or a report shows it in the agent window this
+ * screen used last; on a scheduled prompt it edits the prompt, its time and whether it notifies, in place.
  *
  * Archived conversations are not shown, nor the reports and prompts scheduled for them, which wait until the
  * conversation is restored. A prompt missed while the daemon was off or the Mac slept is marked
@@ -551,11 +551,10 @@ function createTimeline(body, ctx, daemon) {
     );
   }
 
-  /** Shows the conversation as a Sessions row does (a new tab, or the window showing it); that reads it. @param {Listed} c */
+  /** Shows the conversation as a Sessions row does (a new tab, or the window showing it). @param {Listed} c */
   function show(c) {
     const params = showConversation({ file: c.file, meta: c.meta, cwd: c.cwd, name: nameOf(c) });
     ctx.showInTab('omp', params, conversationMatch(params));
-    read(c);
   }
 
   /** @param {Listed} c */

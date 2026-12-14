@@ -22,7 +22,8 @@
  *
  * A conversation with news its user has not read (daemon/unread.js) has an indigo bar at its left edge and a bold
  * title, archived or not, and the window's top bar counts those it lists. Showing one from
- * here reads it. As in a mail client, a row's envelope marks it unread (closed) or read (open),
+ * here does not read it: its window does as its user comes in, after drawing where the unread
+ * part starts. As in a mail client, a row's envelope marks it unread (closed) or read (open),
  * as its menu (a right-click, the ContextMenu key, Shift+F10) does, beside the row's other actions.
  *
  * Pinned conversations (daemon/pins.js) come first, in the window's order, each with a ★; the
@@ -255,14 +256,14 @@ function createSessionsWindow(body, ctx, daemon) {
 
   /**
    * Shows the row's conversation: in a new tab beside the agent window this screen used last
-   * (the window showing it already, if one does); that reads it.
+   * (the window showing it already, if one does). It stays unread until its user comes into that
+   * window, which draws its unread line first.
    * @param {HTMLElement} row
    */
   function show(row) {
     const params = paramsFor(row);
     if (!params) return;
     ctx.showInTab('omp', params, conversationMatch(params));
-    mark(row, false);
   }
 
   /**
@@ -531,8 +532,7 @@ function createSessionsWindow(body, ctx, daemon) {
     const params = row && paramsFor(row);
     if (!row || !params) return;
     const label = row.querySelector('.sessions-title')?.textContent ?? 'Agent';
-    // Dropped, it shows in an agent window: that reads it, as a click does.
-    ctx.dragWidget('omp', params, event, { label, into: true, onEnd: ({ dropped }) => dropped && mark(row, false) });
+    ctx.dragWidget('omp', params, event, { label, into: true });
   });
   root.addEventListener('contextmenu', (event) => {
     const row = rowAt(event.target);

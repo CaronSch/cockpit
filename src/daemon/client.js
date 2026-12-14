@@ -88,6 +88,7 @@ export class DaemonError extends Error {
  *   onSessions(fn: () => void): () => void,
  *   onHistory(fn: () => void): () => void,
  *   unreadSince(ompId: string | null): number | null,
+ *   unreadFrom(ompId: string | null): number | null,
  *   onUnread(fn: () => void): () => void,
  *   markRead(ompId: string, at: number): Promise<void>,
  *   markUnread(ompId: string): Promise<void>,
@@ -276,11 +277,14 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const historyListeners = new Set();
   /** @type {Unread} */
   let unread = {};
+  /** @type {Unread} */
+  let unreadFrom = {};
   /** @type {Set<() => void>} */
   const unreadListeners = new Set();
-  /** @param {Unread} marks */
-  const setUnread = (marks) => {
+  /** @param {Unread} marks @param {Unread} from */
+  const setUnread = (marks, from) => {
     unread = marks;
+    unreadFrom = from;
     for (const fn of unreadListeners) fn();
   };
   /** @type {Set<string>} */
@@ -531,7 +535,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setTerminals(hello.terminals);
     setStatus('open');
     sessionsChanged();
-    setUnread(hello.unread);
+    // A daemon from before unread starts says nothing: each starts with its last news.
+    setUnread(hello.unread, hello.unreadFrom ?? hello.unread);
     setPins(hello.pinned);
     // A daemon from before workspaces were named layouts says nothing: keep what was loaded.
     if (hello.workspaces) setWorkspaces(hello.workspaces);
@@ -577,7 +582,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       for (const fn of historyListeners) fn();
       return;
     }
-    if (event.kind === 'unread') return setUnread(event.unread);
+    if (event.kind === 'unread') return setUnread(event.unread, event.from ?? event.unread);
     if (event.kind === 'pins') return setPins(event.pinned);
     if (event.kind === 'workspaces') return setWorkspaces(event.workspaces);
     if (event.kind === 'origins') return setOrigins(event.origins);
@@ -848,6 +853,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     /** When conversation `ompId` became unread (daemon time), or null while it is read. */
     unreadSince: (ompId) => (ompId !== null && Object.hasOwn(unread, ompId) ? unread[ompId] : null),
+    /** When conversation `ompId`'s unread news began (daemon time), or null while it is read. */
+    unreadFrom: (ompId) => (ompId !== null && Object.hasOwn(unreadFrom, ompId) ? unreadFrom[ompId] : null),
     onUnread(fn) {
       unreadListeners.add(fn);
       return () => unreadListeners.delete(fn);

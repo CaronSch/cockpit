@@ -48,7 +48,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Workspaces } from './workspace.js' */
 /** @import { Workspace } from './wire.js' */
 /** @import { Leaf } from '../src/layout/grid-model.js' */
-/** @import { Unread, UnreadStore } from './unread.js' */
+/** @import { UnreadStore } from './unread.js' */
 /** @import { Pinned, PinsStore } from './pins.js' */
 /** @import { Origins, OriginsStore } from './origins.js' */
 /** @import { Forker, Forks, ForksStore } from './forks.js' */
@@ -348,7 +348,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -363,7 +363,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           write(`data: ${JSON.stringify({ kind: 'scratchpad', id, ...pad })}\n\n`),
         );
         const offHistory = history.watch(() => write(`data: ${JSON.stringify({ kind: 'history' })}\n\n`));
-        const offUnread = unread.subscribe((/** @type {Unread} */ marks) => write(`data: ${JSON.stringify({ kind: 'unread', unread: marks })}\n\n`));
+        const offUnread = unread.subscribe((marks) => write(`data: ${JSON.stringify({ kind: 'unread', unread: marks, from: unread.starts() })}\n\n`));
         const offPins = pins.subscribe((/** @type {Pinned} */ pinned) => write(`data: ${JSON.stringify({ kind: 'pins', pinned })}\n\n`));
         const offOrigins = origins.subscribe((/** @type {Origins} */ all) => write(`data: ${JSON.stringify({ kind: 'origins', origins: all })}\n\n`));
         const offWorkspaces = workspaces.subscribe((/** @type {readonly Workspace[]} */ all) => write(`data: ${JSON.stringify({ kind: 'workspaces', workspaces: all })}\n\n`));

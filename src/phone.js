@@ -153,9 +153,8 @@ function drawNotify() {
   drawStatus();
 }
 
-/** Shows the conversation a tapped notification names, read as it was at the notification. @param {Tapped} tapped */
-function showTapped({ file, cwd, id, at }) {
-  daemon.markRead(id, at).catch(() => {});
+/** Shows the conversation a tapped notification names; its window reads it as its user comes in. @param {Tapped} tapped */
+function showTapped({ file, cwd }) {
   if (conversationParams()?.sessionFile !== file) show('omp', showConversation({ file, meta: null, cwd, name: null }));
 }
 

@@ -10,7 +10,7 @@
  * that window is, in this tab or another), which clears the mark. Events the daemon replays
  * on (re)connecting happened before this page heard of them, so they never notify. A
  * notification closes once its conversation is read, asleep by then or not; clicking it shows
- * the conversation as a click in Sessions does, which reads it.
+ * the conversation as a click in Sessions does.
  *
  * Every open tab notifies, each under the conversation's omp id as its tag: the system keeps
  * one notification per tag, so tabs replace each other's (silently) rather than stack them.
@@ -146,8 +146,6 @@ export function createNotifier({ daemon, shown, show }) {
     note.onclick = () => {
       window.focus();
       show(showConversation({ file: meta.sessionFile, meta, cwd: meta.cwd, name }));
-      const since = daemon.unreadSince(ompId);
-      if (since !== null) daemon.markRead(ompId, since).catch(() => {});
       note.close();
     };
     note.onclose = () => {

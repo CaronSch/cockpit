@@ -363,7 +363,8 @@
 /**
  * `ui` is the version of the UI files being served (see `ui-files.js`): a page that loaded
  * other files is running older code than the daemon now serves. `unread` holds the
- * conversations with news their user has not read: when each became unread, by omp id.
+ * conversations with news their user has not read: when each became unread, by omp id, and
+ * `unreadFrom` when each one's news began (see `unread.js`).
  * `pinned` holds the pinned conversations' omp ids; `forks` every fork: the conversation it
  * came from and its title (see `forks.js`). `settings` are the daemon's (see `settings.js`).
  * `bugbot` holds the Bugbot reviews watched for (see `bugbot.js`); `schedule` the prompts agents
@@ -374,7 +375,7 @@
  * measured thresholds in RISKS.md that are crossed (`risks.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**
@@ -430,7 +431,7 @@
 
 /** Sent to every page after past sessions changed (see `history.js` `watch`). @typedef {{ kind: 'history' }} HistoryEvent */
 
-/** Sent to every page after a conversation was marked read or unread, with all the marks. @typedef {{ kind: 'unread', unread: Unread }} UnreadEvent */
+/** Sent to every page after a conversation was marked read or unread, with all the marks (as in `hello`). @typedef {{ kind: 'unread', unread: Unread, from: Unread }} UnreadEvent */
 
 /** Sent to every page after a conversation was pinned or unpinned, with all the pins. @typedef {{ kind: 'pins', pinned: Pinned }} PinsEvent */
 /** Sent to every page after any workspace changed (its layout, name, a new or deleted one), with all of them. @typedef {{ kind: 'workspaces', workspaces: Workspace[] }} WorkspacesEvent */

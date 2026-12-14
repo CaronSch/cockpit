@@ -10,8 +10,7 @@
  * for an update. Once the daemon has said what is unread, and whenever that changes, it closes the
  * notifications of conversations read since, wherever they were read. A tapped notification's
  * conversation reaches the page through `onOpen` when it is open already (the service worker's
- * message), or from its address when the tap opened it (`tappedConversation`), with the event's
- * time, up to which the page reads it.
+ * message), or from its address when the tap opened it (`tappedConversation`).
  */
 import { errorMessage } from '../ui/format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -21,7 +20,7 @@ const WORKER = '/app/sw.js';
 /** The service worker's scope: the installed app's own (app/phone.webmanifest), so Android shows its notifications as the app's rather than Chrome's. */
 const SCOPE = '/phone';
 
-/** A conversation a tapped notification opens: its journal, directory and omp id, and its event's daemon time. @typedef {{ file: string, cwd: string, id: string, at: number }} Tapped */
+/** A conversation a tapped notification opens: its journal and directory. @typedef {{ file: string, cwd: string }} Tapped */
 
 /** Whether this browser can be sent notifications: over HTTPS (or loopback), with service workers and the Push API. */
 export const pushSupported = () => isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -32,8 +31,8 @@ export const pushSupported = () => isSecureContext && 'serviceWorker' in navigat
  * @param {(name: string) => unknown} field @returns {Tapped | null}
  */
 function tapped(field) {
-  const [file, cwd, id, at] = ['file', 'cwd', 'id', 'at'].map(field);
-  return typeof file === 'string' && file && typeof cwd === 'string' && typeof id === 'string' && typeof at === 'string' && /^\d+$/.test(at) ? { file, cwd, id, at: Number(at) } : null;
+  const [file, cwd] = ['file', 'cwd'].map(field);
+  return typeof file === 'string' && file && typeof cwd === 'string' ? { file, cwd } : null;
 }
 
 /** The conversation a tapped notification opened this page on (`?file=…`), taken out of its address; null if none. */
