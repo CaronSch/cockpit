@@ -319,6 +319,16 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
       await close();
       return recheck();
     },
+    /**
+     * Makes a new CA and certificate for the phone and serves with them at once: the phone trusts
+     * the Mac again only once it installs the new CA.
+     */
+    async renewCertificate() {
+      if (!live) throw new RemoteRefused(409, 'Phone access is not on');
+      await phoneTls.renew();
+      await close();
+      return recheck();
+    },
     /** The owner's devices the CA certificate can be sent to, as Tailscale lists them. */
     devices: () => fileTargets(tailscale, env),
     /**

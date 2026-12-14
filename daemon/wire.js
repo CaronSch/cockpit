@@ -190,8 +190,11 @@
  *                                      over Taildrop to the device at address `to`; 409 while Phone
  *                                      access is off, 400 for a device not listed online, 502 with
  *                                      Tailscale's reason (see `remote.js`)
+ *   POST   /api/remote/certificate/renew → 204 once a new CA and certificate serve the phone: it must
+ *                                      install the new CA (`fingerprint` in GET /api/remote changes);
+ *                                      409 while Phone access is off
  *   DELETE /api/remote/passkeys        → 204: every passkey of the phone's forgotten, every unlock, and
- *                                      every push subscription (loopback only, as the three above;
+ *                                      every push subscription (loopback only, as the routes above;
  *                                      see `phone-lock.js`)
  *   GET    /api/phone/challenge        → { challenge, rpId, passkeys }: a nonce for the phone's passkey
  *                                      to sign once, the name it is made for and those registered

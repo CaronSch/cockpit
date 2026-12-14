@@ -209,6 +209,18 @@ export async function loadPhoneTls({ file, now = () => new Date() }) {
       await store.set(issued);
       return issued;
     },
+    /**
+     * New certificates, from a new CA, for the address and name kept: a phone that went past a
+     * certificate warning, or lost the CA, installs this one. Throws while none are kept.
+     * @returns {Promise<PhoneTls>}
+     */
+    async renew() {
+      const kept = store.get();
+      if (!kept) throw new Error('no phone certificate to renew');
+      const issued = issuePhoneTls(kept.address, kept.dnsName, now());
+      await store.set(issued);
+      return issued;
+    },
   };
 }
 

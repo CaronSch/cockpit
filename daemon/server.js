@@ -759,6 +759,13 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
+        '/api/remote/certificate/renew': api({
+          POST: async () => {
+            if (listener.remote) throw new HttpError(404, 'no such route');
+            await remote.renewCertificate();
+            return noContent();
+          },
+        }),
         '/api/remote/passkeys': api({
           DELETE: async () => {
             if (listener.remote) throw new HttpError(404, 'no such route');

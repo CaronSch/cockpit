@@ -1,7 +1,8 @@
 /**
  * Phone setup: a popup over the workbench (a modal <dialog>, as Spotlight is) that takes a phone
  * in while Phone access is on, in two steps. First this Mac's CA certificate, sent over Taildrop
- * to one of the owner's devices (a button each, as Tailscale lists them), with its SHA-256
+ * to one of the owner's devices (a button each, as Tailscale lists them, and New certificate for a
+ * phone that no longer trusts it), with its SHA-256
  * fingerprint to check once installed. Then the sign-in QR code (an image, never markup), which
  * also makes the phone's passkey (daemon/phone-lock.js), its address and whose devices get in,
  * and Forget passkeys, for a lost phone. Turning Phone access on (settings.js `phoneAccess`, in
@@ -72,6 +73,7 @@ export function openPhoneSetup(daemon) {
         const qr = el('img', 'phone-setup-qr');
         qr.src = `data:image/svg+xml,${encodeURIComponent(info.qr)}`;
         qr.alt = 'QR code: scan it with your phone to sign in';
+        const print = el('p', 'phone-setup-fingerprint', info.fingerprint);
         steps.replaceChildren(
           el('h3', 'phone-setup-step', '1. Once: this Mac’s certificate'),
           el(
@@ -79,13 +81,13 @@ export function openPhoneSetup(daemon) {
             'phone-setup-detail',
             'Send it to your phone over Tailscale. The first time, the phone’s Tailscale app asks for a folder to keep received files in: open it and pick or create one inside Downloads (Downloads itself is refused). The certificate waits until then.',
           ),
-          sendCertificate(daemon),
+          sendCertificate(daemon, print),
           el(
             'p',
             'phone-setup-detail',
             'Then search the phone’s Settings for “CA certificate” and install cockpit-phone.crt from that folder. Under Trusted credentials → User, its SHA-256 fingerprint must read:',
           ),
-          el('p', 'phone-setup-fingerprint', info.fingerprint),
+          print,
           el('h3', 'phone-setup-step', '2. Sign in'),
           qr,
           el('p', 'phone-setup-url', info.url),
@@ -121,16 +123,31 @@ export function openPhoneSetup(daemon) {
 
 /**
  * A button per device of the owner's that Tailscale lists (an offline one disabled), sending it
- * this Mac's CA certificate over Taildrop, and a line saying how that went.
- * @param {DaemonClient} daemon
+ * this Mac's CA certificate over Taildrop, then New certificate, which makes another CA (for a
+ * phone that went past a certificate warning, or lost it) and shows its fingerprint in `print`;
+ * and a line saying how that went.
+ * @param {DaemonClient} daemon @param {HTMLElement} print
  */
-function sendCertificate(daemon) {
+function sendCertificate(daemon, print) {
   const root = el('div', 'phone-setup-send');
   const row = el('div', 'phone-setup-devices');
   const said = el('p', 'phone-setup-detail');
   root.append(row, said);
   /** @param {unknown} err */
-  const fail = (err) => (said.textContent = err instanceof Error ? err.message : String(err));
+  const fail = (err) => (said.textContent = errorMessage(err));
+  const renew = button('btn', 'New certificate', () => {
+    renew.disabled = true;
+    said.textContent = 'Making a new certificate…';
+    daemon
+      .renewCertificate()
+      .then(() => daemon.remoteInfo())
+      .then((info) => {
+        if (info.fingerprint) print.textContent = info.fingerprint;
+        said.textContent = 'New certificate made: the phone trusts this Mac again once it installs it. Remove the old Cockpit certificate from the phone, then send this one and install it.';
+      }, fail)
+      .finally(() => (renew.disabled = false));
+  });
+  row.append(renew);
   daemon.phoneDevices().then((devices) => {
     if (devices.length === 0) said.textContent = 'Tailscale lists none of your devices to send it to: sign the phone in to Tailscale as you.';
     for (const device of devices) {
@@ -144,7 +161,7 @@ function sendCertificate(daemon) {
       });
       send.disabled = !device.online;
       if (!device.online) send.title = 'Offline in Tailscale: open the Tailscale app on it';
-      row.append(send);
+      renew.before(send);
     }
   }, fail);
   return root;

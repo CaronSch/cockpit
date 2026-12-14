@@ -21,6 +21,18 @@ const RETRY_MS = 1_500;
 /** COSE's ES256 (ECDSA on P-256 with SHA-256): the only passkey the daemon checks. */
 const ES256 = -7;
 
+/**
+ * Why the passkey did nothing, in the browser's own words: Chrome refuses a page with a
+ * certificate error ("WebAuthn is not supported on sites with TLS certificate errors") with the
+ * same NotAllowedError as a cancelled prompt, telling them apart only by its message. A cancel or
+ * a timeout just asks to try again.
+ * @param {unknown} err
+ */
+function why(err) {
+  if (!(err instanceof Error)) return String(err);
+  return err.name === 'NotAllowedError' && /timed out or was not allowed/.test(err.message) ? 'try again.' : err.message;
+}
+
 /** What the daemon gives a passkey to answer. @typedef {{ challenge: string, rpId: string, passkeys: string[] }} Challenge */
 
 /** Asks the daemon, without the lock; throws a DaemonError with its reason. @param {string} path @param {unknown} [body] */
@@ -149,7 +161,7 @@ export function unlockPhone(view) {
           screen.remove();
           resolve({ fetch: lockedFetch });
         } catch (err) {
-          error.textContent = err instanceof Error && err.name !== 'NotAllowedError' ? err.message : 'Not unlocked: try again.';
+          error.textContent = `${made ? 'Not unlocked' : 'No passkey made'}: ${why(err)}`;
         } finally {
           go.disabled = false;
         }
