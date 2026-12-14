@@ -186,12 +186,10 @@ export function createSpotlight({ daemon, show }) {
     rows[picked]?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** Shows `s` where Sessions would, read, and closes. @param {PastSession} s */
+  /** Shows `s` where Sessions would (unread until its user comes into its window), and closes. @param {PastSession} s */
   function choose(s) {
     const meta = daemon.sessions().find((m) => isRunning(m) && m.sessionFile === s.file) ?? null;
     show(showConversation({ file: s.file, meta, cwd: s.cwd, name: displayTitle(s) }));
-    const since = daemon.unreadSince(s.id);
-    if (since !== null) daemon.markRead(s.id, since).catch(() => {});
     dialog.close();
   }
 

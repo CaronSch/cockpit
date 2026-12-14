@@ -5,8 +5,8 @@
  * scope, `/phone`. It handles no fetches, so it never stands between the page and the daemon.
  *
  * A tap shows the conversation in the phone page open already, brought to the front and told by
- * message (`{ open }`), else in a new one (`/phone?file=…&cwd=…&id=…&at=…`); the page reads it as
- * of the notification's event. Without a journal yet, a tap shows the list.
+ * message (`{ open }`), else in a new one (`/phone?file=…&cwd=…`); it stays unread until its user
+ * comes into it. Without a journal yet, a tap shows the list.
  */
 const worker = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
 
@@ -28,7 +28,7 @@ worker.addEventListener('notificationclick', (event) => {
 /** Shows `note`'s conversation in the phone page. @param {PhoneNote} note */
 async function open(note) {
   // Strings alike in a message and in an address: the page reads both one way (phone-notify.js `tapped`).
-  const conversation = note.file ? { file: note.file, cwd: note.cwd, id: note.tag, at: String(note.at) } : null;
+  const conversation = note.file ? { file: note.file, cwd: note.cwd } : null;
   const pages = await worker.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const page = pages.find((client) => new URL(client.url).pathname === '/phone');
   if (page) {

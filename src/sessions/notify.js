@@ -146,8 +146,6 @@ export function createNotifier({ daemon, shown, show }) {
     note.onclick = () => {
       window.focus();
       show(showConversation({ file: meta.sessionFile, meta, cwd: meta.cwd, name }));
-      const since = daemon.unreadSince(ompId);
-      if (since !== null) daemon.markRead(ompId, since).catch(() => {});
       note.close();
     };
     note.onclose = () => {

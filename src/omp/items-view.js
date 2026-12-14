@@ -496,3 +496,11 @@ const clip = (text) => (text.length > 120 ? `${text.slice(0, 119)}…` : text).r
 export function renderResponseMark(coming = false) {
   return el('div', coming ? 'omp-response-mark is-coming' : 'omp-response-mark', 'Response');
 }
+
+/** Where the part of the conversation its user has not read starts (unread-line.js): the unread accent across the transcript, as Slack marks it. */
+export function renderUnreadLine() {
+  const line = el('div', 'omp-unread-line', 'New');
+  line.setAttribute('role', 'separator');
+  line.setAttribute('aria-label', 'Unread from here');
+  return line;
+}

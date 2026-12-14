@@ -43,7 +43,7 @@ import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
 import { addAsides, addNote, applyEvent, conversationName, createTranscript, handsTurnBack, needsLogin, seedConversation } from '../omp/transcript.js';
-import { renderItem, renderPending, renderResponseMark, renderReview, renderRuns, renderWork, tickCompactions } from '../omp/items-view.js';
+import { renderItem, renderPending, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
@@ -62,6 +62,7 @@ import { attachFileRefs } from '../files/file-window.js';
 import { toolFiles } from '../omp/tool-files.js';
 import { awaitedAfter } from '../omp/activity.js';
 import { compactWork, isNarration, isResponse, promptsAndResponses, responseStarts } from '../omp/visibility.js';
+import { unreadLineAt } from '../omp/unread-line.js';
 import { foldQuietRuns, readScheduled } from '../omp/scheduled-runs.js';
 import { responseTarget } from '../omp/response-nav.js';
 import { placeReviews } from '../omp/decisions.js';
@@ -645,15 +646,47 @@ function createPane(body, ctx, daemon) {
     let released = null;
     /** Whether the transcript's bottom is in view, as last measured (`locate`, `pin`). */
     let atBottom = true;
+    // The unread line (omp/unread-line.js) marks where the news its user had not read begins.
+    // Reading the conversation leaves it there; only news that lands unread moves it. While it
+    // shows, following new output holds it at the top, ahead of the ending message, until the
+    // reader goes on past it; one that comes in above where the transcript is going (a
+    // conversation opened long after) never moves it there: the arrow at its head goes back.
+    /** When the news the line marks began (daemon/unread.js `from`). @type {number | null} */
+    let lineFrom = null;
+    /** The line's key as drawn (drawTranscript), null while it has no place. @type {string | null} */
+    let lineKey = null;
+    /** The line following no longer holds at: gone on past, or out of view as it came. @type {string | null} */
+    let lineReleased = null;
+    /** The line weighed as it first showed (`weighLine`). @type {string | null} */
+    let lineWeighed = null;
     /** Where a message drawn starts: its Response mark, else its first line. @param {string} key */
     const startOf = (key) => (drawn.get(`response:${key}`) ?? drawn.get(key))?.node ?? null;
     /** How far `at` is below the transcript's top edge (negative: scrolled past). @param {HTMLElement} at */
     const below = (at) => at.getBoundingClientRect().top - transcript.getBoundingClientRect().top - transcript.clientTop;
     const bottom = () => transcript.scrollHeight - transcript.clientHeight;
-    /** The scroll position with the ending message's start at the top, or the bottom if that is less far; null without one. */
+    /** The scroll position with `at` at the top, or the bottom if that is less far. @param {HTMLElement} at */
+    const topAt = (at) => Math.max(0, Math.min(bottom(), transcript.scrollTop + below(at) - TOP_SLACK_PX));
+    /** The ending message's start as the scroll position at it (`topAt`); null without one. */
     function holdAt() {
       const at = ending ? startOf(ending) : null;
-      return at?.isConnected ? Math.max(0, Math.min(bottom(), transcript.scrollTop + below(at) - TOP_SLACK_PX)) : null;
+      return at?.isConnected ? topAt(at) : null;
+    }
+    /** The unread line, while following holds the transcript at it. */
+    function lineHold() {
+      const at = lineKey !== null && lineKey !== lineReleased ? drawn.get(lineKey)?.node : null;
+      return at?.isConnected ? at : null;
+    }
+    /**
+     * A line just drawn holds only if it showed where the transcript was going: at or below its
+     * top, or right above the response it is held at, which it marks.
+     */
+    function weighLine() {
+      const at = lineKey !== null && lineKey !== lineWeighed ? drawn.get(lineKey)?.node : null;
+      if (!at?.isConnected) return;
+      lineWeighed = lineKey;
+      const end = following && ending && ending !== released ? startOf(ending) : null;
+      const target = !following ? transcript.scrollTop : end?.isConnected ? topAt(end) : bottom();
+      if (at.nextElementSibling !== end && topAt(at) < target - HOLD_SLACK_PX) lineReleased = lineKey;
     }
     /**
      * Where the transcript is says what it does next: at the ending message's start or at the
@@ -663,9 +696,19 @@ function createPane(body, ctx, daemon) {
      */
     function locate() {
       const top = transcript.scrollTop;
+      atBottom = bottom() - top < BOTTOM_SLACK_PX;
+      // Above the line it is read back from; at it, held there; past it, let go for good.
+      const line = lineHold();
+      if (line) {
+        const at = topAt(line);
+        if (top < at + HOLD_SLACK_PX) {
+          following = top > at - HOLD_SLACK_PX;
+          return;
+        }
+        lineReleased = lineKey;
+      }
       const hold = holdAt();
       const atHold = hold !== null && Math.abs(top - hold) < HOLD_SLACK_PX;
-      atBottom = bottom() - top < BOTTOM_SLACK_PX;
       following = atHold || atBottom;
       // Both, where the message fits above the bottom: which of the two it follows stays as it was.
       if (atBottom && !atHold) released = ending;
@@ -723,7 +766,8 @@ function createPane(body, ctx, daemon) {
     // A long response is held at its start, but going on to its end (the arrow at the foot, the
     // scrollbar) or the agent working on after it leaves that start far above: a small arrow at
     // the transcript's head goes back there while it is scrolled past. It is offered for a
-    // response that ended in this window, watched or not, and for one still unread; a click on it
+    // response that ended in this window, watched or not, and for one still unread, and goes to
+    // the unread line instead while the window has news it has not read; a click on it
     // (which reads the conversation), typing in the window or scrolling the transcript takes it away.
     /** The key of the latest turn's response as drawn (drawTranscript), if it has one. @type {string | null} */
     let lastResponse = null;
@@ -734,8 +778,7 @@ function createPane(body, ctx, daemon) {
     /** The response whose arrow was taken away: it does not come back for it. @type {string | null} */
     let topTaken = null;
     const topBtn = button('omp-jump omp-jump-top', '', toResponseStart);
-    topBtn.title = 'Start of the response';
-    topBtn.setAttribute('aria-label', topBtn.title);
+    topBtn.setAttribute('aria-label', 'Start of the response');
     topBtn.append(jumpIcon('up'));
     // Pressing it is not coming into the window (which would read it, and hide it, before the
     // click lands), and it keeps the focus where it was.
@@ -748,10 +791,15 @@ function createPane(body, ctx, daemon) {
     topWrap.append(topBtn);
     /** Where the latest response starts. */
     const responseStart = () => (lastResponse ? startOf(lastResponse) : null);
+    /** Whether the arrow is offered for the unread line, which it then goes back to, rather than the latest response. */
+    const toLine = () => topOffered !== null && topOffered === lineKey;
+    /** Where the arrow goes back to. */
+    const topTarget = () => (toLine() ? (drawn.get(/** @type {string} */ (lineKey))?.node ?? null) : responseStart());
     /**
-     * Offers the arrow for the latest response, and shows it while that start is scrolled past,
-     * measured once every window has drawn (ui/frame.js): after the transcript is pinned
-     * (`settle`) when it was drawn, else as it is now.
+     * Offers the arrow for the latest response, or for the unread line while there is news this
+     * window has not read, and shows it while that start is scrolled past, measured once every
+     * window has drawn (ui/frame.js): after the transcript is pinned (`settle`) when it was
+     * drawn, else as it is now.
      * @param {boolean} pin
      */
     function drawTop(pin) {
@@ -760,28 +808,38 @@ function createPane(body, ctx, daemon) {
         sawWork = false;
         topOffered = lastResponse;
       }
+      if (lineKey !== null && lineKey !== topTaken && unreadSince() !== null) topOffered = lineKey;
       frame.measure(pin ? settle : placeTop);
     }
-    /** Whether the arrow shows, from where the response's start is now; its write, if it changes. */
+    /** Whether the arrow shows, from where its start is now; its write, if it changes. */
     function placeTop() {
-      const at = responseStart();
-      const hide = !(at?.isConnected && !state.streaming && topOffered === lastResponse && lastResponse !== topTaken && below(at) < 0);
-      if (hide !== topWrap.hidden) return () => void (topWrap.hidden = hide);
+      const at = topTarget();
+      const line = toLine();
+      const offered = line || (topOffered === lastResponse && !state.streaming);
+      const hide = !(at?.isConnected && offered && topOffered !== topTaken && below(at) < 0);
+      const label = line ? 'Where the unread part starts' : 'Start of the response';
+      if (hide === topWrap.hidden && label === topBtn.getAttribute('aria-label')) return;
+      return () => {
+        topWrap.hidden = hide;
+        topBtn.setAttribute('aria-label', label);
+      };
     }
-    /** The user is reading on their own (typing, scrolling): the arrow goes for this response. */
+    /** The user is reading on their own (typing, scrolling): the arrow goes for what it was offered for. */
     function takeTop() {
-      if (!topOffered || topOffered !== lastResponse) return;
+      if (!topOffered || (topOffered !== lastResponse && !toLine())) return;
       topTaken = topOffered;
       topWrap.hidden = true;
     }
     node.addEventListener('keydown', takeTop);
     for (const type of ['wheel', 'touchmove']) transcript.addEventListener(type, takeTop, { passive: true });
     function toResponseStart() {
-      const at = responseStart();
+      const at = topTarget();
+      // Taken to the line, the reader is held there as output comes in below it.
+      if (toLine()) lineReleased = null;
       takeTop();
       markRead();
       if (!at?.isConnected) return;
-      following = false; // the glide moves it; landed on a response the transcript ends with, it is held there
+      following = false; // the glide moves it; landed on a response the transcript ends with, or the line, it is held there
       glide(
         () => transcript.scrollTop + below(at) - TOP_SLACK_PX,
         () => {
@@ -791,22 +849,25 @@ function createPane(body, ctx, daemon) {
       );
     }
     /**
-     * Follows new output: the transcript at its bottom, or less far down, where the message it
-     * ends with starts. Reading the transcript's height lays the page out if a draw changed it.
+     * Follows new output: the transcript at its bottom, or less far down, where the unread line
+     * is or the message it ends with starts. Reading the transcript's height lays the page out if
+     * a draw changed it.
      */
     const pin = () => {
       if (!following || !ctx.shown) return;
-      const hold = ending === released ? null : holdAt();
+      const line = lineHold();
+      const hold = line ? topAt(line) : ending === released ? null : holdAt();
       transcript.scrollTop = hold ?? transcript.scrollHeight;
       atBottom = hold === null || bottom() - hold < BOTTOM_SLACK_PX;
     };
     /**
      * What the user sends shows as it lands: the transcript follows its end again, from wherever
-     * it was read to, past the start it was held at.
+     * it was read to, past the line and the start it was held at.
      */
     function followEnd() {
       following = true;
       released = ending;
+      lineReleased = lineKey;
       frame.measure(settle);
     }
     /**
@@ -817,6 +878,7 @@ function createPane(body, ctx, daemon) {
      */
     function settle() {
       if (!ctx.shown) return;
+      weighLine();
       pin();
       const top = placeTop();
       if (jumpWrap.hidden === atBottom) return top;
@@ -1789,6 +1851,8 @@ function createPane(body, ctx, daemon) {
     let heardHolding = null;
     /** @type {number | null} */
     let heardUnread = null;
+    /** @type {number | null} */
+    let heardFrom = null;
     /** @type {WindowActivity} */
     let heardActivity = null;
     /** Stands in for the hidden work of a running turn when only responses show. */
@@ -1873,8 +1937,11 @@ function createPane(body, ctx, daemon) {
       const entries = [];
       // A new conversation, nothing said in it yet, opens on the welcome card, as omp's TUI does.
       if (fresh()) entries.push({ key: 'welcome', rev: version ?? '', render: () => renderWelcome(tip, version) });
+      const lineAt = lineFrom === null ? -1 : unreadLineAt(shown.items, lineFrom);
+      lineKey = lineAt === -1 ? null : `unread:${lineFrom}`;
       shown.items.forEach((item, i) => {
         for (const review of reviews.get(i) ?? []) entries.push(review);
+        if (i === lineAt) entries.push({ key: `unread:${lineFrom}`, rev: 0, render: renderUnreadLine });
         const start = starts.get(item.key);
         if (start) entries.push({ key: `response:${item.key}`, rev: start, render: () => renderResponseMark(start === 'coming') });
         entries.push(
@@ -2315,7 +2382,7 @@ function createPane(body, ctx, daemon) {
         case 'sessions':
           return meta() !== heardMeta || holding(file) !== heardHolding ? 'all' : null;
         case 'unread':
-          return daemon.unreadSince(id) !== heardUnread ? 'unread' : null;
+          return daemon.unreadSince(id) !== heardUnread || daemon.unreadFrom(id) !== heardFrom ? 'unread' : null;
         case 'activity':
           return activityOf(meta()) !== heardActivity ? 'activity' : null;
         case 'decisions':
@@ -2345,8 +2412,14 @@ function createPane(body, ctx, daemon) {
      * @param {Set<Part> | null} parts
      */
     function update(parts) {
+      // News that lands unread, not under its reader's eyes (see follow), moves the unread line to
+      // where it begins; reading it leaves the line where it is.
+      const news = unreadSince();
+      const from = news !== null && news > readLive ? daemon.unreadFrom(ompId()) : lineFrom;
+      const lineMoved = from !== lineFrom;
+      lineFrom = from;
       /** @param {Part} part */
-      const has = (part) => parts === null || parts.has(part);
+      const has = (part) => parts === null || parts.has(part) || (part === 'transcript' && lineMoved);
       if (parts === null) {
         // Woken elsewhere (another window, another tab): show the session that holds it now.
         const running = !ready() && !waking ? holding(file) : null;
@@ -2407,6 +2480,7 @@ function createPane(body, ctx, daemon) {
       if (since !== null && since <= readLive) markRead();
       ctx.setUnread(unreadSince() !== null);
       heardUnread = daemon.unreadSince(ompId());
+      heardFrom = daemon.unreadFrom(ompId());
       heardActivity = activityOf(meta());
       ctx.setActivity(heardActivity);
     }

@@ -255,14 +255,14 @@ function createSessionsWindow(body, ctx, daemon) {
 
   /**
    * Shows the row's conversation: in a new tab beside the agent window this screen used last
-   * (the window showing it already, if one does); that reads it.
+   * (the window showing it already, if one does). It stays unread until its user comes into that
+   * window, which draws its unread line first.
    * @param {HTMLElement} row
    */
   function show(row) {
     const params = paramsFor(row);
     if (!params) return;
     ctx.showInTab('omp', params, conversationMatch(params));
-    mark(row, false);
   }
 
   /**
