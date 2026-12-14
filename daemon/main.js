@@ -186,7 +186,7 @@ const hub = createHub({
 hub.subscribe((event) => {
   if (event.kind !== 'sent' || event.command.type !== 'set_thinking_level') return;
   const thinkingLevel = event.command.level;
-  if (thinkingLevel !== settings.all().thinkingLevel && isSettingsPatch({ thinkingLevel })) void settings.set({ thinkingLevel });
+  if (isSettingsPatch({ thinkingLevel })) void settings.set({ thinkingLevel });
 });
 // Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
 // a connector choice.

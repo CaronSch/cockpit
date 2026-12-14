@@ -35,10 +35,11 @@
  * system prompt, what it adds to its environment, which of the daemon's own tools it is given
  * (`hostTools`, omp-session.js) and the overlay of its project's connector choices (`config`),
  * which the daemon's settings change (plans.js, adhd.js, browser.js, connectors.js) and omp
- * keeps for the life of the process. A session started otherwise goes to sleep as soon as it is
- * idle (when the settings change, when its turn ends, or at the next sweep), so the next message
- * wakes its conversation as an omp launched now would run it. `onLaunch` hears the directory of
- * each omp launched.
+ * keeps for the life of the process, and the effort a new conversation starts at (`thinking`, no
+ * reason to sleep). A session started otherwise goes to sleep as soon as it is
+ * idle (when the settings change, when its turn ends, or at the next
+ * sweep), so the next message wakes its conversation as an omp launched now would run it.
+ * `onLaunch` hears the directory of each omp launched.
  */
 import { randomBytes } from 'node:crypto';
 import { daemonNow } from './clock.js';

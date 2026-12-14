@@ -1,7 +1,8 @@
 /**
  * The daemon's settings: what the daemon does, so every page sees and changes the same ones (a
  * page's own look is kept per browser: src/ui/settings.js). They are picked in Setup and the
- * Config menu and kept in one small file in the state directory.
+ * Config menu, or remembered from what the user does (`thinkingLevel`), and kept in one small file
+ * in the state directory.
  *
  * `<file>` (state-file.js): `{ version: 1, settings: { [key]: value } }`; a key it lacks has
  * its default.
