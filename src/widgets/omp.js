@@ -804,11 +804,13 @@ function createPane(body, ctx, daemon) {
      */
     function drawTop(pin) {
       if (state.streaming) sawWork = true;
-      else if (lastResponse && (sawWork || unreadSince() !== null)) {
+      // While the window has news it has not read, the arrow is the unread line's alone.
+      if (lineKey !== null && unreadSince() !== null) {
+        if (lineKey !== topTaken) topOffered = lineKey;
+      } else if (!state.streaming && lastResponse && (sawWork || unreadSince() !== null)) {
         sawWork = false;
         topOffered = lastResponse;
       }
-      if (lineKey !== null && lineKey !== topTaken && unreadSince() !== null) topOffered = lineKey;
       frame.measure(pin ? settle : placeTop);
     }
     /** Whether the arrow shows, from where its start is now; its write, if it changes. */
@@ -834,8 +836,7 @@ function createPane(body, ctx, daemon) {
     for (const type of ['wheel', 'touchmove']) transcript.addEventListener(type, takeTop, { passive: true });
     function toResponseStart() {
       const at = topTarget();
-      // Taken to the line, the reader is held there as output comes in below it.
-      if (toLine()) lineReleased = null;
+      const line = toLine() ? lineKey : null;
       takeTop();
       markRead();
       if (!at?.isConnected) return;
@@ -843,6 +844,9 @@ function createPane(body, ctx, daemon) {
       glide(
         () => transcript.scrollTop + below(at) - TOP_SLACK_PX,
         () => {
+          // Taken to the line, the reader is held there as output comes in below it, though the
+          // glide's own scrolls on the way up passed it.
+          if (line !== null && line === lineKey) lineReleased = null;
           locate();
           drawJump();
         },
@@ -1614,12 +1618,7 @@ function createPane(body, ctx, daemon) {
             {
               label,
               detail: [relation, meta ? (meta.status === 'starting' ? 'starting' : 'awake') : null, unread ? 'unread' : null].filter(Boolean).join(' · '),
-              // Shown on purpose, as from Sessions: that reads it.
-              pick: () => {
-                openRelative(shown);
-                const since = daemon.unreadSince(id);
-                if (since !== null) daemon.markRead(id, since).catch(() => {});
-              },
+              pick: () => openRelative(shown),
               drag: (e, close) => ctx.dragWidget('omp', shown, e, { label, onEnd: ({ dropped }) => dropped && close() }),
             },
           ];
@@ -1851,8 +1850,6 @@ function createPane(body, ctx, daemon) {
     let heardHolding = null;
     /** @type {number | null} */
     let heardUnread = null;
-    /** @type {number | null} */
-    let heardFrom = null;
     /** @type {WindowActivity} */
     let heardActivity = null;
     /** Stands in for the hidden work of a running turn when only responses show. */
@@ -2382,7 +2379,7 @@ function createPane(body, ctx, daemon) {
         case 'sessions':
           return meta() !== heardMeta || holding(file) !== heardHolding ? 'all' : null;
         case 'unread':
-          return daemon.unreadSince(id) !== heardUnread || daemon.unreadFrom(id) !== heardFrom ? 'unread' : null;
+          return daemon.unreadSince(id) !== heardUnread ? 'unread' : null;
         case 'activity':
           return activityOf(meta()) !== heardActivity ? 'activity' : null;
         case 'decisions':
@@ -2480,7 +2477,6 @@ function createPane(body, ctx, daemon) {
       if (since !== null && since <= readLive) markRead();
       ctx.setUnread(unreadSince() !== null);
       heardUnread = daemon.unreadSince(ompId());
-      heardFrom = daemon.unreadFrom(ompId());
       heardActivity = activityOf(meta());
       ctx.setActivity(heardActivity);
     }

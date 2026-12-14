@@ -5,10 +5,11 @@
  * The daemon says when the conversation's news began (daemon/unread.js `from`): the end of the
  * turn that first handed the user something to read, or a question it stopped to ask. Items
  * carry when their request was made, before that turn ended, so the line goes before that
- * turn's latest response made before `from`: the turn being the one whose prompt came last
- * before it. Nothing said or asked for from `from` on moves it. A turn with no response before
- * then (a question) has the line before its latest item, and a mark the user made themselves
- * (`from` after everything) before the last turn's response.
+ * turn's first response: the turn being the one whose prompt came last before `from`, as omp
+ * may answer more than once in a turn (a todo nudge between). Nothing said or asked for from
+ * `from` on moves it. A turn with no response before then (a question) has the line before its
+ * latest item, and a mark the user made themselves (`from` after everything) before the last
+ * turn's first response.
  * Folded quiet runs (`runs` items) never start a turn: they come after the line or before it.
  */
 import { isResponse } from './visibility.js';
@@ -33,7 +34,7 @@ export function unreadLineAt(items, from) {
       response = false;
     } else if (at === -1) continue;
     else if (item.kind === 'assistant' && isResponse(item)) {
-      at = i;
+      if (!response) at = i;
       response = true;
     } else if (!response) at = i;
   }

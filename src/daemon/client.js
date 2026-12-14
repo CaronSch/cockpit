@@ -535,7 +535,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setTerminals(hello.terminals);
     setStatus('open');
     sessionsChanged();
-    setUnread(hello.unread, hello.unreadFrom);
+    // A daemon from before unread starts says nothing: each starts with its last news.
+    setUnread(hello.unread, hello.unreadFrom ?? hello.unread);
     setPins(hello.pinned);
     // A daemon from before workspaces were named layouts says nothing: keep what was loaded.
     if (hello.workspaces) setWorkspaces(hello.workspaces);
@@ -581,7 +582,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       for (const fn of historyListeners) fn();
       return;
     }
-    if (event.kind === 'unread') return setUnread(event.unread, event.from);
+    if (event.kind === 'unread') return setUnread(event.unread, event.from ?? event.unread);
     if (event.kind === 'pins') return setPins(event.pinned);
     if (event.kind === 'workspaces') return setWorkspaces(event.workspaces);
     if (event.kind === 'origins') return setOrigins(event.origins);

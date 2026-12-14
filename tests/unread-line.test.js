@@ -24,6 +24,10 @@ test('a mark the user made after everything puts the line before the last respon
   assert.equal(unreadLineAt(turns, 99), 7);
 });
 
+test('a turn that answers twice has the line before its first response', () => {
+  assert.equal(unreadLineAt([prompt(10), reply(12), prompt(20), reply(21), reply(22, false), reply(23)], 24), 3);
+});
+
 test('a question puts the line at the latest of its turn made before it, not what its answer led to', () => {
   assert.equal(unreadLineAt([prompt(10), reply(12), prompt(20), reply(21, false), reply(24, false), reply(25)], 22), 3);
 });
@@ -32,12 +36,12 @@ test('news from before anything drawn has no line', () => {
   assert.equal(unreadLineAt(turns, 5), -1);
 });
 
-test('reading leaves no mark; news after what was read keeps the mark, from that news on', () => {
+test('reading clears the mark; a read of older news leaves it as it was', () => {
   let marks = markUnread({ since: {}, from: {} }, 'c', 23);
   marks = markUnread(marks, 'c', 32);
   assert.deepEqual(marks, { since: { c: 32 }, from: { c: 23 } }, 'the news began with the first turn not read');
   assert.deepEqual(markRead(marks, 'c', 32), { since: {}, from: {} });
-  assert.deepEqual(markRead(marks, 'c', 23), { since: { c: 32 }, from: { c: 32 } }, 'a read of older news leaves only the newer unread');
+  assert.equal(markRead(marks, 'c', 23), marks);
 });
 
 test('an unread file written before news had a start reads each start as its last news', async () => {

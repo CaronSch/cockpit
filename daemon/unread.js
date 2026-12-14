@@ -11,12 +11,10 @@
  * window that had not heard of newer news never clears it. Only unread conversations are stored.
  *
  * Beside `since`, each keeps when its news began (`from`): the first time it became unread
- * since it was last read, where the agent window draws its unread line. A read that leaves
- * newer news unread moves `from` to that news (`since`): the window that read it saw everything
- * before.
+ * since it was last read, where the agent window draws its unread line.
  *
  * `<file>` (state-file.js): `{ version: 1, unread: { [id]: since }, from: { [id]: from } }`;
- * `from` came later, so a file without it (or a conversation missing from it) reads as `since`.
+ * `from` came later, so a file without it reads each as `since`.
  */
 import { daemonNow } from './clock.js';
 import { loadStateFile } from './state-file.js';
@@ -41,13 +39,12 @@ export function markUnread(marks, id, at) {
 
 /**
  * The marks after the user read conversation `id` as it was at `at`: cleared, unless it
- * became unread after that, when its news begins with that.
+ * became unread after that.
  * @param {Marks} marks @param {string} id @param {number} at @returns {Marks}
  */
 export function markRead(marks, id, at) {
   const since = marks.since[id];
-  if (since === undefined) return marks;
-  if (since > at) return marks.from[id] === since ? marks : { since: marks.since, from: { ...marks.from, [id]: since } };
+  if (since === undefined || since > at) return marks;
   const { [id]: _since, ...rest } = marks.since;
   const { [id]: _from, ...restFrom } = marks.from;
   return { since: rest, from: restFrom };
@@ -60,10 +57,7 @@ const isTimes = (map) =>
 /** @param {any} data parsed untrusted JSON @returns {Marks | null} */
 function readMarks(data) {
   if (data?.version !== VERSION || !isTimes(data.unread) || (data.from !== undefined && !isTimes(data.from))) return null;
-  /** @type {Record<string, number>} */
-  const from = {};
-  for (const [id, since] of Object.entries(data.unread)) from[id] = Math.min(since, data.from?.[id] ?? since);
-  return { since: data.unread, from };
+  return { since: data.unread, from: data.from ?? data.unread };
 }
 
 /**
@@ -90,7 +84,7 @@ export async function loadUnread({ file, now = daemonNow }) {
     /** The user read conversation `id` as it was at `at`. @param {string} id @param {number} at */
     read: (id, at) => marks.set(markRead(marks.get(), id, at)),
     /** Hears every change, with when each unread conversation last became unread. @param {(since: Unread) => void} fn */
-    subscribe: (/** @type {(since: Unread) => void} */ fn) => marks.subscribe((next) => fn(next.since)),
+    subscribe: (fn) => marks.subscribe((next) => fn(next.since)),
   };
 }
 

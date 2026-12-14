@@ -48,7 +48,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Workspaces } from './workspace.js' */
 /** @import { Workspace } from './wire.js' */
 /** @import { Leaf } from '../src/layout/grid-model.js' */
-/** @import { Unread, UnreadStore } from './unread.js' */
+/** @import { UnreadStore } from './unread.js' */
 /** @import { Pinned, PinsStore } from './pins.js' */
 /** @import { Origins, OriginsStore } from './origins.js' */
 /** @import { Forker, Forks, ForksStore } from './forks.js' */

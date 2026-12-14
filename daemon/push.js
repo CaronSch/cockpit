@@ -52,7 +52,7 @@ const MAX_TEXT = 500;
 /**
  * What the phone's service worker shows: the conversation's name and what happened, under its omp
  * id (`tag`: one notification per conversation); the journal and directory a tap opens, and the
- * event's daemon time (`at`), up to which a tap reads the conversation.
+ * event's daemon time (`at`).
  * @typedef {{ tag: string, title: string, body: string, file: string | null, cwd: string, at: number }} PhoneNote
  */
 /** @typedef {{ vapid: JsonWebKey | null, subscriptions: Subscription[] }} PushState */
