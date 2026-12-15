@@ -762,7 +762,7 @@ input[type='radio']:checked {
   gap: var(--space-1);
 }
 
-/* Accounts: one row, Sign in at its end, and the login it runs under it while it shows (ui/login.js). */
+/* Accounts and Telegram: one row each, its button at its end, and under Accounts the login it runs while it shows (ui/login.js). */
 .config-accounts {
   display: grid;
   grid-template-columns: 1fr auto;

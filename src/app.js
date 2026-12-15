@@ -681,7 +681,9 @@ export async function createApp(root) {
     };
   }
   query(root, '.topbar-actions').prepend(createZoomControl().root);
-  query(root, '.topbar-actions').prepend(createSpotlight({ daemon, show: (params) => showInTab('omp', params, conversationMatch(params)) }).root);
+  /** Shows a conversation in an agent window, as Spotlight and the Telegram setup do. @param {LeafParams} params */
+  const showFound = (params) => showInTab('omp', params, conversationMatch(params));
+  query(root, '.topbar-actions').prepend(createSpotlight({ daemon, show: showFound }).root);
   query(root, '.topbar-actions').prepend(createStats({ daemon, widgets: WIDGETS }).root);
   query(root, '.topbar-actions').prepend(createConnectors({ daemon }).root);
   // Desktop notifications follow every awake session; Config turns them on or off. A window
@@ -695,7 +697,7 @@ export async function createApp(root) {
     show: (params) => showWidget('omp', params),
   });
   const openBackup = WIDGETS.backup ? () => showWidget('backup', {}) : null;
-  query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier, openBackup }).root);
+  query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier, openBackup, show: showFound }).root);
   // Shown only while a threshold in RISKS.md the daemon measures is crossed.
   query(root, '.topbar-actions').prepend(createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root);
   // Shown only while this page runs older UI files than the daemon serves.

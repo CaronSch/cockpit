@@ -1,5 +1,6 @@
-/* Telegram window: connecting a bot or an account, and the chats linked to conversations. It
-   builds on the Setup window's steps (setup.css), its heading's state coloured as theirs. */
+/* Telegram setup (ui/telegram-setup.js): connecting a bot or an account, and the chats linked to
+   conversations, in the phone setup's popup. It builds on the Setup window's steps
+   (setup.css), its heading's state coloured as theirs. */
 
 .telegram [hidden] {
   display: none;
@@ -60,7 +61,8 @@
   border-left: 2px solid var(--color-line-strong);
 }
 
-.telegram-link-head {
+.telegram-link-head,
+.telegram-status {
   overflow-wrap: anywhere;
 }
 
@@ -116,4 +118,18 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* The popup is wider than the phone setup's: its forms and linked chats need the room. */
+.telegram-setup {
+  width: min(600px, calc(100vw - 32px));
+}
+
+/* Config's Telegram row: a long name wraps rather than pushing its button out; red once refused. */
+.config-telegram > .config-detail {
+  overflow-wrap: anywhere;
+}
+
+.config-telegram.is-error > .config-detail {
+  color: var(--color-danger);
 }

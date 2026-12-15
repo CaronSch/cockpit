@@ -259,14 +259,15 @@ widget list below name the rest, and the modules' leading comments hold the deta
   later is on only in the project that added it, off elsewhere; one added outside an agent is on
   everywhere, as in omp. It is a modal dialog rather than a grid widget by the owner's choice, as
   Stats is.
-- Telegram (the `telegram` widget, `daemon/telegram.js`, `daemon/telegram-bot.js`,
-  `daemon/telegram-user.js`): agents reached from Telegram, through a bot (Bot API, its token
-  alone) or the user's own account (MTProto, an app of theirs from my.telegram.org), one at a time.
-  A chat is linked to a conversation only by a one-time code its agent's `telegram` tool gives,
-  sent as `/link CODE` from Telegram, so no agent binds itself to a chat; only who sent it prompts
-  the conversation, unless the user lets anyone in the chat do so. Kept in
-  `~/.cockpit/telegram.json` and an account's session in `~/.cockpit/telegram/`, never in a backup
-  (they hold the token, the api_hash and the session).
+- Telegram (`src/ui/telegram-setup.js`, opened from Config; `daemon/telegram.js`,
+  `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram, through a
+  bot (Bot API, its token alone) or the user's own account (MTProto, an app of theirs from
+  my.telegram.org), one at a time. A chat is linked to a conversation only by a one-time code its
+  agent's `telegram` tool gives, sent as `/link CODE` from Telegram, so no agent binds itself to a
+  chat; only who sent it prompts the conversation, unless the user lets anyone in the chat do so.
+  Kept in `~/.cockpit/telegram.json` and an account's session in `~/.cockpit/telegram/`, never in
+  a backup (they hold the token, the api_hash and the session). A popup from Config rather than a
+  grid widget by the owner's choice, as Phone setup is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
@@ -598,6 +599,7 @@ each line of it is paid for in every session.
 - `src/ui/settings.js` — App-wide settings, picked in the top bar's Config menu and kept per browser.
 - `src/ui/spotlight.js` — Spotlight: a floating search over every conversation, as macOS's.
 - `src/ui/stats.js` — Stats: how hooked the user is on their agents, in a window floating over the workbench, opened from the top bar.
+- `src/ui/telegram-setup.js` — Telegram setup: a popup over the workbench that connects Cockpit to Telegram, as a bot or as its user's own account
 - `src/ui/update-notice.js` — The top bar's update notice: Update while Cockpit's checkout is behind the newest `main` on GitHub
 - `src/ui/window-link.js` — A control that shows something in a window of its own, as the chips at the foot of an agent window do
 - `src/ui/word-snap.js` — Grows a selection out to whole words once it spans more than one, as Google Docs does
@@ -616,7 +618,6 @@ each line of it is paid for in every session.
 - `src/widgets/setup.js` — Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window
 - `src/widgets/shell.js` — A shell command an agent runs, read only
 - `src/widgets/subagent.js` — A subagent at work, followed live from its journal
-- `src/widgets/telegram.js` — Telegram: connects Cockpit to Telegram, as a bot or as its user's own account
 - `src/widgets/terminal.js` — A terminal: the user's login shell in a directory, shown as a terminal app shows it
 - `src/widgets/timeline.js` — A timeline of the agents, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon
@@ -705,7 +706,6 @@ each line of it is paid for in every session.
 - `scratchpad` — Notes: Notes with screenshots and files; each new window starts a fresh page
 - `github` — Pull request: Review a GitHub pull request beside its agent: comment, ask, and send it all back
 - `file` — File: Read and edit a text file (Markdown, CSV, JSON, text, code); a path in an agent’s reply opens one with a click
-- `telegram` — Telegram: Reach your agents from Telegram, through a bot or your own account: linked chats prompt their conversation
 - `setup` — Setup: What Cockpit needs on this machine (omp, a model sign-in, GitHub) and which browser agents use
 - `backup` — Backup & Restore: Download an encrypted backup or verify and restore one on this Mac
 

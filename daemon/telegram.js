@@ -4,8 +4,8 @@
  * daemon gives every omp it launches while connected (omp's RPC host tools: omp-session.js
  * `HostTools`).
  *
- * Two ways in, one at a time (the Telegram window, src/widgets/telegram.js): a bot made with
- * @BotFather, through the Bot API with its token alone (telegram-bot.js), or the user's own account
+ * Two ways in, one at a time (the Telegram setup in Config, src/ui/telegram-setup.js): a bot made
+ * with @BotFather, through the Bot API with its token alone (telegram-bot.js), or the user's own account
  * through MTProto (telegram-user.js: api_id and api_hash from my.telegram.org, then the code
  * Telegram sends, then the two-step password if one is set). A connection Telegram refuses (a
  * revoked token, a session ended elsewhere) can be replaced: the same bot or account keeps its
@@ -21,7 +21,7 @@
  *
  * Messages in a linked chat go to its conversation (deliver.js) one at a time, in order, waking it
  * if it sleeps. Only the person who sent the code prompts it, unless the user lets anyone in the
- * chat do so from the Telegram window (never an agent, never the phone); such a message reaches
+ * chat do so from the Telegram setup (never an agent, never the phone); such a message reaches
  * the agent marked as a third party's. Nothing is delivered from an unlinked chat, nor a message
  * without text or media (a join, a pin), nor one more than ten minutes old: messages that came
  * while Cockpit was not listening (the daemon off, the Mac asleep) are not acted on hours late,
@@ -652,7 +652,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
      */
     async call(meta, args) {
       const { connection, links } = store.get();
-      if (!connection) return refused('Telegram is not connected any more: the user can connect it again in a Telegram window.');
+      if (!connection) return refused('Telegram is not connected any more: the user can connect it again from Config, Telegram.');
       const mine = links.filter((l) => meta.sessionFile !== null && l.target.sessionFile === meta.sessionFile);
       const bot = connection.kind === 'bot' ? `@${connection.me.username ?? connection.me.name}` : null;
       try {
