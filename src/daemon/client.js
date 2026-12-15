@@ -58,7 +58,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
-/** @import { BackupGroup, BackupPreview } from '../../daemon/backup.js' */
+/** @import { BackupExport, BackupGroup, BackupPreview } from '../../daemon/backup.js' */
 /** @typedef {Record<string, string>} BrowserData */
 /** @typedef {{ groups: string[], mode: 'merge' | 'replace', choices: Record<string, 'current' | 'incoming' | 'both'> }} RestorePlan */
 /** @typedef {{ ok: true, rev: string } | { ok: false, current: Scratchpad }} ScratchpadSave */
@@ -145,7 +145,7 @@ export class DaemonError extends Error {
  *   onOrigins(fn: () => void): () => void,
  *   config(): Promise<DaemonConfig>,
  *   stats(): Promise<StatsReport>,
- *   backupInventory(browser: BrowserData): Promise<{ groups: BackupGroup[], warnings: string[] }>,
+ *   backupInventory(browser: BrowserData): Promise<{ groups: BackupGroup[], warnings: string[], lastExport: BackupExport | null }>,
  *   exportBackup(browser: BrowserData, groups: string[], passphrase: string): Promise<{ id: string, warnings: string[] }>,
  *   startBackupUpload(): Promise<{ id: string }>,
  *   uploadBackupPart(id: string, offset: number, part: Blob): Promise<void>,

@@ -84,12 +84,14 @@ export async function pack(dir, roots, version, include, browser, passphrase) {
       const age = new Encrypter();
       age.setPassphrase(passphrase);
       const encrypted = await age.encrypt(archive.stdout);
-      await Bun.write(join(dir, 'backup.age'), new Response(encrypted));
+      const bytes = await Bun.write(join(dir, 'backup.age'), new Response(encrypted));
       if (await archive.exited !== 0) throw new Error('Could not create the tar archive.');
+      const { created, groups } = manifest;
+      const filename = `cockpit-${created.replaceAll(':', '-')}.tar.gz.age`;
+      return { warnings, record: { created, version, groups, filename, bytes } };
     } finally {
       archive.kill();
     }
-    return warnings;
   } finally {
     await rm(copy, { recursive: true, force: true });
   }

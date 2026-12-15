@@ -3,7 +3,7 @@
  * Only the encrypted file crosses the browser in chunks. The daemon keeps the temporary archive and the verified files;
  * the passphrase, file selection and restore decisions never go into a window’s saved settings.
  */
-import { categories, review, row, size, warnings } from '../backup/contents.js';
+import { categories, exportSummary, review, row, size, warnings } from '../backup/contents.js';
 import { getDaemon } from '../daemon/client.js';
 import { button, carriesFiles, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
@@ -16,7 +16,6 @@ import { readPref, writePref } from '../ui/prefs.js';
 // The HTTPS listener is Phone access; the daemon accepts backups only over loopback.
 export const backupAvailable = globalThis.location?.protocol !== 'https:';
 const CHUNK = 8 * 1024 * 1024;
-const LAST_EXPORT = 'cockpit.backup.lastExport';
 const ROLLBACK = 'cockpit.backup.rollback';
 
 /** @param {string} key */
@@ -183,12 +182,12 @@ export default {
     }
 
     function inventory() {
-      const last = readPref(LAST_EXPORT);
       const retry = button('btn', 'Recount', () => open(false));
-      panel.replaceChildren(row(el('span', 'backup-muted', last ? `Last export here: ${new Date(last).toLocaleString()}` : 'No export recorded in this browser.'), retry));
+      panel.replaceChildren(row(retry));
       void run('Counting files on this Mac…', async () => {
         const info = await daemon.backupInventory(browserData());
         if (destroyed) return;
+        panel.prepend(exportSummary(info.lastExport, info.groups));
         const groups = categories(info.groups, includedGroups);
         const phrase = passphrase(true);
         const create = button('btn btn-accent', 'Encrypt & download backup', () => {
@@ -206,7 +205,6 @@ export default {
           phrase.clear();
           id = result.id;
           if (destroyed) return;
-          writePref(LAST_EXPORT, new Date().toISOString());
           const link = el('a', 'btn btn-accent', 'Download backup');
           link.href = `/api/backup/download/${encodeURIComponent(id)}`;
           link.download = '';

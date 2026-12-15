@@ -267,7 +267,7 @@ const risks = await loadRisks(
   { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionRoots: [ompSessions, archivedSessions] },
   { file: join(stateDir, 'risks-seen.json') },
 ).catch(unreadable);
-const backups = createBackups({
+const backups = await createBackups({
   roots, version, validate: stores.validate,
   async quiesce() {
     if (stopping || Object.values(hub.activity()).some(a => a.working || a.asking || a.work > 0)) {
@@ -277,7 +277,7 @@ const backups = createBackups({
     await stores.freeze();
   },
   restart: () => setTimeout(() => void shutdown(true), RESTART_AFTER_MS),
-});
+}).catch(unreadable);
 const daemon = createDaemon({
   backups,
   hub,

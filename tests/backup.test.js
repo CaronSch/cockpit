@@ -29,8 +29,8 @@ test('age backup verifies before writing, moves a project without changing histo
   const options = {
     version:'0.2.0', validate() {}, async quiesce() { if (busy) throw new Error('busy'); }, restart() { restarted = true; },
   };
-  const exporter = createBackups({ ...options, roots:src });
-  const importer = createBackups({ ...options, roots:dest });
+  const exporter = await createBackups({ ...options, roots:src });
+  const importer = await createBackups({ ...options, roots:dest });
   try {
     await Bun.write(sessionFile, journal);
     await Bun.write(join(src.state, 'workspaces.json'), JSON.stringify({params:{parentFile:sessionFile, parentCwd:cwd, subagent:sessionFile + '/child'}}));
@@ -45,7 +45,8 @@ test('age backup verifies before writing, moves a project without changing histo
     await Bun.write(join(dest.state, 'schedule.json'), JSON.stringify({version:1, tasks:[{...task,id:'kept',dueAt:1000}]}));
     const exported = await exporter.command('export', {groups, passphrase, browser:{'cockpit.draft:one':'other',[`cockpit.draft:${sessionFile}`]:'second'}});
     assert.ok('id' in exported);
-    const bytes = await exporter.download(exported.id).bytes();
+    const { file, filename } = exporter.download(exported.id);
+    const bytes = await file.bytes();
     assert.equal(Buffer.from(bytes).includes('from the backup'), false);
     /** @param {Uint8Array} data */
     async function upload(data) {
@@ -62,6 +63,13 @@ test('age backup verifies before writing, moves a project without changing histo
     await assert.rejects(importer.command('inspect', {id, browser, passphrase:'incorrect'}), /decrypt/);
     const inspected = await importer.command('inspect', {id, browser, passphrase});
     assert.ok('projects' in inspected && inspected.projects?.some(p => p.from === cwd));
+    // A different browser after a restart sees the archive’s own details, including shared files.
+    const reopened = await createBackups({ ...options, roots:src, version:'0.3.0' });
+    const inventory = await reopened.command('inventory', {browser:{}});
+    assert.ok('lastExport' in inventory);
+    assert.deepEqual(inventory.lastExport, {
+      created:inspected.created, version:inspected.version, groups:[...groups, 'blobs'], filename, bytes:bytes.length,
+    });
     await assert.rejects(importer.command('preview', {id, browser, remap:{[cwd]:'relative'}}), /absolute/);
     await importer.command('preview', {id, browser, remap:{[cwd]:to}});
     const path = 'agent/memories/shared/topic.md';
@@ -111,7 +119,7 @@ test('replace only prunes selected categories and refuses a link at the destinat
   const roots = places(dir);
   const stats = join(roots.state, 'stats.json');
   const options = { roots, version:'0.2.0', validate() {}, async quiesce() { await Bun.write(stats, '{"flush":12345}'); }, restart() {} };
-  const service = createBackups(options);
+  const service = await createBackups(options);
   const browser = {};
   const groups = ['notes', 'memories', 'metadata'];
   const passphrase = 'disposable test password';
@@ -128,7 +136,7 @@ test('replace only prunes selected categories and refuses a link at the destinat
     const job = await service.command('upload', {});
     assert.ok('id' in exported && 'id' in job);
     const id = job.id;
-    await service.upload(id, 0, await service.download(exported.id).bytes());
+    await service.upload(id, 0, await service.download(exported.id).file.bytes());
     await rm(notes, {recursive:true});
     await symlink(roots.state, notes);
     await assert.rejects(service.command('inspect', {id, browser, passphrase}), /safe directory/);
@@ -143,6 +151,7 @@ test('replace only prunes selected categories and refuses a link at the destinat
     await Bun.write(join(roots.agent, 'memories/local.md'), 'retain');
     const plan = await service.command('preview', {id, browser, remap:{'/old':'/moved'}});
     assert.ok('changes' in plan && plan.changes?.some(c => c.path === 'claude/projects/-moved/memory/topic.md'));
+    assert.ok(!plan.changes?.some(c => c.path === 'state/last-export.json'));
     assert.ok('changes' in plan && plan.changes?.some(c => c.path === 'state/scratchpads/extra.md' && c.kind === 'remove'));
     const req = {id, browser, mode:'replace', groups:['notes','metadata'], choices:{'state/scratchpads/other.md':'both', 'state/scratchpads/local.md':'current'}};
     const result = await service.command('restore', req);
@@ -170,7 +179,7 @@ test('an active backup of a now-archived journal cannot silently wake it or spli
   const groups = ['archive', 'sessions', 'browser'];
   const passphrase = 'throwaway archive test';
   const options = { roots, version:'0.2.0', validate() {}, async quiesce() {}, restart() {} };
-  const service = createBackups(options);
+  const service = await createBackups(options);
   const browser = {};
   const archived = join(roots.state, 'archive/sessions/-a');
   try {
@@ -180,7 +189,7 @@ test('an active backup of a now-archived journal cannot silently wake it or spli
     const job = await service.command('upload', {});
     assert.ok('id' in exported && 'id' in job);
     const id = job.id;
-    await service.upload(id, 0, await service.download(exported.id).bytes());
+    await service.upload(id, 0, await service.download(exported.id).file.bytes());
     await rm(roots.sessions, {recursive:true});
     await Bun.write(join(archived,'job.jsonl'), 'kept');
     await Bun.write(join(archived,'job/1.log'), 'kept spill');

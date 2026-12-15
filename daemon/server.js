@@ -621,10 +621,13 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           PUT: localBackup(async (req) => json(await backups.upload(req.params.id, Number(new URL(req.url).searchParams.get('offset')), await req.bytes()))),
         }),
         '/api/backup/download/:id': api({
-          GET: localBackup((req) => new Response(backups.download(req.params.id), { headers: {
-            ...BASE_HEADERS, 'content-type': 'application/octet-stream',
-            'content-disposition': `attachment; filename="cockpit-${new Date().toISOString().slice(0, 10)}.tar.gz.age"`,
-          } })),
+          GET: localBackup((req) => {
+            const { file, filename } = backups.download(req.params.id);
+            return new Response(file, { headers: {
+              ...BASE_HEADERS, 'content-type': 'application/octet-stream',
+              'content-disposition': `attachment; filename="${filename}"`,
+            } });
+          }),
         }),
         '/api/stats': api({ GET: async () => json(await stats.report()) }),
         '/api/connectors': api({

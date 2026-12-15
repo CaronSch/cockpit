@@ -274,7 +274,7 @@ beforeAll(async () => {
   terminals = createTerminals({ shell: '/bin/sh' });
   const stats = await loadStats({ file: join(cwd, 'state', 'stats.json'), roots: [join(cwd, 'omp-sessions')], stateDir: join(cwd, 'state') });
   daemonOptions = {
-    backups: createBackups({
+    backups: await createBackups({
       roots: { home: cwd, state: join(cwd, 'state'), agent: join(cwd, 'agent'), claude: join(cwd, 'claude'), sessions: join(cwd, 'omp-sessions') },
       version: 'test', validate() {}, async quiesce() { throw new Error('No restores in the shared test daemon'); }, restart() {},
     }),
