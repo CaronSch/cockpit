@@ -198,6 +198,7 @@ function createScheduledWindow(body, ctx, daemon) {
 
   /** When `task` runs, and what became of it before: said under the time. @param {ScheduledTask} task @param {number} now */
   function notes(task, now) {
+    if (task.paused) return 'Paused after restore. Review the prompt, then choose a new time and save to resume it.';
     /** @type {string[]} */
     const said = [];
     if (task.missedAt !== null) said.push(`Missed ${whenLabel(task.missedAt, now)}, while the daemon was off or the Mac slept: it now runs ${whenLabel(task.dueAt, now)} unless it is moved or deleted.`);
@@ -240,7 +241,7 @@ function createScheduledWindow(body, ctx, daemon) {
     const now = Date.now();
     // Until the daemon has said what is scheduled (the page just opened), nothing is known of it.
     const gone = !task && daemon.status() === 'open';
-    setText(dueEl, task ? (task.dueAt > now ? `in ${duration(task.dueAt - now)}` : 'due now') : '');
+    setText(dueEl, !task ? '' : task.paused ? 'paused' : task.dueAt > now ? `in ${duration(task.dueAt - now)}` : 'due now');
     noteEl.className = `sched-note${task?.error ? ' is-failed' : ''}`;
     setText(noteEl, task ? notes(task, now) : gone ? 'No longer scheduled: it ran, or was removed.' : 'Reading…');
     noteEl.hidden = noteEl.textContent === '';
@@ -255,7 +256,7 @@ function createScheduledWindow(body, ctx, daemon) {
     const rows = tasks.map((t) => ({
       id: t.id,
       name: t.title,
-      when: whenLabel(t.dueAt, now),
+      when: t.paused ? 'paused' : whenLabel(t.dueAt, now),
       where: tildeHome(t.target.cwd, home),
       missed: t.missedAt !== null,
       notify: t.notify,

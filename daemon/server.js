@@ -25,6 +25,7 @@ import { isSubscription } from './push.js';
 import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
+import { BackupRefused } from './backup-files.js';
 import { commandKind } from './stats.js';
 import { REPO } from '../src/github/pr-refs.js';
 import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
@@ -281,7 +282,7 @@ async function compressed(req, res) {
 /** @param {unknown} err */
 function errorResponse(err) {
   const status =
-    err instanceof HttpError || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
+    err instanceof HttpError || err instanceof BackupRefused || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
       ? err.status
       : err instanceof SessionNotRunning
         ? 409
@@ -295,15 +296,16 @@ function errorResponse(err) {
 /** The loopback listener on `port` (0 picks a free one). @param {number} port @returns {Listener} */
 export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
+/** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const phoneWorker = resolve(rootDir, 'app/sw.js');
@@ -516,6 +518,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     const api = (methods, phone = 'unlocked') => async (req, srv) => {
       const verdict = checkApiRequest({ method: req.method, headers: req.headers, names: names(srv), scheme, token });
       if (!verdict.ok) return json({ error: verdict.error }, verdict.status);
+      if (backups.restoring()) return json({ error: 'Restoring backup. Reconnecting shortly.' }, 503);
       const needs = listener.remote ? (typeof phone === 'function' ? await phone(req) : phone) : 'open';
       if (needs !== 'open') {
         const refused = await phoneLock.check(req, remote.site(), needs === 'view');
@@ -592,6 +595,13 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       return res;
     };
 
+    /** Backups never cross the phone listener, even on an unlocked device. @param {Handler} handler */
+    const localBackup = (handler) => async (/** @type {Parameters<Handler>[0]} */ req, /** @type {Server<undefined>} */ srv) => {
+      if (listener.remote) throw new HttpError(404, 'no such route');
+      srv.timeout(req, 0);
+      return handler(req, srv);
+    };
+
     /** @type {Record<string, Handler>} */
     const routes = {
         '/api/stream': api({ GET: stream }),
@@ -604,6 +614,18 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           },
         }),
         '/api/config': api({ GET: () => json(config) }),
+        '/api/backup/:action': api({
+          POST: localBackup(async (req) => json(await backups.command(req.params.action, await readJson(req)))),
+        }),
+        '/api/backup/upload/:id': api({
+          PUT: localBackup(async (req) => json(await backups.upload(req.params.id, Number(new URL(req.url).searchParams.get('offset')), await req.bytes()))),
+        }),
+        '/api/backup/download/:id': api({
+          GET: localBackup((req) => new Response(backups.download(req.params.id), { headers: {
+            ...BASE_HEADERS, 'content-type': 'application/octet-stream',
+            'content-disposition': `attachment; filename="cockpit-${new Date().toISOString().slice(0, 10)}.tar.gz.age"`,
+          } })),
+        }),
         '/api/stats': api({ GET: async () => json(await stats.report()) }),
         '/api/connectors': api({
           GET: async (req) => {

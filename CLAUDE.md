@@ -188,6 +188,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
     fixes its system prompt, environment and tools as it starts, so a change reaches a running
     conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts runs
     the daemon's `omp login`; the rest of Config is per browser (`src/ui/settings.js`).
+- Backup & Restore is loopback only. Import only trusted archives: agent configuration can run
+  code. Imported schedules stay paused until rescheduled. The Agent welcome version comes from
+  first-parent git history (`daemon/version.js`), not a package bump with every PR.
 - Features that spend model calls, each a one-shot `omp -p` with no session that wakes no
   session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn
@@ -318,6 +321,7 @@ telemetry views, cmux-parity features beyond the above.
   this file. Adding any other runtime dependency, dev tool, or bundler is a
   decision for the owner, not a side effect of a feature. The runtime
   dependencies, with the owner's say-so:
+  - `age-encryption` (the daemon streams passphrase-encrypted backups in standard age format).
   - `temml` (TeX to MathML, so the browser typesets agents' math itself): its ES
     module is served at `/vendor/temml.mjs` (`VENDOR_FILES` in
     `daemon/ui-files.js`, the import map in `index.html`), loaded with the page.
@@ -472,6 +476,7 @@ each line of it is paid for in every session.
 ### Modules (`src/` browser, `daemon/` local daemon)
 
 - `src/app.js` — Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together.
+- `src/backup/contents.js` — Backup contents: category selection and sizes for export and restore, then the verified archive’s project paths, changes and conflict choices.
 - `src/daemon/client.js` — Browser side of the daemon connection: one event stream per page, shared by every widget.
 - `src/files/csv.js` — CSV and TSV as the file window (widgets/file.js) renders them
 - `src/files/file-refs.js` — Text files named in text the workbench shows
@@ -583,6 +588,7 @@ each line of it is paid for in every session.
 - `src/ui/word-snap.js` — Grows a selection out to whole words once it spans more than one, as Google Docs does
 - `src/ui/workspace-switcher.js` — The workspace switcher in the top bar: the workspace this window shows, and a menu, open while the pointer rests on it
 - `src/ui/zoom.js` — Text size for the whole app, picked in the top bar
+- `src/widgets/backup.js` — Backup & Restore: download an encrypted snapshot, or verify one on this Mac and review what restoring it would change.
 - `src/widgets/file.js` — A text file to read, and edit, beside the agents
 - `src/widgets/github.js` — A GitHub pull request to review beside the agent that works on it
 - `src/widgets/omp.js` — The agent pane: a conversation with an omp coding agent in a chosen directory, through the daemon, rendered from omp's structured event stream.
@@ -604,6 +610,11 @@ each line of it is paid for in every session.
 - `daemon/asides.js` — Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs
 - `daemon/ask.js` — Asking an agent where something was said
 - `daemon/attachments.js` — Files attached to omp prompts: stored where omp can read them, one folder per day
+- `daemon/backup-archive.js` — Portable backups: a gzip tarball encrypted by age, with its checksums and original roots inside.
+- `daemon/backup-files.js` — The files a backup can carry, in either direction.
+- `daemon/backup-paths.js` — Moving a backup to another home or checkout
+- `daemon/backup-restore.js` — Restoring a verified snapshot: plan against current contents, then install only the approved changes.
+- `daemon/backup.js` — The loopback Backup window's transfers.
 - `daemon/browser.js` — Which browser agents drive (settings.js `browser`, picked in Setup or Config)
 - `daemon/bugbot.js` — Watching for the Bugbot reviews asked for from the pull request window
 - `daemon/clock.js` — The daemon's clock for the times it stamps on events and unread marks
@@ -656,6 +667,7 @@ each line of it is paid for in every session.
 - `daemon/unread.js` — Which omp conversations have news their user has not read
 - `daemon/updates.js` — Updates to Cockpit itself: whether its own checkout is behind the newest `main` on GitHub, and taking that update from the workbench
 - `daemon/vaults.js` — Obsidian vaults, for the wiki links (`[[note]]`) in agents' replies and Markdown files
+- `daemon/version.js` — Cockpit's release number, from the checkout itself.
 - `daemon/wire.js` — Wire contract between the daemon and the browser
 - `daemon/workspace.js` — Workspaces: named layouts, each a tree of windows, which a browser window shows one at a time and switches between
 
@@ -674,6 +686,7 @@ each line of it is paid for in every session.
 - `github` — Pull request: Review a GitHub pull request beside its agent: comment, ask, and send it all back
 - `file` — File: Read and edit a text file (Markdown, CSV, JSON, text, code); a path in an agent’s reply opens one with a click
 - `setup` — Setup: What Cockpit needs on this machine (omp, a model sign-in, GitHub) and which browser agents use
+- `backup` — Backup & Restore: Download an encrypted backup or verify and restore one on this Mac
 
 ### Scripts
 
@@ -690,6 +703,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

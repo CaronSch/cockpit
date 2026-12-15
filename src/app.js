@@ -694,7 +694,8 @@ export async function createApp(root) {
     },
     show: (params) => showWidget('omp', params),
   });
-  query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier }).root);
+  const openBackup = WIDGETS.backup ? () => showWidget('backup', {}) : null;
+  query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier, openBackup }).root);
   // Shown only while a threshold in RISKS.md the daemon measures is crossed.
   query(root, '.topbar-actions').prepend(createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root);
   // Shown only while this page runs older UI files than the daemon serves.

@@ -76,7 +76,7 @@ const isNew = (a) =>
 const isAnnotation = (a) => typeof a?.id === 'string' && Number.isFinite(a.createdAt) && isNew(a);
 
 /** @param {any} data untrusted JSON @returns {data is { version: 1, annotations: Annotation[] }} */
-const isFile = (data) => data?.version === VERSION && Array.isArray(data.annotations) && data.annotations.every(isAnnotation);
+export const isAnnotationsFile = (data) => data?.version === VERSION && Array.isArray(data.annotations) && data.annotations.every(isAnnotation);
 
 /**
  * @param {{ dir: string, now?: () => number }} options `dir` holds a file per conversation
@@ -93,7 +93,7 @@ export function createAnnotations({ dir, now = Date.now }) {
       file,
       what: 'an annotations file',
       initial: /** @type {Annotation[]} */ ([]),
-      read: (data) => (isFile(data) ? data.annotations : null),
+      read: (data) => (isAnnotationsFile(data) ? data.annotations : null),
       write: (annotations) => ({ version: VERSION, annotations }),
     });
   }

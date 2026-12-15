@@ -6,6 +6,7 @@ import scratchpad from './scratchpad.js';
 import github from './github.js';
 import file from './file.js';
 import setup from './setup.js';
+import backup, { backupAvailable } from './backup.js';
 import timeline from './timeline.js';
 import plan from './plan.js';
 import subagent from './subagent.js';
@@ -113,7 +114,7 @@ import runs from './runs.js';
  */
 
 /** @type {readonly WidgetDef[]} */
-const DEFS = [omp, terminal, sessions, timeline, scheduled, runs, plan, subagent, shell, scratchpad, github, file, setup];
+const DEFS = [omp, terminal, sessions, timeline, scheduled, runs, plan, subagent, shell, scratchpad, github, file, setup, ...(backupAvailable ? [backup] : [])];
 
 /** @type {Readonly<Record<string, WidgetDef>>} */
 export const WIDGETS = Object.freeze(Object.fromEntries(DEFS.map((def) => [def.type, def])));

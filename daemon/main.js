@@ -32,10 +32,10 @@ import { JournalRefused, createHistory } from './history.js';
 import { loadBugbot, BUGBOT_POLL_MS } from './bugbot.js';
 import { loadSchedule, scheduleTools } from './schedule.js';
 import { loadProblems, problemTools } from './problems.js';
-import { askReviewer, createDecisionReviews } from './decisions.js';
-import { createPlans, planTools, withPlans } from './plans.js';
-import { createAnnotations } from './annotations.js';
-import { createAsides } from './asides.js';
+import { askReviewer, createDecisionReviews, isReviewsFile } from './decisions.js';
+import { createPlans, isPlanFile, planTools, withPlans } from './plans.js';
+import { createAnnotations, isAnnotationsFile } from './annotations.js';
+import { createAsides, isAsidesFile } from './asides.js';
 import { askRecap, loadRecaps } from './recaps.js';
 import { askAgent } from './ask.js';
 import { createDelivery } from './deliver.js';
@@ -68,7 +68,11 @@ import { createUpdates } from './updates.js';
 import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
 import { connectorTools, loadConnectors } from './connectors.js';
-import pkg from '../package.json' with { type: 'json' };
+import { cockpitVersion } from './version.js';
+import { createBackups } from './backup.js';
+import { BackupRefused } from './backup-files.js';
+import { recover } from './backup-restore.js';
+import { trackStateFiles } from './state-file.js';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -91,6 +95,13 @@ const defaultCwd = resolve(values.cwd ?? process.env.COCKPIT_CWD ?? homedir());
 const stateDir = process.env.COCKPIT_STATE_DIR ?? join(homedir(), '.cockpit');
 const ompAgentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.omp', 'agent');
 const ompSessions = process.env.COCKPIT_OMP_SESSIONS ?? join(ompAgentDir, 'sessions');
+const roots = {
+  state: resolve(stateDir), agent: resolve(ompAgentDir), sessions: resolve(ompSessions), home: homedir(),
+  claude: resolve(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')),
+};
+const stores = trackStateFiles(stateDir, { annotations: isAnnotationsFile, asides: isAsidesFile, decisions: isReviewsFile, plans: isPlanFile });
+await recover(roots);
+const version = await cockpitVersion(ROOT);
 
 const token = await loadToken(stateDir);
 /** @param {unknown} err @returns {never} */
@@ -256,7 +267,19 @@ const risks = await loadRisks(
   { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionRoots: [ompSessions, archivedSessions] },
   { file: join(stateDir, 'risks-seen.json') },
 ).catch(unreadable);
+const backups = createBackups({
+  roots, version, validate: stores.validate,
+  async quiesce() {
+    if (stopping || Object.values(hub.activity()).some(a => a.working || a.asking || a.work > 0)) {
+      throw new BackupRefused('Wait for agents and their questions to finish before restoring.');
+    }
+    await stopWork();
+    await stores.freeze();
+  },
+  restart: () => setTimeout(() => void shutdown(true), RESTART_AFTER_MS),
+});
 const daemon = createDaemon({
+  backups,
   hub,
   history,
   origins,
@@ -297,7 +320,7 @@ const daemon = createDaemon({
     home: homedir(),
     scratchpadDir,
     idleCompactAfterMs,
-    version: pkg.version,
+    version,
   },
 });
 /** @type {ReturnType<typeof daemon.serve>} */
@@ -325,19 +348,27 @@ updates.start();
 risks.start();
 
 let stopping = false;
+/** Stop writers before replacing data, or on ordinary shutdown. A restore does both. */
+async function stopWork() {
+  updates.stop();
+  schedule.stop();
+  bugbot.stop();
+  stopWatchingConnectors();
+  setup.login.cancel();
+  await Promise.all([hub.closeAll(), terminals.closeAll()]);
+  // Count the sessions as they close, before freezing the stores.
+  await stats.close();
+}
+
 /** Stops the daemon, as Ctrl+C does; with `successor`, starts it again once stopped (restart.js). */
 async function shutdown(successor = false) {
   if (stopping) return process.exit(1); // second Ctrl+C: stop waiting
   stopping = true;
   void server.stop(true);
-  updates.stop();
   risks.stop();
-  stopWatchingConnectors();
   void remote.stop();
-  setup.login.cancel();
-  await Promise.all([hub.closeAll(), terminals.closeAll()]);
-  // After the sessions: their ends and the time they worked are counted as they close.
-  await stats.close();
+  if (!backups.restoring()) await stopWork();
+  await backups.close();
   if (successor) startSuccessor(stateDir);
   process.exit(0);
 }

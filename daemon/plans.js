@@ -93,6 +93,9 @@ const isPlan = (plan) =>
   Number.isFinite(plan.createdAt) &&
   Number.isFinite(plan.updatedAt);
 
+/** @param {any} data parsed untrusted JSON */
+export const isPlanFile = (data) => data?.version === VERSION && (data.plan === null || isPlan(data.plan));
+
 /** @param {string} message @returns {HostToolResult} */
 const refused = (message) => ({ text: message, isError: true });
 
@@ -139,7 +142,7 @@ export function createPlans({ dir, now = Date.now }) {
       file,
       what: 'a plan file',
       initial: { plan: /** @type {Plan | null} */ (null) },
-      read: (data) => (data?.version === VERSION && (data.plan === null || isPlan(data.plan)) ? { plan: /** @type {Plan | null} */ (data.plan) } : null),
+      read: (data) => (isPlanFile(data) ? { plan: /** @type {Plan | null} */ (data.plan) } : null),
       write: ({ plan }) => ({ version: VERSION, plan }),
     });
     return {

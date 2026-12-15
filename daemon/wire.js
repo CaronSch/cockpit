@@ -7,6 +7,8 @@
  * except where noted:
  *
  *   GET    /api/config                 → DaemonConfig
+ *   POST   /api/backup/:action         → loopback only: inventory, export, upload, inspect, preview, compare, restore or discard
+ *   PUT    /api/backup/upload/:id       → append a chunk at ?offset=; GET /api/backup/download/:id downloads the age file
  *   GET    /api/ui                     → { version }: the UI files' version now (see `ui-files.js`)
  *   GET    /api/stats                  → StatsReport: what the daemon counted, and what omp's journals say,
  *                                      read by a worker (`stats.js`; the first read of many takes seconds)
@@ -479,7 +481,7 @@
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
  * (see `idle-compaction.js`); an agent window dims from then (src/omp/cold.js). `version`:
- * Cockpit's, from package.json (a new conversation's welcome card shows it: src/omp/welcome.js).
+ * Cockpit's release from version.js (a new conversation's welcome card shows it: src/omp/welcome.js).
  * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string }} DaemonConfig
  */
 
@@ -559,7 +561,8 @@
  * `error`: why its last delivery failed, retried at `dueAt`. Null when neither. `notify`: its
  * user asked for what it produces, so its run shows in their chat; else it runs quiet.
  * `every`: it repeats every `ms`, counted from `from` (when it was first due); null: it runs once.
- * @typedef {{ id: string, target: ConversationTarget, title: string, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null, notify: boolean, every: { ms: number, from: number } | null }} ScheduledTask
+ * `paused`: imported from a backup; never sent until its user sets a new time.
+ * @typedef {{ id: string, target: ConversationTarget, title: string, prompt: string, dueAt: number, createdAt: number, missedAt: number | null, error: string | null, notify: boolean, every: { ms: number, from: number } | null, paused?: boolean }} ScheduledTask
  */
 
 /**

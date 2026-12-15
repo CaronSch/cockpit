@@ -11,6 +11,7 @@ import { createAttachments } from '../daemon/attachments.js';
 import { createScratchpads } from '../daemon/scratchpad.js';
 import { loadWorkspaces } from '../daemon/workspace.js';
 import { createDaemon, createDaemonServer, loopbackListener } from '../daemon/server.js';
+import { createBackups } from '../daemon/backup.js';
 import { createRemoteAccess } from '../daemon/remote.js';
 import { fingerprint, loadPhoneTls } from '../daemon/phone-tls.js';
 import { loadPush } from '../daemon/push.js';
@@ -273,6 +274,10 @@ beforeAll(async () => {
   terminals = createTerminals({ shell: '/bin/sh' });
   const stats = await loadStats({ file: join(cwd, 'state', 'stats.json'), roots: [join(cwd, 'omp-sessions')], stateDir: join(cwd, 'state') });
   daemonOptions = {
+    backups: createBackups({
+      roots: { home: cwd, state: join(cwd, 'state'), agent: join(cwd, 'agent'), claude: join(cwd, 'claude'), sessions: join(cwd, 'omp-sessions') },
+      version: 'test', validate() {}, async quiesce() { throw new Error('No restores in the shared test daemon'); }, restart() {},
+    }),
     hub,
     unread,
     pins,
@@ -573,6 +578,10 @@ describe('Phone access', () => {
       // Even unlocked, with writes needing no passkey of their own.
       const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: (await unlockPhone()).cookie };
       assert.equal((await call({ ...tailnet, path: '/api/remote/devices' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
+      const inventory = { method: 'POST', path: '/api/backup/inventory', body: { browser: {} } };
+      assert.equal((await call({ ...inventory, ...tailnet })).status, 404, 'even an unlocked phone cannot access backups');
+      assert.equal((await call({ ...inventory, auth: false })).status, 401);
+      assert.equal((await call(inventory)).status, 200);
       assert.equal((await send('100.64.0.2', tailnet)).status, 404);
       assert.deepEqual(await readdir(taildrop).catch(() => []), [], 'nothing sent yet');
       assert.equal((await send('100.64.0.2')).status, 204);

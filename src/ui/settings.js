@@ -270,8 +270,8 @@ function accountsGroup(daemon) {
 /** A heading over a group of settings: whose they are. @param {string} text */
 const heading = (text) => el('p', 'config-heading', text);
 
-/** The top bar's Config button and its menu. @param {{ daemon: DaemonClient, notifier: Notifier }} options */
-export function createConfigMenu({ daemon, notifier }) {
+/** The top bar's Config button and its menu. @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null }} options */
+export function createConfigMenu({ daemon, notifier, openBackup }) {
   const root = el('div', 'config');
   const toggle = button('topbar-btn config-toggle', 'Config');
   toggle.setAttribute('aria-haspopup', 'true');
@@ -279,6 +279,10 @@ export function createConfigMenu({ daemon, notifier }) {
   menu.popover = 'auto';
   toggle.popoverTargetElement = menu;
   root.append(toggle, menu);
+  const backup = openBackup && button('btn', 'Backup & Restore', () => {
+    menu.hidePopover();
+    openBackup();
+  });
 
   // Opened while the pointer rests on it (ui/hover-menu.js); a click pins it open.
   openOnHover({ toggle, menu, areas: [root] });
@@ -309,6 +313,7 @@ export function createConfigMenu({ daemon, notifier }) {
     accounts?.destroy();
     accounts = atDaemon ? accountsGroup(daemon) : null;
     menu.replaceChildren(
+      ...(backup && atDaemon ? [backup] : []),
       heading('This browser'),
       ...SETTINGS.map((setting) => switchRow(setting.label, setting.detail, now[setting.key], (on) => setSetting(setting.key, on)).row),
       notificationsRow(notifier),

@@ -30,7 +30,7 @@ const isStoredReview = (review) =>
   (review?.status === 'failed' && typeof review.error === 'string');
 
 /** @param {any} data parsed untrusted JSON @returns {data is { version: 1, reviews: Reviews }} */
-const isReviewsFile = (data) =>
+export const isReviewsFile = (data) =>
   data?.version === VERSION && data.reviews !== null && typeof data.reviews === 'object' && !Array.isArray(data.reviews) && Object.values(data.reviews).every(isStoredReview);
 
 /**

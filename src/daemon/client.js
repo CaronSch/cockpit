@@ -58,6 +58,9 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
+/** @import { BackupGroup, BackupPreview } from '../../daemon/backup.js' */
+/** @typedef {Record<string, string>} BrowserData */
+/** @typedef {{ groups: string[], mode: 'merge' | 'replace', choices: Record<string, 'current' | 'incoming' | 'both'> }} RestorePlan */
 /** @typedef {{ ok: true, rev: string } | { ok: false, current: Scratchpad }} ScratchpadSave */
 /** @typedef {{ ok: true, rev: number } | { ok: false, current: Workspace | null }} WorkspaceSave */
 
@@ -142,6 +145,15 @@ export class DaemonError extends Error {
  *   onOrigins(fn: () => void): () => void,
  *   config(): Promise<DaemonConfig>,
  *   stats(): Promise<StatsReport>,
+ *   backupInventory(browser: BrowserData): Promise<{ groups: BackupGroup[], warnings: string[] }>,
+ *   exportBackup(browser: BrowserData, groups: string[], passphrase: string): Promise<{ id: string, warnings: string[] }>,
+ *   startBackupUpload(): Promise<{ id: string }>,
+ *   uploadBackupPart(id: string, offset: number, part: Blob): Promise<void>,
+ *   inspectBackup(id: string, passphrase: string, browser: BrowserData): Promise<BackupPreview>,
+ *   previewBackup(id: string, browser: BrowserData, remap: Record<string, string>): Promise<BackupPreview>,
+ *   compareBackup(id: string, path: string): Promise<{ current: string, incoming: string }>,
+ *   restoreBackup(id: string, browser: BrowserData, plan: RestorePlan): Promise<{ browser: BrowserData, rollback: string, restarting: boolean }>,
+ *   discardBackup(id: string): Promise<void>,
  *   connectors(project: string | null): Promise<ConnectorsView>,
  *   changeConnectors(project: string | null, changes: ConnectorChange[], options?: { suggested?: boolean }): Promise<void>,
  *   suggestConnectors(project: string): Promise<ConnectorProposal[]>,
@@ -740,7 +752,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   async function request(path, init) {
     const res = await doFetch(path, {
       ...init,
-      headers: init?.body ? { 'content-type': 'application/json' } : undefined,
+      headers: typeof init?.body === 'string' ? { 'content-type': 'application/json' } : undefined,
     });
     if (res.status === 204) return null;
     return check(res, await readJson(res));
@@ -781,6 +793,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const workspacePath = (/** @type {string} */ id) => `/api/workspaces/${encodeURIComponent(id)}`;
   const unreadPath = (/** @type {string} */ ompId) => `/api/unread/${encodeURIComponent(ompId)}`;
   const annotationsPath = (/** @type {string} */ ompId) => `/api/annotations/${encodeURIComponent(ompId)}`;
+  /** @param {string} action @param {object} data */
+  const backup = (action, data) => request(`/api/backup/${action}`, { method: 'POST', body: JSON.stringify(data), keepalive: action === 'discard' });
 
   /** @param {string} session @param {(event: SessionEvent) => void} fn @returns {() => void} */
   function subscribe(session, fn) {
@@ -1116,6 +1130,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return config;
     },
     stats: () => request('/api/stats'),
+    backupInventory: (browser) => backup('inventory', { browser }),
+    exportBackup: (browser, groups, passphrase) => backup('export', { browser, groups, passphrase }),
+    startBackupUpload: () => backup('upload', {}),
+    uploadBackupPart: (id, offset, part) => request(`/api/backup/upload/${encodeURIComponent(id)}?offset=${offset}`, { method: 'PUT', body: part }),
+    inspectBackup: (id, passphrase, browser) => backup('inspect', { id, passphrase, browser }),
+    previewBackup: (id, browser, remap) => backup('preview', { id, browser, remap }),
+    compareBackup: (id, path) => backup('compare', { id, path }),
+    restoreBackup: (id, browser, plan) => backup('restore', { id, browser, ...plan }),
+    discardBackup: (id) => backup('discard', { id }),
     connectors: (project) => request(project === null ? '/api/connectors' : `/api/connectors?project=${encodeURIComponent(project)}`),
     changeConnectors: async (project, changes, { suggested = false } = {}) => {
       await request('/api/connectors', { method: 'PUT', body: JSON.stringify({ project, changes, suggested }) });
