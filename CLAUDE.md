@@ -171,9 +171,8 @@ widget list below name the rest, and the modules' leading comments hold the deta
     (`~/.cockpit/annotations/`), recaps (`~/.cockpit/recaps.json`) and decision reviews
     (`~/.cockpit/decisions/`); all but decision reviews move with a rewind. Pasted and dropped
     files go to `~/.cockpit/attachments/`; drafts stay in the browser (`src/omp/drafts.js`).
-  - A new conversation starts at the effort last picked in any agent window (`thinkingLevel` in
-    `daemon/settings.js`, given as `--thinking`): omp's RPC `set_thinking_level` changes only
-    that conversation's level, never omp's default.
+  - New conversations use the model and effort last picked in an Agent window, kept by Cockpit
+    without changing omp's defaults. Resumed and forked conversations keep their own settings.
   - Forks (`daemon/forks.js`) are sessions of their own on omp's `--fork`; the fork registry,
     not the journals, says what each came from.
   - Deep research (`/research`): an ordinary prompt telling the agent to follow the

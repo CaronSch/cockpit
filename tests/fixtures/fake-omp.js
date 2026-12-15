@@ -279,6 +279,8 @@ let compacted = compactions.at(-1)?.at ?? 0;
 /** The context's size, as `get_state` reports it. */
 let contextUsage = { tokens: 120, contextWindow: 1000, percent: 12 };
 let model = { provider: 'fake', id: 'fake-model', name: 'Fake Model' };
+const sourceModel = source.findLast((entry) => entry.type === 'model_change')?.model?.match(/^([^/]+)\/(.+)$/);
+if (sourceModel) model = { provider: sourceModel[1], id: sourceModel[2], name: sourceModel[2] };
 let thinkingLevel = 'off';
 let msgCounter = 0;
 /** @type {string | null} */
@@ -831,6 +833,7 @@ lines.on('line', (line) => {
     case 'get_available_models':
       return ok(id, type, { models: [model, { provider: 'fake', id: 'fake-large', name: 'Fake Large' }, { provider: 'keyed', id: 'keyed-model', name: 'Keyed Model' }] });
     case 'set_model':
+      if (cmd.modelId === 'unavailable') return out({ id, type: 'response', command: type, success: false, error: 'Model not found' });
       model = { provider: cmd.provider, id: cmd.modelId, name: cmd.modelId };
       out({ type: 'model_changed' }); // no payload, emitted while the model is set
       return ok(id, type, model);

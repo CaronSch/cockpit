@@ -28,6 +28,7 @@ import { isContinueDirective } from '../src/omp/message.js';
 import { TITLE_REQUEST, contentText } from '../src/omp/transcript.js';
 import { createFrameDecoder } from './frame-decoder.js';
 /** @import { RpcResponse, SessionEvent, SessionMeta } from './wire.js' */
+/** @import { ModelPick } from './settings.js' */
 
 /** A SessionEvent before the hub stamps it. @typedef {SessionEvent extends infer E ? E extends any ? Omit<E, 'seq' | 'at' | 'session'> : never : never} SessionEventBody */
 
@@ -42,7 +43,6 @@ const SETUP_COMMANDS = Object.freeze([
   { type: 'set_event_filter', events: null, messageUpdates: 'delta' },
   { type: 'set_ask_dialog', enabled: true },
   { type: 'get_login_providers' },
-  { type: 'get_state' },
 ]);
 
 /**
@@ -160,10 +160,9 @@ export const allHostTools = (...providers) => ({
  * `env` is added to the daemon's environment for it (browser.js), `hostTools` are the
  * daemon's tools it is given (schedule.js, problems.js and connectors.js, and plans.js while plans
  * are on), and `config` the overlay of its project's connector choices (connectors.js), loaded
- * after the workbench's own, with the text it holds; none when they change nothing. `thinking` is
- * the effort a new conversation starts at (omp's default when null); a resumed or forked one keeps
- * the effort its journal holds.
- * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, config: { file: string, text: string } | null, thinking: string | null }} LaunchWith
+ * after the workbench's own, with the text it holds; none when they change nothing. `thinking`
+ * and `model` are for fresh conversations only: resumed and forked conversations keep their journal's settings.
+ * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, config: { file: string, text: string } | null, thinking: string | null, model: ModelPick | null }} LaunchWith
  */
 
 /**
@@ -176,7 +175,7 @@ export const allHostTools = (...providers) => ({
  * } & Partial<LaunchWith>} options
  * @returns {OmpSession}
  */
-export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, config = null, thinking = null }) {
+export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, config = null, thinking = null, model = null }) {
   const startedAt = now();
   /** @type {SessionMeta} */
   let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null };
@@ -386,7 +385,10 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     // A refused setup command leaves its failure in the log; the session still works on
     // the protocol omp does support, so it becomes ready either way.
     const tools = hostTools.tools.length ? [{ type: 'set_host_tools', tools: hostTools.tools }] : [];
-    const commands = [...SETUP_COMMANDS, ...tools];
+    // A model can disappear from omp's catalog. Unlike `--model` (fatal at startup), a
+    // refused `set_model` leaves the session usable with omp's configured default.
+    const pick = model && !resume && !fork ? [{ type: 'set_model', provider: model.provider, modelId: model.modelId }] : [];
+    const commands = [...SETUP_COMMANDS, ...pick, { type: 'get_state' }, ...tools];
     for (const command of commands) await send(command).response.catch(() => {});
     const from = resume ?? fork;
     if (from) await askHistory(from).catch(() => {});

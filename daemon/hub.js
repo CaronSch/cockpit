@@ -35,8 +35,8 @@
  * system prompt, what it adds to its environment, which of the daemon's own tools it is given
  * (`hostTools`, omp-session.js) and the overlay of its project's connector choices (`config`),
  * which the daemon's settings change (plans.js, adhd.js, browser.js, connectors.js) and omp
- * keeps for the life of the process, and the effort a new conversation starts at (`thinking`, no
- * reason to sleep). A session started otherwise goes to sleep as soon as it is
+ * keeps for the life of the process, and the model and effort a new conversation starts with
+ * (no reason to sleep). A session started otherwise goes to sleep as soon as it is
  * idle (when the settings change, when its turn ends, or at the next
  * sweep), so the next message wakes its conversation as an omp launched now would run it.
  * `onLaunch` hears the directory of each omp launched.
@@ -115,7 +115,7 @@ const sameActivity = (a, b) =>
  *   `launchWith` is how an omp launched now runs.
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, config: null, thinking: null }), onLaunch = () => {} }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, config: null, thinking: null, model: null }), onLaunch = () => {} }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
@@ -204,7 +204,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   const metas = () => [...sessions.values()].map((s) => s.meta());
   /** Awake with nothing under way. @param {OmpSession} session @param {Transcript} transcript */
   const idleNow = (session, transcript) => sleepsNow({ meta: session.meta(), transcript, usedAt: 0 }, 0, 0);
-  /** How an omp launched with `launch` runs, as one value to compare (its tools by name): not `thinking`, which only a new conversation starts at. @param {LaunchWith} launch */
+  /** How an omp runs for the life of its process (its tools by name), excluding the model and effort a fresh conversation starts with. @param {LaunchWith} launch */
   const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name), launch.config?.text ?? null]);
   /** How each session's omp was launched (`launchKey`), by session. @type {Map<string, string>} */
   const launchedWith = new Map();

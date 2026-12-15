@@ -1018,7 +1018,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const sent = command.type === 'btw' ? await session.sideQuestion(command) : session.command(command);
             if (!sent) throw new HttpError(409, 'omp is answering another side question');
             const { id, response } = sent;
-            response.catch(() => {});
+            void response.then(({ success }) => {
+              if (!success || command.type !== 'set_model') return;
+              const patch = { model: { provider: command.provider, modelId: command.modelId } };
+              if (isSettingsPatch(patch)) return settings.set(patch);
+            }, () => {});
             tally(`rpc:${commandKind(command)}`);
             return json({ id }, 202);
           },
