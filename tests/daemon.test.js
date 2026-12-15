@@ -250,7 +250,7 @@ beforeAll(async () => {
       decisions.turnEnded(transcript);
       recaps.turnEnded(transcript);
     },
-    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), config: null, thinking: null }),
+    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), config: null, thinking: null, model: settings.all().model }),
   });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { runHelper }) });
   const history = createHistory({ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') });
@@ -878,6 +878,41 @@ describe('Phone access', () => {
       await switchRemote(false);
     }
   });
+});
+
+test('new chats use the last accepted model pick; resumed chats and forks keep their model', async () => {
+  const first = hub.create({ cwd, resume: null, fork: null });
+  const sessions = [first.id];
+  try {
+    await waitForStatus(first.id, 'ready');
+    assert.equal((await rpc(first.id, { type: 'set_model', provider: 'keyed', modelId: 'keyed-model' })).success, true);
+    assert.equal((await rpc(first.id, { type: 'set_model', provider: 'fake', modelId: 'unavailable' })).success, false);
+    const file = join(cwd, 'model-source.jsonl');
+    await writeFile(file, [
+      { type: 'session', version: 3, id: crypto.randomUUID(), timestamp: '2026-12-02T10:00:00.000Z', cwd },
+      { type: 'model_change', model: 'fake/fake-large' },
+    ].map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+    for (const [resume, fork, provider, modelId] of [
+      [null, null, 'keyed', 'keyed-model'],
+      [file, null, 'fake', 'fake-large'],
+      [null, file, 'fake', 'fake-large'],
+    ]) {
+      const { id } = hub.create({ cwd, resume, fork });
+      sessions.push(id);
+      await waitForStatus(id, 'ready');
+      const state = await rpc(id, { type: 'get_state' });
+      assert.equal(state.data?.model?.provider, provider);
+      assert.equal(state.data?.model?.id, modelId);
+    }
+    await settings.set({ model: { provider: 'fake', modelId: 'unavailable' } });
+    const { id } = hub.create({ cwd, resume: null, fork: null });
+    sessions.push(id);
+    await waitForStatus(id, 'ready');
+    assert.equal((await rpc(id, { type: 'get_state' })).data?.model?.id, 'fake-model');
+  } finally {
+    await settings.set({ model: null });
+    await Promise.all(sessions.map((id) => hub.get(id)?.close()));
+  }
 });
 
 describe('recaps', () => {

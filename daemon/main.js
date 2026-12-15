@@ -187,10 +187,9 @@ const hub = createHub({
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
   // prompts for its own conversation, report problems to its user and turn on a connector its
   // user agrees to, and while Telegram is connected read and send there; it loads its project's
-  // connector choices. A new conversation starts at the
-  // effort last picked in an agent window.
+  // connector choices. A new conversation starts with the model and effort last picked.
   launchWith: (cwd) => {
-    const { plans: planning, adhd, browser, thinkingLevel } = settings.all();
+    const { plans: planning, adhd, browser, thinkingLevel, model } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
@@ -203,6 +202,7 @@ const hub = createHub({
       ),
       config: connectorsOverlay(cwd),
       thinking: thinkingLevel,
+      model,
     };
   },
   // New MCP servers and skills are noticed as an omp starts in a directory.
