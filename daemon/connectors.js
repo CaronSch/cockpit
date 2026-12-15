@@ -47,6 +47,7 @@ import { addedIn, serverUses } from './connector-usage.js';
 /** @import { CatalogItem, OmpSettings } from './omp-catalog.js' */
 /** @import { Usage } from './connector-usage.js' */
 /** @import { Stats } from './stats.js' */
+/** @import { RunModelHelper } from './model-helper.js' */
 /** @import { ConnectorChange, ConnectorChoice, ConnectorItem, ConnectorKind, ConnectorProposal, ConnectorsView, PastSession, SessionMeta } from './wire.js' */
 /** @import { HostTools } from './omp-session.js' */
 
@@ -116,17 +117,10 @@ export function parseProposals(answer) {
 
 /**
  * Asks omp's `smol` model which items to keep on, from `input` (the project's history and items).
- * @param {string} input @param {{ ompPath: string }} options @returns {Promise<ConnectorProposal[]>}
+ * @param {string} input @param {RunModelHelper} runHelper @returns {Promise<ConnectorProposal[]>}
  */
-export async function askSuggestions(input, { ompPath }) {
-  // Run outside any project, so no project's context files or rules are read with it.
-  const proc = Bun.spawn(
-    [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--model', '@smol', '--thinking', 'off', '--system-prompt', SUGGEST_SYSTEM_PROMPT, input],
-    { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: SUGGEST_TIMEOUT_MS },
-  );
-  const [answer, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  if (proc.signalCode) throw new Error(`the model took longer than ${Math.round(SUGGEST_TIMEOUT_MS / 1000)} s`);
-  if (code !== 0) throw new Error(errors.trim().split('\n').at(-1) || `the model exited with ${code}`);
+async function askSuggestions(input, runHelper) {
+  const answer = await runHelper('connector-suggestions', input, { systemPrompt: SUGGEST_SYSTEM_PROMPT, timeoutMs: SUGGEST_TIMEOUT_MS });
   return parseProposals(answer);
 }
 
@@ -141,11 +135,11 @@ function setPath(into, key, value) {
 /**
  * Loads the choices kept in `file`; overlays go in `dir`.
  * @param {{
- *   file: string, dir: string, ompPath: string, agentDir: string,
+ *   file: string, dir: string, ompPath: string, agentDir: string, runHelper: RunModelHelper,
  *   history: { list(query?: string, options?: { archived?: boolean }): Promise<PastSession[]> }, stats: Pick<Stats, 'report'>,
  * }} options `agentDir`: omp's user directory (`~/.omp/agent`); `stats` counts what the journals say
  */
-export async function loadConnectors({ file, dir, ompPath, agentDir, history, stats }) {
+export async function loadConnectors({ file, dir, ompPath, agentDir, history, stats, runHelper }) {
   const store = await loadStateFile({
     file,
     what: 'a connectors file',
@@ -478,7 +472,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
         ...items.map((i) => [i.kind, i.name, i.on ? 'on' : 'off', `used ${i.uses ?? 0}`, i.description.replace(/\s+/g, ' ')].join('\t')),
       ].join('\n');
       const current = new Map(items.map((i) => [`${i.kind}\0${i.name}`, i.on]));
-      return (await askSuggestions(input, { ompPath })).filter((p) => current.has(`${p.kind}\0${p.name}`) && current.get(`${p.kind}\0${p.name}`) !== p.on);
+      return (await askSuggestions(input, runHelper)).filter((p) => current.has(`${p.kind}\0${p.name}`) && current.get(`${p.kind}\0${p.name}`) !== p.on);
     },
   };
 }

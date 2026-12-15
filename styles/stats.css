@@ -320,6 +320,69 @@
   white-space: nowrap;
 }
 
+.stats-group.is-pair > .stats-spend,
+.stats-spend ~ .stats-chart:last-child {
+  grid-column: 1 / -1;
+}
+
+.stats-spend-toggle,
+.stats-spend-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.stats-spend-filters {
+  justify-content: space-between;
+}
+
+.stats-spend-toggle > button,
+.stats-spend-day {
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: var(--color-field);
+  color: var(--color-text-dim);
+  font: var(--weight-regular) var(--text-xs) / 1.3 var(--font-ui);
+}
+
+.stats-spend-toggle > button,
+.stats-spend-day,
+.stats-spend .stats-columns {
+  cursor: pointer;
+}
+
+.stats-spend-toggle > [aria-pressed="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.stats-spend-preview,
+.stats-spend-total,
+.stats-spend-note {
+  margin: 0;
+  color: var(--color-text-dim);
+  font: var(--weight-regular) var(--text-2xs) / 1.4 var(--font-ui);
+}
+
+.stats-spend-preview {
+  min-height: 1.4em;
+}
+
+.stats-spend .stats-columns g.is-selected .stats-hit {
+  fill: color-mix(in oklch, var(--color-accent) 27%, transparent);
+}
+
+.stats-spend-legend .stats-legend-row {
+  align-items: baseline;
+}
+
+.stats-spend-legend .stats-legend-value {
+  white-space: nowrap;
+}
+
 /* Series: the accent first, then the fork families' hues; what is left over, faint. */
 .stats-s0 {
   --c: var(--color-accent);

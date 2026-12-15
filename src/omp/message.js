@@ -131,6 +131,9 @@ export function researchPrompt(draft) {
   return question ? `Deep research: ${question}\n\n${RESEARCH_SKILL}` : '';
 }
 
+/** The journal text sent for `/research`, not a draft or an ordinary mention of the skill. @param {string} text */
+export const isResearchPrompt = (text) => text.startsWith('Deep research: ') && text.endsWith(`\n\n${RESEARCH_SKILL}`);
+
 /**
  * The shell command a `!cmd` draft runs ('' for a bare `!`), or null when the draft is not one.
  * @param {string} draft

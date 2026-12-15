@@ -16,7 +16,7 @@
  * recap of each conversation, and why the last try failed, if it did (the recap before it kept).
  * One under way is kept in memory only; a turn ending while it runs is recapped after it.
  */
-import { tmpdir } from 'node:os';
+/** @import { RunModelHelper } from './model-helper.js' */
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
 import { conversationName, createTranscript, seedConversation } from '../src/omp/transcript.js';
@@ -119,17 +119,10 @@ export function parseRecap(answer) {
 
 /**
  * Asks omp's `smol` model to recap `input` (recapInput's text).
- * @param {string} input @param {{ ompPath: string, timeoutMs?: number }} options @returns {Promise<Omit<Recap, 'at'>>}
+ * @param {string} input @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options @returns {Promise<Omit<Recap, 'at'>>}
  */
-export async function askRecap(input, { ompPath, timeoutMs = RECAP_TIMEOUT_MS }) {
-  // Run outside any project, so no project's context files or rules are read with it.
-  const proc = Bun.spawn(
-    [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--model', '@smol', '--thinking', 'off', '--system-prompt', RECAP_SYSTEM_PROMPT, input],
-    { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
-  );
-  const [answer, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  if (proc.signalCode) throw new Error(`the recap took longer than ${Math.round(timeoutMs / 1000)} s`);
-  if (code !== 0) throw new Error(errors.trim().split('\n').at(-1) || `the model exited with ${code}`);
+export async function askRecap(input, { runHelper, timeoutMs = RECAP_TIMEOUT_MS }) {
+  const answer = await runHelper('recaps', input, { systemPrompt: RECAP_SYSTEM_PROMPT, timeoutMs, subject: 'recap' });
   const recap = parseRecap(answer);
   if (!recap) throw new Error('the model answered without a recap');
   return recap;

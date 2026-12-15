@@ -40,6 +40,7 @@ import { createTerminals } from '../daemon/terminals.js';
 import { createUpdates } from '../daemon/updates.js';
 import { loadRisks } from '../daemon/risks.js';
 import { loadStats } from '../daemon/stats.js';
+import { createModelHelper } from '../daemon/model-helper.js';
 import { loadConnectors } from '../daemon/connectors.js';
 import { loadPhoneLock } from '../daemon/phone-lock.js';
 import { PASSKEY_HEADER, UNLOCK, writePurpose } from '../src/passkey.js';
@@ -232,12 +233,14 @@ beforeAll(async () => {
   settings = await loadSettings({ file: join(cwd, 'state', 'settings.json') });
   pins = await loadPins({ file: join(cwd, 'state', 'pins.json') });
   forks = await loadForks({ file: join(cwd, 'state', 'forks.json') });
+  const stats = await loadStats({ file: join(cwd, 'state', 'stats.json'), roots: [join(cwd, 'omp-sessions')], stateDir: join(cwd, 'state') });
+  const runHelper = createModelHelper(FAKE_OMP, stats.recordHelperUsage);
   decisions = createDecisionReviews({
     dir: join(cwd, 'state', 'decisions'),
     on: () => settings.all().decisionReview,
-    ask: (turn) => askReviewer(turn, { ompPath: FAKE_OMP }),
+    ask: (turn) => askReviewer(turn, { runHelper }),
   });
-  recaps = await loadRecaps({ file: join(cwd, 'state', 'recaps.json'), ask: (input) => askRecap(input, { ompPath: FAKE_OMP }) });
+  recaps = await loadRecaps({ file: join(cwd, 'state', 'recaps.json'), ask: (input) => askRecap(input, { runHelper }) });
   hub = createHub({
     ompPath: FAKE_OMP,
     unread,
@@ -248,7 +251,7 @@ beforeAll(async () => {
     },
     launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), config: null, thinking: null }),
   });
-  forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { ompPath: FAKE_OMP }) });
+  forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { runHelper }) });
   const history = createHistory({ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') });
   github = createGithub({ ghPath: FAKE_GH });
   delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
@@ -272,7 +275,6 @@ beforeAll(async () => {
     checkEveryMs: 100,
   });
   terminals = createTerminals({ shell: '/bin/sh' });
-  const stats = await loadStats({ file: join(cwd, 'state', 'stats.json'), roots: [join(cwd, 'omp-sessions')], stateDir: join(cwd, 'state') });
   daemonOptions = {
     backups: await createBackups({
       roots: { home: cwd, state: join(cwd, 'state'), agent: join(cwd, 'agent'), claude: join(cwd, 'claude'), sessions: join(cwd, 'omp-sessions') },
@@ -300,8 +302,8 @@ beforeAll(async () => {
     phoneLock,
     push: await loadPush({ file: join(cwd, 'state', 'push.json'), hub, unread, settings }),
     terminals,
-    ask: (question) => askAgent(question, { ompPath: FAKE_OMP, history }),
-    suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath: FAKE_OMP }),
+    ask: (question) => askAgent(question, { runHelper, history }),
+    suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
     restart: () => restarts++,
     // A temporary directory is no git checkout: never an update to offer.
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),
@@ -311,7 +313,7 @@ beforeAll(async () => {
       { file: join(cwd, 'state', 'risks-seen.json') },
     ),
     stats,
-    connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats }),
+    connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats, runHelper }),
     scratchpads: createScratchpads({ dir: join(cwd, 'state', 'scratchpads') }),
     attachments: createAttachments({ dir: join(cwd, 'state', 'attachments') }),
     workspaces: await loadWorkspaces({ file: join(cwd, 'state', 'workspaces.json'), legacyDir: join(cwd, 'state', 'workspaces') }),
@@ -331,6 +333,7 @@ afterAll(async () => {
   bugbot.stop();
   schedule.stop();
   await hub.closeAll();
+  await daemonOptions.stats.close();
   await server.stop(true);
 });
 

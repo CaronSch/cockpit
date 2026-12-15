@@ -1,10 +1,16 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createJournalStats } from '../daemon/stats-journals.js';
-import { CONTINUE_DIRECTIVE } from '../src/omp/message.js';
+import { loadStats } from '../daemon/stats.js';
+import { createModelHelper } from '../daemon/model-helper.js';
+import { askAgent } from '../daemon/ask.js';
+import { askRecap } from '../daemon/recaps.js';
+import { scheduledText } from '../src/omp/scheduled-runs.js';
+import { dayKey } from '../src/stats/derive.js';
+import { CONTINUE_DIRECTIVE, researchPrompt } from '../src/omp/message.js';
 
 const T0 = Date.UTC(2026, 11, 1, 9);
 let seq = 0;
@@ -79,4 +85,82 @@ test('journals are summed as they grow, each entry once however many journals co
   const again = await createJournalStats({ roots: [root], stateDir }).scan();
   assert.equal(again.scan.read, 0);
   assert.deepEqual(again.totals, titled.totals);
+  assert.deepEqual(again.days[0].features, {
+    sessions: { cost: 2, tokens: 4640 },
+    subagents: { cost: 0.5, tokens: 1160 },
+  });
+});
+
+test('daily spend keeps scheduled and research turns separate from sessions and their side calls', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ac-stats-features-'));
+  const root = join(dir, 'sessions');
+  const project = join(root, 'work');
+  const file = join(project, 'session.jsonl');
+  const day = new Date(2026, 11, 1, 23, 59, 50).getTime();
+  const side = (/** @type {string} */ purpose, /** @type {number} */ at, /** @type {number} */ cost) =>
+    entry('model_usage', at, { purpose, provider: 'openai', model: 'side', usage: { input: 15, output: 5, cost: { total: cost } } });
+  const scheduled = scheduledText({ id: '0a1b2c3d', quiet: true, when: 'set earlier, sent now', title: 'Check CI', prompt: 'Are the checks green?' });
+  try {
+    await mkdir(project, { recursive: true });
+    const reader = createJournalStats({ roots: [root], stateDir: dir });
+    await writeFile(file, header(day, null) + prompt(day + 1000, scheduled) + reply(day + 6000, 'toolUse', [{ name: 'bash' }]));
+    assert.deepEqual((await reader.scan()).days[0].features, { scheduled: { cost: 0.5, tokens: 1160 } });
+    await reader.save();
+    await appendFile(file, [
+      side('btw', day + 8000, 0.25),
+      reply(day + 11_000, 'error'), // request started before midnight
+      reply(day + 13_000, 'toolUse'), // retried without another user prompt
+      prompt(day + 14_000, 'also read the build log'), // scheduled and interactive inputs now share context
+      reply(day + 16_000, 'stop'),
+      prompt(day + 17_000, researchPrompt('/research How did this change?') ?? ''),
+      reply(day + 20_000, 'stop'),
+      side('compaction:remote', day + 21_000, 0.125),
+      side('future-omp-purpose', day + 22_000, 0),
+      prompt(day + 23_000, 'review the output'),
+      reply(day + 26_000, 'stop'),
+    ].join(''));
+    const { days } = await createJournalStats({ roots: [root], stateDir: dir }).scan();
+    assert.deepEqual(days.map((d) => [d.day, d.features]), [
+      [dayKey(day), { scheduled: { cost: 1, tokens: 2320 }, btw: { cost: 0.25, tokens: 20 } }],
+      [dayKey(day + 20_000), { scheduled: { cost: 0.5, tokens: 1160 }, mixed: { cost: 0.5, tokens: 1160 }, research: { cost: 0.5, tokens: 1160 },
+        compaction: { cost: 0.125, tokens: 20 }, unattributed: { cost: 0, tokens: 20 }, sessions: { cost: 0.5, tokens: 1160 } }],
+    ]);
+    for (const d of days) {
+      assert.equal(Object.values(d.features).reduce((cost, spend) => cost + spend.cost, 0), d.cost);
+      assert.equal(Object.values(d.models).reduce((cost, spend) => cost + spend.cost, 0), d.cost);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('helper spend counts each model request once, including tool rounds and failed runs, across restarts', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ac-stats-helpers-'));
+  const file = join(dir, 'stats.json');
+  const options = { file, roots: [], stateDir: dir };
+  await writeFile(file, JSON.stringify({ version: 1, since: T0, counts: {}, days: {} })); // existing install
+  let stats = await loadStats({ ...options, now: () => T0 });
+  try {
+    const fake = new URL('./fixtures/fake-omp.js', import.meta.url).pathname;
+    const runHelper = createModelHelper(fake, stats.recordHelperUsage);
+    const result = await askAgent('Find the index', { runHelper, history: { async list() { return []; } } });
+    assert.equal(result.answer, 'Nothing in your conversations answers that.');
+    await assert.rejects(askRecap('recap fails', { runHelper }), /529 overloaded/);
+    await stats.close();
+    const stored = await readFile(file, 'utf8');
+    assert.doesNotMatch(stored, /Find the index|recap fails|Nothing in your conversations/);
+    stats = await loadStats(options);
+    const { helperSince, journals } = await stats.report();
+    assert.equal(helperSince, T0);
+    assert.ok(journals);
+    assert.equal(journals.totals.helperRequests, 3);
+    assert.deepEqual(journals.models.map(({ name, requests, cost }) => ({ name, requests, cost })), [{ name: 'anthropic/helper', requests: 3, cost: 0.003 }]);
+    assert.deepEqual(Object.assign({}, ...journals.days.map((d) => d.features)), {
+      'spotlight-ask': { cost: 0.002, tokens: 80 }, recaps: { cost: 0.001, tokens: 40 },
+    });
+    assert.equal(journals.conversations.length, 0);
+  } finally {
+    await stats.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

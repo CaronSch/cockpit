@@ -67,6 +67,7 @@ import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } fr
 import { createUpdates } from './updates.js';
 import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
+import { createModelHelper } from './model-helper.js';
 import { connectorTools, loadConnectors } from './connectors.js';
 import { cockpitVersion } from './version.js';
 import { createBackups } from './backup.js';
@@ -120,6 +121,7 @@ const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.jso
 const archivedSessions = join(stateDir, 'archive', 'sessions');
 const history = createHistory({ root: ompSessions, archive: archivedSessions });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
+const runHelper = createModelHelper(ompPath, stats.recordHelperUsage);
 const sleepAfter = Number(process.env.COCKPIT_SLEEP_AFTER_MS);
 const compactAfter = Number(process.env.COCKPIT_IDLE_COMPACT_AFTER_MS);
 const idleCompactAfterMs = compactAfter > 0 ? compactAfter : IDLE_COMPACT_AFTER_MS;
@@ -127,14 +129,14 @@ const compactFrom = Number(process.env.COCKPIT_IDLE_COMPACT_MIN_TOKENS);
 const decisions = createDecisionReviews({
   dir: join(stateDir, 'decisions'),
   on: () => settings.all().decisionReview,
-  ask: (turn) => askReviewer(turn, { ompPath }),
+  ask: (turn) => askReviewer(turn, { runHelper }),
 });
 const problems = await loadProblems({ file: join(stateDir, 'problems.json') }).catch(unreadable);
-const connectors = await loadConnectors({ file: join(stateDir, 'connectors.json'), dir: join(stateDir, 'connectors'), ompPath, agentDir: ompAgentDir, history, stats }).catch(unreadable);
+const connectors = await loadConnectors({ file: join(stateDir, 'connectors.json'), dir: join(stateDir, 'connectors'), ompPath, agentDir: ompAgentDir, history, stats, runHelper }).catch(unreadable);
 const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
 const asides = createAsides({ dir: join(stateDir, 'asides') });
-const recaps = await loadRecaps({ file: join(stateDir, 'recaps.json'), ask: (input) => askRecap(input, { ompPath }) }).catch(unreadable);
+const recaps = await loadRecaps({ file: join(stateDir, 'recaps.json'), ask: (input) => askRecap(input, { runHelper }) }).catch(unreadable);
 const hub = createHub({
   ompPath,
   unread,
@@ -228,7 +230,7 @@ hub.subscribe((event) => {
   if (ompId) void asides.heard(ompId, /** @type {Record<string, any>} */ (event.frame).record).catch((err) => console.error(`[daemon] could not keep a side question of conversation ${ompId}:`, err));
 });
 stats.follow({ hub, workspaces, unread });
-const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { ompPath }) });
+const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { runHelper }) });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
 const bugbotPoll = Number(process.env.COCKPIT_BUGBOT_POLL_MS);
 const github = createGithub({ ghPath });
@@ -306,8 +308,8 @@ const daemon = createDaemon({
   phoneLock,
   push,
   terminals,
-  ask: (question) => askAgent(question, { ompPath, history }),
-  suggestReply: (prompts, reply) => suggestReply(prompts, reply, { ompPath }),
+  ask: (question) => askAgent(question, { runHelper, history }),
+  suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
   restart,
   updates,
   risks,

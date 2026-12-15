@@ -12,7 +12,7 @@
  * `<dir>/<ompId>.json` (state-file.js): `{ version: 1, reviews: Reviews }`. A review under way
  * is kept in memory only: one a daemon restart cut short is not tried again.
  */
-import { tmpdir } from 'node:os';
+/** @import { RunModelHelper } from './model-helper.js' */
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
@@ -35,17 +35,10 @@ export const isReviewsFile = (data) =>
 
 /**
  * Asks omp's `smol` model for the decisions in `turn` (turnToReview's text).
- * @param {string} turn @param {{ ompPath: string, timeoutMs?: number }} options @returns {Promise<string[]>}
+ * @param {string} turn @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options @returns {Promise<string[]>}
  */
-export async function askReviewer(turn, { ompPath, timeoutMs = REVIEW_TIMEOUT_MS }) {
-  // Run outside any project, so no project's context files or rules are read with it.
-  const proc = Bun.spawn(
-    [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--model', '@smol', '--thinking', 'off', '--system-prompt', REVIEW_SYSTEM_PROMPT, turn],
-    { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
-  );
-  const [answer, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  if (proc.signalCode) throw new Error(`the reviewer took longer than ${Math.round(timeoutMs / 1000)} s`);
-  if (code !== 0) throw new Error(errors.trim().split('\n').at(-1) || `the reviewer exited with ${code}`);
+export async function askReviewer(turn, { runHelper, timeoutMs = REVIEW_TIMEOUT_MS }) {
+  const answer = await runHelper('decision-reviews', turn, { systemPrompt: REVIEW_SYSTEM_PROMPT, timeoutMs, subject: 'reviewer' });
   return parseDecisions(answer);
 }
 

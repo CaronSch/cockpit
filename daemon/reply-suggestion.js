@@ -6,7 +6,7 @@
  * with thinking off, no tools and no session, reading the user's latest few prompts (their
  * voice; the window sends three) and the agent's turn only.
  */
-import { tmpdir } from 'node:os';
+/** @import { RunModelHelper } from './model-helper.js' */
 
 /** A suggestion that has not come by then is no longer worth showing. */
 const SUGGEST_TIMEOUT_MS = 30_000;
@@ -52,18 +52,13 @@ function parseSuggestion(answer) {
  * The message the user may send next, after `prompts` (theirs, oldest first) and the agent's
  * turn `reply`; null when the small model has no guess, fails or is too slow. Never rejects.
  * @param {readonly string[]} prompts @param {string} reply
- * @param {{ ompPath: string, timeoutMs?: number }} options
+ * @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options
  * @returns {Promise<string | null>}
  */
-export async function suggestReply(prompts, reply, { ompPath, timeoutMs = SUGGEST_TIMEOUT_MS }) {
+export async function suggestReply(prompts, reply, { runHelper, timeoutMs = SUGGEST_TIMEOUT_MS }) {
   try {
-    // Run outside any project, so no project's context files or rules are read with it.
-    const proc = Bun.spawn(
-      [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--model', '@smol', '--thinking', 'off', '--system-prompt', SUGGEST_SYSTEM_PROMPT, suggestionInput(prompts, reply)],
-      { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: timeoutMs },
-    );
-    const [answer, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    if (code === 0 && !proc.signalCode) return parseSuggestion(answer);
+    const answer = await runHelper('reply-suggestions', suggestionInput(prompts, reply), { systemPrompt: SUGGEST_SYSTEM_PROMPT, timeoutMs });
+    return parseSuggestion(answer);
   } catch {}
   return null;
 }

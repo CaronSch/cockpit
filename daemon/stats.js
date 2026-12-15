@@ -20,6 +20,8 @@ import { loadStateFile } from './state-file.js';
 import { listLeaves } from '../src/layout/grid-model.js';
 import { isContinueDirective } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
+import { addUsage, HELPER_FEATURES } from './model-helper.js';
+/** @import { HelperDays, RecordHelperUsage } from './model-helper.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { Workspaces } from './workspace.js' */
 /** @import { UnreadStore } from './unread.js' */
@@ -33,17 +35,26 @@ const WORKER_IDLE_MS = 3 * 60_000;
 const DIALOGS = new Set(['select', 'confirm', 'input', 'editor', 'ask', 'form']);
 
 /** Counts by key. @typedef {Record<string, number>} Counts */
-/** @typedef {{ version: 1, since: number, counts: Counts, days: Record<string, Counts> }} StatsFile */
+/** @typedef {{ version: 1, since: number, counts: Counts, days: Record<string, Counts>, helperDays?: HelperDays, helperSince?: number }} StatsFile */
 /**
  * GET /api/stats: Cockpit's counts since `since`, in total and per local day (`YYYY-MM-DD`), and
  * what the journals say (null when they could not be read: `journalsError` says why).
- * @typedef {{ now: number, since: number, counts: Counts, days: Record<string, Counts>, journals: JournalStats | null, journalsError: string | null }} StatsReport
+ * @typedef {{ now: number, since: number, helperSince: number, counts: Counts, days: Record<string, Counts>, journals: JournalStats | null, journalsError: string | null }} StatsReport
  */
 
 /** @param {any} counts parsed untrusted JSON */
 const isCounts = (counts) => Boolean(counts) && typeof counts === 'object' && Object.values(counts).every(Number.isFinite);
 /** @param {any} data parsed untrusted JSON @returns {data is StatsFile} */
-const isStatsFile = (data) => data?.version === VERSION && Number.isFinite(data.since) && isCounts(data.counts) && Boolean(data.days) && typeof data.days === 'object' && Object.values(data.days).every(isCounts);
+const isStatsFile = (data) => data?.version === VERSION && Number.isFinite(data.since) && isCounts(data.counts) && Boolean(data.days) && typeof data.days === 'object' && Object.values(data.days).every(isCounts) &&
+  (data.helperSince === undefined || Number.isFinite(data.helperSince)) &&
+  (data.helperDays === undefined || (data.helperDays && typeof data.helperDays === 'object' && Object.values(data.helperDays).every(isHelperDay)));
+
+/** @param {unknown} features */
+function isHelperDay(features) {
+  return !!features && typeof features === 'object' && Object.entries(features).every(([feature, models]) =>
+    HELPER_FEATURES.some((name) => name === feature) && models && typeof models === 'object' && Object.values(models).every((usage) =>
+      isCounts(usage) && ['input', 'output', 'cacheRead', 'cacheWrite', 'cost', 'requests'].every((key) => Object.hasOwn(usage, key))));
+}
 
 /**
  * What kind of command a window sent an agent (POST /api/sessions/:id/rpc): a prompt by how it
@@ -74,7 +85,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
     write: (value) => value,
   });
   // Counted in place, and written as a copy of the top: state-file.js writes what it is given.
-  const { since, counts, days } = kept.get();
+  const { since, counts, days, helperDays = {}, helperSince = now() } = kept.get();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let flushTimer;
   let today = '';
@@ -103,7 +114,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
     flushTimer = undefined;
     const oldest = dayKey(now() - KEEP_DAYS * 86_400_000);
     for (const day of Object.keys(days)) if (day < oldest) delete days[day];
-    return kept.set({ version: VERSION, since, counts, days });
+    return kept.set({ version: VERSION, since, counts, days, helperDays, helperSince });
   }
 
   /** Adds `n` to `key`. @param {string} key @param {number} [n] */
@@ -113,6 +124,16 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
     day[key] = (day[key] ?? 0) + n;
     changed();
   }
+
+  /** @type {RecordHelperUsage} */
+  const recordHelperUsage = (feature, at, model, tokens) => {
+    const features = (helperDays[dayKey(at)] ??= {});
+    const models = (features[feature] ??= {});
+    const usage = (models[model] ??= { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
+    usage.requests++;
+    addUsage(usage, ...tokens);
+    changed();
+  };
 
   /** Keeps `value` for `key` if it is the most yet (ever, and today). @param {string} key @param {number} value */
   function max(key, value) {
@@ -148,7 +169,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
         if (worker === reader) worker = null;
         reject(new Error(event.message || 'the journal reader stopped'));
       };
-      reader.postMessage({ type: 'scan', roots, stateDir });
+      reader.postMessage({ type: 'scan', roots, stateDir, helperDays });
     });
     scanning
       .finally(() => {
@@ -162,6 +183,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
 
   return {
     count,
+    recordHelperUsage,
     /**
      * Counts what happens to the daemon's sessions (launched, ended, dialogs, retries, omp's own
      * compactions, time working and asking, peaks), to its workspaces' windows and to unread news.
@@ -247,7 +269,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
       } catch (err) {
         journalsError = err instanceof Error ? err.message : String(err);
       }
-      return { now: now(), since, counts, days, journals, journalsError };
+      return { now: now(), since, helperSince, counts, days, journals, journalsError };
     },
     /**
      * Writes the counts now and ends the journal reader, as the daemon stops: without keeping what

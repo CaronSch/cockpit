@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 /** What it reads of history.js: every conversation, live or archived. @typedef {{ list(query: string, options?: { archived?: boolean }): Promise<PastSession[]> }} History */
 /** @import { PastSession } from './wire.js' */
+/** @import { RunModelHelper } from './model-helper.js' */
 
 /** How long the agent may take before it is stopped and the question fails. */
 const ASK_TIMEOUT_MS = 180_000;
@@ -61,24 +62,16 @@ function parseAnswer(output, known) {
 /**
  * Asks an agent `question` about every conversation `history` lists.
  * @param {string} question
- * @param {{ ompPath: string, history: History, timeoutMs?: number }} options
+ * @param {{ runHelper: RunModelHelper, history: History, timeoutMs?: number }} options
  * @returns {Promise<{ answer: string, sessions: PastSession[] }>}
  */
-export async function askAgent(question, { ompPath, history, timeoutMs = ASK_TIMEOUT_MS }) {
+export async function askAgent(question, { runHelper, history, timeoutMs = ASK_TIMEOUT_MS }) {
   const sessions = [...(await history.list('')), ...(await history.list('', { archived: true }))];
   const byFile = new Map(sessions.map((s) => [s.file, s]));
   const dir = await mkdtemp(join(tmpdir(), 'cockpit-ask-'));
   try {
     await writeFile(join(dir, 'index.tsv'), indexOf(sessions));
-    const proc = Bun.spawn(
-      // `--no-tools` makes the tools `--tools` names the whole of them: alone, `--tools` leaves the
-      // user's MCP and custom tools on, which `--auto-approve` would run.
-      [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--tools', 'read,grep,glob', '--auto-approve', '--thinking', 'low', '--system-prompt', askSystemPrompt(timeoutMs), question],
-      { cwd: dir, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
-    );
-    const [output, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    if (proc.signalCode) throw new Error(`the agent took longer than ${Math.round(timeoutMs / 1000)} s`);
-    if (code !== 0) throw new Error(errors.trim().split('\n').at(-1) || `the agent exited with ${code}`);
+    const output = await runHelper('spotlight-ask', question, { cwd: dir, systemPrompt: askSystemPrompt(timeoutMs), timeoutMs, subject: 'agent' });
     const { answer, files } = parseAnswer(output, new Set(byFile.keys()));
     return { answer, sessions: files.flatMap((file) => byFile.get(file) ?? []) };
   } finally {
