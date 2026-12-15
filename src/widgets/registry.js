@@ -13,6 +13,7 @@ import subagent from './subagent.js';
 import shell from './shell.js';
 import scheduled from './scheduled.js';
 import runs from './runs.js';
+import telegram from './telegram.js';
 
 /**
  * Widgets the palette can add, keyed by type.
@@ -114,7 +115,7 @@ import runs from './runs.js';
  */
 
 /** @type {readonly WidgetDef[]} */
-const DEFS = [omp, terminal, sessions, timeline, scheduled, runs, plan, subagent, shell, scratchpad, github, file, setup, ...(backupAvailable ? [backup] : [])];
+const DEFS = [omp, terminal, sessions, timeline, scheduled, runs, plan, subagent, shell, scratchpad, github, file, telegram, setup, ...(backupAvailable ? [backup] : [])];
 
 /** @type {Readonly<Record<string, WidgetDef>>} */
 export const WIDGETS = Object.freeze(Object.fromEntries(DEFS.map((def) => [def.type, def])));

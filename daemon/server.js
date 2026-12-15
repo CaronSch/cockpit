@@ -16,6 +16,7 @@ import { findWikiTarget } from './vaults.js';
 import { DeliveryRefused } from './deliver.js';
 import { ScheduleRefused } from './schedule.js';
 import { ProblemRefused } from './problems.js';
+import { TelegramRefused } from './telegram.js';
 import { AnnotationRefused } from './annotations.js';
 import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
@@ -59,6 +60,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { BugbotStore } from './bugbot.js' */
 /** @import { Schedule } from './schedule.js' */
 /** @import { Problems } from './problems.js' */
+/** @import { Telegram, TelegramView } from './telegram.js' */
 /** @import { DecisionReviews } from './decisions.js' */
 /** @import { Plan, Plans } from './plans.js' */
 /** @import { Annotation, Annotations } from './annotations.js' */
@@ -282,7 +284,7 @@ async function compressed(req, res) {
 /** @param {unknown} err */
 function errorResponse(err) {
   const status =
-    err instanceof HttpError || err instanceof BackupRefused || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
+    err instanceof HttpError || err instanceof BackupRefused || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TelegramRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
       ? err.status
       : err instanceof SessionNotRunning
         ? 409
@@ -298,14 +300,14 @@ export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts:
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const phoneWorker = resolve(rootDir, 'app/sw.js');
@@ -350,7 +352,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: telegram.view(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -360,7 +362,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const unsubscribe = hub.subscribe((event) => {
           if (wanted(event)) send(event);
         });
-        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, connectors, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
+        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, telegram, connectors, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
         const offScratchpad = scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) =>
           write(`data: ${JSON.stringify({ kind: 'scratchpad', id, ...pad })}\n\n`),
         );
@@ -383,6 +385,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const offBugbot = bugbot.subscribe((/** @type {readonly BugbotWatch[]} */ watches) => write(`data: ${JSON.stringify({ kind: 'bugbot', watches })}\n\n`));
         const offSchedule = schedule.subscribe((/** @type {ScheduleView} */ view) => write(`data: ${JSON.stringify({ kind: 'schedule', ...view })}\n\n`));
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
+        const offTelegram = telegram.subscribe((/** @type {TelegramView} */ view) => write(`data: ${JSON.stringify({ kind: 'telegram', ...view })}\n\n`));
         const offConnectors = connectors.subscribe(() => write(`data: ${JSON.stringify({ kind: 'connectors' })}\n\n`));
         const offLogin = setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
         const offActivity = hub.onActivity((/** @type {string} */ session, /** @type {SessionActivity | null} */ activity) =>
@@ -416,6 +419,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offBugbot();
           offSchedule();
           offProblems();
+          offTelegram();
           offConnectors();
           offLogin();
           offActivity();
@@ -593,6 +597,18 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       const res = await handler(req, srv);
       if (res.status < 400) tally(`${req.method} ${path}`);
       return res;
+    };
+
+    /** Connecting Telegram, and widening who may prompt an agent from it, is done on the Mac. @param {Handler} handler @returns {Handler} */
+    const onMac = (handler) => async (req, srv) => {
+      if (listener.remote) throw new HttpError(404, 'no such route');
+      return handler(req, srv);
+    };
+    /** The string `key` of the JSON body. @param {Request} req @param {string} key */
+    const field = async (req, key) => {
+      const value = (await readJson(req))?.[key];
+      if (typeof value !== 'string') throw new HttpError(400, `expected { ${key}: string }`);
+      return value.trim();
     };
 
     /** Backups never cross the phone listener, even on an unlocked device. @param {Handler} handler */
@@ -1068,6 +1084,56 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/problems/:id': api({
           DELETE: async (req) => {
             await problems.dismiss(req.params.id);
+            return noContent();
+          },
+        }),
+        '/api/telegram': api({
+          DELETE: onMac(async () => {
+            await telegram.disconnect();
+            return noContent();
+          }),
+        }),
+        '/api/telegram/bot': api({
+          POST: onMac(async (req) => {
+            await telegram.connectBot(await field(req, 'token'));
+            return noContent();
+          }),
+        }),
+        '/api/telegram/account': api({
+          POST: onMac(async (req) => {
+            const body = (await readJson(req)) ?? {};
+            if (typeof body.apiHash !== 'string' || typeof body.phone !== 'string') throw new HttpError(400, 'expected { apiId, apiHash, phone }');
+            await telegram.startAccount({ apiId: Number(body.apiId), apiHash: body.apiHash.trim(), phone: body.phone });
+            return noContent();
+          }),
+          DELETE: onMac(async () => {
+            await telegram.cancelLogin();
+            return noContent();
+          }),
+        }),
+        '/api/telegram/account/code': api({
+          POST: onMac(async (req) => {
+            await telegram.code(await field(req, 'code'));
+            return noContent();
+          }),
+        }),
+        '/api/telegram/account/password': api({
+          POST: onMac(async (req) => {
+            const password = (await readJson(req))?.password;
+            if (typeof password !== 'string') throw new HttpError(400, 'expected { password: string }');
+            await telegram.password(password);
+            return noContent();
+          }),
+        }),
+        '/api/telegram/links/:id': api({
+          PATCH: onMac(async (req) => {
+            const anyone = (await readJson(req))?.anyone;
+            if (typeof anyone !== 'boolean') throw new HttpError(400, 'expected { anyone: boolean }');
+            await telegram.setAnyone(req.params.id, anyone);
+            return noContent();
+          }),
+          DELETE: async (req) => {
+            await telegram.unlink(req.params.id);
             return noContent();
           },
         }),

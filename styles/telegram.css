@@ -1,0 +1,119 @@
+/* Telegram window: connecting a bot or an account, and the chats linked to conversations. It
+   builds on the Setup window's steps (setup.css), its heading's state coloured as theirs. */
+
+.telegram [hidden] {
+  display: none;
+}
+
+/* The choice of way in is a fieldset for screen readers; it looks like the other steps. */
+.telegram-choose {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.telegram-choose > legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+.telegram-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.telegram-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 26rem;
+}
+
+.telegram-label {
+  color: var(--color-text-dim);
+}
+
+.telegram-error {
+  color: var(--color-danger);
+}
+
+.telegram-error:empty {
+  display: none;
+}
+
+.telegram-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.telegram-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-line-strong);
+}
+
+.telegram-link-head {
+  overflow-wrap: anywhere;
+}
+
+.telegram-arrow {
+  color: var(--color-text-faint);
+}
+
+/* The conversation a chat reaches: a link-like button that shows it. */
+.telegram-conversation {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.telegram-conversation:hover {
+  text-decoration: underline;
+}
+
+/* A long name in "Only … can prompt the agent" wraps the row rather than overflowing a phone. */
+.telegram-link-actions {
+  flex-wrap: wrap;
+}
+
+.telegram-who {
+  width: auto;
+  max-width: 100%;
+}
+
+.telegram-warning {
+  color: var(--color-warn);
+}
+
+/* Why the connection is down: dim while it is retried, red once Telegram refused it. */
+.telegram-trouble {
+  color: var(--color-text-dim);
+}
+
+.telegram-trouble[data-refused='true'] {
+  color: var(--color-danger);
+}
+
+.telegram-trouble:empty {
+  display: none;
+}
+
+.telegram-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}

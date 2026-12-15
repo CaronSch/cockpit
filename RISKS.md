@@ -655,6 +655,25 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `bun start` runs again, and a closed lid sleeps the Mac. *Response:* a launchd agent
   for the daemon, if this bites; staying awake is the user's (Energy settings).
 
+## When `@mtcute/bun` is upgraded past 0.32.9, or Telegram changes its APIs
+
+- **An account leans on mtcute's experimental Bun support and its internals.** `daemon/telegram-user.js`
+  signs in step by step (`sendCode`, `signIn`, `SESSION_PASSWORD_NEEDED`, `getPasswordHint`,
+  `checkPassword`), resumes a session with `getMe` then `notifyLoggedIn`, which is what starts
+  mtcute's updates loop (0.32.9's `highlevel/methods/auth/start.js` does the same), and reads
+  Telegram's error texts (`PHONE_CODE_INVALID`, `AUTH_KEY_UNREGISTERED`…). Checked only by loading
+  and building a client under Bun 1.4.5: no live sign-in yet. A change shows up as a sign-in that
+  fails on a right code, or a connected account whose messages never arrive. *Response:* re-read
+  mtcute's `auth/` methods and `updates/manager.js`, then update `telegram-user.js`.
+- **The account's own sends are told from its user's messages by id, or by text for 60 s.** On an
+  account, what the tool sends comes back as the user's own messages; telegram.js skips those whose
+  id it was given, or whose text it is sending, in that chat. A send that comes back later than a
+  minute and before its id is known would prompt the agent with its own words. *Response:* mark
+  sends (an invisible suffix, or the message's `via_bot`) instead of remembering them.
+- **A bot polls, so a webhook on it stops it.** `getUpdates` fails while the bot has a webhook
+  (409), as when the same bot also serves something else; the window says so. *Response:* offer to
+  clear the webhook, or a separate bot.
+
 ## When telemetry can leave the machine (export, share, sync, OTLP)
 
 - **Exported telemetry leaks secrets.** Same data as above, now off-machine.

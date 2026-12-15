@@ -259,6 +259,14 @@ widget list below name the rest, and the modules' leading comments hold the deta
   later is on only in the project that added it, off elsewhere; one added outside an agent is on
   everywhere, as in omp. It is a modal dialog rather than a grid widget by the owner's choice, as
   Stats is.
+- Telegram (the `telegram` widget, `daemon/telegram.js`, `daemon/telegram-bot.js`,
+  `daemon/telegram-user.js`): agents reached from Telegram, through a bot (Bot API, its token
+  alone) or the user's own account (MTProto, an app of theirs from my.telegram.org), one at a time.
+  A chat is linked to a conversation only by a one-time code its agent's `telegram` tool gives,
+  sent as `/link CODE` from Telegram, so no agent binds itself to a chat; only who sent it prompts
+  the conversation, unless the user lets anyone in the chat do so. Kept in
+  `~/.cockpit/telegram.json` and an account's session in `~/.cockpit/telegram/`, never in a backup
+  (they hold the token, the api_hash and the session).
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
@@ -306,8 +314,9 @@ telemetry views, cmux-parity features beyond the above.
   answer for that very request, unless the minutes set in Config (`phoneUnlockMinutes`) have not
   passed since the last; a passkey is made only with the one-time ticket in the sign-in QR code.
   Without it, a stolen phone drives the Mac. The QR code carrying the token and the ticket,
-  sending the CA certificate and forgetting the passkeys are loopback only, and so is setting the
-  minutes. A tailnet's other users can reach the Mac's ports: the gate, not the network, keeps
+  sending the CA certificate and forgetting the passkeys are loopback only, and so are setting the
+  minutes, connecting Telegram and letting anyone in a linked chat prompt an agent. A tailnet's
+  other users can reach the Mac's ports: the gate, not the network, keeps
   them out.
 - Every agent the workbench shows was launched by the daemon.
 - An omp event or message kind the adapter does not know is shown as an
@@ -337,6 +346,9 @@ telemetry views, cmux-parity features beyond the above.
     `/vendor/xterm.mjs`, `/vendor/addon-fit.mjs` and `/vendor/xterm.css` (the import map in
     `index.html`), loaded only when a terminal window first opens. The pseudo-terminal itself
     needs no dependency: Bun has one (`Bun.spawn`'s `terminal`).
+  - `@mtcute/bun` (Telegram's MTProto client, for connecting the user's own Telegram account):
+    the daemon imports it only once an account is connected (`daemon/telegram-user.js`). A bot
+    needs no dependency: the Bot API is HTTPS.
 - omp is not a dependency: the user installs it on its own (https://omp.sh; `install.sh` runs
   omp's installer) and the daemon runs the `omp` on PATH, else `~/.local/bin/omp`. Cockpit needs
   omp 19.4.9 or later, the one it was checked against (`OMP_MIN` in
@@ -604,6 +616,7 @@ each line of it is paid for in every session.
 - `src/widgets/setup.js` — Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window
 - `src/widgets/shell.js` — A shell command an agent runs, read only
 - `src/widgets/subagent.js` — A subagent at work, followed live from its journal
+- `src/widgets/telegram.js` — Telegram: connects Cockpit to Telegram, as a bot or as its user's own account
 - `src/widgets/terminal.js` — A terminal: the user's login shell in a directory, shown as a terminal app shows it
 - `src/widgets/timeline.js` — A timeline of the agents, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon
@@ -665,6 +678,9 @@ each line of it is paid for in every session.
 - `daemon/stats-journals.js` — What omp's journals say the agents did, for Stats
 - `daemon/stats.js` — Stats: how hard the user leans on their agents, for the top bar's Stats window
 - `daemon/subagents.js` — What an agent's subagents are doing, for the Subagent window
+- `daemon/telegram-bot.js` — A Telegram bot, through the Bot API (https://core.telegram.org/bots/api) with its token alone
+- `daemon/telegram-user.js` — The user's own Telegram account, through MTProto
+- `daemon/telegram.js` — Telegram: Cockpit connected to Telegram, as a bot or as its user's own account
 - `daemon/terminals.js` — Terminals: shells the daemon runs in pseudo-terminals for the Terminal window
 - `daemon/token.js` — The daemon's access token: random, created once, kept owner-only in the state directory so a browser stays signed in across daemon restarts.
 - `daemon/ui-files.js` — The files that make up the browser UI: which ones the daemon serves, and a version that changes whenever any of them does
@@ -689,6 +705,7 @@ each line of it is paid for in every session.
 - `scratchpad` — Notes: Notes with screenshots and files; each new window starts a fresh page
 - `github` — Pull request: Review a GitHub pull request beside its agent: comment, ask, and send it all back
 - `file` — File: Read and edit a text file (Markdown, CSV, JSON, text, code); a path in an agent’s reply opens one with a click
+- `telegram` — Telegram: Reach your agents from Telegram, through a bot or your own account: linked chats prompt their conversation
 - `setup` — Setup: What Cockpit needs on this machine (omp, a model sign-in, GitHub) and which browser agents use
 - `backup` — Backup & Restore: Download an encrypted backup or verify and restore one on this Mac
 
@@ -707,6 +724,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

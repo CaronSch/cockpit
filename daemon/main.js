@@ -32,6 +32,9 @@ import { JournalRefused, createHistory } from './history.js';
 import { loadBugbot, BUGBOT_POLL_MS } from './bugbot.js';
 import { loadSchedule, scheduleTools } from './schedule.js';
 import { loadProblems, problemTools } from './problems.js';
+import { loadTelegram, telegramTools } from './telegram.js';
+import { connectBot } from './telegram-bot.js';
+import { resumeUser, startUserLogin } from './telegram-user.js';
 import { askReviewer, createDecisionReviews, isReviewsFile } from './decisions.js';
 import { createPlans, isPlanFile, planTools, withPlans } from './plans.js';
 import { createAnnotations, isAnnotationsFile } from './annotations.js';
@@ -150,7 +153,10 @@ const hub = createHub({
   // One outside omp's sessions (400) is not listed, so there is nothing to put away. What is
   // scheduled for the conversation goes on with it.
   onRewound: (file, next) => {
-    if (next) void schedule.moved(file, next);
+    if (next) {
+      void schedule.moved(file, next);
+      void telegram.moved(file, next).catch((err) => console.error(`[daemon] could not move the Telegram links of ${file}:`, err));
+    }
     void history.archive(file).catch((err) => {
       if (!(err instanceof JournalRefused && err.status === 400)) console.error(`[daemon] could not archive the journal a rewind left (${file}):`, err);
     });
@@ -180,14 +186,21 @@ const hub = createHub({
   // to every agent's system prompt; the browser choice, its environment. An agent's shell also
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
   // prompts for its own conversation, report problems to its user and turn on a connector its
-  // user agrees to; it loads its project's connector choices. A new conversation starts at the
+  // user agrees to, and while Telegram is connected read and send there; it loads its project's
+  // connector choices. A new conversation starts at the
   // effort last picked in an agent window.
   launchWith: (cwd) => {
     const { plans: planning, adhd, browser, thinkingLevel } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
-      hostTools: allHostTools(scheduleTools(() => schedule), problemTools(problems), connectorTools(connectors, (meta) => hub.activity()[meta.id]?.name ?? null), ...(planning ? [planTools(() => plans)] : [])),
+      hostTools: allHostTools(
+        scheduleTools(() => schedule),
+        problemTools(problems),
+        connectorTools(connectors, (meta) => hub.activity()[meta.id]?.name ?? null),
+        ...(planning ? [planTools(() => plans)] : []),
+        ...(telegram.connected() ? [telegramTools(telegram)] : []),
+      ),
       config: connectorsOverlay(cwd),
       thinking: thinkingLevel,
     };
@@ -232,6 +245,21 @@ hub.subscribe((event) => {
 stats.follow({ hub, workspaces, unread });
 const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { runHelper }) });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
+// Telegram, as a bot or the user's own account: a linked chat's messages reach its conversation,
+// and agents get the telegram tool while it is connected (so connecting or not changes how they launch).
+const telegram = await loadTelegram({
+  file: join(stateDir, 'telegram.json'),
+  dir: join(stateDir, 'telegram'),
+  delivery,
+  transports: { bot: connectBot, startUser: startUserLogin, resumeUser },
+  nameOf: (meta) => hub.activity()[meta.id]?.name ?? null,
+}).catch(unreadable);
+let telegramConnected = telegram.connected();
+telegram.subscribe(() => {
+  if (telegram.connected() === telegramConnected) return;
+  telegramConnected = !telegramConnected;
+  hub.launchChanged();
+});
 const bugbotPoll = Number(process.env.COCKPIT_BUGBOT_POLL_MS);
 const github = createGithub({ ghPath });
 const bugbot = await loadBugbot({
@@ -303,6 +331,7 @@ const daemon = createDaemon({
   bugbot,
   schedule,
   problems,
+  telegram,
   setup,
   remote,
   phoneLock,
@@ -357,7 +386,7 @@ async function stopWork() {
   bugbot.stop();
   stopWatchingConnectors();
   setup.login.cancel();
-  await Promise.all([hub.closeAll(), terminals.closeAll()]);
+  await Promise.all([hub.closeAll(), terminals.closeAll(), telegram.stop()]);
   // Count the sessions as they close, before freezing the stores.
   await stats.close();
 }

@@ -160,6 +160,18 @@
  *                                      all show in its main chat (`on`), or quiet ones stay out of it
  *   DELETE /api/problems/:id           → 204: the user dismissed a problem an agent reported (see
  *                                      `problems.js`); 404 for one that is not kept
+ *   POST   /api/telegram/bot           { token } → 204: Telegram connected as that bot (see
+ *                                      `telegram.js`); 400 for a token Telegram refuses, 409 while connected
+ *   POST   /api/telegram/account       { apiId, apiHash, phone } → 204: signing in to that account
+ *                                      began, Telegram sent a code (the view's `login` waits on it)
+ *   DELETE /api/telegram/account       → 204: that sign-in given up
+ *   POST   /api/telegram/account/code  { code } → 204: the code, which connects or asks for the password
+ *   POST   /api/telegram/account/password { password } → 204: the two-step password, which connects
+ *   DELETE /api/telegram               → 204: disconnected, every link forgotten, an account logged out
+ *   PATCH  /api/telegram/links/:id     { anyone } → 204: whether anyone in a linked chat prompts its
+ *                                      conversation, or only who linked it
+ *   DELETE /api/telegram/links/:id     → 204: that chat unlinked. Every Telegram route but this one
+ *                                      is loopback only: the phone listener answers 404
  *   GET    /api/connectors?project=dir → ConnectorsView: the MCP servers, skills and omp settings agents
  *                                      in that project load (a git repository's main checkout, or a
  *                                      directory), with how often its agents used each; without
@@ -243,12 +255,12 @@
  * on every connection is a `hello` carrying the current boot id, the newest event's seq (the
  * events up to it that follow are a replay), how many events that replay holds (`replay`, so a
  * page can draw once it has them all), session list, unread conversations, forks, settings, Bugbot watches,
- * scheduled prompts, problems agents reported, the Setup window's login, UI version, awake sessions' activity, Phone access, the
+ * scheduled prompts, problems agents reported, Telegram (no secrets), the Setup window's login, UI version, awake sessions' activity, Phone access, the
  * terminals running, every conversation's recap and the connection's own `stream` id. A session event of 64 KiB or more (a
  * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
  * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
  * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `recap`, `plan`, `annotations`, `settings`,
- * `bugbot`, `schedule`, `problems`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
+ * `bugbot`, `schedule`, `problems`, `telegram`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
  * GET /api/history, GET /api/decisions/:ompId, GET /api/plans/:ompId and GET /api/annotations/:ompId instead, its `hello` carries the rest, and it
  * watches its terminals and subagents again (their scrollback, or the journal read again, is their replay).
  */
@@ -264,6 +276,7 @@
 /** @import { RecapState, Recaps } from './recaps.js' */
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
+/** @import { TelegramView } from './telegram.js' */
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
@@ -377,7 +390,7 @@
  * measured thresholds in RISKS.md that are crossed (`risks.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**
@@ -456,6 +469,7 @@
 /** Sent to every page after a prompt was scheduled, changed, sent or deleted, a run of one ended or was seen, or a conversation's main-chat switch flipped, with all of them. @typedef {{ kind: 'schedule' } & ScheduleView} ScheduleEvent */
 
 /** Sent to every page after a problem was reported, dismissed, withdrawn or moved by a rewind, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
+/** Sent to every page after Telegram changed: connected, signing in, its state, its links. @typedef {{ kind: 'telegram' } & TelegramView} TelegramEvent */
 /** Sent to every page after a connector choice changed (connectors.js): a window showing them reads them again. @typedef {{ kind: 'connectors' }} ConnectorsEvent */
 
 /** Sent to every page as the Setup window's `omp login` starts, prints, is answered or ends. @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
@@ -476,7 +490,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | ConnectorsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
