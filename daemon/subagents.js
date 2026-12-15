@@ -17,6 +17,7 @@ import { stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { conversationOfEntries, currentPath, journalEntries } from './conversation.js';
 import { JournalRefused } from './history.js';
+import { messageCost } from '../src/omp/spend.js';
 /** @import { SubagentState, SubagentView } from './wire.js' */
 
 /** How often a watched journal is looked at for news, in ms. */
@@ -90,8 +91,7 @@ export function subagentOf(file, entries, from, awake) {
     if (m.role !== 'assistant') continue;
     if (Array.isArray(m.content)) tools += m.content.filter((/** @type {any} */ b) => b?.type === 'toolCall').length;
     tokens += usageTokens(m.usage);
-    const total = m.usage?.cost?.total;
-    if (Number.isFinite(total)) cost += total;
+    cost += messageCost(m);
   }
   // The steps under way: started, no result yet. Nothing is, once it is not running.
   /** @type {SubagentState['running']} */

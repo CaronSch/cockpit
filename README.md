@@ -133,6 +133,13 @@ a Chrome app), encrypted for the phone: Google sees when one is sent, not what i
 
 Pass flags through with `bun start --port 4800 --cwd ~/code/app`.
 
+### Spend estimates
+
+Cockpit estimates GPT‑6 Astra spend at Claude Fable 5.2 rates and GPT‑6 Sol spend
+at Claude Opus 5.5 rates for the OpenAI Codex variants it recognizes. These
+estimates include past turns with recorded token counts. They are not OpenAI
+charges and do not change omp's billing or budget settings.
+
 ### Version numbers
 
 The Agent welcome card shows the release calculated from the checkout's first-parent

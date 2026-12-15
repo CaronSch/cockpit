@@ -14,6 +14,7 @@
 import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
 import { btwAsked, isContinueDirective } from './message.js';
+import { messageCost } from './spend.js';
 /** @import { SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { TodoPhase } from './todos.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
@@ -882,8 +883,7 @@ function applyMessage(state, message, key, final, at = null) {
         item.errorMessage = typeof message.errorMessage === 'string' ? message.errorMessage : null;
         if (!state.counted.has(item.key)) {
           state.counted.add(item.key);
-          const total = message.usage?.cost?.total;
-          if (typeof total === 'number' && Number.isFinite(total)) state.cost += total;
+          state.cost += messageCost(message);
         }
       }
       registerToolCalls(state, item);

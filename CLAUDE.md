@@ -250,7 +250,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
 - Stats (`src/ui/stats.js`, `daemon/stats.js`, `daemon/stats-journals.js`): how hooked the
   user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. **Spend a day**
   groups the same estimated spend by model or feature; historical helper calls without journals
-  cannot be backfilled. Stats is a modal dialog rather than a grid widget by the owner's choice.
+  cannot be backfilled. Spend is estimated at display time, including proxy rates for OpenAI Codex
+  Astra and Sol (Fable 5.2 and Opus 5.5); journals and omp's settings are unchanged. Stats is a
+  modal dialog rather than a grid widget by the owner's choice.
 - Connectors (`src/ui/connectors.js`, `daemon/connectors.js`): which MCP servers, skills and omp
   settings the agents Cockpit launches load, per project. Only those agents: omp's own config files
   and the user's repositories are never written, and a running agent keeps what it started with. A
@@ -543,6 +545,7 @@ each line of it is paid for in every session.
 - `src/omp/selection-watch.js` — One `selectionchange` listener for every agent window
 - `src/omp/shell-progress.js` — How far along a running shell command is, as its agent guesses
 - `src/omp/side-questions.js` — Side questions about selected text, through omp's `btw`
+- `src/omp/spend.js` — Cockpit's proxy rates for estimating OpenAI Codex spend from recorded omp usage.
 - `src/omp/subagent-follow.js` — A subagent followed from its journal (daemon/subagents.js), for the windows that show its work or a part of it
 - `src/omp/subagents.js` — Subagents as omp names them, what agents say to them, and the chips that open one in a Subagent window
 - `src/omp/suggestions.js` — The suggestion list above the agent pane's message box

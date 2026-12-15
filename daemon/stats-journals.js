@@ -30,6 +30,7 @@ import { join } from 'node:path';
 import { isContinueDirective, isResearchPrompt } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
 import { readScheduled } from '../src/omp/scheduled-runs.js';
+import { estimatedCost } from '../src/omp/spend.js';
 import { skillInvoked, usesOf } from './connector-usage.js';
 import { addUsage, HELPER_FEATURES, modelName, tokensOf } from './model-helper.js';
 /** @import { HelperDays, Tokens } from './model-helper.js' */
@@ -367,8 +368,9 @@ function summarise(journals, helperDays) {
   };
 
   /** @param {DayStats} day @param {string} model @param {SpendFeature} feature @param {number} requests @param {number} ms
-   * @param {number} input @param {number} output @param {number} cacheRead @param {number} cacheWrite @param {number} cost */
-  const recordSpend = (day, model, feature, requests, ms, input, output, cacheRead, cacheWrite, cost) => {
+   * @param {number} input @param {number} output @param {number} cacheRead @param {number} cacheWrite @param {number} reported */
+  const recordSpend = (day, model, feature, requests, ms, input, output, cacheRead, cacheWrite, reported) => {
+    const cost = estimatedCost(model, input, output, cacheRead, cacheWrite, reported);
     addUsage(totals, input, output, cacheRead, cacheWrite, cost);
     addUsage(day, input, output, cacheRead, cacheWrite, cost);
     const byModel = (day.models[model] ??= { tokens: 0, cost: 0 });
@@ -386,6 +388,7 @@ function summarise(journals, helperDays) {
       stats.ms += ms;
       stats.timedOutput += output;
     }
+    return cost;
   };
 
   for (const journal of list) {
@@ -437,10 +440,9 @@ function summarise(journals, helperDays) {
       const side = stop.startsWith('side:');
       totals[side ? 'sideRequests' : 'requests']++;
       if (sub && !side) totals.subagentRequests++;
-      conversation.cost += cost;
       if (!side) conversation.requests++;
       day.requests += side ? 0 : 1;
-      recordSpend(day, model, feature, 1, ms, input, output, cacheRead, cacheWrite, cost);
+      conversation.cost += recordSpend(day, model, feature, 1, ms, input, output, cacheRead, cacheWrite, cost);
       if (side) continue;
       totals.modelMs += ms;
       if (stop === 'aborted') totals.aborted++;
