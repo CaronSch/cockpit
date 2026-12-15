@@ -9,7 +9,7 @@
  * role with thinking off, no tools and no session, reading the source's title and the prompt
  * only.
  */
-import { tmpdir } from 'node:os';
+/** @import { RunModelHelper } from './model-helper.js' */
 
 /** How long the title may take before the prompt's first words stand in for it. */
 const FORK_TITLE_TIMEOUT_MS = 60_000;
@@ -61,21 +61,14 @@ export const fallbackForkTitle = (prompt) => oneLine(prompt.trim().split('\n')[0
  * A title for the fork whose first prompt is `prompt`: the small model's, else the prompt's
  * first words. Never rejects.
  * @param {string} prompt @param {string | null} sourceTitle
- * @param {{ ompPath: string, timeoutMs?: number }} options
+ * @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options
  * @returns {Promise<string>}
  */
-export async function nameFork(prompt, sourceTitle, { ompPath, timeoutMs = FORK_TITLE_TIMEOUT_MS }) {
+export async function nameFork(prompt, sourceTitle, { runHelper, timeoutMs = FORK_TITLE_TIMEOUT_MS }) {
   try {
-    // Run outside any project, so no project's context files or rules are read with it.
-    const proc = Bun.spawn(
-      [ompPath, '-p', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', '--model', '@smol', '--thinking', 'off', '--system-prompt', FORK_TITLE_SYSTEM_PROMPT, forkTitleInput(prompt, sourceTitle)],
-      { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: timeoutMs },
-    );
-    const [answer, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    if (code === 0 && !proc.signalCode) {
-      const title = parseForkTitle(answer);
-      if (title) return title;
-    }
+    const answer = await runHelper('fork-titles', forkTitleInput(prompt, sourceTitle), { systemPrompt: FORK_TITLE_SYSTEM_PROMPT, timeoutMs });
+    const title = parseForkTitle(answer);
+    if (title) return title;
   } catch {}
   return fallbackForkTitle(prompt);
 }

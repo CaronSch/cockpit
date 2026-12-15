@@ -27,12 +27,15 @@
  */
 import { mkdir, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isContinueDirective } from '../src/omp/message.js';
+import { isContinueDirective, isResearchPrompt } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
 import { readScheduled } from '../src/omp/scheduled-runs.js';
 import { skillInvoked, usesOf } from './connector-usage.js';
+import { addUsage, HELPER_FEATURES, modelName, tokensOf } from './model-helper.js';
+/** @import { HelperDays, Tokens } from './model-helper.js' */
+/** @import { SpendFeature } from '../src/stats/spend-chart.js' */
 
-const VERSION = 2;
+const VERSION = 3;
 const STEER_WITHIN_MS = 10 * 60_000;
 const TURN_ENDS = new Set(['stop', 'aborted', 'error', 'length']);
 const TURN_GAP_MAX_MS = 30 * 60_000;
@@ -53,6 +56,19 @@ const TOOL = /"toolName":"([^"]+)"/;
 const PARSED = new Set(['title', 'session', 'message', 'compaction', 'model_usage', 'thinking_level_change']);
 const decoder = new TextDecoder();
 
+/** @type {ReadonlyMap<string, SpendFeature>} */
+const SIDE_FEATURES = new Map([
+  ['btw', 'btw'], ['title', 'session-titles'], ['title-fork', 'fork-titles'], ['recap', 'recaps'],
+  ['cache-warm', 'cache-warm'], ['auto-thinking', 'auto-thinking'], ['composer-prediction', 'composer-prediction'],
+  ['job-caption', 'background-jobs'], ['job-widget', 'background-jobs'], ['task-completion-probe', 'subagents'],
+  ['skill-description', 'skill-descriptions'], ['web-search', 'web-search'],
+]);
+
+/** @param {string} purpose @returns {SpendFeature} */
+const sideFeature = (purpose) => purpose === 'compaction' || purpose.startsWith('compaction:') ? 'compaction' : SIDE_FEATURES.get(purpose) ?? 'unattributed';
+
+/** @typedef {'sessions' | 'scheduled' | 'research' | 'mixed'} TurnFeature */
+
 /**
  * A prompt: its key (entry id and time), when it was sent, its kind (`p` began a turn, `t` a
  * steer, `c` omp's continue directive, a `.`, `s` a scheduled prompt), its words and images, and
@@ -62,8 +78,8 @@ const decoder = new TextDecoder();
 /**
  * A model request: key, start, `provider/model`, tokens (input, output, cache read, cache written),
  * cost in dollars, how long it took, why it stopped (`side:<purpose>` for omp's own, as a title's)
- * and the tools it called.
- * @typedef {[key: string, at: number, model: string, input: number, output: number, cacheRead: number, cacheWrite: number, cost: number, ms: number, stop: string, tools: string[]]} RequestFact
+ * and the tools it called, then what the request was for.
+ * @typedef {[key: string, at: number, model: string, ...tokens: Tokens, ms: number, stop: string, tools: string[], feature: SpendFeature]} RequestFact
  */
 /**
  * Anything else: a subagent spawned (`agent`, its agent), a tool call that failed (`error`, the
@@ -74,9 +90,9 @@ const decoder = new TextDecoder();
 /**
  * One journal as read so far: `rel` is its path under its root, `offset` where its next line
  * starts; `pending` the prompt whose turn runs (-1: none) and `turnAt` its last activity;
- * `lastStop`, `lastAt` its last request's.
+ * `lastStop`, `lastAt` its last request's. `feature` is the source of the prompts in the current turn.
  * @typedef {{ rel: string, ino: number, size: number, mtimeMs: number, offset: number, cwd: string | null, title: string | null, branched: boolean,
- *   prompts: PromptFact[], requests: RequestFact[], events: EventFact[], pending: number, turnAt: number, lastStop: string | null, lastAt: number }} Journal
+ *   prompts: PromptFact[], requests: RequestFact[], events: EventFact[], pending: number, turnAt: number, lastStop: string | null, lastAt: number, feature: TurnFeature | null, retryFeature: TurnFeature | null }} Journal
  */
 
 const zeroTotals = () => ({
@@ -90,6 +106,7 @@ const zeroTotals = () => ({
   agentMs: 0,
   requests: 0,
   sideRequests: 0,
+  helperRequests: 0,
   input: 0,
   output: 0,
   cacheRead: 0,
@@ -115,7 +132,8 @@ const zeroTotals = () => ({
 const zeroRecords = () => ({ comments: 0, questions: 0, answers: 0, asides: 0, plans: 0, planDecisions: 0, planRevisions: 0, reviewedTurns: 0, flaggedDecisions: 0, forks: 0 });
 /** Cockpit's own records, as the state directory holds them now. @typedef {ReturnType<typeof zeroRecords>} CockpitRecords */
 
-/** @typedef {{ day: string, prompts: number, requests: number, cost: number, input: number, output: number, cacheRead: number, cacheWrite: number, tools: number, agentMs: number, models: Record<string, number> }} DayStats */
+/** Combined input, output, cache reads and cache writes, and omp's estimated cost. @typedef {{ tokens: number, cost: number }} Spend */
+/** @typedef {{ day: string, prompts: number, requests: number, cost: number, input: number, output: number, cacheRead: number, cacheWrite: number, tools: number, agentMs: number, models: Record<string, Spend>, features: Partial<Record<SpendFeature, Spend>> }} DayStats */
 /** @typedef {{ title: string | null, cwd: string | null, cost: number, prompts: number, requests: number, agentMs: number, first: number, last: number }} ConversationStats */
 /** `ms`: time spent on requests timed (under REQUEST_MAX_MS), `timedOutput` their output tokens: their ratio is the model's speed. @typedef {{ name: string, requests: number, input: number, output: number, cacheRead: number, cacheWrite: number, cost: number, ms: number, timedOutput: number }} ModelStats */
 /** A record set: its size (`value`), when, by which model, in which conversation. @typedef {{ value: number, at: number, model: string | null, title: string | null }} Feat */
@@ -152,14 +170,8 @@ function textOf(content) {
 /** @param {string} text */
 const wordCount = (text) => text.match(/\S+/g)?.length ?? 0;
 
-/** @param {any} usage @returns {[number, number, number, number, number]} */
-const tokensOf = (usage) => [num(usage?.input), num(usage?.output), num(usage?.cacheRead), num(usage?.cacheWrite), num(usage?.cost?.total)];
-
-/** @param {unknown} provider @param {unknown} model */
-const modelName = (provider, model) => (typeof provider === 'string' ? `${provider}/${model}` : String(model ?? 'unknown'));
-
 /** @param {string} rel @param {number} ino @returns {Journal} */
-const blank = (rel, ino) => ({ rel, ino, size: 0, mtimeMs: 0, offset: 0, cwd: null, title: null, branched: false, prompts: [], requests: [], events: [], pending: -1, turnAt: 0, lastStop: null, lastAt: 0 });
+const blank = (rel, ino) => ({ rel, ino, size: 0, mtimeMs: 0, offset: 0, cwd: null, title: null, branched: false, prompts: [], requests: [], events: [], pending: -1, turnAt: 0, lastStop: null, lastAt: 0, feature: null, retryFeature: null });
 /** A subagent's journal: in its conversation's folder, not at the top of a project's. @param {string} rel */
 const isSubagent = (rel) => rel.split('/').length > 2;
 
@@ -202,7 +214,11 @@ function readMessage(journal, message, key, at, sub) {
     pushUses(journal, usesOf(message), key, at);
     const stop = str(message.stopReason) ?? '';
     const ms = at - start;
-    journal.requests.push([key, start, modelName(message.provider, message.model), ...tokensOf(message.usage), ms >= 0 && ms <= REQUEST_MAX_MS ? ms : 0, stop, tools]);
+    // A provider error can be retried without another prompt. A new prompt starts its own turn.
+    const feature = journal.feature ?? journal.retryFeature;
+    journal.requests.push([key, start, modelName(message.provider, message.model), ...tokensOf(message.usage), ms >= 0 && ms <= REQUEST_MAX_MS ? ms : 0, stop, tools, sub ? 'subagents' : feature ?? 'unattributed']);
+    journal.feature = TURN_ENDS.has(stop) ? null : feature;
+    journal.retryFeature = stop === 'error' ? feature : null;
     journal.lastStop = stop;
     journal.lastAt = at;
     const prompt = sub || journal.pending < 0 ? null : journal.prompts[journal.pending];
@@ -222,7 +238,12 @@ function readMessage(journal, message, key, at, sub) {
       journal.pending = journal.prompts.length;
       journal.turnAt = when;
     }
-    journal.prompts.push([key, when, isContinueDirective(text) ? 'c' : readScheduled(text) ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
+    journal.retryFeature = null;
+    const continues = isContinueDirective(text);
+    const scheduled = !continues && readScheduled(text) !== null;
+    const feature = scheduled ? 'scheduled' : isResearchPrompt(text) ? 'research' : 'sessions';
+    if (!continues || !journal.feature) journal.feature = journal.feature && journal.feature !== feature ? 'mixed' : feature;
+    journal.prompts.push([key, when, continues ? 'c' : scheduled ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
     const invoked = skillInvoked(text);
     if (invoked) pushUses(journal, { mcp: [], skill: [invoked] }, key, at);
   }
@@ -261,8 +282,10 @@ function readLine(journal, line, sub) {
     journal.branched = !sub && typeof entry.parentSession === 'string';
   } else if (!Number.isFinite(at)) return;
   else if (type === 'message' && entry.message && typeof entry.message === 'object') readMessage(journal, entry.message, key, at, sub);
-  else if (type === 'model_usage') journal.requests.push([key, at, modelName(entry.provider, entry.model), ...tokensOf(entry.usage), 0, `side:${str(entry.purpose) ?? 'other'}`, []]);
-  else if (type === 'thinking_level_change') journal.events.push([key, at, 'thinking', str(entry.thinkingLevel) ?? 'default']);
+  else if (type === 'model_usage') {
+    const purpose = str(entry.purpose) ?? 'other';
+    journal.requests.push([key, at, modelName(entry.provider, entry.model), ...tokensOf(entry.usage), 0, `side:${purpose}`, [], sideFeature(purpose)]);
+  } else if (type === 'thinking_level_change') journal.events.push([key, at, 'thinking', str(entry.thinkingLevel) ?? 'default']);
 }
 
 /** Reads what journal `path` gained since it was last read; how many bytes that was. @param {string} path @param {Journal} journal @param {{ size: number, mtimeMs: number }} info */
@@ -295,9 +318,9 @@ async function journalsUnder(root) {
 
 /**
  * Sums `journals`, each entry once: in path order, so a source is counted before its copies.
- * @param {Journal[]} journals @returns {Omit<JournalStats, 'cockpit' | 'scan'>}
+ * @param {Journal[]} journals @param {HelperDays} helperDays @returns {Omit<JournalStats, 'cockpit' | 'scan'>}
  */
-function summarise(journals) {
+function summarise(journals, helperDays) {
   const list = [...journals].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   /** @type {Set<string>} */
   const counted = new Set();
@@ -306,13 +329,14 @@ function summarise(journals) {
   const totals = zeroTotals();
   /** @type {Map<string, DayStats>} */
   const days = new Map();
-  /** @param {number} at */
-  const dayOf = (at) => {
-    const key = dayKey(at);
+  /** @param {string} key */
+  const dayFor = (key) => {
     let day = days.get(key);
-    if (!day) days.set(key, (day = { day: key, prompts: 0, requests: 0, cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tools: 0, agentMs: 0, models: {} }));
+    if (!day) days.set(key, (day = { day: key, prompts: 0, requests: 0, cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tools: 0, agentMs: 0, models: Object.create(null), features: {} }));
     return day;
   };
+  /** @param {number} at */
+  const dayOf = (at) => dayFor(dayKey(at));
   const hours = Array.from({ length: 168 }, () => 0);
   /** @type {Map<string, ModelStats>} */
   const models = new Map();
@@ -340,6 +364,28 @@ function summarise(journals) {
   const seen = (at) => {
     totals.first = totals.first ? Math.min(totals.first, at) : at;
     totals.last = Math.max(totals.last, at);
+  };
+
+  /** @param {DayStats} day @param {string} model @param {SpendFeature} feature @param {number} requests @param {number} ms
+   * @param {number} input @param {number} output @param {number} cacheRead @param {number} cacheWrite @param {number} cost */
+  const recordSpend = (day, model, feature, requests, ms, input, output, cacheRead, cacheWrite, cost) => {
+    addUsage(totals, input, output, cacheRead, cacheWrite, cost);
+    addUsage(day, input, output, cacheRead, cacheWrite, cost);
+    const byModel = (day.models[model] ??= { tokens: 0, cost: 0 });
+    const byFeature = (day.features[feature] ??= { tokens: 0, cost: 0 });
+    const tokens = input + output + cacheRead + cacheWrite;
+    byModel.tokens += tokens;
+    byModel.cost += cost;
+    byFeature.tokens += tokens;
+    byFeature.cost += cost;
+    let stats = models.get(model);
+    if (!stats) models.set(model, (stats = { name: model, requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, ms: 0, timedOutput: 0 }));
+    stats.requests += requests;
+    addUsage(stats, input, output, cacheRead, cacheWrite, cost);
+    if (ms > 0) {
+      stats.ms += ms;
+      stats.timedOutput += output;
+    }
   };
 
   for (const journal of list) {
@@ -384,39 +430,17 @@ function summarise(journals) {
       }
     }
 
-    for (const [key, at, model, input, output, cacheRead, cacheWrite, cost, ms, stop, called] of journal.requests) {
+    for (const [key, at, model, input, output, cacheRead, cacheWrite, cost, ms, stop, called, feature] of journal.requests) {
       if (!fresh(key)) continue;
       during(at);
       const day = dayOf(at);
       const side = stop.startsWith('side:');
       totals[side ? 'sideRequests' : 'requests']++;
       if (sub && !side) totals.subagentRequests++;
-      totals.input += input;
-      totals.output += output;
-      totals.cacheRead += cacheRead;
-      totals.cacheWrite += cacheWrite;
-      totals.cost += cost;
       conversation.cost += cost;
       if (!side) conversation.requests++;
       day.requests += side ? 0 : 1;
-      day.cost += cost;
-      day.input += input;
-      day.output += output;
-      day.cacheRead += cacheRead;
-      day.cacheWrite += cacheWrite;
-      day.models[model] = (day.models[model] ?? 0) + cost;
-      let stats = models.get(model);
-      if (!stats) models.set(model, (stats = { name: model, requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, ms: 0, timedOutput: 0 }));
-      stats.requests++;
-      stats.input += input;
-      stats.output += output;
-      stats.cacheRead += cacheRead;
-      stats.cacheWrite += cacheWrite;
-      stats.cost += cost;
-      if (ms > 0) {
-        stats.ms += ms;
-        stats.timedOutput += output;
-      }
+      recordSpend(day, model, feature, 1, ms, input, output, cacheRead, cacheWrite, cost);
       if (side) continue;
       totals.modelMs += ms;
       if (stop === 'aborted') totals.aborted++;
@@ -459,6 +483,16 @@ function summarise(journals) {
       else {
         totals.thinkingChanges++;
         bump(thinking, what);
+      }
+    }
+  }
+
+  for (const [key, features] of Object.entries(helperDays)) {
+    const day = dayFor(key);
+    for (const feature of HELPER_FEATURES) {
+      for (const [model, { requests, input, output, cacheRead, cacheWrite, cost }] of Object.entries(features[feature] ?? {})) {
+        totals.helperRequests += requests;
+        recordSpend(day, model, feature, requests, 0, input, output, cacheRead, cacheWrite, cost);
       }
     }
   }
@@ -580,8 +614,8 @@ export function createJournalStats({ roots, stateDir }) {
 
   return {
     save,
-    /** Reads what changed and sums it all up. @returns {Promise<JournalStats>} */
-    async scan() {
+    /** Reads what changed and sums it all up. @param {HelperDays} [helperDays] @returns {Promise<JournalStats>} */
+    async scan(helperDays = {}) {
       const started = performance.now();
       const known = (journals ??= await load());
       /** @type {Set<string>} */
@@ -609,7 +643,7 @@ export function createJournalStats({ roots, stateDir }) {
       }
       unsaved += read;
       if (unsaved >= SAVE_AFTER_BYTES) await save();
-      return { ...summarise([...known.values()]), cockpit: await cockpitRecords(stateDir, recordFiles), scan: { journals: present.size, bytes, read, ms: Math.round(performance.now() - started) } };
+      return { ...summarise([...known.values()], helperDays), cockpit: await cockpitRecords(stateDir, recordFiles), scan: { journals: present.size, bytes, read, ms: Math.round(performance.now() - started) } };
     },
   };
 }
@@ -626,7 +660,7 @@ if (!Bun.isMainThread) {
     }
     try {
       reader ??= createJournalStats({ roots: message.roots, stateDir: message.stateDir });
-      postMessage({ stats: await reader.scan() });
+      postMessage({ stats: await reader.scan(message.helperDays) });
     } catch (err) {
       postMessage({ error: err instanceof Error ? err.message : String(err) });
     }

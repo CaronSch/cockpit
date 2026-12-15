@@ -14,12 +14,17 @@ const total = (values) => values.reduce((a, b) => a + b, 0);
 
 /**
  * Has the marks in `node` (those with `data-i`) say what they are while pointed at.
- * @template {Element} E @param {E} node @param {(i: number) => string} describe @param {Say} say @returns {E}
+ * @template {Element} E @param {E} node @param {(i: number) => string} describe @param {Say} say @param {(i: number) => void} [select] @returns {E}
  */
-function pointable(node, describe, say) {
+function pointable(node, describe, say, select) {
+  const markFor = (/** @type {Event} */ event) => event.target instanceof Element ? event.target.closest('[data-i]') : null;
   node.addEventListener('pointerover', (event) => {
-    const mark = event.target instanceof Element ? event.target.closest('[data-i]') : null;
+    const mark = markFor(event);
     say(mark ? describe(Number(mark.getAttribute('data-i'))) : null);
+  });
+  if (select) node.addEventListener('click', (event) => {
+    const mark = markFor(event);
+    if (mark) select(Number(mark.getAttribute('data-i')));
   });
   node.addEventListener('pointerleave', () => say(null));
   return node;
@@ -42,9 +47,9 @@ export function card(title, rest, draw) {
 /**
  * Columns, left to right, each a stack of its series' values (one value: plain columns), scaled to
  * the tallest; the chart stretches to its box.
- * @param {number[][]} stacks @param {(i: number) => string} describe @param {Say} say
+ * @param {number[][]} stacks @param {(i: number) => string} describe @param {Say} say @param {(i: number) => void} [select]
  */
-export function columns(stacks, describe, say) {
+export function columns(stacks, describe, say, select) {
   const height = 100;
   const max = Math.max(1e-9, ...stacks.map(total));
   const chart = svg('svg', { class: 'stats-columns', viewBox: `0 0 ${stacks.length * 10} ${height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
@@ -60,7 +65,7 @@ export function columns(stacks, describe, say) {
     });
     chart.append(column);
   });
-  return pointable(chart, describe, say);
+  return pointable(chart, describe, say, select);
 }
 
 /**

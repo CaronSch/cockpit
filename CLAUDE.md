@@ -249,8 +249,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   choice they go only while the Mac has had no input for five minutes, the desktop's own
   notifications covering the rest. Subscriptions and the daemon's VAPID key: `~/.cockpit/push.json`.
 - Stats (`src/ui/stats.js`, `daemon/stats.js`, `daemon/stats-journals.js`): how hooked the
-  user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. It is a
-  modal dialog rather than a grid widget by the owner's choice.
+  user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. **Spend a day**
+  groups the same estimated spend by model or feature; historical helper calls without journals
+  cannot be backfilled. Stats is a modal dialog rather than a grid widget by the owner's choice.
 - Connectors (`src/ui/connectors.js`, `daemon/connectors.js`): which MCP servers, skills and omp
   settings the agents Cockpit launches load, per project. Only those agents: omp's own config files
   and the user's repositories are never written, and a running agent keeps what it started with. A
@@ -559,6 +560,7 @@ each line of it is paid for in every session.
 - `src/state/atom.js` — Tiny observable cell: get/set/subscribe.
 - `src/stats/charts.js` — Charts for the Stats window (ui/stats.js)
 - `src/stats/derive.js` — The arithmetic behind the Stats window (ui/stats.js), kept free of the DOM so it can be tested
+- `src/stats/spend-chart.js` — Daily estimated model spend, with interchangeable model and feature stacks and a full token and cost breakdown for the selected day.
 - `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) and the Scheduled runs window
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
@@ -634,6 +636,7 @@ each line of it is paid for in every session.
 - `daemon/hub.js` — The daemon's omp sessions and the single ordered event log the browser replays.
 - `daemon/idle-compaction.js` — Idle compaction, as Claude Code does it: a long conversation left idle is compacted shortly before its prompt cache expires, while the summary request can still read the conversation from the cache
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback
+- `daemon/model-helper.js` — Runs Cockpit's one-shot omp helpers without a journal, collecting model usage but never keeping their prompts or replies.
 - `daemon/omp-catalog.js` — What omp would load in a directory, for the Connectors window
 - `daemon/omp-session.js` — One omp process in RPC mode: launch, protocol setup, command/response correlation and lifecycle, with everything it does reported as session events.
 - `daemon/origins.js` — Which workspace each conversation was started in

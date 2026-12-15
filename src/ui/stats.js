@@ -15,6 +15,7 @@ import { crossIcon, statsIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
 import { WEEKDAYS, bars, calendar, card, columns, donut, gauge, punchcard } from '../stats/charts.js';
 import { addiction, amount, bytes, counted, dayKey, lastDays, money, percent, span, streaks, whole } from '../stats/derive.js';
+import { createSpendChart } from '../stats/spend-chart.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { StatsReport } from '../../daemon/stats.js' */
 /** @import { WidgetDef } from '../widgets/registry.js' */
@@ -94,6 +95,7 @@ export function createStats({ daemon, widgets }) {
   const body = el('div', 'stats-body');
   dialog.append(head, body);
   document.body.append(dialog);
+  const spend = createSpendChart();
 
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let timer;
@@ -116,7 +118,9 @@ export function createStats({ daemon, widgets }) {
       const report = await daemon.stats();
       if (mine !== seq || !dialog.open) return;
       const scroll = body.scrollTop;
+      const focused = document.activeElement;
       body.replaceChildren(...render(report));
+      if (focused instanceof HTMLElement && spend.root.contains(focused)) focused.focus({ preventScroll: true });
       body.scrollTop = scroll;
       status.textContent = `Live · ${new Date(report.now).toLocaleTimeString()}`;
     } catch (err) {
@@ -208,32 +212,18 @@ export function createStats({ daemon, widgets }) {
             tile(whole(j.cockpit.flaggedDecisions), 'decisions flagged', { note: `in ${whole(j.cockpit.reviewedTurns)} reviewed turns` }),
           ),
         ]),
-        group('Agents → Models', 'Tokens and money', 'omp journals · all time · costs as omp prices them', [
+        group('Agents → Models', 'Tokens and money', 'omp journals + Cockpit helpers · estimated costs', [
           tiles(
             tile(money(t.cost), 'spent, estimated', { note: `${money(monthCost)} in 30 days` }),
             tile(money(today?.cost ?? 0), 'today'),
             tile(money(t.cost / Math.max(1, t.prompts + t.steers)), 'a prompt'),
-            tile(whole(t.requests), 'model requests', { note: `and ${whole(t.sideRequests)} by omp itself` }),
+            tile(whole(t.requests), 'agent model requests', { note: `and ${whole(t.sideRequests + t.helperRequests)} side and helper requests` }),
             tile(amount(tokensIn), 'tokens in', { note: `${amount(t.input)} not cached before` }),
             tile(amount(t.output), 'tokens out'),
             tile(percent(t.cacheRead, tokensIn), 'read from cache'),
             tile(span(t.modelMs), 'waiting on models', { note: `${(t.modelMs / Math.max(1, t.requests) / 1000).toFixed(1)}s a request` }),
           ),
-          card('Spend a day', `last 60 days · ${money(sixty.reduce((n, d) => n + (byDay.get(d)?.cost ?? 0), 0))}`, (say) =>
-            columns(
-              sixty.map((d) => {
-                const models = byDay.get(d)?.models ?? {};
-                const stack = top.map((m) => models[m] ?? 0);
-                return [...stack, 0, Object.entries(models).reduce((n, [m, v]) => (top.includes(m) ? n : n + v), 0)];
-              }),
-              (i) => {
-                const day = byDay.get(sixty[i]);
-                const split = Object.entries(day?.models ?? {}).filter(([, v]) => v >= 0.01).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${modelLabel(m)} ${money(v)}`);
-                return `${dayLabel(sixty[i])}: ${money(day?.cost ?? 0)}${split.length ? ` · ${split.join(' · ')}` : ''}`;
-              },
-              say,
-            ),
-          ),
+          spend.update(sixty, byDay, top, shortDate(report.helperSince)),
           card('Models', 'by spend', (say) =>
             donut(
               [...j.models.slice(0, 5).map((m) => ({ label: modelLabel(m.name), value: m.cost })), ...(others.length ? [{ label: `${others.length} more`, value: others.reduce((n, m) => n + m.cost, 0), series: 6 }] : [])],

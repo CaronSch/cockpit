@@ -404,10 +404,10 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research
 
-- **Spotlight's Ask leans on `omp -p` with `--no-tools`, `--tools` and `--auto-approve`.** `daemon/ask.js` runs
-  `omp -p --no-session --no-tools … --tools read,grep,glob --auto-approve --thinking low` in a
-  temporary directory holding `index.tsv`, and reads the conversations it names from
-  `CONVERSATION: <path>` lines in its stdout. `--tools` alone limits only omp's built-in tools: the
+- **Spotlight's Ask leans on `omp -p` with `--no-tools`, `--tools` and `--auto-approve`.** `daemon/model-helper.js` runs it
+  with `--no-session --no-tools … --tools read,grep,glob --auto-approve --thinking low` in
+  a temporary directory holding `index.tsv`. `daemon/ask.js` reads the conversations it names from
+  `CONVERSATION: <path>` lines in its answer. `--tools` alone limits only omp's built-in tools: the
   user's MCP servers and custom tools stay on, and `--auto-approve` would run them (19.4.9 live:
   Railway, Linear and BitGo write tools were offered, as 19.4.0's source would too). `--no-tools`
   with `--tools` makes the named built-ins the whole tool surface (19.4.9 live: only read, grep
@@ -437,9 +437,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   both were, a web page was read, and `tool.read` in eval gave `{ text, details }` with
   `details.method` and `details.meta.truncation`'s `artifactId` and `totalLines`).
 
-- **Decision reviews lean on `omp -p` and message timestamps.** `daemon/decisions.js` runs
-  `omp -p --no-session --no-tools … --model @smol --thinking off --system-prompt <prompt> <turn>`
-  and reads the decisions from its stdout, one a line; a turn is named by its user message's
+- **Decision reviews lean on `omp -p` and message timestamps.** `daemon/model-helper.js` runs them
+  with `--no-session --no-tools … --model @smol --thinking off --system-prompt <prompt> <turn>`.
+  `daemon/decisions.js` reads the decisions from the answer, one a line; a turn is named by its user message's
   `timestamp` (ms), which live frames and journals carry alike (on 19.4.9 live the reviewer
   answers one decision a line, in under 2 s, and a failed `@smol` model's error is the reason
   shown). `--no-tools` also keeps omp from connecting the
@@ -447,6 +447,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   that list omp's own output as decisions, or that show under no turn. *Response:* re-read
   `main.ts` (print mode, `--system-prompt`, `@role` model patterns) and `session/messages.ts`,
   then update `decisions.js` and the fake's `-p`.
+
+- **Helper spend leans on `omp -p --mode json`.** `daemon/model-helper.js` reads each assistant
+  `message_end` for usage and the last one's text for the answer. If either changes, helpers stop
+  answering or their calls vanish from Stats. *Response:* check print mode's event shaping and
+  compare a short run's assistant frames, text answer and Stats before updating the fake omp.
 
 ### Setup and the agents' browser
 

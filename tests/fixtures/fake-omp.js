@@ -162,24 +162,33 @@ if (args[0] === 'login') {
   process.exit(0);
 }
 if (args.includes('-p')) {
+  /** @param {string} text @param {string} [stopReason] @param {number} [timestamp] */
+  const print = (text, stopReason = 'stop', timestamp = Date.now()) => {
+    if (args[args.indexOf('--mode') + 1] !== 'json') throw new Error('Expected JSON print mode');
+    const message = { role: 'assistant', content: [{ type: 'text', text }], provider: 'anthropic', model: 'helper', timestamp, stopReason,
+      usage: { input: 5, output: 2, cacheRead: 30, cacheWrite: 3, cost: { total: 0.001 } } };
+    console.log(JSON.stringify({ type: 'message_end', message }));
+    console.log(JSON.stringify({ type: 'turn_end', message, toolResults: [] }));
+  };
   const turn = args.at(-1) ?? '';
   if (args[args.indexOf('--system-prompt') + 1]?.startsWith('You title a fork')) {
     const prompt = turn.split('First message in the fork:\n')[1] ?? '';
     if (prompt.includes('untitled')) process.exit(1);
-    console.log(`"Forked: ${prompt.split('\n')[0]}".`);
+    print(`"Forked: ${prompt.split('\n')[0]}".`);
     process.exit(0);
   }
   if (args[args.indexOf('--system-prompt') + 1]?.startsWith('You predict the next message')) {
-    console.log('"Looks good, go ahead."');
+    print('"Looks good, go ahead."');
     process.exit(0);
   }
   if (args[args.indexOf('--system-prompt') + 1]?.startsWith('You remind a developer')) {
     if (turn.includes('recap fails')) {
+      print('first request before the error', 'toolUse');
       process.stderr.write('Error: 529 overloaded\n');
       process.exit(1);
     }
     const asked = [...turn.matchAll(/\[user, (?:first message|later)\]\n(.*)/g)].map((m) => m[1]);
-    console.log(`Here is the recap:\n**Goal:** ${asked.at(-1)}\n- Approach: echo it back.\nNow: ${turn.includes('still working') ? 'working' : 'done'}.`);
+    print(`Here is the recap:\n**Goal:** ${asked.at(-1)}\n- Approach: echo it back.\nNow: ${turn.includes('still working') ? 'working' : 'done'}.`);
     process.exit(0);
   }
   // Spotlight's Ask (daemon/ask.js): the conversation in index.tsv sharing the most words with
@@ -194,14 +203,16 @@ if (args.includes('-p')) {
       .map((cols) => ({ cols, score: [...words(`${cols[1]} ${cols[4]}`)].filter((w) => asked.has(w)).length }))
       .sort((a, b) => b.score - a.score);
     const best = scored[0]?.score ? scored[0].cols : null;
-    console.log(best ? `It was in **${best[1] || best[4]}**, last active ${best[3]}.\n\nCONVERSATION: ${best[0]}` : 'Nothing in your conversations answers that.');
+    const at = Date.now();
+    print('Searching the index', 'toolUse', at);
+    print(best ? `It was in **${best[1] || best[4]}**, last active ${best[3]}.\n\nCONVERSATION: ${best[0]}` : 'Nothing in your conversations answers that.', 'stop', at);
     process.exit(0);
   }
   if (turn.includes('reviewer fails')) {
     process.stderr.write('Warning: MCP server "x" failed to connect\nError: 529 overloaded\n');
     process.exit(1);
   }
-  console.log(turn.includes('decide') ? '- Picked SQLite over Postgres, as nothing needs a server.\nKept the old API as an alias.' : 'NONE');
+  print(turn.includes('decide') ? '- Picked SQLite over Postgres, as nothing needs a server.\nKept the old API as an alias.' : 'NONE');
   process.exit(0);
 }
 /** @param {string} flag */
