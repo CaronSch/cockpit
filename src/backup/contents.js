@@ -2,7 +2,7 @@
 import { button, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
-/** @import { BackupGroup, BackupPreview } from '../../daemon/backup.js' */
+/** @import { BackupExport, BackupGroup, BackupPreview } from '../../daemon/backup.js' */
 /** @import { RestorePlan } from '../daemon/client.js' */
 /** @typedef {BackupPreview['changes'][number]} Change */
 /** @typedef {{ remap: Record<string, string>, groups?: string[], mode?: RestorePlan['mode'] }} PreviewOptions */
@@ -10,7 +10,7 @@ import { getDaemon } from '../daemon/client.js';
 /** @param {number} bytes */
 export function size(bytes) {
   const scale = bytes < 1e3 ? 0 : bytes < 1e6 ? 1 : bytes < 1e9 ? 2 : bytes < 1e12 ? 3 : 4;
-  return `${+(bytes / 1000 ** scale).toFixed(1)} ${['B', 'KB', 'MB', 'GB', 'TB'][scale]}`;
+  return `${+(bytes / 1000 ** scale).toFixed(1)}\u00a0${['B', 'KB', 'MB', 'GB', 'TB'][scale]}`;
 }
 
 /** @param {...(Node | string)} children */
@@ -49,6 +49,16 @@ function section(title, ...children) {
   const details = el('details', 'backup-section');
   details.append(el('summary', '', title), ...children);
   return details;
+}
+
+/** @param {BackupExport | null} last @param {BackupGroup[]} groups */
+export function exportSummary(last, groups) {
+  if (!last) return el('span', 'backup-muted', 'No export recorded on this Mac.');
+  const names = last.groups.map(id => id === 'browser' ? 'Drafts and preferences from the exporting browser' : groups.find(g => g.id === id)?.label ?? id);
+  return section(`Last export on this Mac: ${new Date(last.created).toLocaleString()} · ${size(last.bytes)}`,
+    el('code', '', last.filename),
+    el('p', '', `Cockpit ${last.version} · ${names.join(', ')}`),
+    el('p', 'backup-muted', 'The time is when Cockpit took the snapshot. The size is for the encrypted file. Check your downloads to confirm it was saved.'));
 }
 
 /** @param {string[]} messages */

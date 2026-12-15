@@ -189,8 +189,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
     conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts runs
     the daemon's `omp login`; the rest of Config is per browser (`src/ui/settings.js`).
 - Backup & Restore is loopback only. Import only trusted archives: agent configuration can run
-  code. Imported schedules stay paused until rescheduled. The Agent welcome version comes from
-  first-parent git history (`daemon/version.js`), not a package bump with every PR.
+  code. Imported schedules stay paused until rescheduled. `~/.cockpit/last-export.json` records
+  the last archive created here, not a confirmed download; restores leave it alone. The Agent
+  welcome version comes from first-parent git history (`daemon/version.js`), not a package bump with every PR.
 - Features that spend model calls, each a one-shot `omp -p` with no session that wakes no
   session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn

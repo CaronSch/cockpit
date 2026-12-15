@@ -1,6 +1,10 @@
 /** The loopback Backup window's transfers. A random handle names an export or an upload; no
  * passphrase, local filename or restore plan goes in the URL. Only a verified upload can be
  * inspected, compared or installed. Discarding a preview never writes live data.
+ *
+ * `<state>/last-export.json` (state-file.js): `{ version: 1, lastExport: { created, version,
+ * groups, filename, bytes } }`. The last archive encrypted on this Mac, not proof of a download.
+ * No backup category includes it, so restoring a backup leaves it alone.
  */
 import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,12 +12,16 @@ import { join } from 'node:path';
 import { BackupRefused, GROUPS, inventory } from './backup-files.js';
 import { preferences, pack, selected, unpack } from './backup-archive.js';
 import { compare, preview, restore } from './backup-restore.js';
+import { loadStateFile } from './state-file.js';
 /** @import { BackupRoots } from './backup-files.js' */
 /** @import { Manifest } from './backup-archive.js' */
 /** @import { Preview, Validate } from './backup-restore.js' */
 /** @typedef {{id:string, label:string, detail:string, files:number, bytes:number}} BackupGroup */
+/** @typedef {{created:string, version:string, groups:string[], filename:string, bytes:number}} BackupExport */
 /** @typedef {{id:string, created:string, version:string, groups:BackupGroup[], warnings:string[], projects:{from:string,to:string,exists:boolean}[], changes:{path:string, group:string, kind:'new'|'same'|'conflict'|'remove', both:boolean, merge?:boolean, movedFrom?:string}[]}} BackupPreview */
-/** @typedef {{dir:string, kind:'export'|'upload', manifest?:Manifest, plan?:Preview, offset:number, busy:boolean, timer?:ReturnType<typeof setTimeout>}} Transfer */
+/** @typedef {{dir:string, kind:'export'|'upload', filename?:string, manifest?:Manifest, plan?:Preview, offset:number, busy:boolean, timer?:ReturnType<typeof setTimeout>}} Transfer */
+
+const RECORD_VERSION = 1;
 
 /** @param {{group:string,size:number}[]} files @param {string[]} [include] @returns {BackupGroup[]} */
 function totals(files, include) {
@@ -26,7 +34,20 @@ function totals(files, include) {
 }
 
 /** @param {{roots:BackupRoots, version:string, validate:Validate, quiesce:()=>Promise<void>, restart:()=>void}} options */
-export function createBackups({ roots, version, validate, quiesce, restart }) {
+export async function createBackups({ roots, version, validate, quiesce, restart }) {
+  const lastExport = await loadStateFile({
+    file: join(roots.state, 'last-export.json'),
+    what: 'a backup export record',
+    initial: /** @type {BackupExport | null} */ (null),
+    /** @returns {BackupExport | null} */
+    read(data) {
+      const record = data?.lastExport;
+      return data?.version === RECORD_VERSION && typeof record?.created === 'string' && Number.isFinite(Date.parse(record.created)) &&
+        typeof record.version === 'string' && typeof record.filename === 'string' && Number.isSafeInteger(record.bytes) && record.bytes > 0 &&
+        Array.isArray(record.groups) && record.groups.every((/** @type {unknown} */ id) => typeof id === 'string') ? record : null;
+    },
+    write: (lastExport) => ({ version: RECORD_VERSION, lastExport }),
+  });
   /** @type {Map<string,Transfer>} */
   const jobs = new Map();
   let restoring = false;
@@ -57,18 +78,23 @@ export function createBackups({ roots, version, validate, quiesce, restart }) {
     if (action === 'inventory') {
       const { files, warnings } = await inventory(roots);
       const size = Buffer.byteLength(JSON.stringify(preferences(body.browser)));
-      return { groups: totals([...files, { group: 'browser', size }]), warnings };
+      return { groups: totals([...files, { group: 'browser', size }]), warnings, lastExport: lastExport.get() };
     }
     if (action === 'export' || action === 'upload') {
       if (action === 'export' && (typeof body.passphrase !== 'string' || body.passphrase.length < 12)) throw new BackupRefused('Use at least 12 characters.');
       const id = crypto.randomUUID();
       const dir = await mkdtemp(join(tmpdir(), 'cockpit-backup-'));
-      const job = {dir, kind: /** @type {Transfer['kind']} */ (action), offset:0, busy:true};
+      /** @type {Transfer} */
+      const job = {dir, kind:action, offset:0, busy:true};
       jobs.set(id, job);
       try {
-        const warnings = action === 'export' ? await pack(dir, roots, version, selected(body.groups), preferences(body.browser), body.passphrase) : [];
+        const result = action === 'export' ? await pack(dir, roots, version, selected(body.groups), preferences(body.browser), body.passphrase) : null;
+        if (result) {
+          job.filename = result.record.filename;
+          await lastExport.set(result.record);
+        }
         release(id, job);
-        return { id, warnings };
+        return { id, warnings: result?.warnings ?? [] };
       } catch (error) {
         await discard(id);
         throw error;
@@ -134,8 +160,8 @@ export function createBackups({ roots, version, validate, quiesce, restart }) {
     download(id) {
       const job = acquire(id, 'export');
       release(id, job);
-      return Bun.file(join(job.dir, 'backup.age'));
+      return { file: Bun.file(join(job.dir, 'backup.age')), filename: job.filename };
     },
   };
 }
-/** @typedef {ReturnType<typeof createBackups>} Backups */
+/** @typedef {Awaited<ReturnType<typeof createBackups>>} Backups */

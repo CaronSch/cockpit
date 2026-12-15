@@ -80,6 +80,10 @@ include and save the passphrase separately: **there is no reset**. Keep a copy o
 anything. To read it independently, use `age -d backup.tar.gz.age | tar -tzf -` to list
 the files; extract a trusted copy into an empty folder with `-xzf -` instead.
 
+Expand **Last export on this Mac** to see the archive’s suggested filename, encrypted
+size, Cockpit version and included categories. All browsers share this record. It marks
+when Cockpit took the snapshot, not whether the browser finished saving it.
+
 Back up each browser profile separately if you want its drafts and preferences. Project
 memory, omp journals and their files, notes, attachments, layouts, agent setup and
 conversation details come from disk. This is not a backup of your code checkouts, sign-ins,
