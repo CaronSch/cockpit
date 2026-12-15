@@ -134,6 +134,41 @@ test('daily spend keeps scheduled and research turns separate from sessions and 
   }
 });
 
+test('Codex proxy spend reprices cached journal requests and recorded helpers', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ac-stats-proxy-'));
+  const root = join(dir, 'sessions');
+  const project = join(root, '-work-app');
+  const options = { roots: [root], stateDir: join(dir, 'state') };
+  try {
+    await mkdir(project, { recursive: true });
+    const tokens = { input: 1_000_000, output: 1_000_000, cacheRead: 5_000_000, cacheWrite: 1_000_000 };
+    await writeFile(join(project, 'conv.jsonl'), [
+      header(T0, null),
+      prompt(T0 + 1000, 'estimate this turn'),
+      entry('message', T0 + 4000, { message: {
+        role: 'assistant', content: [{ type: 'text', text: 'ok' }],
+        provider: 'openai-codex', model: 'gpt-6.3-astra', timestamp: T0 + 2000,
+        stopReason: 'stop', usage: { ...tokens, cost: { total: 0 } },
+      } }),
+    ].join(''));
+    const reader = createJournalStats(options);
+    assert.equal((await reader.scan()).totals.cost, 59);
+    await reader.save();
+    const stats = await createJournalStats(options).scan({
+      [dayKey(T0)]: { recaps: { 'openai-codex/gpt-6.2-sol': { requests: 1, ...tokens, cost: 15 } } },
+    });
+    assert.equal(stats.scan.read, 0);
+    assert.equal(stats.totals.cost, 89);
+    assert.equal(stats.conversations[0]?.cost, 59);
+    assert.deepEqual(stats.days[0]?.features, {
+      sessions: { cost: 59, tokens: 8_000_000 },
+      recaps: { cost: 30, tokens: 8_000_000 },
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('helper spend counts each model request once, including tool rounds and failed runs, across restarts', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ac-stats-helpers-'));
   const file = join(dir, 'stats.json');

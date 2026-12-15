@@ -84,13 +84,16 @@ describe('assistant streaming', () => {
   });
 
   test('cost sums assistant usage once per message, at message_end', () => {
-    const m = assistant([{ type: 'text', text: 'a' }], { usage: usage(0.5) });
+    const m = assistant([{ type: 'text', text: 'a' }], {
+      provider: 'openai-codex', model: 'gpt-6.3-astra',
+      usage: { input: 1_000_000, output: 1_000_000, cacheRead: 5_000_000, cacheWrite: 1_000_000, totalTokens: 8_000_000, cost: usage(0).cost },
+    });
     const state = run([
       frame({ type: 'message_start', message: m, messageId: 'm1' }),
       frame({ type: 'message_end', message: m, messageId: 'm1' }),
-      frame({ type: 'message_end', message: assistant([], { usage: usage(0.25) }), messageId: 'm2' }),
+      frame({ type: 'message_end', message: assistant([], { model: m.model, usage: usage(0.25) }), messageId: 'm2' }),
     ]);
-    assert.equal(state.cost, 0.75);
+    assert.equal(state.cost, 59.25);
   });
 
   test('a provider error is kept on the message', () => {
