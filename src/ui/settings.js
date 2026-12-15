@@ -7,18 +7,22 @@
  * page can tell a choice from the default (`storedSetting`). After them comes this browser's
  * desktop notifications (sessions/notify.js). Below them the menu lists the daemon's settings
  * (daemon/settings.js), the same for every browser, while the daemon can be reached: its
- * switches, Phone access (turning it on opens the phone setup, ui/phone-setup.js), which
- * browser agents drive, and Accounts, which signs omp in to a model provider (ui/login.js).
- * The Setup window (widgets/setup.js) offers the same ones, Phone access in a step of its own.
+ * switches, Phone access (turning it on opens the phone setup, ui/phone-setup.js), Telegram (its
+ * button opens the Telegram setup, ui/telegram-setup.js), which browser agents drive, and
+ * Accounts, which signs omp in to a model provider (ui/login.js).
+ * The Setup window (widgets/setup.js) offers the same ones but Telegram, Phone access in a step of
+ * its own.
  */
 import { button, el } from './dom.js';
 import { openPhoneSetup, remoteText } from './phone-setup.js';
+import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
 import { createLogin } from './login.js';
 import { openOnHover } from './hover-menu.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Notifier } from '../sessions/notify.js' */
 /** @import { BrowserChoice } from '../../daemon/browser.js' */
+/** @import { LeafParams } from '../layout/grid-model.js' */
 
 const SETTINGS_KEY = 'cockpit.settings';
 /** @typedef {'onlyResponses' | 'animatedSelection'} SettingKey */
@@ -258,6 +262,27 @@ function notificationsRow(notifier) {
   return row;
 }
 
+/**
+ * Telegram, as Config offers it: how it is doing (red once Telegram refused the connection), and
+ * a button that opens the Telegram setup (ui/telegram-setup.js) through `open`. `show` follows
+ * the daemon.
+ * @param {DaemonClient} daemon @param {() => void} open
+ */
+function telegramGroup(daemon, open) {
+  const root = el('div', 'config-accounts config-telegram');
+  const state = el('span', 'config-detail');
+  const manage = button('btn', 'Set up Telegram', open);
+  root.append(el('span', 'config-accounts-label', 'Telegram'), state, manage);
+  function show() {
+    const view = daemon.telegram();
+    state.textContent = `Reach your agents from Telegram. ${telegramText(view)}.`;
+    root.classList.toggle('is-error', view?.state === 'refused' && !view.login);
+    manage.textContent = view?.connection || view?.login ? 'Manage Telegram' : 'Set up Telegram';
+  }
+  show();
+  return { root, show };
+}
+
 /** Accounts: sign omp in to a model provider, or with another account; one row, its login below it while one runs. @param {DaemonClient} daemon */
 function accountsGroup(daemon) {
   const login = createLogin(daemon);
@@ -270,8 +295,11 @@ function accountsGroup(daemon) {
 /** A heading over a group of settings: whose they are. @param {string} text */
 const heading = (text) => el('p', 'config-heading', text);
 
-/** The top bar's Config button and its menu. @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null }} options */
-export function createConfigMenu({ daemon, notifier, openBackup }) {
+/**
+ * The top bar's Config button and its menu. `show` shows a conversation in an agent window.
+ * @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null, show: (params: LeafParams) => void }} options
+ */
+export function createConfigMenu({ daemon, notifier, openBackup, show }) {
   const root = el('div', 'config');
   const toggle = button('topbar-btn config-toggle', 'Config');
   toggle.setAttribute('aria-haspopup', 'true');
@@ -302,6 +330,8 @@ export function createConfigMenu({ daemon, notifier, openBackup }) {
   let browser = null;
   /** Phone access, while the menu is open with the daemon's settings. @type {ReturnType<typeof phoneAccess> | null} */
   let phone = null;
+  /** Telegram, while the menu is open with the daemon's settings. @type {ReturnType<typeof telegramGroup> | null} */
+  let telegram = null;
   /** Accounts, while the menu is open with the daemon's settings. @type {ReturnType<typeof accountsGroup> | null} */
   let accounts = null;
   function render() {
@@ -310,6 +340,13 @@ export function createConfigMenu({ daemon, notifier, openBackup }) {
     daemonBoxes.clear();
     browser = atDaemon ? browserChoice(daemon, atDaemon.browser) : null;
     phone = atDaemon ? phoneAccess(daemon) : null;
+    // The popup closes the menu, whose button would then hold focus hidden: Config takes it back.
+    telegram = atDaemon
+      ? telegramGroup(daemon, () => {
+          toggle.focus();
+          openTelegramSetup(daemon, show);
+        })
+      : null;
     accounts?.destroy();
     accounts = atDaemon ? accountsGroup(daemon) : null;
     menu.replaceChildren(
@@ -329,6 +366,7 @@ export function createConfigMenu({ daemon, notifier, openBackup }) {
           })
         : []),
       ...(phone ? [phone.root] : []),
+      ...(telegram ? [telegram.root] : []),
       ...(browser ? [browser.root] : []),
       ...(accounts ? [accounts.root] : []),
     );
@@ -341,6 +379,9 @@ export function createConfigMenu({ daemon, notifier, openBackup }) {
     for (const [key, box] of daemonBoxes) box.checked = atDaemon[key];
     browser.show(atDaemon.browser);
     phone?.show();
+  });
+  daemon.onTelegram(() => {
+    if (menu.matches(':popover-open')) telegram?.show();
   });
   daemon.onRemote(() => {
     if (menu.matches(':popover-open')) phone?.show();

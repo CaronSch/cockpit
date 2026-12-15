@@ -27,6 +27,7 @@ import { createDelivery } from '../daemon/deliver.js';
 import { loadBugbot } from '../daemon/bugbot.js';
 import { loadSchedule, scheduleTools } from '../daemon/schedule.js';
 import { loadProblems } from '../daemon/problems.js';
+import { loadTelegram } from '../daemon/telegram.js';
 import { askReviewer, createDecisionReviews } from '../daemon/decisions.js';
 import { createPlans } from '../daemon/plans.js';
 import { createAnnotations } from '../daemon/annotations.js';
@@ -225,7 +226,7 @@ async function rpc(id, command) {
 
 /** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
 const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'problems' && e.kind !== 'connectors' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'risks' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
+  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'problems' && e.kind !== 'telegram' && e.kind !== 'connectors' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'risks' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
 
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
@@ -258,6 +259,15 @@ beforeAll(async () => {
   bugbot = await loadBugbot({ file: join(cwd, 'state', 'bugbot.json'), github, delivery, pollMs: 100 });
   schedule = await loadSchedule({ file: join(cwd, 'state', 'schedule.json'), deliver: delivery.deliver, archivedFrom: (file) => history.archivedFrom(file) });
   const problems = await loadProblems({ file: join(cwd, 'state', 'problems.json') });
+  // Telegram through a stand-in bot: nothing reaches Telegram.
+  /** @type {import('../daemon/telegram.js').TelegramTransport} */
+  const bot = { me: { id: 1, name: 'Test bot', username: 'test_bot' }, listen() {}, send: async (chat) => ({ id: 1, chatId: Number(chat) }), chats: async () => [], history: async () => [], stop: async () => {}, forget: async () => {} };
+  const telegram = await loadTelegram({
+    file: join(cwd, 'state', 'telegram.json'),
+    dir: join(cwd, 'state', 'telegram'),
+    delivery,
+    transports: { bot: async () => bot, startUser: () => Promise.reject(new Error('no accounts here')), resumeUser: () => Promise.reject(new Error('no accounts here')) },
+  });
   // Setup's fake omp keeps who is signed in in a file of the suite's own, with nobody to start with.
   setup = createSetup({ ompPath: FAKE_OMP, ghPath: FAKE_GH, tailscalePath: FAKE_TAILSCALE, env: { ...process.env, FAKE_OMP_AUTH: join(cwd, 'fake-omp-auth') } });
   tailscaleStatus = join(cwd, 'tailscale-status.json');
@@ -297,6 +307,7 @@ beforeAll(async () => {
     bugbot,
     schedule,
     problems,
+    telegram,
     setup,
     remote,
     phoneLock,
@@ -609,6 +620,27 @@ describe('Phone access', () => {
       assert.equal(sent.fingerprint256, renewed, 'the new one is what is sent, and what the Mac shows');
       assert.ok(now.checkIssued(sent) && now.verify(sent.publicKey), 'and it signs what the listener serves now');
     } finally {
+      await switchRemote(false);
+    }
+  });
+
+  test('Telegram is connected, disconnected and opened to anyone in a chat from the Mac only, and no page gets its token', async () => {
+    const token = `123456:${'T'.repeat(35)}`;
+    await switchRemote(true);
+    try {
+      const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: (await unlockPhone()).cookie };
+      const connect = { method: 'POST', path: '/api/telegram/bot', body: { token } };
+      assert.equal((await call({ ...connect, ...tailnet })).status, 404, 'even an unlocked phone cannot connect it');
+      assert.equal((await call({ ...tailnet, method: 'POST', path: '/api/telegram/account', body: { apiId: 1, apiHash: 'a'.repeat(32), phone: '+447700900123' } })).status, 404);
+      assert.equal((await call({ ...tailnet, method: 'PATCH', path: '/api/telegram/links/x', body: { anyone: true } })).status, 404, 'nor let anyone in a chat prompt agents');
+      assert.equal((await call(connect)).status, 204);
+      assert.equal((await call({ ...tailnet, method: 'DELETE', path: '/api/telegram' })).status, 404);
+      const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
+      const hello = events.find((e) => e.kind === 'hello');
+      assert.equal(hello?.kind === 'hello' && hello.telegram.connection?.kind, 'bot');
+      assert.ok(!JSON.stringify(events).includes(token), 'the token stays with the daemon');
+    } finally {
+      assert.equal((await call({ method: 'DELETE', path: '/api/telegram' })).status, 204);
       await switchRemote(false);
     }
   });

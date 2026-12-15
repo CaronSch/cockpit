@@ -7,7 +7,7 @@
  * `onReset` listeners fire before any event from the new daemon is delivered.
  *
  * It keeps which conversations are unread (daemon/unread.js), pinned (daemon/pins.js), forked from which (daemon/forks.js) and recapped how (daemon/recaps.js), the daemon's settings
- * (daemon/settings.js), its Bugbot watches (daemon/bugbot.js), the prompts agents scheduled (daemon/schedule.js), the problems they reported (daemon/problems.js), how each awake session is doing (`activity`) and whether
+ * (daemon/settings.js), its Bugbot watches (daemon/bugbot.js), the prompts agents scheduled (daemon/schedule.js), the problems they reported (daemon/problems.js), Telegram (daemon/telegram.js), how each awake session is doing (`activity`) and whether
  * Phone access is on (`remote`), as the daemon last said: every window reads them here, so all of
  * them, and every page, agree. So are the decision reviews (daemon/decisions.js), plans (daemon/plans.js) and annotations (daemon/annotations.js) of the conversations windows show,
  * asked for when a window first shows one, and again after a reconnect.
@@ -43,6 +43,7 @@
  */
 import { withoutSpent } from '../omp/event-log.js';
 /** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -197,6 +198,16 @@ export class DaemonError extends Error {
  *   onProblems(fn: () => void): () => void,
  *   onConnectors(fn: () => void): () => void,
  *   dismissProblem(id: string): Promise<void>,
+ *   telegram(): TelegramView | null,
+ *   onTelegram(fn: () => void): () => void,
+ *   connectTelegramBot(token: string): Promise<void>,
+ *   startTelegramAccount(account: { apiId: number, apiHash: string, phone: string }): Promise<void>,
+ *   telegramCode(code: string): Promise<void>,
+ *   telegramPassword(password: string): Promise<void>,
+ *   cancelTelegramLogin(): Promise<void>,
+ *   disconnectTelegram(): Promise<void>,
+ *   setTelegramAnyone(id: string, anyone: boolean): Promise<void>,
+ *   unlinkTelegram(id: string): Promise<void>,
  *   setup(): Promise<SetupStatus>,
  *   login(): LoginState | null,
  *   onLogin(fn: () => void): () => void,
@@ -382,6 +393,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     problems = next;
     for (const fn of problemListeners) fn();
   };
+  /** @type {TelegramView | null} */
+  let telegram = null;
+  /** @type {Set<() => void>} */
+  const telegramListeners = new Set();
+  /** @param {TelegramView} next */
+  const setTelegram = (next) => {
+    telegram = next;
+    for (const fn of telegramListeners) fn();
+  };
   /** @type {LoginState | null} */
   let login = null;
   /** @type {Set<() => void>} */
@@ -560,6 +580,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setWatches(hello.bugbot);
     setScheduled(hello.schedule);
     setProblems(hello.problems);
+    setTelegram(hello.telegram);
     setLogin(hello.login);
     activities = new Map(Object.entries(hello.activity));
     activityChanged();
@@ -604,6 +625,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'bugbot') return setWatches(event.watches);
     if (event.kind === 'schedule') return setScheduled({ tasks: event.tasks, mainChat: event.mainChat, runCounts: event.runCounts });
     if (event.kind === 'problems') return setProblems(event.reports);
+    if (event.kind === 'telegram') {
+      const { kind, ...view } = event;
+      return setTelegram(view);
+    }
     if (event.kind === 'connectors') return connectorListeners.forEach((fn) => fn());
     if (event.kind === 'login') return setLogin(event.login);
     if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
@@ -1215,6 +1240,35 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async dismissProblem(id) {
       await request(`/api/problems/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    telegram: () => telegram,
+    onTelegram(fn) {
+      telegramListeners.add(fn);
+      return () => telegramListeners.delete(fn);
+    },
+    async connectTelegramBot(token) {
+      await request('/api/telegram/bot', { method: 'POST', body: JSON.stringify({ token }) });
+    },
+    async startTelegramAccount(account) {
+      await request('/api/telegram/account', { method: 'POST', body: JSON.stringify(account) });
+    },
+    async telegramCode(code) {
+      await request('/api/telegram/account/code', { method: 'POST', body: JSON.stringify({ code }) });
+    },
+    async telegramPassword(password) {
+      await request('/api/telegram/account/password', { method: 'POST', body: JSON.stringify({ password }) });
+    },
+    async cancelTelegramLogin() {
+      await request('/api/telegram/account', { method: 'DELETE' });
+    },
+    async disconnectTelegram() {
+      await request('/api/telegram', { method: 'DELETE' });
+    },
+    async setTelegramAnyone(id, anyone) {
+      await request(`/api/telegram/links/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ anyone }) });
+    },
+    async unlinkTelegram(id) {
+      await request(`/api/telegram/links/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
     setup: () => request('/api/setup'),
     login: () => login,
