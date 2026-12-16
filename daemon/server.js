@@ -1270,12 +1270,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        '/api/telegram': api({
-          DELETE: async () => {
-            await telegram.disconnect();
-            return noContent();
-          },
-        }),
         '/api/telegram/bot': api({
           POST: async (req) => {
             await telegram.connectBot(await field(req, 'token'));
@@ -1289,8 +1283,24 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await telegram.startAccount({ apiId: Number(body.apiId), apiHash: body.apiHash.trim(), phone: body.phone });
             return noContent();
           },
+          // Read only or not: whether agents may send as the user.
+          PATCH: async (req) => {
+            const readOnly = (await readJson(req))?.readOnly;
+            if (typeof readOnly !== 'boolean') throw new HttpError(400, 'expected { readOnly: boolean }');
+            await telegram.setReadOnly(readOnly);
+            return noContent();
+          },
+          // A sign-in given up.
           DELETE: async () => {
             await telegram.cancelLogin();
+            return noContent();
+          },
+        }),
+        '/api/telegram/connections/:via': api({
+          DELETE: async (req) => {
+            const via = req.params.via;
+            if (via !== 'bot' && via !== 'account') throw new HttpError(404, 'no such connection');
+            await telegram.disconnect(via);
             return noContent();
           },
         }),

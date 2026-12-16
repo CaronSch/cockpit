@@ -128,9 +128,9 @@ function transport({ tg, hooks }, me, dir) {
       tg.onError.add((err) => console.error('[telegram]', err));
     },
     topicOf: async () => null,
-    send: (chat, text, replyTo) =>
+    send: (chat, text, replyTo, _topic, signal) =>
       asked(async () => {
-        const sent = await tg.sendText(chat, text, replyTo ? { replyTo } : {});
+        const sent = await tg.sendText(chat, text, { ...(replyTo ? { replyTo } : {}), abortSignal: signal });
         return { id: sent.id, chatId: sent.chat.id };
       }),
     history: (chat, limit) => asked(async () => [...(await tg.getHistory(chat, { limit }))].reverse().map(message)),

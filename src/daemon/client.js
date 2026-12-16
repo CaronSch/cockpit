@@ -214,7 +214,8 @@ export class DaemonError extends Error {
  *   telegramCode(code: string): Promise<void>,
  *   telegramPassword(password: string): Promise<void>,
  *   cancelTelegramLogin(): Promise<void>,
- *   disconnectTelegram(): Promise<void>,
+ *   disconnectTelegram(via: 'bot' | 'account'): Promise<void>,
+ *   setTelegramReadOnly(readOnly: boolean): Promise<void>,
  *   setTelegramAnyone(id: string, anyone: boolean): Promise<void>,
  *   unlinkTelegram(id: string): Promise<void>,
  *   decideTelegramLink(id: string, allow: boolean): Promise<void>,
@@ -1289,8 +1290,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async cancelTelegramLogin() {
       await request('/api/telegram/account', { method: 'DELETE' });
     },
-    async disconnectTelegram() {
-      await request('/api/telegram', { method: 'DELETE' });
+    async disconnectTelegram(via) {
+      await request(`/api/telegram/connections/${via}`, { method: 'DELETE' });
+    },
+    async setTelegramReadOnly(readOnly) {
+      await request('/api/telegram/account', { method: 'PATCH', body: JSON.stringify({ readOnly }) });
     },
     async setTelegramAnyone(id, anyone) {
       await request(`/api/telegram/links/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ anyone }) });
