@@ -96,8 +96,9 @@ const ghOption = values.gh ?? process.env.COCKPIT_GH ?? 'gh';
 // gh runs in the directory of the repository asked about: a path must not depend on it.
 const ghPath = ghOption.includes('/') ? resolve(ghOption) : ghOption;
 // Google's installer puts agy where omp's puts omp, and leaves PATH to the user's shell profile.
-const agyOption = values.agy ?? process.env.COCKPIT_AGY ?? Bun.which('agy') ?? join(homedir(), '.local', 'bin', 'agy');
-const agyPath = (await Bun.file(resolve(agyOption)).exists()) ? resolve(agyOption) : null;
+const agyOption = values.agy ?? process.env.COCKPIT_AGY ?? (Bun.which('agy') ? 'agy' : join(homedir(), '.local', 'bin', 'agy'));
+// A bare command name is looked up on PATH; without agy, agent windows offer only omp.
+const agyPath = agyOption.includes('/') ? ((await Bun.file(resolve(agyOption)).exists()) ? resolve(agyOption) : null) : Bun.which(agyOption);
 const tailscaleOption = values.tailscale ?? process.env.COCKPIT_TAILSCALE ?? 'tailscale';
 const tailscalePath = tailscaleOption.includes('/') ? resolve(tailscaleOption) : tailscaleOption;
 const remotePort = Number(values['remote-port'] ?? process.env.COCKPIT_REMOTE_PORT ?? port);
@@ -130,7 +131,7 @@ const settings = await loadSettings({ file: join(stateDir, 'settings.json'), fir
 const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
 const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');
-const agyPlace = { root: join(stateDir, 'agy', 'sessions'), archive: join(stateDir, 'archive', 'agy') };
+const agyPlace = { root: join(roots.state, 'agy', 'sessions'), archive: join(roots.state, 'archive', 'agy') };
 const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace] });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
 const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);

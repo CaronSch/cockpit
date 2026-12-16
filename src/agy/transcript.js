@@ -12,20 +12,15 @@
  * a message it does not know is an unrecognised item.
  */
 import { mention } from '../omp/message.js';
-import { addNote, addUnrecognised, pushItem, touchItem, upsertNote } from '../omp/transcript.js';
+import { addNote, addUnrecognised, ensureTool, pushItem, touchItem, touchTool, upsertNote } from '../omp/transcript.js';
 /** @import { AcpEntry, SessionEvent } from '../../daemon/wire.js' */
 /** @import { AssistantItem, Transcript, ToolRun } from '../omp/transcript.js' */
 
 /**
  * One setting the agent offers (ACP's config option): its id, label, kind (`model`,
  * `thought_level`, `mode`…), value now and the values it takes.
- * @typedef {{ id: string, name: string, category: string | null, currentValue: string, options: Array<{ value: string, name: string }> }} ConfigOption
+ * @typedef {{ id: string, category: string | null, currentValue: string, options: Array<{ value: string, name: string }> }} ConfigOption
  */
-
-/** Session updates Cockpit knows and deliberately does not show. */
-const KNOWN_UNSHOWN = new Set([
-  'current_mode_update', // modes are Antigravity's own settings, not offered here yet
-]);
 
 /** Requests Cockpit sends whose answers show nothing of their own. */
 const QUIET_REQUESTS = new Set(['initialize', 'session/new', 'session/resume', 'session/set_config_option']);
@@ -154,9 +149,6 @@ function applyUpdate(state, update, at) {
       else item.blocks.push(kind === 'text' ? { kind, text } : { kind, text, redacted: false });
       return touchItem(item);
     }
-    case 'user_message_chunk':
-      pushItem(state, { kind: 'user', text: textOf([update.content]), images: 0, byAgent: false, continues: false, at });
-      return;
     case 'tool_call':
       endReplies(state, true);
       return applyToolCall(state, update, at);
@@ -188,8 +180,11 @@ function applyUpdate(state, update, at) {
     case 'config_option_update':
       if (Array.isArray(update.configOptions)) setOptions(state, update.configOptions);
       return;
+    // Modes are Antigravity's own settings, not offered here yet.
+    case 'current_mode_update':
+      return;
     default:
-      if (!KNOWN_UNSHOWN.has(update.sessionUpdate)) addUnrecognised(state, `acp update ${update.sessionUpdate}`, update);
+      addUnrecognised(state, `acp update ${update.sessionUpdate}`, update);
   }
 }
 
@@ -224,16 +219,9 @@ function endReplies(state, toolUse = false) {
 
 /** A tool call or its update, onto its card. @param {Transcript} state @param {Record<string, any>} call @param {number} at */
 function applyToolCall(state, call, at) {
-  const id = typeof call.toolCallId === 'string' ? call.toolCallId : null;
-  if (!id) return addUnrecognised(state, 'acp tool call without an id', call);
-  let run = state.tools.get(id);
-  if (!run) {
-    run = { id, name: '', args: null, intent: null, status: 'pending', output: '', result: null, startedAt: null, handoff: null };
-    state.tools.set(id, run);
-    state.toolOwner.set(id, pushItem(state, { kind: 'tool', toolCallId: id }).key);
-  }
-  if (typeof call.name === 'string' && call.name) run.name = call.name;
-  else if (!run.name && typeof call.kind === 'string') run.name = call.kind;
+  const run = ensureTool(state, call.toolCallId, call.name);
+  if (!run) return addUnrecognised(state, 'acp tool call without an id', call);
+  if (!run.name && typeof call.kind === 'string') run.name = call.kind;
   if (typeof call.title === 'string' && call.title) run.intent = call.title;
   if (call.rawInput !== undefined) run.args = call.rawInput;
   const status = STATUS[call.status];
@@ -242,9 +230,7 @@ function applyToolCall(state, call, at) {
   const output = contentText(call.content) || (typeof call.rawOutput === 'string' ? call.rawOutput : '');
   if (output) run.output = output;
   if (status === 'ok' || status === 'error') run.result = run.output;
-  const owner = state.toolOwner.get(id);
-  const item = owner ? state.index.get(owner) : undefined;
-  if (item) touchItem(item);
+  touchTool(state, run.id);
 }
 
 /** The agent's settings, and what of them the window's toolbar shows. @param {Transcript} state @param {Record<string, any>[]} options */
@@ -253,7 +239,6 @@ function setOptions(state, options) {
     typeof o?.id === 'string' && typeof o.currentValue === 'string'
       ? [{
           id: o.id,
-          name: typeof o.name === 'string' ? o.name : o.id,
           category: typeof o.category === 'string' ? o.category : null,
           currentValue: o.currentValue,
           options: (Array.isArray(o.options) ? o.options : []).flatMap((/** @type {any} */ v) => (typeof v?.value === 'string' ? [{ value: v.value, name: typeof v.name === 'string' ? v.name : v.value }] : [])),

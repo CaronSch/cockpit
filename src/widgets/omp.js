@@ -1185,9 +1185,7 @@ function createPane(body, ctx, daemon) {
         .then((conversation) => {
           if (closed || session !== null || file !== want) return;
           asleep = { id: conversation.id, cwd: conversation.cwd, archived: conversation.archived === true, harness: conversation.harness ?? 'omp' };
-          // Antigravity's conversation is the ACP messages its journal kept, made into items as they came.
-          if (conversation.harness === 'agy') applyEvent(state, { kind: 'acp-history', entries: conversation.entries ?? [], seq: 0, at: 0, session: '' });
-          else seedConversation(state, conversation);
+          seedConversation(state, conversation);
           schedule();
         })
         .catch((err) => {
@@ -1613,11 +1611,7 @@ function createPane(body, ctx, daemon) {
       return option.options.map((v) => ({
         label: v.name,
         current: v.value === option.currentValue,
-        pick: () =>
-          void viaDaemon('option', (session) => daemon.setOption(session, option.id, v.value)).then((res) => {
-            if (res && !res.ok) addNote(state, 'error', 'option', `Not changed: ${res.error}`);
-            schedule();
-          }),
+        pick: () => void viaDaemon('option', (session) => daemon.setOption(session, option.id, v.value)),
       }));
     }
 

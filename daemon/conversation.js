@@ -16,8 +16,8 @@
  * entries carry no ids (one written by hand, or the test fake) is a single path, in order.
  *
  * An Antigravity conversation's journal (agy-session.js: a `session` header with `harness:
- * 'agy'`, then ACP messages) is no tree: its window shows its messages (`entries`) as they came,
- * and its `messages` are only what was said, each prompt and the agent's text after it.
+ * 'agy'`, then ACP messages) is no tree: it is its messages (`entries`) as they came, which a
+ * reader folds as the agent window does (src/agy/transcript.js).
  */
 import { slimMessage } from '../src/omp/event-log.js';
 /** @import { AcpEntry, Conversation } from './wire.js' */
@@ -84,7 +84,10 @@ export const conversationOf = (file, text) => conversationOfEntries(file, journa
 export function conversationOfEntries(file, entries) {
   const header = entries.find((e) => e.type === 'session');
   if (typeof header?.id !== 'string') return null;
-  if (header.harness === 'agy') return agyConversation(file, header, /** @type {AcpEntry[]} */ (entries.filter((e) => e.type === 'acp')));
+  if (header.harness === 'agy') {
+    const acp = /** @type {AcpEntry[]} */ (entries.filter((e) => e.type === 'acp'));
+    return { file, id: header.id, cwd: typeof header.cwd === 'string' ? header.cwd : null, title: null, model: null, thinkingLevel: null, messages: [], harness: 'agy', entries: acp };
+  }
   const title = entries.find((e) => e.type === 'title' && typeof e.title === 'string')?.title;
   const path = currentPath(entries.filter((e) => e.type !== 'title' && e.type !== 'session'));
   const last = (/** @type {string} */ type, /** @type {string} */ key) => path.findLast((e) => e.type === type && typeof e[key] === 'string')?.[key] ?? null;

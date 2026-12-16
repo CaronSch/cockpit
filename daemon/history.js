@@ -279,12 +279,8 @@ async function moveSession(fromRoot, toRoot, rel) {
  * @param {Place[]} places @param {'root' | 'archive'} from @param {unknown} file @returns {[Place, string]}
  */
 function placeOf(places, from, file) {
-  for (const place of places) {
-    try {
-      return [place, journalUnder(place[from], file)];
-    } catch {}
-  }
-  return [places[0], journalUnder(places[0][from], file)];
+  const [base, rel] = journalIn(places.map((p) => p[from]), file);
+  return [/** @type {Place} */ (places.find((p) => p[from] === base)), rel];
 }
 
 /**

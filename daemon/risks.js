@@ -5,7 +5,7 @@
  * sessions on this machine start with. `bun run risks` prints them (scripts/risks.js); the daemon
  * measures them as it starts and every day, so the top bar shows a crossed one
  * (src/ui/risk-notice.js): omp passed its threshold unnoticed while only a script could tell.
- * RISKS.md's other thresholds are events (a telemetry feature, a second harness, wider access),
+ * RISKS.md's other thresholds are events (a telemetry feature, another harness, wider access),
  * which an agent recognises in its own change.
  *
  * The numbers come from RISKS.md's headings, so after checking Cockpit against a newer omp,

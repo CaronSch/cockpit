@@ -20,10 +20,11 @@
  */
 import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { splitAttachments } from '../src/omp/message.js';
+import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
+import { resolvePath } from './files.js';
 import { journalEntries } from './conversation.js';
 import { createFrameDecoder } from './frame-decoder.js';
 import { SessionNotRunning } from './omp-session.js';
@@ -42,23 +43,20 @@ const CLOSE_GRACE_MS = 5000;
 const MAX_GARBLED_CHARS = 64 * 1024;
 const ONE_AT_A_TIME = 'Antigravity takes one message at a time: wait for its turn to end, or stop it.';
 
-/** The pictures a prompt carries as images (ACP `image` blocks, which agy takes), by extension. @type {Record<string, string>} */
-const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
-
 /**
  * A prompt as ACP content: its text, then each file attached to it (the mentions the message box
  * ends it with, src/omp/message.js) as a block of its own, a picture as an image, any other file
  * as a link the agent reads: omp reads a mention itself, an ACP agent takes what it is sent. A
- * path is read as omp reads a mention: from `cwd`, from home with `~/`, or absolute.
+ * path is read as omp reads a mention, from `cwd`.
  * @param {string} message @param {string} cwd
  */
 async function promptBlocks(message, cwd) {
   const { text, files } = splitAttachments(message);
   const attached = await Promise.all(
     files.map(async (named) => {
-      const path = resolve(cwd, named.startsWith('~/') ? join(homedir(), named.slice(2)) : named);
+      const path = resolvePath(named, cwd);
       const uri = pathToFileURL(path).href;
-      const mimeType = IMAGE_TYPES[path.split('.').pop()?.toLowerCase() ?? ''];
+      const mimeType = IMAGE_TYPES[extname(path).toLowerCase()];
       return mimeType ? { type: 'image', mimeType, data: (await readFile(path)).toString('base64'), uri } : { type: 'resource_link', uri, name: basename(path) };
     }),
   );
@@ -92,10 +90,11 @@ export const agyJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
 
 /**
  * `resume` continues the conversation in that journal; without it, a new one starts in `cwd`, its
- * journal under `root`.
+ * journal under `root`. `emit` reports an event and answers the time it stamped on it, which
+ * the journal keeps too, so a message read back is the one that was shown.
  * @param {{
  *   id: string, cwd: string, resume: string | null, root: string, agyPath: string,
- *   emit: (body: SessionEventBody) => void, now?: () => number,
+ *   emit: (body: SessionEventBody) => number, now?: () => number,
  * }} options
  * @returns {AgySession}
  */
@@ -169,8 +168,8 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
    * @param {'in' | 'out'} dir @param {AcpMessage} message @param {string} [answers] the method of the request a reply answers
    */
   function record(dir, message, answers) {
-    const entry = /** @type {AcpEntry} */ ({ type: 'acp', at: now(), dir, message, ...(answers ? { answers } : {}) });
-    emit({ kind: 'acp', dir, message, ...(answers ? { answers } : {}) });
+    const at = emit({ kind: 'acp', dir, message, ...(answers ? { answers } : {}) });
+    const entry = /** @type {AcpEntry} */ ({ type: 'acp', at, dir, message, ...(answers ? { answers } : {}) });
     if (journal) journal.write(`${JSON.stringify(entry)}\n`);
     else early.push(entry);
   }

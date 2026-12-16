@@ -638,11 +638,17 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   routes every harness answers (`/prompt`, `/stop`, `/option` for agy); agy has a reducer of its
   own (`src/agy/transcript.js`) folding into omp's items; every other command is still omp's.
 - **An Antigravity conversation is not carried everywhere an omp one is.** Backups leave its
-  journals (`<state>/agy/`, `<state>/archive/agy/`) out, and Spotlight's Ask and Stats read
-  omp's only. Recaps, decision reviews and suggested replies do read it, on omp's helper model, so
-  its text also reaches that model's provider. *Response:* add the two directories to
+  journals (`<state>/agy/`, `<state>/archive/agy/`) out, and Stats reads omp's only. Recaps,
+  decision reviews, suggested replies and Spotlight's Ask do read it, on omp's helper or default
+  model, so its text also reaches that model's provider. *Response:* add the two directories to
   `daemon/backup-files.js` first (a restore that loses conversations is the costly one), then
-  each reader as it is wanted.
+  Stats as it is wanted.
+- **Every piece of an Antigravity reply is kept.** ACP streams a reply in chunks and sends no
+  whole message after them, so each chunk stays in the daemon's log, each page's replay and the
+  journal (omp's deltas go once its `message_end` carries the message, `src/omp/event-log.js`).
+  A long conversation replays slowly once it is woken or a page loads. *Response:* have the
+  session emit and journal each step whole as it ends (another step, a tool call, the prompt's
+  answer), with an `event-log.js` rule that the whole step spends its chunks.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 

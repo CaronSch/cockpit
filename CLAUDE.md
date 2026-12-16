@@ -69,7 +69,7 @@ Planned capabilities:
   pseudo-terminal of Bun's own (`Bun.spawn`'s `terminal`), owned like omp, never by a window.
   The workbench is self-contained: it shows agents it launched and does not attach
   to sessions started in other terminals. An Agent window may run Google's Antigravity CLI
-  instead (`agy acp`, `daemon/agy-session.js`), as Antigravity made it: nothing added.
+  instead (`agy acp`, `daemon/agy-session.js`), with nothing added.
 - **Wire** (`daemon/wire.js`): a JSON API for commands and one Server-Sent Events
   stream per page carrying every session's events in order: each omp stdout frame (less what
   only omp reads), each frame the daemon wrote to omp, each ACP message to or from agy, stderr lines, undecodable stdout
@@ -287,10 +287,10 @@ telemetry views, cmux-parity features beyond the above.
   public, a second user, remote access, a new platform) goes in `RISKS.md`,
   under the threshold at which it bites.
 - **Read a deferred risk when your change approaches it**: the `RISKS.md` section for a
-  telemetry feature, omp's, `gh`'s or Tailscale's interfaces, what the daemon keeps on disk,
-  remote access, a second harness or going public (omp's is split by what leans on omp: read the
+  telemetry feature, omp's, `gh`'s, agy's or Tailscale's interfaces, what the daemon keeps on disk,
+  remote access, another harness or going public (omp's is split by what leans on omp: read the
   part for what you change). Run `bun run risks` before changing how the
-  daemon talks to omp, `gh` or Tailscale, or what it keeps on disk. A crossed threshold goes to
+  daemon talks to omp, `gh`, agy or Tailscale, or what it keeps on disk. A crossed threshold goes to
   the owner, with the fix proposed, before other work. When a risk is fixed, delete its entry.
 
 ## Invariants (current stage)
@@ -389,7 +389,7 @@ telemetry views, cmux-parity features beyond the above.
   `http://cockpit.localhost:4777/?token=…` (it carries the token; the browser
   keeps a cookie afterwards). Cookies and browser storage are per address, so a
   new address (`127.0.0.1` still works) needs the printed URL once. `--port`,
-  `--omp <path>` (or `COCKPIT_OMP`), `--gh <path>` (or `COCKPIT_GH`), `--cwd <dir>` (or `COCKPIT_CWD`: the
+  `--omp <path>` (or `COCKPIT_OMP`), `--gh <path>` (or `COCKPIT_GH`), `--agy <path>` (or `COCKPIT_AGY`), `--cwd <dir>` (or `COCKPIT_CWD`: the
   directory a new agent window suggests, home by default) and `COCKPIT_STATE_DIR`
   override the defaults; `COCKPIT_IDLE_COMPACT_MIN_TOKENS` sets idle compaction's
   threshold (at least 100K), `COCKPIT_BUGBOT_POLL_MS` how often a Bugbot review is looked for;

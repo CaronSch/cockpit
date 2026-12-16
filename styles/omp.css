@@ -148,10 +148,6 @@
   margin-bottom: var(--space-2);
 }
 
-.omp-harness[hidden] {
-  display: none;
-}
-
 .omp-harness > .omp-label {
   flex-basis: 100%;
 }

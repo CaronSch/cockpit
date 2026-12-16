@@ -19,11 +19,11 @@ async function until(done, ms = 5000) {
   }
 }
 
-/** A session on the fake agy, and what it emitted. @param {string} root @param {string | null} resume */
+/** A session on the fake agy, and what it emitted, each with the time stamped on it. @param {string} root @param {string | null} resume */
 async function start(root, resume = null) {
-  /** @type {SessionEventBody[]} */
+  /** @type {Array<SessionEventBody & { at: number }>} */
   const events = [];
-  const session = launchAgy({ id: 's', cwd: root, resume, root: join(root, 'agy'), agyPath: FAKE_AGY, emit: (e) => void events.push(e) });
+  const session = launchAgy({ id: 's', cwd: root, resume, root: join(root, 'agy'), agyPath: FAKE_AGY, emit: (e) => events.push({ ...e, at: events.length + 1 }) });
   await until(() => session.meta().status !== 'starting');
   assert.equal(session.meta().status, 'ready', session.meta().error ?? 'not ready');
   return { session, events };
@@ -47,6 +47,8 @@ test('an Antigravity conversation is kept in its journal, and woken shows it aga
   // Everything said, both ways, and what happened before the journal could be opened.
   assert.ok(entries.some((e) => e.dir === 'out' && e.message.method === 'initialize'));
   assert.ok(entries.some((e) => e.dir === 'in' && e.message.params?.update?.content?.text === 'echo: hello'));
+  // Each with the time it was shown at, so what is read back is what was shown (decision reviews and comments find theirs).
+  assert.deepEqual(entries.map((e) => e.at), first.events.flatMap((e) => (e.kind === 'acp' ? [e.at] : [])));
 
   // Woken, it is the same conversation: the journal's traffic shown first, the thinking level as it was.
   const second = await start(root, file);

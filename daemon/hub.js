@@ -148,7 +148,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   /** @type {Set<(session: string, activity: SessionActivity | null) => void>} */
   const activityListeners = new Set();
 
-  /** @param {string} session @param {SessionEventBody} body */
+  /** Reports `body` as an event of `session`; answers the time stamped on it. @param {string} session @param {SessionEventBody} body */
   function emit(session, body) {
     // A frame is kept, and sent, without what no window reads of it (event-log.js `slimFrame`).
     const kept = body.kind === 'frame' ? { ...body, frame: slimFrame(body.frame) } : body;
@@ -213,6 +213,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     if (changed !== undefined) for (const fn of activityListeners) fn(session, changed);
     const ompId = seen?.transcript.meta?.ompId;
     if (ompId && OMP_ID.test(ompId) && waitsOnUser(signal) && !quiet) void unread.awaited(ompId, event.at);
+    return event.at;
   }
 
   const metas = () => [...sessions.values()].map((s) => s.meta());
