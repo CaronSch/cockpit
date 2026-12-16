@@ -61,6 +61,11 @@
   border-left: 2px solid var(--color-line-strong);
 }
 
+/* A link waiting for its user's approval stands out from those made. */
+.telegram-request {
+  border-left-color: var(--color-accent);
+}
+
 .telegram-link-head,
 .telegram-status {
   overflow-wrap: anywhere;

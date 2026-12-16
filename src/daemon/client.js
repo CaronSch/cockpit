@@ -208,6 +208,7 @@ export class DaemonError extends Error {
  *   disconnectTelegram(): Promise<void>,
  *   setTelegramAnyone(id: string, anyone: boolean): Promise<void>,
  *   unlinkTelegram(id: string): Promise<void>,
+ *   decideTelegramLink(id: string, allow: boolean): Promise<void>,
  *   setup(): Promise<SetupStatus>,
  *   login(): LoginState | null,
  *   onLogin(fn: () => void): () => void,
@@ -397,7 +398,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let telegram = null;
   /** @type {Set<() => void>} */
   const telegramListeners = new Set();
-  /** @param {TelegramView} next */
+  /** @param {TelegramView | null} next */
   const setTelegram = (next) => {
     telegram = next;
     for (const fn of telegramListeners) fn();
@@ -1269,6 +1270,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async unlinkTelegram(id) {
       await request(`/api/telegram/links/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    async decideTelegramLink(id, allow) {
+      await request(`/api/telegram/pending/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ allow }) });
     },
     setup: () => request('/api/setup'),
     login: () => login,

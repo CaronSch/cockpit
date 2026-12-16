@@ -385,7 +385,9 @@ function renderBlock(block, id, ctx) {
   switch (block.kind) {
     case 'text': {
       const node = el('div', 'omp-md');
-      node.append(renderMarkdown(block.text, { reply: id, files: true }));
+      // The agent's own reply, alone here, may draw charts from the files it names (visuals.js):
+      // a prompt may hold text from elsewhere.
+      node.append(renderMarkdown(block.text, { reply: id, files: true, dataFiles: true }));
       return node;
     }
     case 'thinking':

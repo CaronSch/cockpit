@@ -47,7 +47,7 @@ Planned capabilities:
 
 - **Browser UI** (`src/`): the window grid and the widgets. No build step.
 - **Local daemon** (`daemon/`, Bun): the only process that touches the machine.
-  `bun start` runs it; it serves the UI on `127.0.0.1:4777` (`Bun.serve`), opened as
+  `bun start` runs it; it serves the UI on `127.0.0.1:4777` and `[::1]:4777` (`Bun.serve`), opened as
   `http://cockpit.localhost:4777/` and
   launches each omp session as `omp --mode rpc-ui` in the chosen directory
   (`Bun.spawn`), owning those processes, with omp settings of its own over the user's
@@ -140,10 +140,10 @@ Planned capabilities:
   did and what the OS saw is the product, so never merge the two silently.
 - **Single user, local first.** No auth beyond the guard below. **Phone access**
   (a daemon setting, off by default) adds a second listener on the Mac's Tailscale
-  IPv4 (`daemon/remote.js`) serving the same routes over HTTPS (`daemon/phone-tls.js`) to the
-  owner's own devices, for a
-  phone page of its own (`phone.html`, `src/phone.js`): the Sessions and Agent widgets,
-  one at a time, on a stream scoped to the conversations it shows (`?follow=`).
+  IPv4 (`daemon/remote.js`) serving, over HTTPS (`daemon/phone-tls.js`) to the owner's own
+  devices, a phone page of its own (`phone.html`, `src/phone.js`) and only the routes it uses:
+  the Sessions and Agent widgets, one at a time, on a stream scoped to the conversations it shows
+  (`?follow=`).
 
 ## Current state
 
@@ -160,7 +160,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
   daemon's side in `daemon/hub.js` and `daemon/omp-session.js`).
   - Nothing remote is ever fetched for a reply, a form or a chart, so a URL cannot carry out
     what an agent read: images and chart data come from this machine through `/api/file`
-    (raster and data types only, sandboxed), and Vega's loader reads only local files.
+    (raster and data types only, sandboxed), chart data only in an agent's own replies, and a
+    chart or diagram cannot write a link, a cursor or a paint URL into the page
+    (`src/omp/chart-spec.js`, `src/omp/visuals.js`).
   - A conversation's journal is held by at most one omp: waking one a session already holds
     gets that session.
   - Slash commands `/fork`, `/btw`, `/new`, `/archive` and `/research` are the workbench's own
@@ -188,7 +190,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
     conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts runs
     the daemon's `omp login`; the rest of Config is per browser (`src/ui/settings.js`).
 - Backup & Restore is loopback only. Import only trusted archives: agent configuration can run
-  code. Imported schedules stay paused until rescheduled. `~/.cockpit/last-export.json` records
+  code, so a restore writes a conversation's folder only with what omp writes there, refuses a
+  journal whose directory is one a backup fills, and keeps the execute bit only for Agent setup.
+  Imported schedules stay paused until rescheduled. `~/.cockpit/last-export.json` records
   the last archive created here, not a confirmed download; restores leave it alone. The Agent
   welcome version comes from first-parent git history (`daemon/version.js`), not a package bump with every PR.
 - Features that spend model calls, each a one-shot `omp -p` with no session that wakes no
@@ -264,8 +268,11 @@ widget list below name the rest, and the modules' leading comments hold the deta
   `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram, through a
   bot (Bot API, its token alone) or the user's own account (MTProto, an app of theirs from
   my.telegram.org), one at a time. A chat is linked to a conversation only by a one-time code its
-  agent's `telegram` tool gives, sent as `/link CODE` from Telegram, so no agent binds itself to a
-  chat; only who sent it prompts the conversation, unless the user lets anyone in the chat do so.
+  agent's `telegram` tool gives, sent as `/link CODE` from Telegram: on an account only the user's
+  own message links, and a bot's link waits for the user to allow it in Telegram setup, so no
+  agent binds itself to a chat. Only who sent it prompts the conversation, unless the user lets
+  anyone in the chat do so; a forward reaches the agent as its author's words. The tool reads
+  and sends only in its conversation's linked chats (and Saved Messages on an account).
   Kept in `~/.cockpit/telegram.json` and an account's session in `~/.cockpit/telegram/`, never in
   a backup (they hold the token, the api_hash and the session). A popup from Config rather than a
   grid widget by the owner's choice, as Phone setup is.
@@ -296,14 +303,17 @@ telemetry views, cmux-parity features beyond the above.
 
 ## Invariants (current stage)
 
-- The daemon binds `127.0.0.1`, checks every request's `Host` against an
+- The daemon binds `127.0.0.1` and `::1` (browsers try `::1` first for `localhost` names),
+  checks every request's `Host` against an
   explicit list of loopback names (`127.0.0.1`, `localhost`, `cockpit.localhost`
   with its port; DNS rebinding; `*.localhost` is loopback in browsers per RFC 6761), requires the token cookie on every API request, and refuses any
   foreign `Origin` or cross-site `Sec-Fetch-Site`. The token is random, stored
   owner-only in `~/.cockpit/token`, and reaches the browser once through
   the URL the daemon prints (it becomes an HttpOnly, SameSite=Strict cookie).
   Without this, any web page open in the user's browser can reach the daemon and
-  run commands on the machine. `tests/daemon.test.js` guards each check.
+  run commands on the machine. `tests/daemon.test.js` guards each check. The pages carry a
+  Content-Security-Policy (`pagePolicy`, `daemon/server.js`): script only from the daemon, and
+  nothing fetched from elsewhere but the fonts, so a renderer's slip cannot send what a page reads.
 - While Phone access is on, the daemon also binds the Mac's Tailscale IPv4 (never
   `0.0.0.0`), and before anything else asks `tailscale whois` who each connection
   comes from: only a device signed in as the Mac's owner, and not a tagged one, is
@@ -315,11 +325,12 @@ telemetry views, cmux-parity features beyond the above.
   a navigation), its face or fingerprint asked, and every write the passkey's
   answer for that very request, unless the minutes set in Config (`phoneUnlockMinutes`) have not
   passed since the last; a passkey is made only with the one-time ticket in the sign-in QR code.
-  Without it, a stolen phone drives the Mac. The QR code carrying the token and the ticket,
-  sending the CA certificate and forgetting the passkeys are loopback only, and so are setting the
-  minutes, connecting Telegram and letting anyone in a linked chat prompt an agent. A tailnet's
-  other users can reach the Mac's ports: the gate, not the network, keeps
-  them out.
+  Without it, a stolen phone drives the Mac. The phone listener serves only the phone page and
+  the routes it uses (`PHONE_ROUTES`, `daemon/server.js`; images only through `/api/file`):
+  the QR code carrying the token and the ticket, sending the CA certificate, forgetting the
+  passkeys (which also unlinks every Telegram chat), Config's settings, Telegram's setup, files,
+  terminals and backups are the Mac's alone. A tailnet's other users can reach the Mac's ports:
+  the gate, not the network, keeps them out.
 - Every agent the workbench shows was launched by the daemon.
 - An omp event or message kind the adapter does not know is shown as an
   unrecognised entry, never dropped. Telemetry that silently loses events lies.
@@ -349,10 +360,8 @@ telemetry views, cmux-parity features beyond the above.
     the daemon imports it only once an account is connected (`daemon/telegram-user.js`). A bot
     needs no dependency: the Bot API is HTTPS.
 
-  Small pieces are written here instead (the QR code, `daemon/qr.js`; fitting a terminal to its
-  window, `fitSize` in `src/widgets/terminal.js`). Versions are pinned exactly, `bun install`
-  takes none published less than a week ago (`bunfig.toml`), and `install.sh` installs only
-  what `bun.lock` names (`--frozen-lockfile`).
+  Versions are pinned exactly, `bun install` takes none published under a week ago
+  (`bunfig.toml`), and `install.sh` installs only what `bun.lock` names.
 - omp is not a dependency: the user installs it on its own (https://omp.sh; `install.sh` runs
   omp's installer) and the daemon runs the `omp` on PATH, else `~/.local/bin/omp`. Cockpit needs
   omp 19.4.9 or later, the one it was checked against (`OMP_MIN` in
@@ -517,11 +526,13 @@ each line of it is paid for in every session.
 - `src/main.js` — Bootstrap: starts the app and shows a visible error if it cannot.
 - `src/omp/activity.js` — Which omp events make a session "unread"
 - `src/omp/annotation-marks.js` — Highlights on the parts of agent replies the user commented on or asked about
+- `src/omp/chart-spec.js` — What of a chart's compiled Vega spec may reach the page
 - `src/omp/code-copy.js` — A fenced code block as rendered Markdown shows it, with a Copy button in its top-right corner that copies the code itself
 - `src/omp/cold.js` — When an agent window dims: its conversation has been quiet past the point at which idle compaction
 - `src/omp/composer.js` — The agent pane's message box: a draft that starts one line high and grows with its text up to half the pane, cards for what goes with the next message
 - `src/omp/conversation-follow.js` — A conversation followed by a window that is not its agent window
 - `src/omp/decisions.js` — Decisions an agent took without its user
+- `src/omp/defuse-mentions.js` — Text Cockpit did not write, made safe to hand omp
 - `src/omp/dialogs-view.js` — Inline dialogs for omp's extension UI requests
 - `src/omp/drafts.js` — Unsent messages, one per conversation: what is in an agent window's message box
 - `src/omp/drag-highlight.js` — The omp transcript's selection highlight, drawn as in Google Docs
@@ -629,6 +640,7 @@ each line of it is paid for in every session.
 - `daemon/adhd.js` — "I have ADHD" (the Config menu's switch, settings.js `adhd`)
 - `daemon/annotations.js` — Annotations: the comments and questions the user left on parts of an agent's replies, as in Google Docs
 - `daemon/asides.js` — Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs
+- `daemon/ask-guard.js` — The guard on Spotlight's Ask (ask.js): an omp extension the daemon loads
 - `daemon/ask.js` — Asking an agent where something was said
 - `daemon/attachments.js` — Files attached to omp prompts: stored where omp can read them, one folder per day
 - `daemon/backup-archive.js` — Portable backups: a gzip tarball encrypted by age, with its checksums and original roots inside.
@@ -656,6 +668,7 @@ each line of it is paid for in every session.
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback
 - `daemon/model-helper.js` — Runs Cockpit's one-shot omp helpers without a journal, collecting model usage but never keeping their prompts or replies.
 - `daemon/omp-catalog.js` — What omp would load in a directory, for the Connectors window
+- `daemon/omp-paths.js` — Paths as omp's file tools take them, for the guards that judge an agent's calls before omp makes them
 - `daemon/omp-session.js` — One omp process in RPC mode: launch, protocol setup, command/response correlation and lifecycle, with everything it does reported as session events.
 - `daemon/origins.js` — Which workspace each conversation was started in
 - `daemon/phone-lock.js` — The phone's lock: with Phone access on (remote.js), the phone listener answers only a page that a passkey on the owner's phone unlocked, its face or fingerprint asked for every time
@@ -667,7 +680,7 @@ each line of it is paid for in every session.
 - `daemon/push.js` — Phone notifications: once the phone app (phone.html) turns them on, the daemon tells the owner's phone when an agent is done or asks something
 - `daemon/qr.js` — QR codes, drawn as SVG: the sign-in code Phone access shows
 - `daemon/recaps.js` — Recaps: what a conversation is for, in three sentences
-- `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the same routes as loopback
+- `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the phone page's routes only
 - `daemon/reply-suggestion.js` — A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, greyed in the empty message box, and Tab takes it
 - `daemon/research/gatherer-guard.js` — The guard on deep research's subagents: an omp extension, in the package every omp the daemon launches is given
 - `daemon/research/skills/cockpit-research/quote-check.js` — The quote check of a deep research run (`/research`, the cockpit-research skill beside this file)
@@ -729,6 +742,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

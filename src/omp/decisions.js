@@ -9,6 +9,7 @@
  * from its journal. A turn the user steered names its last prompt, and its review shows
  * where the turn ends: before the user's next prompt.
  */
+import { defuseMentions } from './defuse-mentions.js';
 /** @import { Item, ToolRun } from './transcript.js' */
 
 /** The most decisions a review lists. */
@@ -82,8 +83,8 @@ export function turnToReview(items, tools, since) {
   }
   let text = lines.join('\n\n');
   if (text.length > MAX_TURN_CHARS) text = `${text.slice(0, HEAD_CHARS)}\n\n[… part of the work left out …]\n\n${text.slice(-(MAX_TURN_CHARS - HEAD_CHARS))}`;
-  // omp reads a file for every `@path` in a prompt: the turn's own are only quoted here.
-  return { promptAt: last.at, text: `The turn to review:\n\n${text.replaceAll('@', '＠')}` };
+  // omp reads a file for every `@path` in a prompt: the turn's own are defused here.
+  return { promptAt: last.at, text: `The turn to review:\n\n${defuseMentions(text)}` };
 }
 
 /**

@@ -10,6 +10,7 @@
  * between `LOCATIONS START`/`END` (`path#L1-L2`, one a line).
  */
 import { readableBody } from './text.js';
+import { defuseMentions } from '../omp/defuse-mentions.js';
 
 /** The comment that asks Bugbot for a review. */
 export const BUGBOT_COMMAND = 'bugbot go';
@@ -56,7 +57,8 @@ function parseFinding(comment) {
 
 /**
  * What the agent is told of a Bugbot review of pull request `number`: what Bugbot said, then
- * each finding with where it is.
+ * each finding with where it is. Bugbot quotes code whoever opened the pull request wrote, so
+ * the `@` mentions omp would attach files for are defused (src/omp/defuse-mentions.js).
  * @param {{ number: number, url: string, review: Review, comments: readonly InlineComment[] }} options
  */
 export function bugbotMessage({ number, url, review, comments }) {
@@ -68,5 +70,5 @@ export function bugbotMessage({ number, url, review, comments }) {
     const where = f.locations.map((l) => `\`${l}\``).join(', ');
     parts.push(`${i + 1}. **${f.title}**${f.severity ? ` (${f.severity})` : ''}, ${where}\n\n${f.description}`);
   });
-  return parts.join('\n\n');
+  return defuseMentions(parts.join('\n\n'));
 }

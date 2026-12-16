@@ -6,7 +6,7 @@
  */
 import { createReadStream } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
@@ -21,7 +21,7 @@ export class BackupRefused extends Error {
 }
 
 export const GROUPS = [
-  { id: 'memories', label: 'Memories', detail: 'Every Claude project’s memory folder and omp’s memories, lessons and learned skills.' },
+  { id: 'memories', label: 'Memories', detail: 'Every Claude project’s memory folder and omp’s memories, lessons and learned skills. Learned skills can run code.' },
   { id: 'sessions', label: 'Conversations', detail: 'Active omp journals, subagents and their files, including tool output.' },
   { id: 'archive', label: 'Archived conversations', detail: 'Both the Cockpit and omp archives, including compressed journals and their files.' },
   { id: 'blobs', label: 'Shared conversation files', detail: 'All omp blobs, including images and compaction pages. Shared by active and archived conversations.' },
@@ -53,6 +53,10 @@ const CLAUDE_CONFIG = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'settings.json', 
 const CUSTOM = new Set(['skills', 'agents', 'commands', 'extensions', 'rules', 'hooks', 'prompts']);
 const OMP_CUSTOM = new Set(['themes', 'instructions', 'tools', 'modules']);
 const JOURNAL = /\.jsonl(?:\.gz)?$/;
+// What omp writes beside a journal (session/artifacts.ts, task/executor.ts): subagent journals and
+// answers, and tool output as `<n>.<tool>.log` or `<n>.log`.
+const ARTIFACT = /(?:\.jsonl|\.md|^\d+(?:\.[\w-]+)?\.log)(?:\.gz)?$/;
+const SESSION_DATA = new Set(['local', 'blobs', 'btw-history', 'url-search']);
 // omp keeps a bare hash for reads, sometimes also a copy with a display extension (gc-cli.ts).
 const BLOB = /^[a-f0-9]{64}(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,31})?$/;
 
@@ -81,13 +85,17 @@ function groupOf(parts, directory) {
   if (root === 'sessions' || archive) {
     if (archive && depth === 2) return directory ? 'archive' : undefined;
     if (archive && name !== 'sessions') return;
-    // <project>/<journal>.jsonl[.gz] and <project>/<journal>/… (including nested subagents).
-    const below = depth - (archive ? 3 : 1);
-    const last = parts[depth - 1];
-    if (!directory && (below < 2 || (below === 2 && (last.startsWith('.') || !JOURNAL.test(last))))) return;
-    // omp's numbered local:// spills are artifacts, not runtime logs.
-    if (/\.log(?:\.gz)?$/i.test(last) && !/^\d+\.log(?:\.gz)?$/.test(last)) return;
-    return archive ? 'archive' : 'sessions';
+    const group = archive ? 'archive' : 'sessions';
+    // [<project>, <journal>.jsonl[.gz]] or [<project>, <journal>, …]: what omp keeps of a conversation.
+    const tree = parts.slice(archive ? 3 : 1);
+    // omp reads `.mcp.json`, `.omp/` and the like in a directory as its project's configuration.
+    if (tree.some(part => part.startsWith('.'))) return;
+    if (tree.length < 2) return directory ? group : undefined;
+    if (tree.length === 2) return directory || JOURNAL.test(tree[1]) ? group : undefined;
+    // Below the journal: its subagents' folders, journals and answers, tool output, and omp's
+    // folders of files (agents' local:// files, edit blobs, side questions, fetched pages).
+    if (directory || tree.slice(2, -1).some(part => SESSION_DATA.has(part)) || ARTIFACT.test(tree[tree.length - 1])) return group;
+    return;
   }
   if (root === 'agent' && folder === 'blobs') {
     if (directory ? depth === 2 : depth === 3 && BLOB.test(name)) return 'blobs';
@@ -126,6 +134,21 @@ export function destination(roots, path) {
   const group = root && parts.length > 1 && parts.every((part) => portable(part) && !excluded(part)) && groupOf(parts, false);
   if (!root || !group) throw new BackupRefused(`Unsafe or unsupported backup path: ${path}`);
   return { file: resolve(roots[root], ...parts.slice(1)), group };
+}
+
+/** Whether a backup can put files of names it chooses in `dir`, outside Agent setup: an agent
+ * started there would read them as its project's instructions or configuration, MCP servers
+ * included. No agent works in Cockpit's or omp's stores, so a journal naming one is refused.
+ * Compared case-insensitively, as the Mac's file system does.
+ * @param {BackupRoots} roots @param {string} dir */
+export function holdsBackupFiles(roots, dir) {
+  const folded = resolve(dir.trim()).normalize().toLowerCase();
+  return ROOTS.some((root) => {
+    const path = relative(resolve(roots[root]).normalize().toLowerCase(), folded);
+    if (!path || path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) return false;
+    const group = groupOf([root, ...path.split(sep)], true);
+    return !!group && group !== 'agent';
+  });
 }
 
 /** @param {string} path */

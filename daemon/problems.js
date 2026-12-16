@@ -22,6 +22,8 @@ import { OMP_ID } from './unread.js';
 const VERSION = 1;
 /** The longest report kept: a few sentences. */
 const MAX_PROBLEM_CHARS = 2000;
+/** The most reports a conversation may have open: far more than its user can act on, so a runaway agent stops there. */
+const MAX_OPEN_HERE = 20;
 
 /** A request about a report that cannot be met: `status` is the HTTP status saying why. */
 export class ProblemRefused extends Error {
@@ -95,6 +97,9 @@ export async function loadProblems({ file }) {
           const text = typeof args.problem === 'string' ? args.problem.trim() : '';
           if (!text) return refused('Nothing reported: `problem` is empty.');
           if (text.length > MAX_PROBLEM_CHARS) return refused(`Nothing reported: \`problem\` is longer than ${MAX_PROBLEM_CHARS} characters; say it in a few sentences.`);
+          if (store.get().filter((r) => r.ompId === ompId).length >= MAX_OPEN_HERE) {
+            return refused(`Nothing reported: this conversation already has ${MAX_OPEN_HERE} reports on the Timeline. Withdraw those whose problem is gone first.`);
+          }
           /** @type {ProblemReport} */
           const report = { id: randomBytes(4).toString('hex'), ompId, text, createdAt: Date.now() };
           await store.set([...store.get(), report]);

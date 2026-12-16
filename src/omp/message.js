@@ -17,6 +17,7 @@
  * was doing, and no view shows it as a prompt (transcript.js flags it). The module is free of
  * the DOM, so the daemon reads the directive from here too.
  */
+import { defuseMentions } from './defuse-mentions.js';
 
 /** A comment on a quoted part of the transcript. @typedef {{ quote: string, comment: string }} QuoteComment */
 
@@ -44,9 +45,13 @@ export const isContinueDirective = (text) => text.trim() === CONTINUE_DIRECTIVE.
  */
 export const outgoingPrompt = (message) => (message === '.' ? CONTINUE_DIRECTIVE : message);
 
-/** Every line of `text` as a Markdown quote. @param {string} text */
+/**
+ * Every line of `text` as a Markdown quote. What is quoted is someone else's (an agent's reply,
+ * a pull request), so its `@` mentions are defused: omp would attach the files they name.
+ * @param {string} text
+ */
 export const asQuote = (text) =>
-  text
+  defuseMentions(text)
     .trim()
     .split('\n')
     .map((line) => (line.trim() ? `> ${line}` : '>'))

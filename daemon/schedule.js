@@ -59,6 +59,9 @@ const MIN_EVERY_MS = 5 * 60_000;
 const MAX_RUNS = 200;
 const MAX_RUN_PROMPT_CHARS = 2000;
 const MAX_ANSWER_CHARS = 4000;
+/** How many prompts may wait, per conversation and in all: far more than anyone schedules, so a runaway agent stops there. */
+const MAX_WAITING_HERE = 20;
+const MAX_WAITING = 200;
 
 /** A request about a scheduled prompt that cannot be met: `status` is the HTTP status saying why. */
 export class ScheduleRefused extends Error {
@@ -371,6 +374,9 @@ export async function loadSchedule({ file, deliver, archivedFrom, now = Date.now
     const here = (task) => (meta.sessionFile ? task.target.sessionFile === meta.sessionFile : task.target.session === meta.id);
     switch (args.op) {
       case 'add': {
+        const waiting = tasks();
+        if (waiting.filter(here).length >= MAX_WAITING_HERE) return refused(`Nothing scheduled: this conversation already has ${MAX_WAITING_HERE} prompts waiting. Cancel those no longer needed first (\`list\` shows them).`);
+        if (waiting.length >= MAX_WAITING) return refused(`Nothing scheduled: ${MAX_WAITING} prompts are waiting across all conversations, as many as the workbench keeps. Tell your user.`);
         let prompt;
         try {
           prompt = promptOf(args.prompt);

@@ -1,7 +1,7 @@
 /**
  * Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own
  * devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the
- * same routes as loopback (server.js), over HTTPS, behind a whois gate. Its certificate comes from
+ * phone page's routes only (server.js `PHONE_ROUTES`), over HTTPS, behind a whois gate. Its certificate comes from
  * a CA of this Mac's own (phone-tls.js), which the phone installs once: the phone setup sends it
  * there over Taildrop (`tailscale file cp`), which Tailscale carries end to end between the
  * owner's own devices, so no network on the way can swap it, whatever the phone's VPN settings.
