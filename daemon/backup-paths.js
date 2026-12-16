@@ -7,7 +7,8 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
-import { BackupRefused } from './backup-files.js';
+import { BackupRefused, holdsBackupFiles } from './backup-files.js';
+import { MIN_INFLATED, MAX_RATIO } from './backup-archive.js';
 /** @import { Manifest, Entry } from './backup-archive.js' */
 /** @import { BackupRoots } from './backup-files.js' */
 
@@ -21,6 +22,8 @@ const ompKey = path => `--${path.slice(1).replace(/[/:\\]/g, '-')}--`;
 const journalKey = (path, home) => under(path, home) ? path.slice(home.length).replace(/[/:\\]/g, '-') || '-' : ompKey(path);
 
 /** The session header follows a short, optional title. Read only the head of each journal.
+ * omp writes the header first and its `cwd` absolute; a conversation's journal that does not is
+ * refused, as Cockpit wakes the agent where any later header, or `~/…`, says, unchecked.
  * @param {string} file @param {Entry} entry */
 async function journal(file, entry) {
   if (!['sessions', 'archive'].includes(entry.group) || !/\.jsonl(?:\.gz)?$/.test(entry.path)) return null;
@@ -37,18 +40,19 @@ async function journal(file, entry) {
     }
   } else head = await Bun.file(file).slice(0, 65536).text();
   for (const line of head.split('\n', 2)) {
-    if (!line.includes('"session"')) continue;
     let header;
     try { header = JSON.parse(line); } catch { continue; }
-    if (header?.type === 'session' && typeof header.cwd === 'string' && isAbsolute(header.cwd)) {
-      return { header, start: Buffer.byteLength(head.slice(0, head.indexOf(line))), bytes: Buffer.byteLength(line) };
-    }
+    if (header?.type !== 'session') continue;
+    if (typeof header.cwd !== 'string' || !isAbsolute(header.cwd)) throw new BackupRefused(`${entry.path} names no absolute working directory.`);
+    return { header, start: Buffer.byteLength(head.slice(0, head.indexOf(line))), bytes: Buffer.byteLength(line) };
   }
+  // Subagents' journals and omp's change log are never woken.
+  if (entry.path.split('/').length === (entry.group === 'sessions' ? 3 : 5)) throw new BackupRefused(`${entry.path} does not open with omp’s session header.`);
   return null;
 }
 
-/** @param {string} dir @param {Manifest} m @param {BackupRoots} roots @param {Record<string,string>} remap */
-export async function relocation(dir, m, roots, remap) {
+/** @param {string} dir @param {Manifest} m @param {BackupRoots} roots @param {Record<string,string>} remap @param {AbortSignal} [signal] */
+export async function relocation(dir, m, roots, remap, signal) {
   const prefixes = new Map(Object.entries(roots).map(([key, to]) => [m.roots[/** @type {keyof BackupRoots} */ (key)], to]));
   for (let [from, to] of Object.entries(remap)) {
     if (typeof to !== 'string' || !isAbsolute(from) || !(isAbsolute(to) || to.startsWith('~/')) || to.includes('\0')) throw new BackupRefused('Use absolute project paths.');
@@ -84,6 +88,9 @@ export async function relocation(dir, m, roots, remap) {
       const suffix = root === 'sessions' ? '' : '/archive/sessions';
       sorted.unshift([`${m.roots[/** @type {keyof BackupRoots} */ (root)]}${suffix}/${old}`, `${roots[/** @type {keyof BackupRoots} */ (root)]}${suffix}/${next}`]);
     }
+  }
+  for (const [i, { header }] of journals) {
+    if (holdsBackupFiles(roots, map(header.cwd))) throw new BackupRefused(`Cockpit will not restore this backup: ${m.files[i].path} works in a folder of Cockpit’s or omp’s own files, which a backup can fill.`);
   }
   /** @param {Entry} entry */
   function target({path, group}) {
@@ -122,10 +129,13 @@ export async function relocation(dir, m, roots, remap) {
     const updated = rewrite(header);
     if (updated.cwd === header.cwd && updated.parentSession === header.parentSession) return file;
     const out = join(dir, `journal-${i}`);
+    // A compressed journal inflates to a few times its size; a crafted one, to terabytes.
+    const limit = Math.max(MIN_INFLATED, m.files[i].size * MAX_RATIO);
     /** @param {AsyncIterable<Buffer>} chunks */
     async function* replaceHeader(chunks) {
       let offset = 0;
       for await (const chunk of chunks) {
+        if (offset + chunk.length > limit) throw new BackupRefused(`${m.files[i].path} unpacks to far more than its size allows.`);
         if (offset < start) yield chunk.subarray(0, start - offset);
         if (offset <= start && offset + chunk.length > start) yield Buffer.from(JSON.stringify(updated));
         if (offset + chunk.length > start + bytes) yield chunk.subarray(Math.max(0, start + bytes - offset));
@@ -135,8 +145,8 @@ export async function relocation(dir, m, roots, remap) {
     // Truncate on every preview: the new directory name can be shorter than the old one.
     const source = createReadStream(file);
     const dest = createWriteStream(out);
-    if (m.files[i].path.endsWith('.gz')) await pipeline(source, createGunzip(), replaceHeader, createGzip(), dest);
-    else await pipeline(source, replaceHeader, dest);
+    if (m.files[i].path.endsWith('.gz')) await pipeline(source, createGunzip(), replaceHeader, createGzip(), dest, { signal });
+    else await pipeline(source, replaceHeader, dest, { signal });
     return out;
   }
   return { target, projects, map, relocateJournal, rewrite };

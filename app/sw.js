@@ -7,8 +7,12 @@
  * A tap shows the conversation in the phone page open already, brought to the front and told by
  * message (`{ open }`), else in a new one (`/phone?file=…&cwd=…`); it stays unread until its user
  * comes into it. Without a journal yet, a tap shows the list.
+ *
+ * Registered for any other scope (by an impostor that once held the daemon's address, for the
+ * whole origin), it unregisters itself: the daemon lets it replace such a worker (server.js).
  */
 const worker = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
+if (new URL(worker.registration.scope).pathname !== '/phone') void worker.registration.unregister();
 
 /** What the daemon pushes: push.js `PhoneNote`. @typedef {{ tag: string, title: string, body: string, file: string | null, cwd: string, at: number }} PhoneNote */
 

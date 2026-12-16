@@ -5,6 +5,7 @@
  * (ui/prefs.js), so it waits while the window is closed or the page reloads.
  */
 import { asQuote } from '../omp/message.js';
+import { defuseMentions } from '../omp/defuse-mentions.js';
 import { readPref, writePref } from '../ui/prefs.js';
 
 /**
@@ -38,16 +39,17 @@ export const writeReview = (url, review) =>
 /**
  * The message the agent is sent: which pull request, then each note as a quote of what it is
  * about with the comment or question under it, then the reviewer's own note. '' when there is
- * nothing to send.
+ * nothing to send. What the pull request's author wrote (its title, file names and the text
+ * quoted, which `asQuote` defuses) carries no `@` mention omp would attach a file for.
  * @param {{ number: number, title: string, url: string }} pull @param {Review} review
  */
 export function reviewMessage(pull, review) {
   const text = review.text.trim();
   const notes = review.notes.filter((n) => n.text.trim());
   if (!notes.length && !text) return '';
-  const parts = [`My review of PR #${pull.number} "${pull.title}" (${pull.url}):`];
+  const parts = [`My review of PR #${pull.number} "${defuseMentions(pull.title)}" (${pull.url}):`];
   for (const note of notes) {
-    const where = note.cite ? ` \`${note.cite}\`` : '';
+    const where = note.cite ? ` \`${defuseMentions(note.cite)}\`` : '';
     const head = note.kind === 'question' ? `Question about${where || ' this'}:` : `On${where || ' this'}:`;
     parts.push(`${head}\n${asQuote(note.quote)}\n\n${note.text.trim()}`);
   }

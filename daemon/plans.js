@@ -31,6 +31,8 @@ const MAX_TITLE_CHARS = 120;
 const MAX_PLAN_CHARS = 20_000;
 /** The longest decision, or reason, kept: a few sentences. */
 const MAX_ENTRY_CHARS = 2_000;
+/** The most decisions and revisions a plan's log keeps, the newest: more than a large task takes, so only a runaway agent loses any. */
+const MAX_LOG_ENTRIES = 100;
 
 /**
  * Something that happened to a plan, in the order it happened: a decision the agent took
@@ -120,6 +122,12 @@ function planText(plan) {
   return lines.join('\n');
 }
 
+/** `log` with `entry` after it, keeping the newest MAX_LOG_ENTRIES. @param {readonly PlanEntry[]} log @param {PlanEntry} entry */
+const withEntry = (log, entry) => [...log, entry].slice(-MAX_LOG_ENTRIES);
+
+/** What the agent is told when its new entry pushed the oldest out of the log. @param {readonly PlanEntry[]} before @param {readonly PlanEntry[]} after */
+const trimmed = (before, after) => (after.length > before.length ? '' : ` The plan keeps its newest ${MAX_LOG_ENTRIES} decisions and revisions: the oldest was dropped.`);
+
 /**
  * @param {{ dir: string, now?: () => number }} options `dir` holds a file per conversation
  */
@@ -196,15 +204,17 @@ export function createPlans({ dir, now = Date.now }) {
           if (!plan) return refused('This conversation has no plan to revise: start one with `new`.');
           const body = textOf(args.plan, 'plan', MAX_PLAN_CHARS);
           const why = textOf(args.why, 'why', MAX_ENTRY_CHARS);
-          await store.set({ ...plan, body, log: [...plan.log, { at, kind: 'revision', text: plan.body, why }], updatedAt: at });
-          return { text: 'Plan revised.', details: { op: 'revise' } };
+          const log = withEntry(plan.log, { at, kind: 'revision', text: plan.body, why });
+          await store.set({ ...plan, body, log, updatedAt: at });
+          return { text: `Plan revised.${trimmed(plan.log, log)}`, details: { op: 'revise' } };
         }
         case 'decide': {
           if (!plan) return refused('This conversation has no plan to record a decision in: start one with `new`.');
           const decision = textOf(args.decision, 'decision', MAX_ENTRY_CHARS);
           const why = textOf(args.why, 'why', MAX_ENTRY_CHARS);
-          await store.set({ ...plan, log: [...plan.log, { at, kind: 'decision', text: decision, why }], updatedAt: at });
-          return { text: 'Decision recorded.', details: { op: 'decide' } };
+          const log = withEntry(plan.log, { at, kind: 'decision', text: decision, why });
+          await store.set({ ...plan, log, updatedAt: at });
+          return { text: `Decision recorded.${trimmed(plan.log, log)}`, details: { op: 'decide' } };
         }
         case 'view':
           return plan ? { text: planText(plan), details: { op: 'view' } } : { text: 'This conversation has no plan.', details: { op: 'view' } };

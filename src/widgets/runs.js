@@ -228,7 +228,7 @@ function createRunsWindow(body, ctx, daemon) {
 
     if (run.answer) {
       const answer = el('div', `omp-md runs-answer${open ? '' : ' is-clipped'}`);
-      answer.append(renderMarkdown(run.answer));
+      answer.append(renderMarkdown(run.answer, { dataFiles: true })); // the agent's answer: its charts may read files (omp/visuals.js)
       node.append(answer);
       if (run.answer.split('\n').length > CLIP_LINES || run.answer.length > CLIP_CHARS) {
         node.append(

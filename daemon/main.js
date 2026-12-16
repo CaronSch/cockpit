@@ -50,7 +50,7 @@ import { APPEND_SYSTEM_PROMPT, allHostTools } from './omp-session.js';
 import { IDLE_COMPACT_AFTER_MS, IDLE_COMPACT_MIN_TOKENS, IDLE_COMPACT_TOKENS_FLOOR } from './idle-compaction.js';
 import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
-import { createDaemon, loopbackListener } from './server.js';
+import { createDaemon, serveLoopback } from './server.js';
 import { createRemoteAccess } from './remote.js';
 import { loadWorkspaces } from './workspace.js';
 import { loadToken } from './token.js';
@@ -275,7 +275,7 @@ const schedule = await loadSchedule({
 }).catch(unreadable);
 const scratchpadDir = join(stateDir, 'scratchpads');
 const setup = createSetup({ ompPath, ghPath, tailscalePath });
-// Phone access serves the same routes on the tailnet: `daemon` is there by the time it is switched on.
+// Phone access serves the phone page's routes on the tailnet: `daemon` is there by the time it is switched on.
 const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, lock: phoneLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
@@ -354,13 +354,13 @@ const daemon = createDaemon({
     version,
   },
 });
-/** @type {ReturnType<typeof daemon.serve>} */
+/** @type {ReturnType<typeof serveLoopback>} */
 let server;
 try {
-  server = daemon.serve(loopbackListener(port));
+  server = serveLoopback(daemon, port);
 } catch (err) {
   const code = /** @type {{ code?: string }} */ (err).code;
-  console.error(code === 'EADDRINUSE' ? `[daemon] port ${port} is in use; pass --port <n>` : `[daemon] ${err}`);
+  console.error(code === 'EADDRINUSE' ? `[daemon] port ${port} is in use (on 127.0.0.1 or ::1); pass --port <n>` : `[daemon] ${err}`);
   process.exit(1);
 }
 

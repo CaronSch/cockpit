@@ -17,16 +17,29 @@
  * file, or copies it as an image. A card fires `load` once its drawing is in (or, failed, its
  * source), as an image does, so a transcript kept at its bottom (widgets/omp.js) stays there.
  *
- * Nothing reaches the network: Mermaid runs at its `strict` security level (its output
- * sanitised, no click handlers), and Vega's loader takes only files on this machine,
- * through the daemon (`/api/file`), so a spec can't carry what the agent read to a URL. A
- * drawing that fails shows its source, with the reason.
+ * Nothing reaches the network, and nothing a chart read leaves the page. Mermaid runs at its
+ * `strict` security level (its output sanitised, no click handlers), with Cockpit's look locked
+ * (`secure`: a diagram's directives and front matter cannot write CSS or turn on HTML labels);
+ * a diagram with a picture that does not load (the page's CSP refuses one from elsewhere) is
+ * not drawn. Vega's loader takes only files on this machine, through the daemon
+ * (`/api/file`), and only where the caller allows it (`dataFiles`: what an agent wrote, its
+ * replies, plans and scheduled answers) and never on the phone, whose daemon gives it no data
+ * files; elsewhere (a pull request's text, a prompt sent from Telegram, a Markdown file) a chart
+ * that names a file is not drawn. Vega has ways out besides its loader, which chart-spec.js closes
+ * before a chart is built: a mark's `blend` is written into a `style` attribute, and its
+ * `cursor` (or a `cursor` signal) becomes the pointer's CSS, either able to name a URL; its
+ * `href` is a link a click follows. A mark's `fill` or `stroke`, written as given, may name a
+ * picture to paint with: a drawing keeps no such attribute, nor any link (`contained`), and the
+ * live chart's renderer paints none (`ownPaintRenderer`). Behind all this stands the page's
+ * Content-Security-Policy (daemon/server.js), which lets images come only from the page
+ * itself. A drawing that fails shows its source, with the reason.
  */
 import { getDaemon } from '../daemon/client.js';
 import { button, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { showDrawing } from '../ui/image-viewer.js';
 import { renderCode } from './code-copy.js';
+import { safeSpec } from './chart-spec.js';
 import { copyReport } from './table-copy.js';
 /** @import { VisualLang } from './markdown.js' */
 
@@ -157,6 +170,27 @@ function localFile(uri) {
   return `/api/file?path=${encodeURIComponent(uri)}`;
 }
 
+/** Whether this page is the phone's (phone.html, served at `/phone`): its daemon gives it images, never data files (daemon/server.js). */
+const onPhone = () => location.pathname === '/phone';
+
+/**
+ * Why a chart that reads `uri` is not drawn here: not on the phone, nor in text an agent did not
+ * write. Named by the file's base name: the source, shown above the line, has the rest.
+ * @param {string} uri
+ */
+function refusal(uri) {
+  const name = uri.split('/').pop() || uri;
+  return new Error(onPhone() ? `it reads a file on the Mac (${name}), which the phone cannot` : `it reads a file (${name}), and only charts an agent wrote may`);
+}
+
+/**
+ * Settings a diagram's own directives and front matter may not change, beside those Mermaid
+ * locks itself (its `secure` list, which this one joins): Cockpit's look, and with it everything
+ * that writes CSS into a diagram (`themeCSS`, the fonts, `themeVariables`) or draws its labels
+ * as HTML (`htmlLabels`, also under `flowchart`).
+ */
+const MERMAID_LOCKED = ['theme', 'themeVariables', 'themeCSS', 'fontFamily', 'altFontFamily', 'htmlLabels', 'flowchart', 'sequence'];
+
 /**
  * Mermaid's settings: the app's own colours on its plain theme, drawn as the charts are: flat
  * nodes (no glow) with round corners and room inside, thin quiet edges, dashed groups.
@@ -166,6 +200,7 @@ function mermaidConfig() {
   return {
     startOnLoad: false,
     securityLevel: 'strict',
+    secure: MERMAID_LOCKED,
     suppressErrorRendering: true,
     theme: 'base',
     // The transcript's own type, and labels that wrap at a line's width rather than a word's,
@@ -234,7 +269,10 @@ let mermaidReady = false;
 let mermaidCount = 0;
 /** The diagram being drawn: Mermaid draws one at a time, so the next waits for it. */
 let mermaidTurn = Promise.resolve();
-/** @param {string} source @returns {Promise<string>} */
+/**
+ * @param {string} source @returns {Promise<string>} the diagram; a picture in it that does not
+ * load fails it, as Mermaid's image shape decodes its picture as it draws
+ */
 async function drawMermaid(source) {
   await load(SCRIPTS.mermaid);
   const mermaid = /** @type {any} */ (window).mermaid;
@@ -245,15 +283,79 @@ async function drawMermaid(source) {
   const id = `md-mermaid-${++mermaidCount}`;
   const drawn = mermaidTurn.then(() => mermaid.render(id, source));
   mermaidTurn = drawn.catch(() => {});
-  return (await drawn).svg;
+  try {
+    return (await drawn).svg;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'EncodingError') throw new Error('a picture in it did not load (Cockpit shows no pictures from the web)');
+    throw err;
+  }
 }
+
+/** Whether `url` is this page's own (a file the daemon serves) or a `data:` URL. @param {string} url */
+function ownUrl(url) {
+  const at = URL.parse(url, location.href);
+  return at !== null && (at.protocol === 'data:' || at.origin === location.origin);
+}
+
+/**
+ * A CSS value that could load something: a URL other than one into the drawing itself
+ * (`url(#…)`, a gradient's, a clip's, a marker's), or an escape that could spell one.
+ */
+const OUTWARD = /url\s*\(\s*['"]?\s*(?!#)|\\/i;
+
+/**
+ * A drawing with nothing in it that leaves the page: no links (Mermaid keeps a diagram's `click
+ * … href`, which a click meant to show the drawing larger would follow), pictures only from
+ * this page or `data:` URLs (Mermaid writes an image shape's picture as it was given), and no
+ * other attribute naming a URL (a Vega mark's `fill` or `stroke` is written as given, and a
+ * paint server named by URL is loaded). Parsed as the drawing is shown (`innerHTML`), in a
+ * template, where nothing loads; a drawing with none of these is kept as it was drawn.
+ * @param {string} svg @returns {string}
+ */
+function contained(svg) {
+  const template = document.createElement('template');
+  template.innerHTML = svg;
+  let changed = false;
+  for (const node of template.content.querySelectorAll('*')) {
+    for (const { name, value } of [...node.attributes]) {
+      const link = name === 'href' || name === 'xlink:href';
+      if (link ? node.localName !== 'a' && (value.startsWith('#') || ownUrl(value)) : !OUTWARD.test(value)) continue;
+      node.removeAttribute(name);
+      changed = true;
+    }
+  }
+  return changed ? template.innerHTML : svg;
+}
+
+/** The live chart's renderer (`goLive`), registered with Vega as it loads. */
+const LIVE_RENDERER = 'cockpit-svg';
 
 /** @returns {Promise<{ vega: any, vegaLite: any }>} */
 async function vegaLibs() {
   await load(SCRIPTS.vega);
   await load(SCRIPTS.vegaLite); // needs Vega's global
   const w = /** @type {any} */ (window);
+  if (!w.vega.renderModule(LIVE_RENDERER)) w.vega.renderModule(LIVE_RENDERER, { handler: w.vega.SVGHandler, renderer: ownPaintRenderer(w.vega) });
   return { vega: w.vega, vegaLite: w.vegaLite };
+}
+
+/**
+ * Vega's SVG renderer, but leaving unpainted a mark whose `fill` or `stroke` could load
+ * something (OUTWARD): Vega writes them as given, so a colour computed from the data could
+ * name a URL. What `contained` does for a drawing, done for the live chart as it redraws.
+ * Vega's own gradients are objects, never strings, and are painted.
+ * @param {any} vega @returns {any}
+ */
+function ownPaintRenderer(vega) {
+  /** @param {unknown} paint */
+  const outward = (paint) => typeof paint === 'string' && OUTWARD.test(paint);
+  return class extends vega.SVGRenderer {
+    /** @param {Element} el @param {any} item */
+    style(el, item) {
+      const unpainted = item && (outward(item.fill) || outward(item.stroke));
+      super.style(el, unpainted ? Object.create(item, { fill: { value: outward(item.fill) ? null : item.fill }, stroke: { value: outward(item.stroke) ? null : item.stroke } }) : item);
+    }
+  };
 }
 
 /** Charts in the app's colours, drawn quietly (no frame, no ticks, faint gridlines): the agent's spec can set its own over these. */
@@ -291,30 +393,36 @@ const vegaConfig = () => ({
 
 /**
  * @param {string} source
+ * @param {boolean} dataFiles whether the chart may read the files on this machine it names
  * @returns {Promise<{ view: any, errors: unknown[], reads: string[] }>} the Vega View, not yet
  *   run, the errors it reports as it runs (Vega logs a failed load and draws on without the
  *   data), and the files it loads as it runs
  */
-async function vegaView(source) {
+async function vegaView(source, dataFiles) {
   const spec = unstackLogScales(JSON.parse(source));
   const { vega, vegaLite } = await vegaLibs();
-  const compiled = vegaLite.compile(spec, { config: vegaConfig() }).spec;
+  const compiled = safeSpec(vegaLite.compile(spec, { config: vegaConfig() }).spec);
   const loader = vega.loader();
   /** @type {string[]} */
   const reads = [];
-  // Data and images come from files on this machine; a link (`href`) may open a web page.
-  const sanitize = loader.sanitize.bind(loader);
+  /** @type {unknown[]} */
+  const errors = [];
+  // Data and images come from files on this machine, where the caller lets the chart read them;
+  // a link (`href`, which safeSpec drops) opens nothing.
   loader.sanitize = (/** @type {string} */ uri, /** @type {any} */ options) => {
-    if (options?.context === 'href') return sanitize(uri, options).then((/** @type {any} */ r) => (/^https?:/.test(r.href) ? r : { href: '' }));
+    if (options?.context === 'href') return Promise.reject(new Error('a chart opens no links'));
+    if (!dataFiles || onPhone()) {
+      const refused = refusal(uri);
+      errors.push(refused); // an image's failed load is not logged
+      return Promise.reject(refused);
+    }
     reads.push(uri);
     return Promise.resolve({ href: localFile(uri) });
   };
-  /** @type {unknown[]} */
-  const errors = [];
   /** A failed load is a warning to Vega (`'Loading failed', url, error`); it is the drawing's error here. @param {unknown[]} args */
   const failed = (...args) => void errors.push(args.find((a) => a instanceof Error) ?? args.join(' '));
   const logger = { level: () => logger, error: failed, warn: (/** @type {unknown[]} */ ...args) => args.some((a) => a instanceof Error) && failed(...args), info() {}, debug() {} };
-  return { view: new vega.View(vega.parse(compiled), { loader, logger, renderer: 'svg', hover: true }), errors, reads };
+  return { view: new vega.View(vega.parse(compiled), { loader, logger, renderer: LIVE_RENDERER, hover: true }), errors, reads };
 }
 
 /**
@@ -335,12 +443,12 @@ function unstackLogScales(spec) {
 }
 
 /**
- * @param {string} source
+ * @param {string} source @param {boolean} dataFiles whether it may read the files it names
  * @returns {Promise<{ svg: string, lasting: boolean }>} the chart, and whether it may be kept
  *   across reloads: not if it read a file, which may have changed by the next one
  */
-async function drawVegaLite(source) {
-  const { view, errors, reads } = await vegaView(source);
+async function drawVegaLite(source, dataFiles) {
+  const { view, errors, reads } = await vegaView(source, dataFiles);
   try {
     const svg = await view.toSVG();
     if (errors.length) throw errors[0];
@@ -374,24 +482,30 @@ function hash(text) {
 
 /**
  * What a drawing is kept by: the UI's version (so a new Mermaid, Vega or drawing code draws
- * again), the settings it is drawn with, its language and its source. Null before the daemon
- * has said which UI this is: kept for this page only, then.
- * @param {VisualLang} lang @param {string} source
+ * again), the settings it is drawn with, whether it may read files (a chart drawn from one is
+ * never shown where it may not), its language and its source. Null before the daemon has said
+ * which UI this is: kept for this page only, then.
+ * @param {VisualLang} lang @param {string} source @param {boolean} dataFiles
  */
-function drawingKey(lang, source) {
+function drawingKey(lang, source, dataFiles) {
   const ui = getDaemon().uiVersion();
-  return { key: `${ui ?? ''}\n${looks().key}\n${lang}\n${source}`, lasting: ui !== null };
+  return { key: `${ui ?? ''}\n${looks().key}\n${dataFiles ? 'files' : ''}\n${lang}\n${source}`, lasting: ui !== null };
 }
 
-/** The drawing, as kept (this page, then across reloads), else drawn now and kept. @param {{ key: string, lasting: boolean }} at @param {VisualLang} lang @param {string} source @returns {Promise<string>} */
-function drawing({ key, lasting }, lang, source) {
+/**
+ * The drawing, as kept (this page, then across reloads), else drawn now and kept.
+ * @param {{ key: string, lasting: boolean }} at @param {VisualLang} lang @param {string} source @param {boolean} dataFiles
+ * @returns {Promise<string>}
+ */
+function drawing({ key, lasting }, lang, source, dataFiles) {
   let svg = drawings.get(key);
   if (!svg) {
     svg = (lasting ? kept(key) : Promise.resolve(null)).then(async (found) => {
       if (found !== null) return found;
-      const drawn = lang === 'mermaid' ? { svg: await drawMermaid(source), lasting: true } : await drawVegaLite(source);
-      if (lasting && drawn.lasting) void keep(key, drawn.svg);
-      return drawn.svg;
+      const drawn = lang === 'mermaid' ? { svg: await drawMermaid(source), lasting: true } : await drawVegaLite(source, dataFiles);
+      const shown = contained(drawn.svg);
+      if (lasting && drawn.lasting) void keep(key, shown);
+      return shown;
     });
     drawings.set(key, svg);
   }
@@ -471,9 +585,12 @@ function drawingStyle() {
  * (at once if it was before, else once the card nears the window), with Save; else its source
  * with why it could not be drawn. A click on the drawing (or Enter on it) shows it in the
  * image viewer, as large as the window allows; one that ends a text selection does not.
- * @param {VisualLang} lang @param {string} source @returns {HTMLElement}
+ * `dataFiles` lets a chart read the files on this machine it names: only for an agent's own
+ * replies, never for text from elsewhere.
+ * @param {VisualLang} lang @param {string} source @param {{ dataFiles?: boolean }} [options]
+ * @returns {HTMLElement}
  */
-export function renderVisual(lang, source) {
+export function renderVisual(lang, source, { dataFiles = false } = {}) {
   const kind = lang === 'mermaid' ? 'diagram' : 'chart';
   const name = lang === 'mermaid' ? 'Diagram' : 'Chart';
   const card = el('div', 'md-visual-block');
@@ -488,7 +605,7 @@ export function renderVisual(lang, source) {
     view.innerHTML = svg; // Mermaid's sanitised output, or Vega's own: never the agent's markup
     fit(view);
     card.append(...saveControl(svg, kind));
-    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void goLive(view, source), { once: true });
+    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void goLive(view, source, dataFiles), { once: true });
     box.setAttribute('role', 'button');
     box.setAttribute('aria-label', `${name}: show it larger`);
     box.tabIndex = 0;
@@ -511,8 +628,8 @@ export function renderVisual(lang, source) {
     card.replaceWith(code, el('p', 'md-visual-error', `Could not draw this ${kind}: ${err instanceof Error ? err.message : String(err)}`));
     code.dispatchEvent(new Event('load'));
   };
-  const at = drawingKey(lang, source);
-  const draw = () => void drawing(at, lang, source).then(show, failed);
+  const at = drawingKey(lang, source, dataFiles);
+  const draw = () => void drawing(at, lang, source, dataFiles).then(show, failed);
   // One drawn before (or on its way) shows at once, as the reply it is in is redrawn.
   if (drawings.has(at.key)) draw();
   else whenNear(card, draw);
@@ -613,9 +730,12 @@ function fit(view) {
   svg.style.minWidth = `${Math.round(width * MIN_SCALE)}px`;
 }
 
-/** Swaps a chart's drawing for a live view of it (tooltips), drawn in the same place. @param {ShadowRoot} view @param {string} source */
-async function goLive(view, source) {
-  const { view: chart } = await vegaView(source);
+/**
+ * Swaps a chart's drawing for a live view of it (tooltips), drawn in the same place.
+ * @param {ShadowRoot} view @param {string} source @param {boolean} dataFiles
+ */
+async function goLive(view, source, dataFiles) {
+  const { view: chart } = await vegaView(source, dataFiles);
   const live = el('div');
   await chart.initialize(live).runAsync();
   view.replaceChildren(live);

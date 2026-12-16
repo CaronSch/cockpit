@@ -10,7 +10,7 @@ import { createHub } from '../daemon/hub.js';
 import { createAttachments } from '../daemon/attachments.js';
 import { createScratchpads } from '../daemon/scratchpad.js';
 import { loadWorkspaces } from '../daemon/workspace.js';
-import { createDaemon, createDaemonServer, loopbackListener } from '../daemon/server.js';
+import { createDaemon, serveLoopback } from '../daemon/server.js';
 import { createBackups } from '../daemon/backup.js';
 import { createRemoteAccess } from '../daemon/remote.js';
 import { fingerprint, loadPhoneTls } from '../daemon/phone-tls.js';
@@ -65,7 +65,7 @@ const RUNNING_TAILSCALE = {
   User: { 1: { LoginName: 'owner@example.com', DisplayName: 'Owner' } },
 };
 
-/** @type {ReturnType<typeof createDaemonServer>} */
+/** @type {ReturnType<typeof serveLoopback>} */
 let server;
 /** @type {ReturnType<typeof createHub>} */
 let hub;
@@ -261,7 +261,7 @@ beforeAll(async () => {
   const problems = await loadProblems({ file: join(cwd, 'state', 'problems.json') });
   // Telegram through a stand-in bot: nothing reaches Telegram.
   /** @type {import('../daemon/telegram.js').TelegramTransport} */
-  const bot = { me: { id: 1, name: 'Test bot', username: 'test_bot' }, listen() {}, topicOf: async () => null, send: async (chat) => ({ id: 1, chatId: Number(chat) }), chats: async () => [], history: async () => [], stop: async () => {}, forget: async () => {} };
+  const bot = { me: { id: 1, name: 'Test bot', username: 'test_bot' }, listen() {}, topicOf: async () => null, send: async (chat) => ({ id: 1, chatId: Number(chat) }), history: async () => [], stop: async () => {}, forget: async () => {} };
   const telegram = await loadTelegram({
     file: join(cwd, 'state', 'telegram.json'),
     dir: join(cwd, 'state', 'telegram'),
@@ -334,8 +334,8 @@ beforeAll(async () => {
     config: { defaultCwd: cwd, home: cwd, scratchpadDir: join(cwd, 'state', 'scratchpads'), idleCompactAfterMs: 60_000, version: '0.0.0' },
   };
   const daemon = createDaemon(daemonOptions);
-  server = daemon.serve(loopbackListener(0));
-  port = /** @type {number} */ (server.port);
+  server = serveLoopback(daemon, 0);
+  port = server.port;
 });
 
 afterAll(async () => {
@@ -381,6 +381,21 @@ describe('loopback guard', () => {
     const created = await call({ method: 'POST', path: '/api/sessions', body: { cwd }, headers });
     assert.equal(created.status, 201);
     await call({ method: 'DELETE', path: `/api/sessions/${created.json.session.id}`, headers });
+  });
+
+  test('loopback is ::1 as well as 127.0.0.1: the workbench answers on both, and does not start while either is taken', async () => {
+    // Browsers take cockpit.localhost to ::1 first: a ::1 left free hands its listener the cookie.
+    const res = await fetch(`http://[::1]:${port}/api/config`, { headers: { host: `cockpit.localhost:${port}`, cookie: `ac_token=${TOKEN}` } });
+    assert.equal(res.status, 200);
+    const squatter = Bun.serve({ hostname: '::1', port: 0, fetch: () => new Response('not the daemon') });
+    try {
+      const taken = Number(squatter.port);
+      assert.throws(() => serveLoopback(createDaemon(daemonOptions), taken), /in use/);
+      const free = Bun.serve({ hostname: '127.0.0.1', port: taken, fetch: () => new Response('') });
+      await free.stop(true); // the daemon that did not start left 127.0.0.1 free too
+    } finally {
+      await squatter.stop(true);
+    }
   });
 
   test('look-alikes of cockpit.localhost are refused as Host and as Origin', async () => {
@@ -431,9 +446,9 @@ describe('loopback guard', () => {
     assert.equal((await call({ path: '/?token=wrong', auth: false })).status, 403);
   });
 
-  test('the token file ends up owner-only, even when an unusable one was readable by others', async () => {
+  test('the token file and the state directory end up owner-only, even when they were readable by others', async () => {
     const stateDir = join(cwd, 'token-state');
-    await mkdir(stateDir);
+    await mkdir(stateDir, { mode: 0o755 });
     const file = join(stateDir, 'token');
     await writeFile(file, 'not a token\n');
     await chmod(file, 0o644);
@@ -441,9 +456,12 @@ describe('loopback guard', () => {
     assert.match(token, /^[0-9a-f]{64}$/);
     assert.equal((await Bun.file(file).text()).trim(), token);
     assert.equal((await stat(file)).mode & 0o777, 0o600);
+    assert.equal((await stat(stateDir)).mode & 0o777, 0o700);
     await chmod(file, 0o644);
+    await chmod(stateDir, 0o755);
     assert.equal(await loadToken(stateDir), token, 'a valid token is kept');
     assert.equal((await stat(file)).mode & 0o777, 0o600);
+    assert.equal((await stat(stateDir)).mode & 0o777, 0o700);
   });
 
   test('static serving stays inside the UI directories, and of node_modules serves only the listed vendor files', async () => {
@@ -461,10 +479,28 @@ describe('loopback guard', () => {
       '/node_modules/temml/dist/temml.mjs',
       '/vendor/temml.js',
       '/vendor/..%2fpackage.json',
+      '/__proto__',
+      '/constructor',
     ];
     for (const path of outside) {
       assert.equal((await call({ path, auth: false })).status, 404, path);
     }
+  });
+
+  test('a service worker script asked for at any other address is one that unregisters itself; the phone app’s is its own', async () => {
+    // Another user of the Mac holding the daemon's name while it was down could have registered one.
+    const worker = { 'service-worker': 'script' };
+    for (const path of ['/impostor.js', '/src/sw.js', '/api/sw.js']) {
+      const res = await call({ path, auth: false, headers: worker });
+      assert.equal(res.status, 200, path);
+      assert.match(res.headers.get('content-type') ?? '', /^text\/javascript/, path);
+      assert.match(res.text, /registration\.unregister\(\)/, path);
+      assert.equal(res.headers.get('service-worker-allowed'), '/', `${path}: it may replace a worker registered for the whole origin`);
+    }
+    const own = await call({ path: '/app/sw.js', auth: false, headers: worker });
+    assert.match(own.text, /showNotification/, 'the phone app’s own worker');
+    // Allowed the whole origin, so it replaces an impostor's worker registered at its own address (and then unregisters itself).
+    assert.equal(own.headers.get('service-worker-allowed'), '/');
   });
 });
 
@@ -637,7 +673,7 @@ describe('Phone access', () => {
       assert.equal((await call({ ...tailnet, method: 'DELETE', path: '/api/telegram' })).status, 404);
       const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
       const hello = events.find((e) => e.kind === 'hello');
-      assert.equal(hello?.kind === 'hello' && hello.telegram.connection?.kind, 'bot');
+      assert.equal(hello?.kind === 'hello' && hello.telegram?.connection?.kind, 'bot');
       assert.ok(!JSON.stringify(events).includes(token), 'the token stays with the daemon');
     } finally {
       assert.equal((await call({ method: 'DELETE', path: '/api/telegram' })).status, 204);
@@ -650,45 +686,43 @@ describe('Phone access', () => {
     try {
       const rp = remotePort();
       const tailnet = { daemon: rp, secure: true };
-      const same = { setupDone: settings.all().setupDone };
+      const pin = { method: 'PUT', path: '/api/pins/phone-names' };
       const { unlock, cookie: headers } = await unlockPhone();
       for (const name of ['mac.example.ts.net', 'mac', '127.0.0.1']) {
         assert.equal((await call({ ...tailnet, name, path: '/api/config', headers })).status, 200, name);
         assert.equal((await call({ ...tailnet, name, path: '/api/config', headers: { cookie: `ac_unlock=${unlock}` } })).status, 401, `${name}: the unlock without the token`);
-        assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same, headers })).status, 200, name);
-        assert.equal((await call({ ...tailnet, name, method: 'PUT', path: '/api/settings', body: same, headers, origin: false })).status, 403, name);
+        assert.equal((await call({ ...tailnet, name, ...pin, headers })).status, 204, name);
+        assert.equal((await call({ ...tailnet, name, ...pin, headers, origin: false })).status, 403, name);
       }
       for (const name of ['localhost', 'cockpit.localhost', 'evil.example', 'mac.example.ts.net.evil.example']) {
         for (const path of ['/api/config', '/phone']) assert.equal((await call({ ...tailnet, name, path })).status, 403, `${name} ${path}`);
       }
       for (const origin of [`http://localhost:${rp}`, `http://mac:${rp}`]) {
-        const foreign = await call({ ...tailnet, name: 'mac', method: 'PUT', path: '/api/settings', body: same, headers: { origin } });
+        const foreign = await call({ ...tailnet, name: 'mac', ...pin, headers: { origin } });
         assert.equal(foreign.status, 403, origin);
       }
       // Loopback, for its part, does not answer to the tailnet's names.
       for (const name of ['mac.example.ts.net', 'mac']) {
         for (const path of ['/api/config', '/']) assert.equal((await call({ name, path })).status, 403, `loopback ${name} ${path}`);
       }
-      const tailnetOrigin = await call({ method: 'PUT', path: '/api/settings', body: same, headers: { origin: `http://mac.example.ts.net:${port}` } });
+      const tailnetOrigin = await call({ ...pin, headers: { origin: `http://mac.example.ts.net:${port}` } });
       assert.equal(tailnetOrigin.status, 403);
+      assert.equal((await call({ method: 'DELETE', path: pin.path })).status, 204);
     } finally {
       await switchRemote(false);
     }
   });
 
-  test('on the tailnet, Phone access and its lock are neither told nor set, and / is the phone’s page', async () => {
+  test('on the tailnet, Phone access, its lock and the daemon’s settings are neither told nor set, and / is the phone’s page', async () => {
     await switchRemote(true);
     try {
       const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true };
       const headers = (await unlockPhone()).cookie;
       assert.equal((await call({ ...at, path: '/api/remote', headers })).status, 404);
       assert.equal((await call({ ...at, method: 'DELETE', path: '/api/remote/passkeys', headers })).status, 404);
-      const refused = await call({ ...at, method: 'PUT', path: '/api/settings', body: { remote: false }, headers });
-      assert.equal(refused.status, 403);
-      assert.equal(refused.json.error, 'Phone access is switched on the Mac');
+      assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body: { remote: false }, headers })).status, 404);
       assert.equal(settings.all().remote, true);
-      const widened = await call({ ...at, method: 'PUT', path: '/api/settings', body: { phoneUnlockMinutes: 60 }, headers });
-      assert.equal(widened.status, 403, 'the phone cannot lengthen what its passkey unlocks');
+      assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body: { phoneUnlockMinutes: 60 }, headers })).status, 404, 'the phone cannot lengthen what its passkey unlocks');
       assert.equal(settings.all().phoneUnlockMinutes, 5);
       const home = await call({ ...at, path: '/', auth: false });
       assert.equal(home.status, 302);
@@ -705,18 +739,84 @@ describe('Phone access', () => {
 
   test('/phone is the phone’s page, on both listeners', async () => {
     const phone = await phoneDaemon();
-    const loopback = phone.app.serve(loopbackListener(0));
+    const loopback = serveLoopback(phone.app, 0);
     try {
-      for (const [daemon, name, secure] of /** @type {const} */ ([[phone.port, 'mac.example.ts.net', true], [Number(loopback.port), '127.0.0.1', false]])) {
+      for (const [daemon, name, secure] of /** @type {const} */ ([[phone.port, 'mac.example.ts.net', true], [loopback.port, '127.0.0.1', false]])) {
         const page = await call({ daemon, name, secure, path: '/phone', auth: false });
         assert.equal(page.status, 200, name);
         assert.match(page.headers.get('content-type') ?? '', /^text\/html/);
         assert.match(page.text, /<title>Phone<\/title>/);
       }
-      assert.match((await call({ daemon: Number(loopback.port), path: '/', auth: false })).text, /<title>Workbench<\/title>/, 'loopback keeps the workbench at /');
+      assert.match((await call({ daemon: loopback.port, path: '/', auth: false })).text, /<title>Workbench<\/title>/, 'loopback keeps the workbench at /');
     } finally {
       await loopback.stop(true);
       await phone.access.stop();
+    }
+  });
+
+  test('the tailnet listener serves the phone’s page and what it asks for, and not found is all the rest gets, even unlocked', async () => {
+    const picture = join(cwd, 'phone-picture.png');
+    const data = join(cwd, 'phone-data.json');
+    await writeFile(picture, 'not really a png');
+    await writeFile(data, '{"secret":true}');
+    await switchRemote(true);
+    try {
+      const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true, headers: (await unlockPhone()).cookie };
+      for (const path of ['/phone', '/src/phone.js', '/styles/phone.css', '/app/phone.webmanifest', '/vendor/temml.mjs']) {
+        assert.equal((await call({ ...at, path })).status, 200, path);
+      }
+      assert.equal((await call({ ...at, path: '/index.html' })).status, 404, 'the workbench’s page, not the phone’s');
+      assert.equal((await call({ path: '/index.html' })).status, 200, 'on loopback');
+      // The message box's `@` file suggestions list folders on the phone too: names, not contents.
+      for (const path of ['/api/history', '/api/config', `/api/file?path=${encodeURIComponent(picture)}`, `/api/files?dir=${encodeURIComponent(cwd)}`]) {
+        assert.equal((await call({ ...at, path })).status, 200, path);
+      }
+      /** @type {Array<{ method?: string, path: string, body?: unknown }>} */
+      const desktopOnly = [
+        { path: `/api/file?path=${encodeURIComponent(data)}` },
+        { path: `/api/text?path=${encodeURIComponent(data)}` },
+        { path: '/api/stats' },
+        { path: `/api/subagent?file=${encodeURIComponent(data)}` },
+        { path: '/api/connectors' },
+        { path: '/api/github/pull?repo=owner/name&number=1' },
+        { path: '/api/scratchpads' },
+        { path: '/api/workspaces' },
+        { method: 'POST', path: '/api/terminals', body: { cwd } },
+        { method: 'POST', path: '/api/deliver', body: { target: { sessionFile: data, session: null, cwd }, message: 'hi' } },
+        { method: 'DELETE', path: '/api/telegram/links/x' },
+      ];
+      for (const { method = 'GET', path, body } of desktopOnly) {
+        assert.equal((await call({ ...at, method, path, body })).status, 404, `${method} ${path}`);
+      }
+      assert.equal((await call({ path: `/api/file?path=${encodeURIComponent(data)}` })).status, 200, 'loopback draws charts from data files');
+    } finally {
+      await switchRemote(false);
+    }
+  });
+
+  test('the phone’s stream carries no Notes, terminals, omp sign-in or Telegram', async () => {
+    await switchRemote(true);
+    try {
+      const { unlock } = await unlockPhone();
+      const shell = (await call({ method: 'POST', path: '/api/terminals', body: { cwd, cols: 80, rows: 24 } })).json.terminal;
+      const phone = await openStream({ daemon: remotePort(), secure: true, unlock });
+      const pad = '/api/scratchpads/phone-stream';
+      const { rev } = (await call({ path: pad })).json;
+      assert.equal((await call({ method: 'PUT', path: pad, body: { text: 'a note the phone must not get', base: rev } })).status, 200);
+      // The Notes edit and Telegram connecting come before the pin: once the phone has the pin, they had their chance.
+      assert.equal((await call({ method: 'POST', path: '/api/telegram/bot', body: { token: `123456:${'T'.repeat(35)}` } })).status, 204);
+      assert.equal((await call({ method: 'PUT', path: '/api/pins/phone-stream' })).status, 204);
+      const { events } = await phone.until((events) => events.some((e) => e.kind === 'pins'));
+      const hello = events.find((e) => e.kind === 'hello');
+      assert.ok(hello?.kind === 'hello' && hello.login === null && hello.terminals.length === 0 && hello.telegram === null);
+      assert.ok(!events.some((e) => e.kind === 'scratchpad' || e.kind === 'login' || e.kind === 'terminals' || e.kind === 'telegram'));
+      assert.ok(!JSON.stringify(events).includes('a note the phone must not get'));
+      assert.equal((await call({ method: 'DELETE', path: '/api/pins/phone-stream' })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: pad })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: `/api/terminals/${shell.id}` })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: '/api/telegram' })).status, 204);
+    } finally {
+      await switchRemote(false);
     }
   });
 
@@ -728,14 +828,15 @@ describe('Phone access', () => {
       const { unlock, cookie: headers, passkey, challenge } = await unlockPhone({ minutes: 0 });
       assert.equal((await call({ ...at, path: '/api/sessions', headers })).status, 200, 'reading, once unlocked');
       assert.equal((await call({ path: '/api/sessions' })).status, 200, 'loopback has no lock');
-      const body = { setupDone: settings.all().setupDone };
-      const unconfirmed = await call({ ...at, method: 'PUT', path: '/api/settings', body, headers });
+      const pin = '/api/pins/phone-lock';
+      const unconfirmed = await call({ ...at, method: 'PUT', path: pin, headers });
       assert.equal(unconfirmed.status, 401);
       assert.equal(unconfirmed.json.confirm, true);
-      const signed = await passkey.answer(await challenge(), writePurpose('PUT', '/api/settings'), { body: new TextEncoder().encode(JSON.stringify(body)) });
+      const signed = await passkey.answer(await challenge(), writePurpose('PUT', pin), { body: new Uint8Array() });
       const confirmed = { ...headers, [PASSKEY_HEADER]: JSON.stringify(signed) };
-      assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 200);
-      assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body, headers: confirmed })).status, 401, 'that answer, again');
+      assert.equal((await call({ ...at, method: 'PUT', path: pin, headers: confirmed })).status, 204);
+      assert.equal((await call({ ...at, method: 'PUT', path: pin, headers: confirmed })).status, 401, 'that answer, again');
+      assert.equal((await call({ method: 'DELETE', path: pin })).status, 204);
       assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/seen', headers })).status, 401, 'what was seen needs no passkey');
       assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_available_models' }, headers })).status, 401, 'reading omp’s models needs none');
       assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_messages' }, headers })).json.confirm, true, 'a read no window sends asks');
