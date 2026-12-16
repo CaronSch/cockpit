@@ -91,6 +91,8 @@ function transport({ tg, hooks }, me, dir) {
     media: m.media?.type ?? null,
     date: m.date.getTime(),
     replyTo: m.replyToMessage?.id ?? null,
+    // mtcute 0.32.9 knows nothing of channels' direct-messages topics.
+    topic: null,
   });
   /** @template T @param {() => Promise<T>} fn */
   const asked = async (fn) => {
@@ -110,6 +112,7 @@ function transport({ tg, hooks }, me, dir) {
       hooks.signedOut = (text) => onTrouble(MEANINGS[text], true);
       tg.onError.add((err) => console.error('[telegram]', err));
     },
+    topicOf: async () => null,
     send: (chat, text, replyTo) =>
       asked(async () => {
         const sent = await tg.sendText(chat, text, replyTo ? { replyTo } : {});
