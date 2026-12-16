@@ -99,7 +99,7 @@ export function createUpdates({ root, restart, busy = () => false, settleMs = SE
     if ((await run(['status', '--porcelain', '--untracked-files=no'])).out) return "Cockpit's checkout has uncommitted changes";
     if ((await run(['merge-base', '--is-ancestor', 'HEAD', UPSTREAM])).code !== 0) return `Cockpit's checkout has commits ${UPSTREAM} does not`;
     const changed = await run(['diff', '--name-only', 'HEAD', UPSTREAM, '--', ...DEPENDENCY_FILES]);
-    if (changed.code !== 0 || changed.out) return 'The update changes dependencies: pull it, run `bun install`, and restart the daemon';
+    if (changed.code !== 0 || changed.out) return 'The update changes dependencies: pull it, run `bun install --frozen-lockfile`, and restart the daemon';
     return null;
   }
 

@@ -19,7 +19,7 @@
  * waiting on it. The token is required on top, as on loopback (guard.js), and then the phone's
  * passkey (phone-lock.js).
  */
-import { renderSVG } from 'uqr';
+import { qrSvg } from './qr.js';
 import { certificateDer, fingerprint } from './phone-tls.js';
 /** @import { Server } from 'bun' */
 /** @import { Listener } from './server.js' */
@@ -306,7 +306,7 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
       if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, fingerprint: null, passkeys: 0 };
       const { dnsName, login } = live.tailnet;
       const url = `https://${dnsName}:${live.server.port}/phone`;
-      return { ...state, url, login, qr: renderSVG(`${url}?token=${token}&enrol=${lock.ticket()}`), fingerprint: fingerprint(live.ca), passkeys: lock.passkeys(dnsName).length };
+      return { ...state, url, login, qr: qrSvg(`${url}?token=${token}&enrol=${lock.ticket()}`), fingerprint: fingerprint(live.ca), passkeys: lock.passkeys(dnsName).length };
     },
     /** The name and origin the phone's passkeys are checked against, or null while not serving. @returns {Site | null} */
     site() {

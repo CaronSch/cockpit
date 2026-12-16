@@ -1,3 +1,8 @@
 [test]
 # The unit and daemon suites live in tests/.
 root = "tests"
+
+[install]
+# Supply-chain guard: never install a version published less than a week ago, so a hijacked
+# release is usually caught and pulled before a dependency bump can reach it.
+minimumReleaseAge = 604800
