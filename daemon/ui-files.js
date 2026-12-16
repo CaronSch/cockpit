@@ -9,7 +9,8 @@ import { extname, join } from 'node:path';
 
 /**
  * Directories served under their own name, besides the pages. `app/` holds what installing
- * the phone's page as an app reads (its manifest and icons) and its service worker.
+ * the phone's page as an app reads (its manifest and icons) and its service worker, served as
+ * `src/` is, without the token, because Chrome fetches a manifest without cookies.
  */
 export const STATIC_DIRS = ['src', 'styles', 'app'];
 /** The pages: the workbench (`/`) and the phone's (`/phone`). */

@@ -20,6 +20,8 @@ import { readTailnet } from './remote.js';
 const CHECK_TIMEOUT_MS = 30_000;
 /** How much of a login's output is kept: its last part, which a long provider list cannot push out. */
 const MAX_LOGIN_OUTPUT = 64 * 1024;
+/** The longest answer to a login's prompt shown as typed: a choice from a list, never a credential. */
+const MAX_ECHOED_CHARS = 4;
 /** A provider id as omp names one (`anthropic`, `openai-codex`): never a flag. */
 const PROVIDER_ID = /^[a-z0-9][a-z0-9._-]*$/i;
 /** Terminal colour codes, which omp writes even to a pipe when its environment forces colour. */
@@ -262,13 +264,14 @@ export function createSetup({ ompPath, ghPath, tailscalePath, env = process.env 
         });
       },
       /**
-       * Sends `line` to the running login, as typed at its prompt. The output, which every page
-       * gets, only ends the prompt's line: what was typed may be a key or a code.
+       * Sends `line` to the running login, as typed at its prompt, and shows it as a terminal
+       * echoes it: a short answer (a menu number, y or n) as typed, anything longer (an API key, a
+       * pasted code or redirect URL) as dots, as every page hears the output.
        * @param {string} line
        */
       input(line) {
         if (!proc || !login?.running) throw new LoginRefused(409, 'no login is running');
-        append('\n');
+        append(`${line.trim().length <= MAX_ECHOED_CHARS ? line : '••••••••'}\n`);
         proc.stdin.write(`${line}\n`);
         void proc.stdin.flush();
       },

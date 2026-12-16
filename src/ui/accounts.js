@@ -1,7 +1,6 @@
 /**
- * Accounts: the accounts omp is signed in to, several per provider if wanted, and how a
- * provider's conversations are spread over them, in a window floating over the workbench,
- * opened from Config's Accounts row (daemon/accounts.js).
+ * Accounts: each provider's accounts, balanced or in fallback order, in a window opened from
+ * Config (daemon/accounts.js).
  *
  * At the top, Add an account runs omp login (ui/login.js) for any provider. Below, a card per
  * provider: its accounts, each with its nickname (the pencil sets one), email, organisation and

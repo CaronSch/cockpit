@@ -2,22 +2,27 @@
  * Telegram setup: a popup over the workbench that connects Cockpit to Telegram, as a bot or as its
  * user's own account (daemon/telegram.js), and lists the chats linked to conversations: a modal
  * <dialog>, as the phone setup is, opened from the Config menu's Telegram row. A message in a linked
- * chat prompts its conversation, and agents read and send through their `telegram` tool.
+ * chat prompts its conversation, and agents read and send through their `telegram` tool, in the
+ * chats linked to their conversation only.
  *
  * Not connected, it offers both ways in: a bot's token from @BotFather, or an account's api_id
  * and api_hash from my.telegram.org with its phone number, then the code Telegram sends (where it
  * went, said) and the two-step password if the account has one; the sign-in's steps are the
  * daemon's, so every page shows the same one. Connected, its heading says how the connection is
  * doing; one Telegram refuses offers the forms again, as the same bot or account keeps its links.
- * Below: how to link a chat (an agent gives the code), and each linked chat, the conversation it
- * reaches (a click shows it in an agent window, closing the popup), who may prompt it (only who
- * linked it, or, after a warning, anyone in the chat: chosen here alone) and Unlink. Done, Esc or a
- * click outside closes it. Secrets go to the daemon in a request body and are cleared from the page
- * once connected.
+ * Below: how to link a chat (an agent gives the code), the links a bot's `/link` asked for, each
+ * with the chat, who sent the code (name and @username), when it arrived, whether from the account
+ * behind the user's other links, and the conversation it would reach, to Allow or Refuse (anyone
+ * who can message a bot can send it a code), then each linked
+ * chat, the conversation it reaches (a click shows it in an agent window, closing the popup), who
+ * may prompt it (only who linked it, or, after a warning, anyone in the chat: chosen here alone)
+ * and Unlink. Done, Esc or a click outside closes it. Secrets go to the daemon in a request body and
+ * are cleared from the page once connected.
  */
 import { button, el, setText } from './dom.js';
 import { errorMessage } from './format.js';
 import { showConversation } from '../sessions/running.js';
+import { whenLabel } from '../timeline/time.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
@@ -73,7 +78,8 @@ export function telegramText(view) {
   const as = connection.kind === 'bot' ? `@${connection.me.username ?? connection.me.name}` : connection.me.name;
   const state = { on: 'connected', connecting: 'connecting…', error: 'retrying', refused: 'refused: connect again', off: '' }[view.state];
   const links = view.links.length === 1 ? '1 linked chat' : `${view.links.length} linked chats`;
-  return `${as}, ${state}; ${links}`;
+  const waiting = view.pending.length === 1 ? '; 1 link to allow' : view.pending.length ? `; ${view.pending.length} links to allow` : '';
+  return `${as}, ${state}; ${links}${waiting}`;
 }
 
 /** The popup while it is open: asked again, it stays the one. @type {HTMLDialogElement | null} */
@@ -160,7 +166,7 @@ export function openTelegramSetup(daemon, show) {
     return { row, radio };
   };
   const botWay = option('A bot', 'Only chats with the bot reach your agents; nothing of your account is shared. The simplest.');
-  const userWay = option('Your own account', 'Agents can read your chats and send as you. Needs an app of your own from my.telegram.org.');
+  const userWay = option('Your own account', 'Agents read and send as you, only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
   botWay.radio.checked = true;
   choice.append(botWay.row, userWay.row);
 
@@ -205,11 +211,15 @@ export function openTelegramSetup(daemon, show) {
   signInActions.append(submit, cancel);
   signIn.append(el('h3', 'setup-step-title', 'Sign in'), signInAbout, code.root, password.root, signInActions);
 
+  const waiting = el('section', 'setup-step');
+  const requestList = el('ul', 'telegram-links');
+  waiting.append(el('h3', 'setup-step-title', 'Needs your approval'), requestList);
+
   const linked = el('section', 'setup-step');
   const linkList = el('ul', 'telegram-links');
   linked.append(el('h3', 'setup-step-title', 'Linked chats'), linkList);
 
-  root.append(connected, choose, signIn, failure, linked);
+  root.append(connected, choose, signIn, failure, waiting, linked);
   body.append(root);
 
   for (const [input, target] of /** @type {const} */ ([[token.input, connectBot], [apiId.input, sendCode], [apiHash.input, sendCode], [phone.input, sendCode], [code.input, submit], [password.input, submit]])) {
@@ -218,18 +228,49 @@ export function openTelegramSetup(daemon, show) {
     });
   }
 
+  /**
+   * The head of a link's row: its chat, then the conversation it reaches, as a link-like button
+   * that shows it in an agent window.
+   * @param {TelegramView['links'][number] | TelegramView['pending'][number]} link
+   */
+  function linkHead(link) {
+    const head = el('div', 'telegram-link-head');
+    const arrow = el('span', 'telegram-arrow', ' → ');
+    arrow.setAttribute('aria-hidden', 'true');
+    const conversation = button('telegram-conversation', link.conversation ?? 'its conversation', () => {
+      show(showConversation({ file: link.target.sessionFile, meta: null, cwd: link.target.cwd, name: link.conversation }));
+      dialog.close();
+    });
+    head.append(el('strong', '', link.chatTitle), arrow, conversation);
+    return head;
+  }
+
+  /**
+   * A link a bot's `/link` asked for: who sent the code, to Allow or Refuse.
+   * @param {TelegramView['pending'][number]} request @param {TelegramView['links']} links
+   */
+  function requestRow(request, links) {
+    const row = el('li', 'telegram-link telegram-request');
+    const sender = `${request.senderName}${request.senderUsername ? ` (@${request.senderUsername})` : ''}`;
+    const where = request.chatId < 0 ? 'in this group' : 'in a private chat with the bot';
+    const account = request.knownSender ? ', from the account behind your other links' : links.length ? ', from an account none of your links has' : '';
+    const replaced = links.find((l) => l.chatId === request.chatId);
+    const about = el('p', 'setup-about', `${sender} sent the code ${where}${account}. It arrived at ${whenLabel(request.createdAt, Date.now())}.`);
+    const warning = el('p', 'setup-about', 'Allow only if you sent this code. Only their messages in this chat will prompt the agent, which can run commands on this Mac.');
+    if (replaced) warning.append(` It replaces this chat’s link to ${replaced.conversation ? `“${replaced.conversation}”` : 'another conversation'}.`);
+    const controls = el('div', 'setup-actions');
+    const allow = button('btn btn-accent', 'Allow', () => void act(() => daemon.decideTelegramLink(request.id, true)));
+    allow.setAttribute('aria-label', `Allow linking ${request.chatTitle}`);
+    const refuse = button('btn', 'Refuse', () => void act(() => daemon.decideTelegramLink(request.id, false)));
+    refuse.setAttribute('aria-label', `Refuse linking ${request.chatTitle}`);
+    controls.append(allow, refuse);
+    row.append(linkHead(request), about, warning, controls);
+    return row;
+  }
+
   /** @param {TelegramView['links'][number]} link @param {boolean} isBot */
   function linkRow(link, isBot) {
     const row = el('li', 'telegram-link');
-    const head = el('div', 'telegram-link-head');
-    const conversation = button('telegram-conversation', link.conversation ?? 'its conversation', () => {
-      const params = showConversation({ file: link.target.sessionFile, meta: null, cwd: link.target.cwd, name: link.conversation });
-      show(params);
-      dialog.close();
-    });
-    const arrow = el('span', 'telegram-arrow', ' → ');
-    arrow.setAttribute('aria-hidden', 'true');
-    head.append(el('strong', '', link.chatTitle), arrow, conversation);
     const controls = el('div', 'setup-actions telegram-link-actions');
     const warning = isBot
       ? 'Anyone who can message the bot in this chat can then make the agent run commands on this Mac. Their messages are marked as a third party’s, but that is not a defence.'
@@ -259,12 +300,12 @@ export function openTelegramSetup(daemon, show) {
     const unlink = button('btn', 'Unlink', () => void act(() => daemon.unlinkTelegram(link.id)));
     unlink.setAttribute('aria-label', `Unlink ${link.chatTitle}`);
     controls.append(unlink);
-    row.append(head, controls);
+    row.append(linkHead(link), controls);
     if (link.anyone) row.append(el('p', 'telegram-warning', warning));
     return row;
   }
 
-  /** The links last drawn, so a change elsewhere in the view leaves the rows (and their focus) alone. */
+  /** The links and requests last drawn, so a change elsewhere in the view leaves the rows (and their focus) alone. */
   let drawnLinks = '';
   /** The sign-in step last drawn, so focus moves to a new step's box once. */
   let drawnStep = '';
@@ -279,6 +320,7 @@ export function openTelegramSetup(daemon, show) {
     const refused = view?.state === 'refused';
     connected.hidden = !connection;
     linked.hidden = !connection;
+    waiting.hidden = !connection || !view?.pending.length;
     choose.hidden = Boolean(login) || (Boolean(connection) && !refused);
     legend.textContent = 'Connect';
     if (refused && connection && !preselected) (connection.kind === 'bot' ? botWay : userWay).radio.checked = true;
@@ -316,13 +358,15 @@ export function openTelegramSetup(daemon, show) {
       trouble.dataset.refused = String(refused);
       howTo.hidden = refused;
       howTo.textContent = isBot
-        ? `To link a chat, ask an agent to link its conversation to Telegram: it gives a code, which you send as /link CODE to @${me.username ?? me.name}. In a group, send /link@${me.username ?? me.name} CODE; the bot sees the group’s other messages only once it is an admin, or its privacy mode is off in @BotFather (/setprivacy).`
-        : 'To link a chat, ask an agent to link its conversation to Telegram: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; agents can reply as you in any linked chat.';
+        ? `To link a chat, ask an agent to link its conversation to Telegram: it gives a code, which you send as /link CODE to @${me.username ?? me.name}, then allow the link here. In a group, send /link@${me.username ?? me.name} CODE; the bot sees the group’s other messages only once it is an admin, or its privacy mode is off in @BotFather (/setprivacy).`
+        : 'To link a chat, ask an agent to link its conversation to Telegram: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent reads and replies as you only in the chats linked to its conversation, and Saved Messages.';
       if (refused) legend.textContent = isBot ? 'Connect again: the same bot keeps its linked chats' : 'Connect again: the same account keeps its linked chats';
       const links = view?.links ?? [];
-      const key = JSON.stringify([links, isBot]);
+      const pending = view?.pending ?? [];
+      const key = JSON.stringify([links, pending, isBot]);
       if (key !== drawnLinks) {
         drawnLinks = key;
+        requestList.replaceChildren(...pending.map((request) => requestRow(request, links)));
         linkList.replaceChildren(...(links.length ? links.map((link) => linkRow(link, isBot)) : [el('li', 'setup-about', 'None yet.')]));
       }
     } else drawnLinks = '';

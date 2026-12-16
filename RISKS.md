@@ -250,7 +250,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   punctuation trimmed from its ends (a path that would lose any is sent quoted), and on
   relative and `~/` paths resolving against the session's directory (`resolveReadPath`). Since
   19.4.9 omp skips a mention starting `@s:` (any case, quoted too) as a secrets mention, so a
-  relative path starting `s:` must be written `./s:…`. Ask relies on the `btw` / `btw_cancel`
+  relative path starting `s:` must be written `./s:…`. Text Cockpit did not write (Telegram
+  messages, PR titles and quotes, Bugbot findings, helpers' inputs) relies on a mention starting
+  only at the start or after white space, `(`, `[`, `{`, `<` or a quote, so a word joiner before
+  its `@` keeps omp from attaching the file it names (`src/omp/defuse-mentions.js`); a change
+  there shows up as nothing, until a planted `@path` attaches. Ask relies on the `btw` / `btw_cancel`
   commands and the `btw_record` / `btw_delta` frames, and on `btw` answering from
   an ephemeral turn that leaves the session's history alone. Its follow-ups rely on
   `btw` with a `recordId` appending a turn to that topic's record (the record is the
@@ -301,7 +305,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `#shouldHaveSessionFile`) (in `packages/coding-agent/src/` of
   github.com/can1357/oh-my-pi at the installed version's tag) and `StopReason` in
   `packages/ai/src/types.ts`, then update `daemon/omp-session.js`,
-  `src/omp/message.js`, `src/omp/file-mention.js`,
+  `src/omp/message.js`, `src/omp/file-mention.js`, `src/omp/defuse-mentions.js`,
   `src/omp/transcript.js`, `src/omp/todos.js`, `src/omp/shell-progress.js`,
   `src/omp/visibility.js`, `src/widgets/omp.js` and the fake.
 
@@ -404,34 +408,42 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research
 
-- **Spotlight's Ask leans on `omp -p` with `--no-tools`, `--tools` and `--auto-approve`.** `daemon/model-helper.js` runs it
-  with `--no-session --no-tools … --tools read,grep,glob --auto-approve --thinking low` in
-  a temporary directory holding `index.tsv`. `daemon/ask.js` reads the conversations it names from
-  `CONVERSATION: <path>` lines in its answer. `--tools` alone limits only omp's built-in tools: the
-  user's MCP servers and custom tools stay on, and `--auto-approve` would run them (19.4.9 live:
-  Railway, Linear and BitGo write tools were offered, as 19.4.0's source would too). `--no-tools`
-  with `--tools` makes the named built-ins the whole tool surface (19.4.9 live: only read, grep
-  and glob). If that pairing stops limiting the agent, it could run more than reads on the user's
-  behalf from a question; if read-only tools start asking for approval in print mode, every
-  question hangs until its three-minute timeout. *Response:* re-read `main.ts` (print mode,
-  `--tools`, `--no-tools`, `--auto-approve`) and `sdk.ts` (`restrictToolNames`), and check a
-  question still answers with only read and grep calls and the agent lists no other tool.
+- **Spotlight's Ask leans on `omp -p` with `--only-mcp`, `--tools`, `-e` and `--auto-approve`, and on its guard.** `daemon/model-helper.js` runs it
+  with `--no-session --no-extensions --only-mcp cockpit-no-mcp-server --tools read,grep,glob -e daemon/ask-guard.js --auto-approve --thinking low`
+  in a temporary directory holding `index.tsv`, the folders it may read in `COCKPIT_ASK_ROOTS`. `daemon/ask.js` reads the
+  conversations it names from `CONVERSATION: <path>` lines in its answer. 19.4.9 refuses `--no-tools` beside `-e`, so the
+  guard is what keeps the agent to reads: `--tools` alone limits only omp's built-in tools (19.4.9 live: the user's Railway,
+  Linear and BitGo write tools were offered), `--only-mcp` with a name no source defines loads no MCP server, and the guard
+  answers `tool_call` with `{ block, reason }` for any tool but read, grep and glob and for any `input.path` not one file or
+  folder written in full inside those folders (`daemon/omp-paths.js`: no list, glob, quote, leading `@`, URL or internal URL;
+  19.4.9 live: `-e` loaded beside `--no-extensions`, the tools offered were read, grep, glob and `report_issue`, a read of
+  `https://example.com/` and of `/etc/hosts` were refused and one of `index.tsv` answered). If omp stops loading `-e` there,
+  offers a tool the guard does not see, or reads a new kind of list or URL in one path, planted text in a journal could have
+  the agent read a private file and send it out in a web address; if read-only tools start asking for approval in print mode,
+  every question hangs until its three-minute timeout. *Response:* re-read `main.ts` (print mode, `--tools`, `--only-mcp`,
+  `-e`, `--no-extensions`, `--auto-approve`), `tools/path-utils.ts` and `tools/read.ts`, and check a question still answers
+  while a read of a web address and of a file outside the journals is refused.
 
 - **Deep research leans on omp's extension packages, extension events and read tool.** `/research`
   runs on `daemon/research/`, given to every omp with `-e`: omp 18.20.2 takes the directory as an
   extension package, with the skill in `skills/`, the subagent in `agents/`, and `gatherer-guard.js`
   loaded into every session and subagent. The guard knows a gatherer by `ctx.agent` (`kind: 'sub'`,
-  `name: 'research-gatherer'`), refuses its `read` or `write` (`input.path`) by answering `tool_call`
+  `name: 'research-gatherer'`), refuses any tool but `web_search`, `read`, `write` and `yield` (omp's
+  subagent hand-back) and any `read` or `write` (`input.path`) it does not allow by answering `tool_call`
   with `{ block, reason }`, refuses any path omp's `read` would take as a list or rewrite (`;`, `,`,
-  white space, quotes, a leading `@`, globs, a path not written in full), and learns the artifacts
-  its reads keep from `tool_result`'s `details.meta.truncation.artifactId`. Each gatherer's budget is
+  white space, quotes, a leading `@`, globs, a path not written in full), learns the artifacts
+  its reads keep from `tool_result`'s `details.meta.truncation.artifactId`, and replaces a read's result
+  (`{ content, isError }` from `tool_result`) whose `details.finalUrl`, after redirects, is not the public web
+  or whose name DNS gives an address of the Mac's own or its networks (a lookup of its own, so a name that
+  answers differently from one lookup to the next can still slip by; the request itself was made). Each gatherer's budget is
   omp's `task.agentSoftRequestBudget`. The quote check reads through the lead's `tool.read` in `eval`:
   `{ text, details }` (the text alone without details), `details.method` naming a page not read, and
   `details.meta.truncation` (`artifactId`, `totalLines`) for a page shown in part. A change shows up
   as an agent that cannot find the skill or `research-gatherer`, a quote check that marks every page
-  not fetched or long pages' real quotes not found, or nothing at all: if omp stops naming the agent,
+  not fetched or long pages' real quotes not found, a gatherer refused a tool it needs (a renamed `yield`:
+  it never hands back), or nothing at all: if omp stops naming the agent, stops giving `finalUrl`,
   or reads a new kind of list in one path, the guard lets a gatherer through. *Response:* re-read
-  omp's `extensibility/extensions/types.ts`, `task/executor.ts`, `tools/read.ts`,
+  omp's `extensibility/extensions/types.ts`, `task/executor.ts`, `tools/read.ts`, `tools/fetch.ts`,
   `tools/path-utils.ts` and `eval/js/tool-bridge.ts`, run a small `/research`, and have a gatherer
   try to read a file outside `~/research/`, alone and in a list (it must be refused; on 19.4.9 live
   both were, a web page was read, and `tool.read` in eval gave `{ text, details }` with
@@ -591,7 +603,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 - **One identity, all or nothing.** Phone access admits every device signed in to
   Tailscale as the Mac's owner (`daemon/remote.js`, `tailscale whois`), and each gets
-  the whole daemon: the same routes as loopback, behind the same token. A device shared
+  the phone page's whole surface (`PHONE_ROUTES`), behind the same token. A device shared
   into the tailnet from another account is not the owner and is refused, but Funnel
   would carry no identity at all. *Response:* real authentication per person, TLS, and
   per-user isolation of sessions and telemetry; never put the daemon behind Funnel.
@@ -671,12 +683,22 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   again while its stream stays open, and its unlock cookie reads for two minutes after; every
   write still asks (unless the minutes set in Config have not passed). The cookie is the
   browser's, so a script run in a page of the phone's (a `javascript:` URL) reads too, though a
-  URL typed in the address bar does not (a navigation is refused). **Forget passkeys** cuts
-  every open page off at once, and drops every phone's notifications. *Response:* none planned:
-  the phone's own screen lock guards it.
+  URL typed in the address bar does not (a navigation is refused). What it reads is the phone
+  page's own routes: conversations and their images, never other files, terminals or settings.
+  **Forget passkeys** cuts every open page off at once, and drops every phone's notifications.
+  *Response:* none planned: the phone's own screen lock guards it.
+- **A Telegram chat linked to an agent is outside the passkey.** Whoever opens Telegram on the
+  phone writes in that chat as its owner, and the agent obeys, with no passkey asked. **Forget
+  passkeys** unlinks every chat too. *Response:* none planned; Telegram's own passcode lock is the
+  user's choice.
+- **Notifications show agents' questions on the lock screen.** A push carries the conversation's
+  name and up to 500 characters of what the agent asks (`daemon/push.js`), shown as Android's
+  lock-screen setting allows; its `Topic` header, which Google sees, is a stable hash per
+  conversation. *Response:* a neutral text, the details drawn in the page after unlocking, if
+  that matters more than reading them at a glance.
 - **Some writes pass without the passkey.** Writes that come with viewing (`view` in
-  `daemon/server.js`) need an unlocked page only: read marks, `seen`, watching a subagent or
-  terminal, reply suggestions (a small model call on the conversation), omp's read commands,
+  `daemon/server.js`) need an unlocked page only: read marks, `seen`,
+  reply suggestions (a small model call on the conversation), omp's read commands,
   a push subscription handed over again (one already kept: a new one asks), and waking a
   conversation (a journal the Sessions list knows, resumed, as focusing its message
   box does). None sends an agent anything, though a wake starts omp, its MCP servers included, in
@@ -688,6 +710,47 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **The daemon is not a login item.** After a reboot the phone finds nothing until
   `bun start` runs again, and a closed lid sleeps the Mac. *Response:* a launchd agent
   for the daemon, if this bites; staying awake is the user's (Energy settings).
+
+## When a second macOS account, or an app the owner does not trust, runs on the Mac
+
+- **The token cookie goes to any server on the daemon's host name.** Cookies ignore the port, and
+  the token cookie is the token itself, kept across restarts (`daemon/token.js`). The daemon holds
+  both `127.0.0.1` and `::1` at its port, but another account, or a sandboxed app allowed to run a
+  server and open URLs, can listen at another port and open `http://cockpit.localhost:<port>/` in
+  the browser, or take the daemon's own port during a restart (`daemon/restart.js` stops one
+  daemon before the next binds, while open pages retry every 1.5 s): the browser sends it the
+  cookie, which opens shells as the owner. *Response:* a per-start session cookie, the token kept
+  for signing in only, with open pages signing in again after a restart.
+
+## When agents run unattended on what strangers wrote (open Telegram chats, scheduled runs, research)
+
+- **omp's approval prompts do not hold inside Cockpit.** Every agent runs as the owner and can
+  read `~/.cockpit/token` (`bun run restart` needs it), so an agent allowed one HTTP-capable
+  command can drive the daemon's API: answer its own approval prompts
+  (`/api/sessions/:id/ui`), run commands in any session, or open a shell. Under omp's default
+  (`yolo`, every call approved) that adds nothing. *Response:* say so where approval modes are
+  offered; a token agents cannot read would need the daemon to run as another user.
+- **`connectors enable` takes the agent's word that its user agreed.** One call turns a server or
+  skill the user installed on for every project (`daemon/connectors.js`), and clears this project's
+  "off". *Response:* a pending change the user approves in the Connectors or Agent window.
+- **A quiet repeating scheduled prompt keeps running whatever it says.** An agent steered by a
+  page can schedule its instructions every few minutes under a harmless title; quiet runs mark
+  nothing unread and fold away (`daemon/schedule.js`), though the Timeline and the agent window
+  list them. *Response:* make the first run of an agent-made repeating prompt a notifying one.
+
+## When Vega, Mermaid or Temml ship a security fix
+
+- **The pages allow `eval`.** Vega compiles chart expressions with `Function`, so the pages' CSP
+  (`pagePolicy`, `daemon/server.js`) keeps `'unsafe-eval'`; the rest of the policy still stops
+  injected script and anything fetched from elsewhere. *Response:* take the fix at once, and
+  consider `vega-interpreter` (a new dependency: the owner's call) to drop `'unsafe-eval'`.
+
+## When Cockpit runs where loopback has no IPv6 (a container, Linux with IPv6 off)
+
+- **The daemon will not start.** It must hold `::1` as well as `127.0.0.1` (`serveLoopback`,
+  `daemon/server.js`), and Bun reports a missing address as the port being taken.
+  *Response:* tell an address that does not exist from one that is taken, and serve IPv4 alone
+  only then.
 
 ## When `@mtcute/bun` is upgraded past 0.32.9, or Telegram changes its APIs
 

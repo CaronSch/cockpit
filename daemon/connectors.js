@@ -44,6 +44,7 @@ import { loadStateFile } from './state-file.js';
 import { projectOf, projectOfSync } from './projects.js';
 import { EVERYTHING_OVERLAY, mcpServers, ompSettings, ompSettingsSync, skills } from './omp-catalog.js';
 import { addedIn, serverUses } from './connector-usage.js';
+import { defuseMentions, restoreMentions } from '../src/omp/defuse-mentions.js';
 /** @import { CatalogItem, OmpSettings } from './omp-catalog.js' */
 /** @import { Usage } from './connector-usage.js' */
 /** @import { Stats } from './stats.js' */
@@ -110,7 +111,7 @@ export function parseProposals(answer) {
   }
   return (Array.isArray(data?.items) ? data.items : []).flatMap((/** @type {any} */ i) =>
     (i?.kind === 'mcp' || i?.kind === 'skill') && typeof i.name === 'string' && typeof i.on === 'boolean'
-      ? [{ kind: i.kind, name: i.name, on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim() : '' }]
+      ? [{ kind: i.kind, name: restoreMentions(i.name), on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim() : '' }]
       : [],
   );
 }
@@ -205,9 +206,11 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
         notes.push("# skills.ignoredSkills: the directory's own list, which this replaces, and the skills turned off.");
       }
       const values = new Map(omp.booleans.map((s) => [s.key, s.value]));
+      // Only a boolean omp lists here goes in: a key it does not know (or `__proto__.x`, from a
+      // restored file or the API) never reaches setPath.
       for (const key of settingKeys) {
         const choice = choiceOf(project, 'setting', key).choice;
-        if (choice && choice.on !== values.get(key)) setPath(settings, key, choice.on);
+        if (choice && values.has(key) && choice.on !== values.get(key)) setPath(settings, key, choice.on);
       }
     }
     return { settings, notes };
@@ -465,12 +468,14 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
       const { sessions, usage } = used;
       const items = itemsOf(project, project, usage).filter((i) => i.kind !== 'setting' && !i.ompOff);
       if (!items.length) return [];
-      const input = [
+      // Descriptions are MCP commands and URLs, and skill descriptions, from the project's own
+      // files: their `@` mentions are defused, as omp would attach the files they name.
+      const input = defuseMentions([
         `Project: ${basename(project)} (${project})`,
         `Conversations in its history: ${sessions}`,
         '',
         ...items.map((i) => [i.kind, i.name, i.on ? 'on' : 'off', `used ${i.uses ?? 0}`, i.description.replace(/\s+/g, ' ')].join('\t')),
-      ].join('\n');
+      ].join('\n'));
       const current = new Map(items.map((i) => [`${i.kind}\0${i.name}`, i.on]));
       return (await askSuggestions(input, runHelper)).filter((p) => current.has(`${p.kind}\0${p.name}`) && current.get(`${p.kind}\0${p.name}`) !== p.on);
     },

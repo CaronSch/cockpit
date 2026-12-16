@@ -8,7 +8,7 @@
  * stopped (the one that asked, and any other cut short) are noted in `restart.json` first, and
  * the successor wakes each from its journal with a message saying what happened, so they go on.
  */
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, fchmodSync, openSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -39,7 +39,9 @@ export async function noteInterrupted(stateDir, conversations) {
  * @param {string} stateDir
  */
 export function startSuccessor(stateDir) {
-  const log = openSync(join(stateDir, 'daemon.log'), 'a');
+  // Owner-only, as the token is: the successor prints the sign-in link, token and all.
+  const log = openSync(join(stateDir, 'daemon.log'), 'a', 0o600);
+  fchmodSync(log, 0o600); // a log made before keeps its own mode
   try {
     spawn(process.execPath, process.argv.slice(1), { cwd: process.cwd(), env: process.env, detached: true, stdio: ['ignore', log, log] }).unref();
   } finally {

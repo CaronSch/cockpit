@@ -1,6 +1,6 @@
 /**
- * Accounts: the accounts omp is signed in to, several per provider if wanted, and how omp spreads
- * a provider's conversations over them, for the Accounts window (src/ui/accounts.js).
+ * Accounts: each provider's accounts, balanced or in fallback order, for the Accounts window
+ * (src/ui/accounts.js).
  *
  * omp keeps every account it signs in to (a second `omp login anthropic` adds one) and pins each
  * conversation to one, as a prompt cache belongs to one account. Balance is omp's own way: a new

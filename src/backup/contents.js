@@ -311,11 +311,17 @@ export function review(preview, options, actions) {
     const labels = /** @type {const} */ ({ current: 'Keep current', both: 'Keep both', incoming: 'Use backup' });
     const removals = plan.mode === 'replace' ? ` · ${list.remove.length} to remove` : '';
     const affected = new Set([...list.new, ...list.remove].map(change => change.group));
+    // Agent setup and the skills omp learned (Memories) can run code or instruct every agent.
+    /** @param {{path:string, group:string}} change */
+    const runsCode = change => change.group === 'agent' || change.path.startsWith('agent/managed-skills/');
+    let code = list.new.some(runsCode);
     for (const change of list.conflict) {
       const choice = plan.choices[change.path];
       const label = choice ? labels[choice] : defaultChoice(change, plan);
       resolutions[label].push(change.path);
-      if (label !== 'Keep current') affected.add(change.group);
+      if (label === 'Keep current') continue;
+      affected.add(change.group);
+      code ||= runsCode(change);
     }
     const back = button('btn', 'Back', () => {
       confirm.hidden = true;
@@ -329,7 +335,7 @@ export function review(preview, options, actions) {
     trust.type = 'checkbox';
     trust.onchange = () => { apply.disabled = !trust.checked; };
     const check = el('label', 'backup-check');
-    check.append(trust, affected.has('agent') ? 'I trust this backup. Agent configuration and skills can run code on this Mac.' : 'I trust this backup and have reviewed the changes.');
+    check.append(trust, code ? 'I trust this backup. Its skills and agent setup can run code on this Mac.' : 'I trust this backup and have reviewed the changes.');
     const all = plan.groups.length === preview.groups.length;
     const copies = resolutions['Keep both'].length;
     confirm.replaceChildren(

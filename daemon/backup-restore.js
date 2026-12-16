@@ -3,8 +3,8 @@
  * additions. An interrupted install is rolled back before the next daemon opens any state files.
  */
 import { chmod, lstat, mkdtemp, rename, rm, rmdir, unlink, utimes, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
-import { BackupRefused, blockedDirectory, destination, existing, inventory } from './backup-files.js';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { BackupRefused, blockedDirectory, destination, existing, holdsBackupFiles, inventory } from './backup-files.js';
 import { clone, digest, preferences, selected, unchanged } from './backup-archive.js';
 import { relocation } from './backup-paths.js';
 /** @import { BackupFile, BackupRoots } from './backup-files.js' */
@@ -96,9 +96,26 @@ function groupFiles(items) {
   }
 }
 
-/** @param {string} dir @param {Manifest} m @param {BackupRoots} roots @param {Record<string,string>} browser @param {Record<string,string>} remap @param {Validate} validate */
-export async function preview(dir, m, roots, browser, remap, validate) {
-  const move = await relocation(dir, m, roots, remap);
+/** Agent and Terminal windows start omp or a shell in their `cwd` or `startIn`, resolved as the
+ * daemon does (`~` its home), and some do as their workspace opens: never among the files a backup
+ * can fill. Any shape of layout file, the screens kept before workspaces included.
+ * @param {BackupRoots} roots @param {string} path @param {unknown} data */
+function startsElsewhere(roots, path, data) {
+  if (Array.isArray(data)) for (const value of data) startsElsewhere(roots, path, value);
+  else if (data && typeof data === 'object') for (const [key, value] of Object.entries(data)) {
+    if ((key !== 'cwd' && key !== 'startIn') || typeof value !== 'string') startsElsewhere(roots, path, value);
+    else {
+      const dir = value.trim();
+      if (holdsBackupFiles(roots, resolve(roots.home, dir === '~' || dir.startsWith('~/') ? roots.home + dir.slice(1) : dir))) {
+        throw new BackupRefused(`Cockpit will not restore this backup: ${path} opens a window in a folder of Cockpit’s or omp’s own files, which a backup can fill.`);
+      }
+    }
+  }
+}
+
+/** @param {string} dir @param {Manifest} m @param {BackupRoots} roots @param {Record<string,string>} browser @param {Record<string,string>} remap @param {Validate} validate @param {AbortSignal} [signal] */
+export async function preview(dir, m, roots, browser, remap, validate, signal) {
+  const move = await relocation(dir, m, roots, remap, signal);
   const { files, warnings } = await inventory(roots);
   const local = new Map(files.map(f => [f.path, f]));
   /** @type {Map<string,Item>} */
@@ -107,6 +124,7 @@ export async function preview(dir, m, roots, browser, remap, validate) {
   const imported = {};
   const targets = new Set();
   for (const [i, entry] of m.files.entries()) {
+    signal?.throwIfAborted();
     const path = move.target(entry);
     const group = entry.group;
     let file = join(dir, String(i));
@@ -135,6 +153,7 @@ export async function preview(dir, m, roots, browser, remap, validate) {
       const raw = await Bun.file(file).json();
       const data = move.rewrite(raw);
       pause(path, data);
+      if (group === 'workspaces') startsElsewhere(roots, path, data);
       validate(target.file, data);
       if (JSON.stringify(raw) !== JSON.stringify(data)) {
         file = join(dir, `state-${i}`);
@@ -151,7 +170,8 @@ export async function preview(dir, m, roots, browser, remap, validate) {
           await writeJson(merged.file, combined);
         }
       }
-    } else file = await move.relocateJournal(i, file);
+    } else if (path.startsWith('state/workspaces/')) startsElsewhere(roots, path, await Bun.file(file).json().catch(() => null));
+    else file = await move.relocateJournal(i, file);
     const same = current && current.size === Bun.file(file).size && await digest(current.file) === (file === join(dir, String(i)) ? entry.sha256 : await digest(file));
     const both = group === 'memories' || group === 'attachments' || (group === 'notes' && path.endsWith('.md'));
     items.set(path, { incoming: { entry, file }, current, merged, change: { path, group, kind: same ? 'same' : current ? 'conflict' : 'new', both, merge: !!merged } });
@@ -320,7 +340,8 @@ export async function restore(roots, plan, request, quiesce) {
   try {
     for (const {path, current, incoming} of writes) {
       const file = await safeTarget(roots, path, current);
-      if (incoming) await install(incoming.file, file, incoming.entry);
+      // Only Agent setup's tools and hooks are meant to run: nothing else keeps an execute bit.
+      if (incoming) await install(incoming.file, file, { mode: incoming.entry.group === 'agent' ? incoming.entry.mode : 0, mtime: incoming.entry.mtime });
       else await removeFile(path, file);
       applied++;
     }

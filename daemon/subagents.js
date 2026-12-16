@@ -20,7 +20,10 @@ import { JournalRefused } from './history.js';
 import { messageCost } from '../src/omp/spend.js';
 /** @import { SubagentState, SubagentView } from './wire.js' */
 
-/** How often a watched journal is looked at for news, in ms. */
+/**
+ * How often a watched journal is looked at for news, in ms: looked at, not watched, as Bun's
+ * recursive watch drops paths that deep, and the journal may not exist yet when the window opens.
+ */
 export const POLL_MS = 300;
 /** How many folders below its conversation's journal a subagent's may be: subagents of subagents, and so on. */
 const MAX_DEPTH = 8;

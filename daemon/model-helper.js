@@ -2,7 +2,13 @@
  * Runs Cockpit's one-shot omp helpers without a journal, collecting model usage but never keeping their prompts or replies.
  */
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createFrameDecoder } from './frame-decoder.js';
+
+/** The extension that keeps Ask to its tools and to the folders it is given (ask-guard.js). */
+const ASK_GUARD = join(import.meta.dir, 'ask-guard.js');
+/** A name no MCP source defines: `--only-mcp` with it loads no server. */
+const NO_MCP_SERVER = 'cockpit-no-mcp-server';
 
 export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask']);
 /** @typedef {typeof HELPER_FEATURES[number]} HelperFeature */
@@ -37,16 +43,21 @@ export function createModelHelper(ompPath, record, overlay = () => null) {
    * Each completed assistant message has its own usage, including tool rounds before the final
    * answer and requests in a run that later fails. `turn_end` and `agent_end` repeat messages.
    * @param {HelperFeature} feature @param {string} input
-   * @param {{ systemPrompt: string, timeoutMs: number, subject?: string, cwd?: string }} options
+   * @param {{ systemPrompt: string, timeoutMs: number, subject?: string, cwd?: string, readRoots?: readonly string[] }} options
+   *   `readRoots`: for Spotlight's Ask, the only folders its tools may read (ask-guard.js)
    */
-  return async function runHelper(feature, input, { systemPrompt, timeoutMs, subject = 'model', cwd = tmpdir() }) {
+  return async function runHelper(feature, input, { systemPrompt, timeoutMs, subject = 'model', cwd = tmpdir(), readRoots = [] }) {
+    const ask = feature === 'spotlight-ask';
     const config = overlay();
     const proc = Bun.spawn(
-      [ompPath, '-p', '--mode', 'json', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', ...(config ? ['--config', config] : []),
-        // With --no-tools these are the whole tool surface, not just the built-in subset.
-        ...(feature === 'spotlight-ask' ? ['--tools', 'read,grep,glob', '--auto-approve', '--thinking', 'low'] : ['--model', '@smol', '--thinking', 'off']),
+      [ompPath, '-p', '--mode', 'json', '--no-session', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', ...(config ? ['--config', config] : []),
+        ...(ask
+          ? // omp refuses --no-tools beside -e, so: no MCP server (a name none defines), only the
+            // extension named, and its guard refuses every tool but these and bounds what they read.
+            ['--only-mcp', NO_MCP_SERVER, '--tools', 'read,grep,glob', '-e', ASK_GUARD, '--auto-approve', '--thinking', 'low']
+          : ['--no-tools', '--model', '@smol', '--thinking', 'off']),
         '--system-prompt', systemPrompt, input],
-      { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
+      { cwd, env: ask ? { ...process.env, COCKPIT_ASK_ROOTS: JSON.stringify(readRoots) } : process.env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
     );
     const decoder = createFrameDecoder();
     let answer = '';

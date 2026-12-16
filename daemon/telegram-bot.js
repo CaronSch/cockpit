@@ -3,7 +3,7 @@
  * the transport telegram.js uses when the user connects a bot. New messages come by long polling
  * (`getUpdates`), from the offset telegram.js keeps, so a daemon restart neither loses nor repeats
  * them. A bot cannot read a chat's history: what it saw since the daemon started is kept here, in
- * memory, for the tool's `chats` and `read`, and for finding a reply's direct-messages topic.
+ * memory, for the tool's `read`, and for finding a reply's direct-messages topic.
  *
  * A channel's direct-messages inbox (`is_direct_messages`) gives each person who writes to it a
  * topic of their own, and Telegram takes a message there only with its topic
@@ -14,7 +14,7 @@
  * The token is a secret: it is in every request's URL, so no error raised here quotes the URL.
  */
 import { TelegramRefused } from './telegram.js';
-/** @import { TelegramChat, TelegramMessage, TelegramTransport } from './telegram.js' */
+/** @import { TelegramMessage, TelegramTransport } from './telegram.js' */
 
 const API = 'https://api.telegram.org';
 /** How long one `getUpdates` waits for news, in seconds. */
@@ -27,6 +27,13 @@ const MEDIA = ['photo', 'video', 'voice', 'audio', 'document', 'sticker', 'anima
 const nameOf = (user) => [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.username || user?.title || String(user?.id ?? '?');
 
 /**
+ * Who first wrote a forwarded message, from its `forward_origin`: a user, one who hides their
+ * account (only a name), a group or a channel. Null if it is not a forward.
+ * @param {any} origin
+ */
+const originOf = (origin) => (origin ? (origin.sender_user_name ?? nameOf(origin.sender_user ?? origin.sender_chat ?? origin.chat)) : null);
+
+/**
  * A Bot API message as telegram.js takes it. One sent on behalf of a group or channel (anonymous
  * admins, channel posts) carries `sender_chat`, and its `from` is a stand-in many share.
  * @param {any} msg @param {boolean} own @returns {TelegramMessage}
@@ -37,8 +44,10 @@ const message = (msg, own) => ({
   id: msg.message_id,
   senderId: msg.sender_chat?.id ?? msg.from?.id ?? msg.chat.id,
   senderName: nameOf(msg.sender_chat ?? msg.from ?? msg.chat),
+  senderUsername: (msg.sender_chat ?? msg.from ?? msg.chat).username ?? null,
   own,
   asChat: msg.sender_chat !== undefined,
+  forwardedFrom: originOf(msg.forward_origin),
   text: msg.text ?? msg.caption ?? '',
   media: MEDIA.find((kind) => msg[kind] !== undefined) ?? null,
   date: msg.date * 1000,
@@ -87,14 +96,12 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
     const kept = seen.get(m.chatId) ?? [];
     kept.push(m);
     if (kept.length > MAX_KEPT) kept.shift();
-    // Most recent chat last, as a Map keeps the order of insertion.
-    seen.delete(m.chatId);
     seen.set(m.chatId, kept);
     return m;
   }
-  /** Whether `chat` is a channel's direct-messages inbox, asking Telegram once for a chat not seen. @param {number | string} chat */
+  /** Whether `chat` is a channel's direct-messages inbox, asking Telegram once for a chat not seen. @param {number} chat */
   async function inbox(chat) {
-    const known = inboxes.get(Number(chat));
+    const known = inboxes.get(chat);
     if (known !== undefined) return known;
     const info = await call('getChat', { chat_id: chat });
     inboxes.set(info.id, info.is_direct_messages === true);
@@ -130,7 +137,7 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
       })();
     },
     async topicOf(chat, replyTo) {
-      const answered = replyTo === null ? undefined : seen.get(Number(chat))?.find((m) => m.id === replyTo);
+      const answered = replyTo === null ? undefined : seen.get(chat)?.find((m) => m.id === replyTo);
       if (answered?.topic != null) return answered.topic;
       if (!(await inbox(chat))) return null;
       throw new TelegramRefused(
@@ -152,14 +159,8 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
       remember(sent, true);
       return { id: sent.message_id, chatId: sent.chat.id };
     },
-    async chats(limit) {
-      /** @type {TelegramChat[]} */
-      const chats = [];
-      for (const [id, kept] of seen) chats.push({ id, title: kept[kept.length - 1].chatTitle, kind: inboxes.get(id) ? 'channel direct messages' : id < 0 ? 'group' : 'private' });
-      return chats.reverse().slice(0, limit);
-    },
     async history(chat, limit) {
-      return (seen.get(Number(chat)) ?? []).slice(-limit);
+      return (seen.get(chat) ?? []).slice(-limit);
     },
     async stop() {
       abort.abort();
