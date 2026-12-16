@@ -262,16 +262,15 @@ widget list below name the rest, and the modules' leading comments hold the deta
   everywhere, as in omp. It is a modal dialog rather than a grid widget by the owner's choice, as
   Stats is.
 - Telegram (`src/ui/telegram-setup.js`, opened from Config; `daemon/telegram.js`,
-  `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram, through a
-  bot or the user's own account, one at a time. A chat is linked to a conversation only by a one-time code its
-  agent's `telegram` tool gives, sent as `/link CODE` from Telegram: on an account only the user's
-  own message links, and a bot's link waits for the user to allow it in Telegram setup, so no
-  agent binds itself to a chat. Only who sent it prompts the conversation, unless the user lets
-  anyone in the chat do so; a forward reaches the agent as its author's words. The tool reads
-  and sends only in its conversation's linked chats (and Saved Messages on an account).
-  Kept in `~/.cockpit/telegram.json` and an account's session in `~/.cockpit/telegram/`, never in
-  a backup (they hold the token, the api_hash and the session). A popup from Config rather than a
-  grid widget by the owner's choice, as Phone setup is.
+  `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram through a
+  bot, the user's own account (read only if they choose), or both. A chat is linked to a
+  conversation only by a one-time code its agent's `telegram` tool gives, sent as `/link CODE`
+  from Telegram; a bot's link waits for the user to allow it in Telegram setup, so no agent binds
+  itself to a chat. Only who sent it prompts the conversation, unless the user lets anyone in the
+  chat do so. The tool reaches only its conversation's linked chats (and an account's Saved
+  Messages). Kept in `~/.cockpit/telegram.json` and `~/.cockpit/telegram/`, never in a backup
+  (they hold the token, the api_hash and the session). A popup from Config by the owner's choice,
+  as Phone setup is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
@@ -611,7 +610,7 @@ each line of it is paid for in every session.
 - `src/ui/settings.js` — App-wide settings, picked in the top bar's Config menu and kept per browser.
 - `src/ui/spotlight.js` — Spotlight: a floating search over every conversation, as macOS's.
 - `src/ui/stats.js` — Stats: how hooked the user is on their agents, in a window floating over the workbench, opened from the top bar.
-- `src/ui/telegram-setup.js` — Telegram setup: a popup over the workbench that connects Cockpit to Telegram, as a bot or as its user's own account
+- `src/ui/telegram-setup.js` — Telegram setup: a popup over the workbench that connects Cockpit to Telegram, through a bot, its user's own account, or both
 - `src/ui/update-notice.js` — The top bar's update notice: Update while Cockpit's checkout is behind the newest `main` on GitHub
 - `src/ui/window-link.js` — A control that shows something in a window of its own, as the chips at the foot of an agent window do
 - `src/ui/word-snap.js` — Grows a selection out to whole words once it spans more than one, as Google Docs does
@@ -698,7 +697,7 @@ each line of it is paid for in every session.
 - `daemon/subagents.js` — What an agent's subagents are doing, for the Subagent window
 - `daemon/telegram-bot.js` — A Telegram bot, through the Bot API (https://core.telegram.org/bots/api) with its token alone
 - `daemon/telegram-user.js` — The user's own Telegram account, through MTProto
-- `daemon/telegram.js` — Telegram: Cockpit connected to Telegram, as a bot or as its user's own account
+- `daemon/telegram.js` — Telegram: Cockpit connected to Telegram, through a bot, its user's own account, or both at once
 - `daemon/terminals.js` — Terminals: shells the daemon runs in pseudo-terminals for the Terminal window
 - `daemon/token.js` — The daemon's access token: random, created once, kept owner-only in the state directory so a browser stays signed in across daemon restarts.
 - `daemon/ui-files.js` — The files that make up the browser UI: which ones the daemon serves, and a version that changes whenever any of them does

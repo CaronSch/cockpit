@@ -672,13 +672,14 @@ describe('Phone access', () => {
       assert.equal((await call({ ...tailnet, method: 'POST', path: '/api/telegram/account', body: { apiId: 1, apiHash: 'a'.repeat(32), phone: '+447700900123' } })).status, 404);
       assert.equal((await call({ ...tailnet, method: 'PATCH', path: '/api/telegram/links/x', body: { anyone: true } })).status, 404, 'nor let anyone in a chat prompt agents');
       assert.equal((await call(connect)).status, 204);
-      assert.equal((await call({ ...tailnet, method: 'DELETE', path: '/api/telegram' })).status, 404);
+      assert.equal((await call({ ...tailnet, method: 'DELETE', path: '/api/telegram/bot' })).status, 404);
+      assert.equal((await call({ ...tailnet, method: 'PATCH', path: '/api/telegram/account', body: { readOnly: false } })).status, 404, 'nor let agents send as the user');
       const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
       const hello = events.find((e) => e.kind === 'hello');
-      assert.equal(hello?.kind === 'hello' && hello.telegram?.connection?.kind, 'bot');
+      assert.equal(hello?.kind === 'hello' && Boolean(hello.telegram?.bot), true);
       assert.ok(!JSON.stringify(events).includes(token), 'the token stays with the daemon');
     } finally {
-      assert.equal((await call({ method: 'DELETE', path: '/api/telegram' })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: '/api/telegram/bot' })).status, 204);
       await switchRemote(false);
     }
   });
@@ -816,7 +817,7 @@ describe('Phone access', () => {
       assert.equal((await call({ method: 'DELETE', path: '/api/pins/phone-stream' })).status, 204);
       assert.equal((await call({ method: 'DELETE', path: pad })).status, 204);
       assert.equal((await call({ method: 'DELETE', path: `/api/terminals/${shell.id}` })).status, 204);
-      assert.equal((await call({ method: 'DELETE', path: '/api/telegram' })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: '/api/telegram/bot' })).status, 204);
     } finally {
       await switchRemote(false);
     }

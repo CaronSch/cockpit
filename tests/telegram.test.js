@@ -97,13 +97,19 @@ async function load(t) {
   const tool = telegramTools(telegram);
   /** @param {Record<string, unknown>} args @param {any} [meta] */
   const call = (args, meta = META) => tool.call(meta, 'telegram', args);
-  /** @param {any} [meta] */
-  const code = async (meta = META) => /Code (\w+)/.exec((await call({ op: 'link' }, meta)).text)?.[1] ?? '';
+  /** @param {any} [meta] @param {'bot' | 'account'} [via] */
+  const code = async (meta = META, via) => /Code (\w+)/.exec((await call({ op: 'link', ...(via ? { via } : {}) }, meta)).text)?.[1] ?? '';
   /** The message each delivered prompt quotes. */
   const bodies = () => delivered.map((d) => quoted(d.message));
   /** Allows the one link waiting, as the user does on the Mac. */
   const allow = () => telegram.decideLink(telegram.view().pending[0].id, true);
-  return { telegram, delivered, bodies, call, code, allow };
+  /** Signs the account in, through its code and two-step password. */
+  const signIn = async () => {
+    await telegram.startAccount({ apiId: 1, apiHash: 'a'.repeat(32), phone: '+44 7700 900123' });
+    await telegram.code('12345');
+    await telegram.password('secret');
+  };
+  return { telegram, delivered, bodies, call, code, allow, signIn };
 }
 
 test('a bot’s /link only asks: nothing links or reaches the agent until the user allows it on the Mac, and then only who sent the code prompts', async () => {
@@ -201,7 +207,7 @@ test('on an account, only the user’s own message links a chat, a stray /link i
   await telegram.code('12345');
   expect(telegram.view().login?.step).toBe('password');
   await telegram.password('secret');
-  expect(telegram.view().connection).toEqual({ kind: 'user', me: user.me });
+  expect(telegram.view().account).toEqual({ me: user.me, state: 'on', error: null, readOnly: false });
 
   await user.hear({ senderId: 50, own: true, text: '/link NOTOURS' });
   expect(user.sent).toEqual([]);
@@ -221,10 +227,8 @@ test('on an account, only the user’s own message links a chat, a stray /link i
 
 test('the tool reads and sends only in chats linked to its own conversation, and an account’s Saved Messages', async () => {
   const user = fake(50);
-  const { telegram, call, code } = await load({ user });
-  await telegram.startAccount({ apiId: 1, apiHash: 'a'.repeat(32), phone: '+44 7700 900123' });
-  await telegram.code('12345');
-  await telegram.password('secret');
+  const { telegram, call, code, signIn } = await load({ user });
+  await signIn();
   await user.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, own: true, text: `/link ${await code()}` });
   expect(telegram.view().links.map((l) => l.chatId)).toEqual([-9]);
 
@@ -237,15 +241,15 @@ test('the tool reads and sends only in chats linked to its own conversation, and
   expect((await call({ op: 'send', chat: '-9', text: 'hi' }, OTHER)).isError).toBe(true);
   const elsewhere = (await call({ op: 'status' }, OTHER)).text;
   expect(elsewhere).not.toContain('-9');
-  expect(elsewhere).toContain('Saved Messages (chat 50)');
+  expect(elsewhere).toContain('Saved Messages (chat 50, via account)');
   expect(user.sent).toEqual([]);
 
   expect((await call({ op: 'send', chat: '-9', text: 'in the team chat' })).isError).toBeFalsy();
   expect((await call({ op: 'send', chat: '50', text: 'a note to self' }, OTHER)).isError).toBeFalsy();
   expect(user.sent.map((s) => s.chat)).toEqual([-9, 50]);
   const status = (await call({ op: 'status' })).text;
-  expect(status).toContain('- Team (chat -9)');
-  expect(status).toContain('Saved Messages (chat 50)');
+  expect(status).toContain('- Team (chat -9, via account)');
+  expect(status).toContain('Saved Messages (chat 50, via account)');
 
   // What `read` lists says whose words a forward carries, and quotes every line, as a prompt does.
   user.history = async () => [
@@ -267,7 +271,7 @@ test('forgetting links clears every link, link code and link waiting for approva
   expect(telegram.view()).toMatchObject({ links: [{ chatId: 7 }], pending: [{ chatId: 9 }] });
 
   await telegram.forgetLinks();
-  expect(telegram.view()).toMatchObject({ connection: { kind: 'bot' }, links: [], pending: [] });
+  expect(telegram.view()).toMatchObject({ bot: { state: 'on' }, links: [], pending: [] });
   expect(JSON.parse(await readFile(join(dir, 'telegram.json'), 'utf8')).links).toEqual([]);
   await bot.hear({ chatId: 11, senderId: 11, text: `/link ${live}` });
   await bot.hear({ id: 2, text: 'still there?' });
@@ -284,11 +288,108 @@ test('disconnecting forgets the links and the secret; neither pages nor the tool
   expect(JSON.stringify(telegram.view())).not.toContain(TOKEN);
   expect((await call({ op: 'status' })).text).not.toContain(TOKEN);
 
-  await telegram.disconnect();
+  await telegram.disconnect('bot');
   expect(bot.forgotten).toBe(true);
-  expect(telegram.view()).toMatchObject({ connection: null, links: [], state: 'off' });
+  expect(telegram.view()).toMatchObject({ bot: null, links: [] });
   expect(await readFile(join(dir, 'telegram.json'), 'utf8')).not.toContain(TOKEN);
   expect((await call({ op: 'send', chat: '7', text: 'hi' })).isError).toBe(true);
+});
+
+test('a bot and an account at once: a code links only through the connection it is for, one chat id is told apart by `via`, and a group reaches the agent once', async () => {
+  const bot = fake(1);
+  const user = fake(50);
+  const { telegram, delivered, bodies, call, code, allow, signIn } = await load({ bot, user });
+  await telegram.connectBot(TOKEN);
+  await signIn();
+  expect(telegram.view()).toMatchObject({ bot: { state: 'on' }, account: { state: 'on', readOnly: false } });
+  expect((await call({ op: 'link' })).text).toContain('say which with `via`');
+
+  // The user's code for the bot, sent in a group both are in: the account sees it and leaves it to the bot.
+  const forBot = await code(META, 'bot');
+  await user.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, own: true, text: `/link ${forBot}` });
+  expect(telegram.view().links).toEqual([]);
+  await bot.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, text: `/link ${forBot}` });
+  await allow();
+  expect(telegram.view().links.map((l) => [l.via, l.chatId])).toEqual([['bot', -9]]);
+  // One message in the group, heard through both, prompts once.
+  await user.hear({ chatId: -9, id: 2, senderId: 50, own: true, text: 'ship it' });
+  await bot.hear({ chatId: -9, id: 2, senderId: 50, text: 'ship it' });
+  expect(bodies()).toEqual(['ship it']);
+  expect(delivered[0].message).toContain('chat -9 through the bot');
+  expect(delivered[0].message).toContain('via bot');
+
+  // The account never links its chat with the bot, whose id is the bot's.
+  await user.hear({ chatId: 1, senderId: 50, own: true, text: `/link ${await code(META, 'account')}` });
+  expect(telegram.view().links.map((l) => l.chatId)).toEqual([-9]);
+
+  // Chat 50 is the bot's private chat with the user, and the account's Saved Messages.
+  await bot.hear({ chatId: 50, senderId: 50, text: `/link ${await code(META, 'bot')}` });
+  await allow();
+  const ambiguous = await call({ op: 'send', chat: '50', text: 'which?' });
+  expect(ambiguous.isError).toBe(true);
+  expect(ambiguous.text).toContain('`via`');
+  const [botSent, userSent] = [bot.sent.length, user.sent.length];
+  await call({ op: 'send', chat: '50', via: 'bot', text: 'to the bot chat' });
+  await call({ op: 'send', chat: '50', via: 'account', text: 'to saved messages' });
+  expect(bot.sent.slice(botSent).map((s) => s.text)).toEqual(['to the bot chat']);
+  expect(user.sent.slice(userSent).map((s) => s.text)).toEqual(['to saved messages']);
+
+  // Linking the group through the account takes the place of its link through the bot.
+  await user.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, own: true, text: `/link ${await code(META, 'account')}` });
+  expect(telegram.view().links.filter((l) => l.chatId === -9).map((l) => l.via)).toEqual(['account']);
+  await bot.hear({ chatId: -9, id: 3, senderId: 50, text: 'through the bot' });
+  await user.hear({ chatId: -9, id: 3, senderId: 50, own: true, text: 'through the bot' });
+  expect(bodies()).toEqual(['ship it', 'through the bot']);
+  expect(delivered[1].message).toContain('chat -9 through your user\'s account');
+
+  // Disconnecting one leaves the other and its links.
+  await telegram.disconnect('bot');
+  expect(telegram.view()).toMatchObject({ bot: null, account: { state: 'on' } });
+  expect(telegram.view().links.map((l) => l.via)).toEqual(['account']);
+});
+
+test('a read-only account lets agents read and be prompted through it, but nothing an agent writes is sent as the user', async () => {
+  const user = fake(50);
+  const { telegram, delivered, bodies, call, code, signIn } = await load({ user });
+  await signIn();
+  await user.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, own: true, text: `/link ${await code()}` });
+  await telegram.setReadOnly(true);
+  expect(telegram.view().account?.readOnly).toBe(true);
+
+  const before = user.sent.length;
+  for (const chat of ['-9', '50']) {
+    const result = await call({ op: 'send', chat, text: 'as the user' });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('Nothing sent');
+  }
+  expect(user.sent.length).toBe(before);
+  expect((await call({ op: 'read', chat: '-9' })).isError).toBeFalsy();
+  expect((await call({ op: 'status' })).text).toContain('read only');
+
+  await user.hear({ chatId: -9, id: 5, senderId: 50, own: true, text: 'summarise this' });
+  expect(bodies()).toEqual(['summarise this']);
+  expect(delivered[0].message).toContain('You cannot answer in this chat');
+  expect(delivered[0].message).not.toContain('op send');
+
+  await telegram.setReadOnly(false);
+  expect((await call({ op: 'send', chat: '-9', text: 'now I may' })).isError).toBeFalsy();
+  expect(user.sent.at(-1)?.text).toBe('now I may');
+});
+
+test('a file from when one connection was kept loads as that connection, with its links through it, and an account still sends', async () => {
+  const link = { id: 'l1', chatId: -9, chatTitle: 'Team', ownerId: 50, ownerName: 'Me', anyone: false, target: { sessionFile: '/journals/a.jsonl', session: null, cwd: '/work' }, conversation: null, createdAt: 1 };
+  const me = { id: 50, name: 'Me', username: null };
+  await Bun.write(join(dir, 'telegram.json'), JSON.stringify({ version: 1, connection: { kind: 'user', apiId: 1, apiHash: 'a'.repeat(32), me }, offset: 0, links: [link] }));
+  const user = fake(50);
+  const { telegram, call } = await load({ user });
+  await Bun.sleep(5);
+  expect(telegram.view()).toMatchObject({ bot: null, account: { me, readOnly: false, state: 'on' }, links: [{ id: 'l1', via: 'account', chatId: -9 }] });
+  expect((await call({ op: 'send', chat: '-9', text: 'still here' })).isError).toBeFalsy();
+
+  await telegram.setReadOnly(true);
+  const kept = JSON.parse(await readFile(join(dir, 'telegram.json'), 'utf8'));
+  expect(kept).toMatchObject({ version: 2, bot: null, account: { apiId: 1, readOnly: true }, links: [{ id: 'l1', via: 'account' }] });
+  expect(kept.connection).toBeUndefined();
 });
 
 /**

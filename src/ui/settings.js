@@ -329,7 +329,7 @@ function notificationsRow(notifier) {
 }
 
 /**
- * Telegram, as Config offers it: how it is doing (red once Telegram refused the connection), and
+ * Telegram, as Config offers it: how it is doing (red once Telegram refused a connection), and
  * a button that opens the Telegram setup (ui/telegram-setup.js) through `open`. `show` follows
  * the daemon.
  * @param {DaemonClient} daemon @param {() => void} open
@@ -342,8 +342,8 @@ function telegramGroup(daemon, open) {
   function show() {
     const view = daemon.telegram();
     state.textContent = `Reach your agents from Telegram. ${telegramText(view)}.`;
-    root.classList.toggle('is-error', view?.state === 'refused' && !view.login);
-    manage.textContent = view?.connection || view?.login ? 'Manage Telegram' : 'Set up Telegram';
+    root.classList.toggle('is-error', view?.bot?.state === 'refused' || (view?.account?.state === 'refused' && !view.login));
+    manage.textContent = view?.bot || view?.account || view?.login ? 'Manage Telegram' : 'Set up Telegram';
   }
   show();
   return { root, show };

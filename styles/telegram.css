@@ -1,28 +1,9 @@
-/* Telegram setup (ui/telegram-setup.js): connecting a bot or an account, and the chats linked to
-   conversations, in the phone setup's popup. It builds on the Setup window's steps
+/* Telegram setup (ui/telegram-setup.js): connecting a bot, an account or both, and the chats linked
+   to conversations, in the phone setup's popup. It builds on the Setup window's steps
    (setup.css), its heading's state coloured as theirs. */
 
 .telegram [hidden] {
   display: none;
-}
-
-/* The choice of way in is a fieldset for screen readers; it looks like the other steps. */
-.telegram-choose {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.telegram-choose > legend {
-  padding: 0;
-  margin-bottom: var(--space-1);
-}
-
-.telegram-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
 }
 
 .telegram-field {
@@ -69,6 +50,11 @@
 .telegram-link-head,
 .telegram-status {
   overflow-wrap: anywhere;
+}
+
+.telegram-via {
+  margin: 0;
+  color: var(--color-text-dim);
 }
 
 .telegram-arrow {
