@@ -305,11 +305,10 @@ test('a bot and an account at once: a code links only through the connection it 
   expect((await call({ op: 'link' })).isError).toBe(true);
   // A code for each connection: asking for the second keeps the first.
   const first = await code(META, 'account');
-  const forBotEarly = await code(META, 'bot');
+  await code(META, 'bot');
   await user.hear({ chatId: 50, senderId: 50, own: true, text: `/link ${first}` });
   expect(telegram.view().links.map((l) => [l.via, l.chatId])).toEqual([['account', 50]]);
   await telegram.unlink(telegram.view().links[0].id);
-  expect(forBotEarly).not.toBe('');
 
   // The user's code for the bot, sent in a group both are in: the account sees it and leaves it to the bot.
   const forBot = await code(META, 'bot');

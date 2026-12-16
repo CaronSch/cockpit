@@ -1276,7 +1276,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await telegram.setReadOnly(readOnly);
             return noContent();
           },
-          // A sign-in given up, as a tab of the page from before both could be connected still asks.
+          // A sign-in given up.
           DELETE: async () => {
             await telegram.cancelLogin();
             return noContent();

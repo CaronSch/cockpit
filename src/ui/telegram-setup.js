@@ -10,8 +10,8 @@
  * Telegram sends, where it went said, and the two-step password if the account has one; the
  * sign-in's steps are the daemon's, so every page shows the same one). Connected, a section's
  * heading says how it is doing, with its own Disconnect; one Telegram refuses offers its form
- * again, as the same bot or account keeps its links. The account's Read only switch lets agents
- * read through it, and be prompted from its chats, but never send as its user.
+ * again, as the same bot or account keeps its links. The account's Read only switch lets the agents'
+ * tool read through it, and its chats prompt them, but the tool never sends as its user.
  * Below: the links a bot's `/link` asked for, each with the chat, who sent the code (name and
  * @username), when it arrived, whether from the account behind the user's other links, and the
  * conversation it would reach, to Allow or Refuse (anyone who can message a bot can send it a
@@ -193,7 +193,7 @@ export function openTelegramSetup(daemon, show) {
     readOnly.checked = !want;
     void act(accountFailure, () => daemon.setTelegramReadOnly(want));
   });
-  readOnlyRow.append(readOnly, el('span', '', 'Read only'), el('span', 'config-detail', 'Agents read through your account and are prompted from its linked chats, but never send as you.'));
+  readOnlyRow.append(readOnly, el('span', '', 'Read only'), el('span', 'config-detail', 'Agents’ Telegram tool reads through your account, and its chats prompt them, but the tool never sends as you.'));
   const userForm = el('div', 'setup-todo');
   const apiId = field('api_id', { inputMode: 'numeric' });
   const apiHash = field('api_hash', { type: 'password' });
@@ -286,10 +286,11 @@ export function openTelegramSetup(daemon, show) {
   }
 
   /**
-   * @param {TelegramView['links'][number]} link @param {boolean} sends whether agents may send as the
-   * user: an agent prompted through either connection reaches its conversation's account links
+   * @param {TelegramView['links'][number]} link @param {boolean} sends whether an agent could send as
+   * the user: an agent prompted through either connection reaches its conversation's account links
+   * @param {boolean} readOnly whether the account is read only
    */
-  function linkRow(link, sends) {
+  function linkRow(link, sends, readOnly) {
     const row = el('li', 'telegram-link');
     const controls = el('div', 'setup-actions telegram-link-actions');
     const warning =
@@ -321,7 +322,7 @@ export function openTelegramSetup(daemon, show) {
     const unlink = button('btn', 'Unlink', () => void act(linkFailure, () => daemon.unlinkTelegram(link.id)));
     unlink.setAttribute('aria-label', `Unlink ${link.chatTitle}`);
     controls.append(unlink);
-    const through = el('p', 'telegram-via', link.via === 'bot' ? 'Through the bot' : `Through your account${sends ? '' : ', read only'}`);
+    const through = el('p', 'telegram-via', link.via === 'bot' ? 'Through the bot' : `Through your account${readOnly ? ', read only' : ''}`);
     row.append(linkHead(link), through, controls);
     if (link.anyone) row.append(el('p', 'telegram-warning', warning));
     return row;
@@ -394,12 +395,14 @@ export function openTelegramSetup(daemon, show) {
     const pending = view?.pending ?? [];
     waiting.hidden = !b || !pending.length;
     linked.hidden = !b && !a;
-    const sends = Boolean(a) && !a?.readOnly;
-    const key = JSON.stringify([links, pending, sends]);
+    // Read only binds the tool, not an agent running commands: a connected account can still be used.
+    const sends = Boolean(a);
+    const accountReadOnly = a?.readOnly ?? false;
+    const key = JSON.stringify([links, pending, sends, accountReadOnly]);
     if (key !== drawnLinks) {
       drawnLinks = key;
       requestList.replaceChildren(...pending.map((request) => requestRow(request, links)));
-      linkList.replaceChildren(...(links.length ? links.map((link) => linkRow(link, sends)) : [el('li', 'setup-about', 'None yet.')]));
+      linkList.replaceChildren(...(links.length ? links.map((link) => linkRow(link, sends, accountReadOnly)) : [el('li', 'setup-about', 'None yet.')]));
     }
 
     for (const control of root.querySelectorAll('button, select, input[type=checkbox]')) /** @type {HTMLButtonElement | HTMLSelectElement | HTMLInputElement} */ (control).disabled = busy;

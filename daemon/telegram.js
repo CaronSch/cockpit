@@ -12,8 +12,10 @@
  * elsewhere) can be replaced: the same bot or account keeps its links. Disconnecting one forgets
  * the links made through it, as they name its chats, and logs an account out, so its session ends
  * on Telegram's side too. The account can be made read only (`readOnly`, from the Telegram setup
- * on the Mac alone): agents then read through it and are prompted from its linked chats, but
- * never send as the user; Cockpit's own confirmations still reach Saved Messages.
+ * on the Mac alone): agents' tool then reads through it and agents are prompted from its linked
+ * chats, but the tool never sends as the user; Cockpit's own confirmations still reach Saved
+ * Messages. It binds the tool only: an agent running commands could reach the daemon's API or the
+ * session file (RISKS.md).
  *
  * Every link names the connection it came through (`via`), and only that connection's messages
  * reach it: one chat id can name two chats (a bot's private chat with Alice and the account's
@@ -96,6 +98,9 @@ export class TelegramRefused extends Error {
     this.status = status;
   }
 }
+
+/** A send Cockpit stopped part-way, Telegram having refused nothing. */
+class Stopped extends Error {}
 
 /** @typedef {{ id: number, name: string, username: string | null }} TelegramPeer */
 /** Which connection: the bot, or the user's own account. @typedef {'bot' | 'account'} TelegramVia */
@@ -515,11 +520,12 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
 
   /**
    * Sends `text` through `via`, in parts if long, the first answering `replyTo`; every part goes
-   * to the topic that message is in, found before any is sent. `agent`: an agent wrote it, so no
-   * part goes through an account made read only meanwhile.
-   * @param {TelegramVia} via @param {number} chat @param {string} text @param {number | null} replyTo @param {boolean} [agent]
+   * to the topic that message is in, found before any is sent. `stop`, asked before each part,
+   * says why the rest must not go (an agent's send to a chat unlinked meanwhile, or through an
+   * account made read only), or null.
+   * @param {TelegramVia} via @param {number} chat @param {string} text @param {number | null} replyTo @param {() => string | null} [stop]
    */
-  async function send(via, chat, text, replyTo, agent = false) {
+  async function send(via, chat, text, replyTo, stop = () => null) {
     const transport = sides[via].transport;
     if (!transport) throw new TelegramRefused(409, unavailable(via));
     const topic = await transport.topicOf(chat, replyTo);
@@ -528,9 +534,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     const ids = [];
     let first = true;
     for (const part of parts(text)) {
-      if (agent && via === 'account' && store.get().account?.readOnly) {
-        throw new TelegramRefused(409, `the account was made read only${ids.length ? ` after message ${ids.join(', ')} went` : ''}: the rest was not sent`);
-      }
+      const why = stop();
+      if (why) throw new Stopped(`Not all sent: ${why}${ids.length ? ` after message ${ids.join(', ')} went` : ''}, so the rest was not sent.`);
       const sent = { via, chatId: chat, id: /** @type {number | null} */ (null), text: part, at };
       sends.push(sent);
       /** @type {{ id: number, chatId: number }} */
@@ -624,7 +629,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     // group, and the bot the account's. Said only where its user alone reads it, never in a group.
     if (asked && asked.via !== via) {
       if (via === 'bot' && m.chatId < 0) return;
-      return answer(via, m, `That code links a chat through ${asked.via === 'bot' ? 'the bot: send it to the bot' : 'your own account: send it from your account in the chat to link'}.`);
+      return answer(via, m, asked.via === 'bot' ? 'That code is for the bot: send it to the bot.' : 'That code is for your own account, and this chat is the bot’s: ask the agent for a code for the bot.');
     }
     const live = asked !== undefined && !asked.spent && asked.expires >= now();
     if (asked) asked.spent = true;
@@ -658,7 +663,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
   async function linkChat(via, link, m) {
     const { chatId, chatTitle, senderId, senderName, target, conversation } = link;
     /** @type {TelegramLink} */
-    const made = { id: link.id, via, chatId, chatTitle, ownerId: senderId, ownerName: senderName, anyone: false, target, conversation, createdAt: now() };
+    // An account's link counts from its `/link`, on Telegram's clock; a bot's from its approval.
+    const made = { id: link.id, via, chatId, chatTitle, ownerId: senderId, ownerName: senderName, anyone: false, target, conversation, createdAt: via === 'account' ? m.date : now() };
     await save({ links: [...store.get().links.filter((l) => !replaces(l, via, chatId)), made] });
     answer(via, m, `Linked to ${called(conversation)} in Cockpit: what you send here goes to its agent.`);
   }
@@ -668,7 +674,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
    * @param {TelegramVia} via @param {ConversationTarget} target @param {string | null} conversation
    */
   function newCode(via, target, conversation) {
-    for (const [code, c] of codes) if ((c.target.sessionFile === target.sessionFile && c.via === via) || c.expires < now()) codes.delete(code);
+    // A spent code stays until it expires, for the other connection to recognise.
+    for (const [code, c] of codes) if ((!c.spent && c.target.sessionFile === target.sessionFile && c.via === via) || c.expires < now()) codes.delete(code);
     const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
     codes.set(code, { via, target, conversation, expires: now() + CODE_TTL_MS, spent: false });
     return code;
@@ -946,14 +953,22 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
             if (!text) return refused('Nothing sent: `text` is empty.');
             if (text.length > MAX_SEND_CHARS) return refused(`Nothing sent: \`text\` is longer than ${MAX_SEND_CHARS} characters.`);
             const replyTo = typeof args.reply_to === 'number' && Number.isInteger(args.reply_to) ? args.reply_to : null;
-            const ids = await send(found.via, found.chat, text, replyTo, true);
+            const linkId = found.link?.id;
+            /** Why the rest of a long send must not go: the link moved, or the account was made read only. */
+            const stop = () =>
+              linkId !== undefined && !store.get().links.some((l) => l.id === linkId)
+                ? 'the chat was unlinked from this conversation'
+                : found.via === 'account' && store.get().account?.readOnly
+                  ? 'the account was made read only'
+                  : null;
+            const ids = await send(found.via, found.chat, text, replyTo, stop);
             return { text: `Sent (message ${ids.join(', ')}).` };
           }
           default:
             return refused('`op` must be status, link, unlink, read or send.');
         }
       } catch (err) {
-        return refused(`Telegram refused: ${messageOf(err)}`);
+        return refused(err instanceof Stopped ? err.message : `Telegram refused: ${messageOf(err)}`);
       }
     },
 
