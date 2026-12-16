@@ -550,10 +550,14 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       try {
         done = await transport.send(chat, part, first ? replyTo : null, topic, signal);
       } catch (err) {
+        // Ended while on its way, it may have gone and come back as the account's own message: its
+        // echo stays known, so it never passes for the user's words.
+        if (signal?.aborted) {
+          const before = ids.length ? `after message ${ids.join(', ')} went, ` : '';
+          throw new Stopped(`Stopped: the account was made read only ${before}while a part waited on Telegram, which may or may not have sent it; nothing more was sent.`);
+        }
         // Not sent, so nothing comes back: it must not hide a message of the same text.
         sends = sends.filter((s) => s !== sent);
-        // A request already on its way when the wait was ended may still have gone: the agent is told it may have.
-        if (signal?.aborted) throw halted(`the account was made read only while this part waited on Telegram (it may have gone)`);
         throw err;
       }
       const { id, chatId } = done;
@@ -622,7 +626,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     } catch (err) {
       if (!(err instanceof DeliveryRefused)) console.error('[telegram] could not deliver a message:', err);
       // Through the account, Cockpit says only what it wrote itself: an error may quote omp.
-      answer(link.via, m, link.via === 'account' ? 'Cockpit could not pass this on to its agent: Cockpit’s Telegram setup and the agent’s window say why.' : `Cockpit could not pass this on to its agent: ${messageOf(err)}`);
+      answer(link.via, m, link.via === 'account' ? 'Cockpit could not pass this on to its agent.' : `Cockpit could not pass this on to its agent: ${messageOf(err)}`);
     }
   }
 
@@ -834,11 +838,12 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     async setReadOnly(readOnly) {
       const account = store.get().account;
       if (!account) throw new TelegramRefused(409, 'Your account is not connected');
+      if (readOnly) {
+        // Agents' sends still waiting on Telegram through the account end now, not once the file is written.
+        agentSends.abort();
+        agentSends = new AbortController();
+      }
       await save({ account: { ...account, readOnly } });
-      if (!readOnly) return;
-      // Agents' sends still waiting on Telegram through the account end here, rather than retry later.
-      agentSends.abort();
-      agentSends = new AbortController();
     },
 
     /** Whether anyone in link `id`'s chat may prompt its conversation, or only who linked it. @param {string} id @param {boolean} anyone */

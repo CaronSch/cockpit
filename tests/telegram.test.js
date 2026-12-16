@@ -420,7 +420,9 @@ test('a read-only account lets agents read and be prompted through it, but nothi
   await Bun.sleep(5);
   await telegram.setReadOnly(true);
   expect((await waiting).isError).toBe(true);
-  user.send = send;
+  // It may have gone: coming back as the account's own message, it is not the user's prompt.
+  await user.hear({ chatId: -9, id: 70, senderId: 50, own: true, text: 'after a wait' });
+  expect(bodies()).toEqual(['summarise this']);
 });
 
 test('a file from when one connection was kept loads as that connection, with its links through it, and an account still sends', async () => {
