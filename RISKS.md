@@ -449,21 +449,17 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   both were, a web page was read, and `tool.read` in eval gave `{ text, details }` with
   `details.method` and `details.meta.truncation`'s `artifactId` and `totalLines`).
 
-- **Memory leans on omp's extension events and, shared with Claude Code, on its memory folder.**
+- **Memory leans on omp's extension events.**
   While memory is on, every omp gets `-e daemon/memory` and `COCKPIT_MEMORY` (`cockpit` or
   `claude`): `project-memory.js` answers `before_agent_start` with `{ systemPrompt:
   [...event.systemPrompt, block] }` for the main agent only (`ctx.agent.kind`, `ctx.cwd`),
   measures `MEMORY.md` at a `tool_call` whose `input`
   names it and again at that call's `tool_result` (`toolCallId`), and when it changed, returns
-  `{ additionalContext }`, which omp puts beside the result. Both stores key a project as Claude
-  Code does (main checkout, every non-alphanumeric made `-`): `<state>/memory/<key>/`, or
-  `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<key>/memory/`; 200 lines or 25,000 bytes of
-  `MEMORY.md` load. 19.4.9 live: the block in each store, the cleanup
-  skill listed, and the note reaching the model after a `bash` append at 167, 207 and 302 lines. A
-  change shows up as agents that never mention memory (the block dropped), no note
-  after a write, or memories Claude Code does not see (its key or limits changed). *Response:*
-  re-read omp's `extensibility/extensions/types.ts` and Claude Code's memory docs, and rerun those
-  checks with `COCKPIT_STATE_DIR` and `CLAUDE_CONFIG_DIR` set to scratch folders.
+  `{ additionalContext }`, which omp puts beside the result. 19.4.9 live: the block in each store,
+  the cleanup skill listed, and the note reaching the model after a `bash` append at 167, 207 and
+  302 lines. A change shows up as agents that never mention memory (the block dropped), or no note
+  after a write. *Response:* re-read omp's `extensibility/extensions/types.ts`, and rerun those
+  checks with `COCKPIT_STATE_DIR` set to a scratch folder.
 
 - **Decision reviews lean on `omp -p` and message timestamps.** `daemon/model-helper.js` runs them
   with `--no-session --no-tools … --model @smol --thinking off --system-prompt <prompt> <turn>`.
@@ -559,6 +555,18 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   read a fresh Bugbot review with `gh api repos/<repo>/pulls/<n>/reviews` and its comments,
   update `bugbot.js` (and `BUGBOT_COMMAND`, to `bugbot run`, if `bugbot go` stops working) and
   its tests.
+
+## When Claude Code changes its memory format
+
+- **Memory keeps Claude Code's format.** Shared with Claude Code, agents read and write Claude
+  Code's `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<key>/memory/`; Cockpit's own store,
+  `<state>/memory/<key>/`, copies its shape so an import maps folder to folder: the key (main
+  checkout, every non-alphanumeric made `-`: `claudeKey`, `daemon/projects.js`; Claude Code also
+  shortens a key past 200 characters, Cockpit does not), a `MEMORY.md` index of one line per topic
+  file, and 200 lines or 25,000 bytes of it loading. A change shows up as memories Claude Code
+  does not see, or that its sessions write where Cockpit's agents do not look. *Response:* re-read
+  Claude Code's memory docs, update `claudeKey`, `project-memory.js` and the import skill, and
+  rerun the Shared store check with `CLAUDE_CONFIG_DIR` set to a scratch folder.
 
 ## When running sessions start to pile up
 

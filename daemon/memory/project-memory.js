@@ -23,11 +23,11 @@
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { projectOf } from '../projects.js';
+import { claudeKey, projectOf } from '../projects.js';
 
 /** What of `MEMORY.md` loads at a session's start, in Claude Code and here: its first lines, up to so many bytes. */
-export const MAX_LINES = 200;
-export const MAX_BYTES = 25_000;
+const MAX_LINES = 200;
+const MAX_BYTES = 25_000;
 /** Past this share of either limit, the index is near it. */
 const NEAR = 0.8;
 
@@ -38,7 +38,7 @@ const CLEANUP_SKILL = 'cockpit-memory-cleanup';
 
 /** The memory folder of project `root`, in the store in use. @param {string} root */
 function memoryDir(root) {
-  const key = root.replace(/[^a-zA-Z0-9]/g, '-');
+  const key = claudeKey(root);
   if (CLAUDE) return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', key, 'memory');
   return join(process.env.COCKPIT_STATE_DIR || join(homedir(), '.cockpit'), 'memory', key);
 }
@@ -54,7 +54,7 @@ function loaded(text) {
  * What an agent that just changed the index is told, or null while it is well within what loads.
  * @param {string} text the index
  */
-export function indexNote(text) {
+function indexNote(text) {
   const lines = text.trimEnd().split('\n').length;
   const bytes = Buffer.byteLength(text);
   const over = lines > MAX_LINES || bytes > MAX_BYTES;
@@ -95,7 +95,6 @@ export default function projectMemory(pi) {
   /** How the index stood just before each call that names it, by call. @type {Map<string, string | null>} */
   const before = new Map();
   const reset = () => (memory = undefined);
-  pi.on('session_start', reset);
   pi.on('session_switch', reset);
 
   pi.on('before_agent_start', async (/** @type {{ systemPrompt: string[] }} */ event, /** @type {any} */ ctx) => {

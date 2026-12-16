@@ -21,7 +21,6 @@ Your user wants what other tools remember about their projects in the memory Coc
 
 - `cockpit`: Cockpit's own. Project P's folder is `${COCKPIT_STATE_DIR:-~/.cockpit}/memory/<key of P>`.
 - `claude`: Claude Code's, shared live. Project P's folder is `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<key of P>/memory`, and Claude Code's memory is there already: it is not a source.
-- Nothing: memory is off. Tell your user to pick a store under Memory in Config, and stop.
 
 A project's key is its main checkout's absolute path (for a worktree, the repository's: `git -C <dir> rev-parse --path-format=absolute --git-common-dir`, less `/.git`; outside git, the folder itself) with every character but letters and digits made `-`.
 

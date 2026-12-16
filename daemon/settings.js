@@ -19,7 +19,7 @@ const VERSION = 1;
  * @typedef {'off' | 'cockpit' | 'claude'} MemoryStore
  */
 /** @type {readonly MemoryStore[]} */
-export const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
+const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
 /**
  * `idleCompaction`: compact long conversations left idle (idle-compaction.js); `decisionReview`:
