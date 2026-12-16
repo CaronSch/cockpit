@@ -266,7 +266,7 @@ hub.subscribe((event) => {
 stats.follow({ hub, workspaces, unread });
 const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { runHelper }) });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
-// Telegram, as a bot or the user's own account: a linked chat's messages reach its conversation,
+// Telegram, through a bot, the user's own account or both: a linked chat's messages reach its conversation,
 // and agents get the telegram tool while it is connected (so connecting or not changes how they launch).
 const telegram = await loadTelegram({
   file: join(stateDir, 'telegram.json'),

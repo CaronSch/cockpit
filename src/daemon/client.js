@@ -1286,10 +1286,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       await request('/api/telegram/account/password', { method: 'POST', body: JSON.stringify({ password }) });
     },
     async cancelTelegramLogin() {
-      await request('/api/telegram/account/login', { method: 'DELETE' });
+      await request('/api/telegram/account', { method: 'DELETE' });
     },
     async disconnectTelegram(via) {
-      await request(`/api/telegram/${via}`, { method: 'DELETE' });
+      await request(`/api/telegram/connections/${via}`, { method: 'DELETE' });
     },
     async setTelegramReadOnly(readOnly) {
       await request('/api/telegram/account', { method: 'PATCH', body: JSON.stringify({ readOnly }) });

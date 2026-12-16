@@ -52,6 +52,15 @@
   overflow-wrap: anywhere;
 }
 
+/* The read-only switch sits in line with its section's text, without Config's hover card. */
+.telegram-read-only {
+  padding: 0;
+}
+
+.telegram-read-only:hover {
+  background: none;
+}
+
 .telegram-via {
   margin: 0;
   color: var(--color-text-dim);

@@ -256,7 +256,7 @@ const called = (conversation) => (conversation ? `“${conversation}”` : 'the 
  * or a group, which is one chat to both connections.
  * @param {TelegramLink} link @param {TelegramVia} via @param {number} chatId
  */
-export const replaces = (link, via, chatId) => link.chatId === chatId && (link.via === via || chatId < 0);
+const replaces = (link, via, chatId) => link.chatId === chatId && (link.via === via || chatId < 0);
 
 /**
  * The tool agents get while Telegram is connected: its description is all the agent knows of it.
@@ -362,7 +362,11 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
   let login = null;
   /** A connection or sign-in being set up or taken down, so two windows' requests never overlap. */
   let busy = false;
-  /** Link codes not yet sent, by code, each for one connection. @type {Map<string, { via: TelegramVia, target: ConversationTarget, conversation: string | null, expires: number }>} */
+  /**
+   * Link codes, by code, each for one connection; a spent one is kept until it expires, so the other
+   * connection, seeing the same `/link` later, still knows it is not its own.
+   * @type {Map<string, { via: TelegramVia, target: ConversationTarget, conversation: string | null, expires: number, spent: boolean }>}
+   */
   const codes = new Map();
   /** Links a bot's `/link` asked for, by id, with the message that asked (answered once allowed or refused). @type {Map<string, { link: TelegramPendingLink, m: TelegramMessage }>} */
   const requests = new Map();
@@ -511,10 +515,11 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
 
   /**
    * Sends `text` through `via`, in parts if long, the first answering `replyTo`; every part goes
-   * to the topic that message is in, found before any is sent.
-   * @param {TelegramVia} via @param {number} chat @param {string} text @param {number | null} replyTo
+   * to the topic that message is in, found before any is sent. `agent`: an agent wrote it, so no
+   * part goes through an account made read only meanwhile.
+   * @param {TelegramVia} via @param {number} chat @param {string} text @param {number | null} replyTo @param {boolean} [agent]
    */
-  async function send(via, chat, text, replyTo) {
+  async function send(via, chat, text, replyTo, agent = false) {
     const transport = sides[via].transport;
     if (!transport) throw new TelegramRefused(409, unavailable(via));
     const topic = await transport.topicOf(chat, replyTo);
@@ -523,6 +528,9 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     const ids = [];
     let first = true;
     for (const part of parts(text)) {
+      if (agent && via === 'account' && store.get().account?.readOnly) {
+        throw new TelegramRefused(409, `the account was made read only${ids.length ? ` after message ${ids.join(', ')} went` : ''}: the rest was not sent`);
+      }
       const sent = { via, chatId: chat, id: /** @type {number | null} */ (null), text: part, at };
       sends.push(sent);
       /** @type {{ id: number, chatId: number }} */
@@ -560,8 +568,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     const me = via === 'bot' ? bot?.me : account?.me;
     if (!me || m.date < now() - STALE_MS) return;
     if (m.own && echo(via, m)) return;
-    // The account's chat with the connected bot is the bot's: what its user sends there is for the bot.
-    if (via === 'account' && bot && m.chatId === bot.me.id) return;
+    // The account's chat with the connected bot is the bot's, and what the bot says anywhere is Cockpit's own.
+    if (via === 'account' && bot && (m.chatId === bot.me.id || m.senderId === bot.me.id)) return;
     const text = m.text.trim();
     // A command a group sends another bot (`/start@other_bot`) is not this bot's business; usernames ignore case.
     const addressed = /^\/\w+@(\w+)/.exec(text);
@@ -576,7 +584,9 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       }
       return;
     }
-    if (!allowed(link, m) || (!text && !m.media)) return;
+    // A link carries only what was sent since it was made (Telegram's dates are whole seconds): a
+    // message the other connection heard first, before this link took the place of its own, is not news.
+    if (!allowed(link, m) || (!text && !m.media) || m.date < Math.floor(link.createdAt / 1000) * 1000) return;
     const key = `${via}:${link.chatId}`;
     const prev = queues.get(key) ?? Promise.resolve();
     const next = prev.then(() => deliver(link.id, m));
@@ -610,10 +620,15 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     // On an account only the user's own messages link: anyone else's `/link` is not for Cockpit.
     if (via === 'account' && !m.own) return;
     const asked = codes.get(code);
-    // A code for the other connection is its own business: the account sees its user's code to the bot in a group.
-    if (asked && asked.via !== via) return;
-    codes.delete(code);
-    if (!asked || asked.expires < now()) return answer(via, m, 'That link code is unknown or expired: ask the agent in Cockpit for a new one.');
+    // A code for the other connection is its own business: the account sees its user's code to the bot in a
+    // group, and the bot the account's. Said only where its user alone reads it, never in a group.
+    if (asked && asked.via !== via) {
+      if (via === 'bot' && m.chatId < 0) return;
+      return answer(via, m, `That code links a chat through ${asked.via === 'bot' ? 'the bot: send it to the bot' : 'your own account: send it from your account in the chat to link'}.`);
+    }
+    const live = asked !== undefined && !asked.spent && asked.expires >= now();
+    if (asked) asked.spent = true;
+    if (!asked || !live) return answer(via, m, 'That link code is unknown or expired: ask the agent in Cockpit for a new one.');
     // The code is spent all the same: whoever saw it in the chat must not take it next.
     if (m.asChat) return answer(via, m, 'Send a code as yourself, not on behalf of the group or a channel: ask the agent in Cockpit for a new one.');
     /** @type {TelegramPendingLink} */
@@ -649,13 +664,13 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
   }
 
   /**
-   * A new link code through `via` for the conversation `target`, replacing one it had.
+   * A new link code through `via` for the conversation `target`, replacing one it had for `via`.
    * @param {TelegramVia} via @param {ConversationTarget} target @param {string | null} conversation
    */
   function newCode(via, target, conversation) {
-    for (const [code, c] of codes) if (c.target.sessionFile === target.sessionFile || c.expires < now()) codes.delete(code);
+    for (const [code, c] of codes) if ((c.target.sessionFile === target.sessionFile && c.via === via) || c.expires < now()) codes.delete(code);
     const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
-    codes.set(code, { via, target, conversation, expires: now() + CODE_TTL_MS });
+    codes.set(code, { via, target, conversation, expires: now() + CODE_TTL_MS, spent: false });
     return code;
   }
 
@@ -691,14 +706,14 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
   }
 
   /**
-   * The sign-in `pending` ended with `t` open: keeps the account, as it was (read only or not) if
-   * it is the same one.
+   * The sign-in `pending` ended with `t` open: keeps the account, read only if the one it replaces
+   * was, and with its links if it is the same one.
    * @param {{ apiId: number, apiHash: string }} pending @param {TelegramTransport} t
    */
   async function signedIn({ apiId, apiHash }, t) {
     const before = store.get().account;
     const same = before?.me.id === t.me.id;
-    await connected('account', same, { account: { apiId, apiHash, me: t.me, readOnly: same && before ? before.readOnly : false } }, t);
+    await connected('account', same, { account: { apiId, apiHash, me: t.me, readOnly: before?.readOnly ?? false } }, t);
   }
 
   void open('bot');
@@ -723,6 +738,9 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
         const t = await transports.bot({ token, offset });
         const same = before?.me.id === t.me.id;
         await connected('bot', same, { bot: { token, me: t.me, offset: same && before ? before.offset : 0 } }, t);
+        // The account's chat with this bot is the bot's from now on: a link the account made to it goes.
+        const links = store.get().links;
+        if (links.some((l) => l.via === 'account' && l.chatId === t.me.id)) await save({ links: links.filter((l) => !(l.via === 'account' && l.chatId === t.me.id)) });
       }),
 
     /** Starts signing in to the account of `phone`: Telegram sends a code. @param {{ apiId: number, apiHash: string, phone: string }} account */
@@ -928,7 +946,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
             if (!text) return refused('Nothing sent: `text` is empty.');
             if (text.length > MAX_SEND_CHARS) return refused(`Nothing sent: \`text\` is longer than ${MAX_SEND_CHARS} characters.`);
             const replyTo = typeof args.reply_to === 'number' && Number.isInteger(args.reply_to) ? args.reply_to : null;
-            const ids = await send(found.via, found.chat, text, replyTo);
+            const ids = await send(found.via, found.chat, text, replyTo, true);
             return { text: `Sent (message ${ids.join(', ')}).` };
           }
           default:

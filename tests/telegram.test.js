@@ -302,7 +302,14 @@ test('a bot and an account at once: a code links only through the connection it 
   await telegram.connectBot(TOKEN);
   await signIn();
   expect(telegram.view()).toMatchObject({ bot: { state: 'on' }, account: { state: 'on', readOnly: false } });
-  expect((await call({ op: 'link' })).text).toContain('say which with `via`');
+  expect((await call({ op: 'link' })).isError).toBe(true);
+  // A code for each connection: asking for the second keeps the first.
+  const first = await code(META, 'account');
+  const forBotEarly = await code(META, 'bot');
+  await user.hear({ chatId: 50, senderId: 50, own: true, text: `/link ${first}` });
+  expect(telegram.view().links.map((l) => [l.via, l.chatId])).toEqual([['account', 50]]);
+  await telegram.unlink(telegram.view().links[0].id);
+  expect(forBotEarly).not.toBe('');
 
   // The user's code for the bot, sent in a group both are in: the account sees it and leaves it to the bot.
   const forBot = await code(META, 'bot');
@@ -327,7 +334,6 @@ test('a bot and an account at once: a code links only through the connection it 
   await allow();
   const ambiguous = await call({ op: 'send', chat: '50', text: 'which?' });
   expect(ambiguous.isError).toBe(true);
-  expect(ambiguous.text).toContain('`via`');
   const [botSent, userSent] = [bot.sent.length, user.sent.length];
   await call({ op: 'send', chat: '50', via: 'bot', text: 'to the bot chat' });
   await call({ op: 'send', chat: '50', via: 'account', text: 'to saved messages' });
@@ -335,8 +341,16 @@ test('a bot and an account at once: a code links only through the connection it 
   expect(user.sent.slice(userSent).map((s) => s.text)).toEqual(['to saved messages']);
 
   // Linking the group through the account takes the place of its link through the bot.
-  await user.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, own: true, text: `/link ${await code(META, 'account')}` });
+  const forAccount = await code(META, 'account');
+  await user.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, own: true, text: `/link ${forAccount}` });
   expect(telegram.view().links.filter((l) => l.chatId === -9).map((l) => l.via)).toEqual(['account']);
+  // The bot, hearing the same spent code later, says nothing in the group.
+  const botSaid = bot.sent.length;
+  await bot.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, text: `/link ${forAccount}` });
+  expect(bot.sent.length).toBe(botSaid);
+  // What the bot itself says in the group is not a prompt through the account, even open to anyone.
+  await telegram.setAnyone(telegram.view().links.find((l) => l.chatId === -9)?.id ?? '', true);
+  await user.hear({ chatId: -9, id: 9, senderId: 1, senderName: 'Me', text: 'bot chatter' });
   await bot.hear({ chatId: -9, id: 3, senderId: 50, text: 'through the bot' });
   await user.hear({ chatId: -9, id: 3, senderId: 50, own: true, text: 'through the bot' });
   expect(bodies()).toEqual(['ship it', 'through the bot']);
@@ -346,6 +360,18 @@ test('a bot and an account at once: a code links only through the connection it 
   await telegram.disconnect('bot');
   expect(telegram.view()).toMatchObject({ bot: null, account: { state: 'on' } });
   expect(telegram.view().links.map((l) => l.via)).toEqual(['account']);
+});
+
+test('connecting a bot ends an account link to its chat, which is the bot’s from then on', async () => {
+  const bot = fake(1);
+  const user = fake(50);
+  const { telegram, call, code, signIn } = await load({ bot, user });
+  await signIn();
+  await user.hear({ chatId: 1, chatTitle: 'Cockpit bot', senderId: 50, own: true, text: `/link ${await code()}` });
+  expect(telegram.view().links.map((l) => [l.via, l.chatId])).toEqual([['account', 1]]);
+  await telegram.connectBot(TOKEN);
+  expect(telegram.view().links).toEqual([]);
+  expect((await call({ op: 'send', chat: '1', via: 'account', text: 'as the user' })).isError).toBe(true);
 });
 
 test('a read-only account lets agents read and be prompted through it, but nothing an agent writes is sent as the user', async () => {
@@ -368,7 +394,6 @@ test('a read-only account lets agents read and be prompted through it, but nothi
 
   await user.hear({ chatId: -9, id: 5, senderId: 50, own: true, text: 'summarise this' });
   expect(bodies()).toEqual(['summarise this']);
-  expect(delivered[0].message).toContain('You cannot answer in this chat');
   expect(delivered[0].message).not.toContain('op send');
 
   await telegram.setReadOnly(false);

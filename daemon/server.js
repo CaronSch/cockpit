@@ -1261,10 +1261,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await telegram.connectBot(await field(req, 'token'));
             return noContent();
           },
-          DELETE: async () => {
-            await telegram.disconnect('bot');
-            return noContent();
-          },
         }),
         '/api/telegram/account': api({
           POST: async (req) => {
@@ -1280,14 +1276,17 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await telegram.setReadOnly(readOnly);
             return noContent();
           },
+          // A sign-in given up, as a tab of the page from before both could be connected still asks.
           DELETE: async () => {
-            await telegram.disconnect('account');
+            await telegram.cancelLogin();
             return noContent();
           },
         }),
-        '/api/telegram/account/login': api({
-          DELETE: async () => {
-            await telegram.cancelLogin();
+        '/api/telegram/connections/:via': api({
+          DELETE: async (req) => {
+            const via = req.params.via;
+            if (via !== 'bot' && via !== 'account') throw new HttpError(404, 'no such connection');
+            await telegram.disconnect(via);
             return noContent();
           },
         }),

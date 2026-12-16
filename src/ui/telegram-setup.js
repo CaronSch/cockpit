@@ -5,7 +5,7 @@
  * row. A message in a linked chat prompts its conversation, and agents read and send through their
  * `telegram` tool, in the chats linked to their conversation only.
  *
- * A section for each connection, side by side in one column: the bot (a token from @BotFather),
+ * A section for each connection, one under the other: the bot (a token from @BotFather),
  * then the account (api_id and api_hash from my.telegram.org with its phone number, then the code
  * Telegram sends, where it went said, and the two-step password if the account has one; the
  * sign-in's steps are the daemon's, so every page shows the same one). Connected, a section's
@@ -149,7 +149,7 @@ export function openTelegramSetup(daemon, show) {
    * @param {string} title @param {string} confirm what Disconnect asks first @param {'bot' | 'account'} via
    */
   function section(title, confirm, via) {
-    const root = el('section', 'setup-step telegram-section');
+    const root = el('section', 'setup-step');
     const state = el('span', 'setup-state');
     state.setAttribute('aria-live', 'polite');
     const heading = el('h3', 'setup-step-title', title);
@@ -163,13 +163,13 @@ export function openTelegramSetup(daemon, show) {
     disconnect.setAttribute('aria-label', `Disconnect ${via === 'bot' ? 'the bot' : 'your account'}`);
     const actions = el('div', 'setup-actions');
     actions.append(disconnect);
-    root.append(heading);
+    root.append(heading, who, trouble, actions);
     return { root, state, who, trouble, howTo, disconnect, actions };
   }
 
   // The bot.
   const bot = section('Bot', 'Disconnect the bot and forget the chats linked through it?', 'bot');
-  const botAbout = el('p', 'setup-about', 'Only chats with the bot reach your agents; nothing of your account is shared. The simplest.');
+  const botAbout = el('p', 'setup-about', 'Only chats with the bot reach your agents; the bot needs nothing of your account. The simplest.');
   const botForm = el('div', 'setup-todo');
   const token = field('Bot token', { type: 'password', placeholder: '123456:ABC-DEF…' });
   const connectBot = button('btn btn-accent', 'Connect bot', () => void act(botFailure, () => daemon.connectTelegramBot(token.input.value)));
@@ -179,12 +179,12 @@ export function openTelegramSetup(daemon, show) {
   const newBot = para('In Telegram, message ', el('code', 'setup-command', '@BotFather'), ', send ', el('code', 'setup-command', '/newbot'), ', and paste the token it gives here.');
   const sameBot = para('Connect again: the same bot keeps its linked chats. In Telegram, message ', el('code', 'setup-command', '@BotFather'), ', send ', el('code', 'setup-command', '/mybots'), ', pick the bot, then API Token, and paste it here (Revoke gives a new one).');
   botForm.append(newBot, sameBot, token.root, botActions);
-  bot.root.append(bot.who, bot.trouble, botAbout, bot.howTo, botForm, bot.actions, botFailure);
+  bot.root.append(botAbout, bot.howTo, botForm, botFailure);
 
   // The account.
   const account = section('Your account', 'Log Cockpit out of your account and forget the chats linked through it?', 'account');
-  const accountAbout = el('p', 'setup-about', 'Agents read, and unless you make it read only send, as you: only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
-  const readOnlyRow = el('label', 'config-setting');
+  const accountAbout = el('p', 'setup-about', 'Agents read and send as you (or only read, if you make it read only): only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
+  const readOnlyRow = el('label', 'config-setting telegram-read-only');
   const readOnly = el('input');
   readOnly.type = 'checkbox';
   readOnly.addEventListener('change', () => {
@@ -225,7 +225,7 @@ export function openTelegramSetup(daemon, show) {
   const signInActions = el('div', 'setup-actions');
   signInActions.append(submit, cancel);
   signIn.append(signInAbout, code.root, password.root, signInActions);
-  account.root.append(account.who, account.trouble, accountAbout, account.howTo, readOnlyRow, userForm, signIn, account.actions, accountFailure);
+  account.root.append(accountAbout, account.howTo, readOnlyRow, userForm, signIn, accountFailure);
 
   const waiting = el('section', 'setup-step');
   const requestList = el('ul', 'telegram-links');
@@ -285,13 +285,16 @@ export function openTelegramSetup(daemon, show) {
     return row;
   }
 
-  /** @param {TelegramView['links'][number]} link @param {boolean} sends whether agents may send through the link's connection */
+  /**
+   * @param {TelegramView['links'][number]} link @param {boolean} sends whether agents may send as the
+   * user: an agent prompted through either connection reaches its conversation's account links
+   */
   function linkRow(link, sends) {
     const row = el('li', 'telegram-link');
     const controls = el('div', 'setup-actions telegram-link-actions');
     const warning =
       link.via === 'bot'
-        ? 'Anyone who can message the bot in this chat can then make the agent run commands on this Mac. Their messages are marked as a third party’s, but that is not a defence.'
+        ? `Anyone who can message the bot in this chat can then make the agent run commands on this Mac${sends ? ' and, through your account, send as you' : ''}. Their messages are marked as a third party’s, but that is not a defence.`
         : `Anyone who writes in this chat can then make the agent run commands on this Mac${sends ? ' and send as you' : ''}. Their messages are marked as a third party’s, but that is not a defence.`;
     if (shared(link)) {
       const pick = el('label', 'telegram-pick');
@@ -391,12 +394,12 @@ export function openTelegramSetup(daemon, show) {
     const pending = view?.pending ?? [];
     waiting.hidden = !b || !pending.length;
     linked.hidden = !b && !a;
-    const sends = !a?.readOnly;
+    const sends = Boolean(a) && !a?.readOnly;
     const key = JSON.stringify([links, pending, sends]);
     if (key !== drawnLinks) {
       drawnLinks = key;
       requestList.replaceChildren(...pending.map((request) => requestRow(request, links)));
-      linkList.replaceChildren(...(links.length ? links.map((link) => linkRow(link, link.via === 'bot' || sends)) : [el('li', 'setup-about', 'None yet.')]));
+      linkList.replaceChildren(...(links.length ? links.map((link) => linkRow(link, sends)) : [el('li', 'setup-about', 'None yet.')]));
     }
 
     for (const control of root.querySelectorAll('button, select, input[type=checkbox]')) /** @type {HTMLButtonElement | HTMLSelectElement | HTMLInputElement} */ (control).disabled = busy;
