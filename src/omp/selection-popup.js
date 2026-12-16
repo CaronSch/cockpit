@@ -82,15 +82,17 @@ const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
  *   listDir?: ListDir,
  *   annotations?: AnnotationStore,
  *   dock?: HTMLElement,
+ *   canAsk?: () => boolean,
  * }} options `host`: the positioned element the buttons float in; `transcript`: where selections
  * count, and where the box goes; `cite` says where a selection is, for the comment or question
  * on it (e.g. a file and its lines); `listDir`, if given, lists the folders `@` paths typed in
  * the box name, to suggest their entries; `annotations` keeps comments (with `anchor`, handed to
  * `onComment`) and questions, and edits them; without `onComment`, only Ask is offered; `dock`,
- * if given, is where the box goes instead of into the transcript.
+ * if given, is where the box goes instead of into the transcript; `canAsk`, if given, says
+ * whether Ask is offered now (an agent without side questions has none).
  * Call `refresh()` whenever the session's state changes, so a shown thread keeps up.
  */
-export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations, dock }) {
+export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations, dock, canAsk = () => true }) {
   const queued = 'queue' in ask ? ask : null;
   const side = 'queue' in ask ? null : ask;
   const pop = el('div', 'omp-quote-pop');
@@ -266,7 +268,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     quoteAnchor = annotations?.anchor(found.range, found.text) ?? null;
     pop.replaceChildren(
       ...(onComment ? [actionButton('Comment', 'c', () => openBox(found.at, 'comment'))] : []),
-      actionButton('Ask', 'a', () => openBox(found.at, 'ask')),
+      ...(canAsk() ? [actionButton('Ask', 'a', () => openBox(found.at, 'ask'))] : []),
     );
     mode = 'buttons';
     place(found.end);

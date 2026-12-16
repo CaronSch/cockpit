@@ -1120,14 +1120,16 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               const cwd = await existingPath(body?.cwd, 'directory', 'cwd');
               if (body?.resume != null && body?.fork != null) throw new HttpError(400, 'resume and fork cannot be combined');
               if (body?.prompt != null && (body?.fork == null || typeof body.prompt !== 'string')) throw new HttpError(400, 'a prompt goes with a fork, as a string');
+              if (body?.harness != null && body.harness !== 'omp' && body.harness !== 'agy') throw new HttpError(400, "harness is 'omp' or 'agy'");
               const resume = body?.resume == null ? null : await existingPath(body.resume, 'file', 'resume');
               const fork = body?.fork == null ? null : await existingPath(body.fork, 'file', 'fork');
+              if (fork && hub.harnessOf(fork) === 'agy') throw new HttpError(409, 'an Antigravity conversation cannot be forked');
               if (resume && history.isArchived(resume)) throw new HttpError(409, 'the conversation is archived: restore it to carry it on');
               const running = resume && hub.writing(resume);
               if (running) return json({ session: running });
               // Where a new conversation (or fork) is started; a resumed one keeps where it began.
               const workspace = typeof body?.workspace === 'string' && workspaces.all().some((w) => w.id === body.workspace) ? body.workspace : null;
-              const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume, fork: null });
+              const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume, fork: null, harness: body?.harness ?? 'omp' });
               if (workspace && !resume) origins.expect(session.id, workspace);
               return json({ session }, 201);
             },
@@ -1171,9 +1173,20 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return json(result);
           },
         }),
+        // One of an Antigravity conversation's settings (ACP's config options: its thinking level).
+        '/api/sessions/:id/option': api({
+          POST: async (req) => {
+            const session = sessionOf(req);
+            if (!('setOption' in session)) throw new HttpError(400, 'only an Antigravity conversation has options to set');
+            const { configId, value } = (await readJson(req)) ?? {};
+            if (typeof configId !== 'string' || typeof value !== 'string') throw new HttpError(400, 'expected { configId: string, value: string }');
+            return json(await session.setOption(configId, value));
+          },
+        }),
         '/api/sessions/:id/rpc': api({
           POST: async (req) => {
             const session = sessionOf(req);
+            if (!('command' in session)) throw new HttpError(400, 'an Antigravity conversation takes no omp commands');
             const command = asCommand(await readJson(req));
             if (command.type === 'extension_ui_response') throw new HttpError(400, 'send dialog answers to /ui');
             if (command.type === 'prompt' || command.type === 'abort_and_restore_queue') throw new HttpError(400, 'send messages to /prompt and stop turns with /stop');

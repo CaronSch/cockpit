@@ -1,6 +1,7 @@
 /**
- * Transcript reducer for one omp session: folds the daemon's SessionEvents into display
- * items plus derived session state, with no DOM.
+ * Transcript reducer for one agent session: folds the daemon's SessionEvents into display
+ * items plus derived session state, with no DOM. omp's events are read here; an Antigravity
+ * conversation's ACP messages by agy/transcript.js, into the same items.
  *
  * `applyEvent` mutates the state it is given (the stream is high-frequency; copying the
  * whole transcript per delta would be wasteful) and bumps each changed item's `rev`, so a
@@ -15,7 +16,9 @@ import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
 import { btwAsked, isContinueDirective } from './message.js';
 import { messageCost } from './spend.js';
+import { applyAcp } from '../agy/transcript.js';
 /** @import { SessionEvent, SessionMeta } from '../../daemon/wire.js' */
+/** @import { ConfigOption } from '../agy/transcript.js' */
 /** @import { TodoPhase } from './todos.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
 
@@ -183,6 +186,7 @@ import { messageCost } from './spend.js';
  *   sizing: string | null,
  *   counted: Set<string>,
  *   nextKey: number,
+ *   options: ConfigOption[],
  * }} Transcript
  */
 
@@ -247,6 +251,7 @@ export function createTranscript() {
     sizing: null,
     counted: new Set(),
     nextKey: 0,
+    options: [],
   };
 }
 
@@ -281,6 +286,10 @@ export function applyEvent(state, event) {
       return state;
     case 'garbled':
       push(state, { kind: 'unrecognised', label: 'garbled stdout', raw: `${event.error}\n\n${event.line}` });
+      return state;
+    case 'acp':
+    case 'acp-history':
+      applyAcp(state, event);
       return state;
     default:
       push(state, { kind: 'unrecognised', label: `event ${String(/** @type {any} */ (event).kind)}`, raw: json(event) });
@@ -1376,3 +1385,6 @@ function unrecognised(state, label, frame) {
 }
 
 /** @template T @template {PropertyKey} K @typedef {T extends unknown ? Omit<T, K> : never} DistributiveOmit */
+
+// For agy/transcript.js, which makes the same items from Antigravity's messages.
+export { push as pushItem, touch as touchItem, unrecognised as addUnrecognised };

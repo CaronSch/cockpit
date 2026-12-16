@@ -14,9 +14,13 @@
  * their summaries (an empty branch summary, which omp writes for a turn it discards, is none).
  * Model and thinking level are the path's last changes. A journal whose
  * entries carry no ids (one written by hand, or the test fake) is a single path, in order.
+ *
+ * An Antigravity conversation's journal (agy-session.js: a `session` header with `harness:
+ * 'agy'`, then ACP messages) is no tree: its window shows its messages (`entries`) as they came,
+ * and its `messages` are only what was said, each prompt and the agent's text after it.
  */
 import { slimMessage } from '../src/omp/event-log.js';
-/** @import { Conversation } from './wire.js' */
+/** @import { AcpEntry, Conversation } from './wire.js' */
 
 /** @param {unknown} timestamp ISO time, as journals write it @returns {number} */
 const epoch = (timestamp) => {
@@ -80,6 +84,7 @@ export const conversationOf = (file, text) => conversationOfEntries(file, journa
 export function conversationOfEntries(file, entries) {
   const header = entries.find((e) => e.type === 'session');
   if (typeof header?.id !== 'string') return null;
+  if (header.harness === 'agy') return agyConversation(file, header, /** @type {AcpEntry[]} */ (entries.filter((e) => e.type === 'acp')));
   const title = entries.find((e) => e.type === 'title' && typeof e.title === 'string')?.title;
   const path = currentPath(entries.filter((e) => e.type !== 'title' && e.type !== 'session'));
   const last = (/** @type {string} */ type, /** @type {string} */ key) => path.findLast((e) => e.type === type && typeof e[key] === 'string')?.[key] ?? null;
@@ -93,4 +98,31 @@ export function conversationOfEntries(file, entries) {
     thinkingLevel: last('thinking_level_change', 'thinkingLevel'),
     messages: path.flatMap((e) => messageOf(e) ?? []),
   };
+}
+
+/** The text of ACP content blocks. @param {unknown} blocks */
+const textOf = (blocks) => (Array.isArray(blocks) ? blocks.map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '');
+
+/**
+ * An Antigravity conversation from its journal's header and ACP messages.
+ * @param {string} file @param {Record<string, any>} header @param {AcpEntry[]} entries @returns {Conversation}
+ */
+function agyConversation(file, header, entries) {
+  /** @type {Record<string, any>[]} */
+  const messages = [];
+  let title = null;
+  for (const { at, dir, message } of entries) {
+    const update = message.params?.update;
+    if (dir === 'out' && message.method === 'session/prompt') {
+      messages.push({ role: 'user', content: [{ type: 'text', text: textOf(message.params?.prompt) }], timestamp: at });
+    } else if (update?.sessionUpdate === 'agent_message_chunk') {
+      const last = messages.at(-1);
+      const text = textOf([update.content]);
+      if (last?.role === 'assistant') last.content[0].text += text;
+      else messages.push({ role: 'assistant', content: [{ type: 'text', text }], timestamp: at });
+    } else if (update?.sessionUpdate === 'session_info_update' && typeof update.title === 'string') {
+      title = update.title.trim() || title;
+    }
+  }
+  return { file, id: header.id, cwd: typeof header.cwd === 'string' ? header.cwd : null, title, model: null, thinkingLevel: null, messages, harness: 'agy', entries };
 }

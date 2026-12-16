@@ -204,7 +204,7 @@ export function createForker({ hub, forks, scratchDir, nameFork }) {
     await forks.titled(ompId, title);
     const session = hub.get(id);
     // Asleep meanwhile: listed by its title, its journal keeps its source's.
-    if (!session || session.meta().status !== 'ready' || session.meta().ompId !== ompId) return;
+    if (!session || !('command' in session) || session.meta().status !== 'ready' || session.meta().ompId !== ompId) return;
     await session.command({ type: 'prompt', message: `/rename ${title}` }).response.catch(() => {});
   }
 

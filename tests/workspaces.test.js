@@ -50,7 +50,7 @@ describe('workspaces on disk', () => {
     /** @param {string | null} ompId @returns {any} */
     const event = (ompId) => {
       /** @type {SessionMeta} */
-      const meta = { id: 's1', cwd: '/', resume: null, fork: null, sessionFile: null, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 0, ompId };
+      const meta = { id: 's1', cwd: '/', resume: null, fork: null, sessionFile: null, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 0, ompId, harness: 'omp' };
       return { kind: 'session', meta, seq: 1, at: 0, session: 's1' };
     };
     const A = '01a1cacf-44ec-7483-a118-e5d911a16e50';

@@ -1,5 +1,5 @@
 /**
- * Past omp sessions, read from omp's session files: one summary per conversation, searchable
+ * Past conversations, read from their journals: one summary per conversation, searchable
  * (search.js, ranked) by title, directory, what the user asked and what the agent answered.
  *
  * omp keeps one journal per session at `<sessions>/<project>/<timestamp>_<id>.jsonl`; folders
@@ -11,13 +11,17 @@
  * as tool output is, being most of a journal and little of what a conversation was about). Summaries are
  * cached by path, size and mtime, so a refresh only re-reads journals that changed.
  *
- * Archiving moves a journal and its folder out of omp's sessions directory into the archive
- * directory at the same relative path, where omp's resume no longer finds it, and restoring
- * moves them back. That is what omp's own `omp gc` archive moves (`moveSessionWithArtifacts`,
- * which leaves the inert `.<name>.lock.os` lock sidecar where it is). Both directories are
- * listed the same way.
+ * Conversations Google's Antigravity CLI held (agy-session.js) have journals of Cockpit's own in
+ * the same layout, under a sessions directory of their own: a `session` header with
+ * `harness: 'agy'`, then ACP messages, of which the prompts sent (`session/prompt`), the agent's
+ * text (`agent_message_chunk`) and its titles (`session_info_update`) are what a summary reads.
  *
- * `watch` hears when either directory's journals change (omp writing one, a session archived
+ * Archiving moves a journal and its folder out of its sessions directory into that directory's
+ * archive at the same relative path, where a resume no longer finds it, and restoring moves them
+ * back. That is what omp's own `omp gc` archive moves (`moveSessionWithArtifacts`, which leaves
+ * the inert `.<name>.lock.os` lock sidecar where it is). Every directory is listed the same way.
+ *
+ * `watch` hears when any directory's journals change (an agent writing one, a session archived
  * or restored), at most once per COALESCE_MS, and says which journals did, so the Sessions
  * window refreshes without polling.
  */
@@ -36,6 +40,8 @@ const COALESCE_MS = 300;
 
 /** @typedef {Omit<PastSession, 'match'> & { index: import('./search.js').TextIndex }} Summary */
 
+/** A sessions directory and the archive its conversations are put away in. @typedef {{ root: string, archive: string }} Place */
+
 /** @param {unknown} content @returns {string} */
 function textOf(content) {
   if (typeof content === 'string') return content;
@@ -51,6 +57,10 @@ const oneLine = (text) => {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS - 1)}…` : flat;
 };
+
+/** Whether a journal line can matter to a summary: most lines are tool output, not worth parsing. @param {string} line */
+const mayMatter = (line) =>
+  line.includes('"role":"user"') || line.includes('"role":"assistant"') || line.includes('"session/prompt"') || line.includes('agent_message_chunk') || line.includes('session_info_update');
 
 /**
  * Reads one journal. Lines that are not JSON (a torn last write) are skipped, not fatal.
@@ -69,9 +79,8 @@ async function summarise(file, info) {
 
   const lines = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const line of lines) {
-    // Most lines are tool output; only parse the ones that can matter.
     const maybeHeader = header === null && (line.includes('"type":"session"') || line.includes('"type":"title"'));
-    if (!maybeHeader && !line.includes('"role":"user"') && !line.includes('"role":"assistant"')) continue;
+    if (!maybeHeader && !mayMatter(line)) continue;
     let entry;
     try {
       entry = JSON.parse(line);
@@ -88,6 +97,20 @@ async function summarise(file, info) {
     } else if (entry?.type === 'message' && entry.message?.role === 'assistant') {
       const text = textOf(entry.message.content).trim();
       if (text) replies.push(text);
+    } else if (entry?.type === 'acp') {
+      const { message } = entry;
+      const update = message?.params?.update;
+      if (entry.dir === 'out' && message?.method === 'session/prompt') {
+        const text = textOf(message.params?.prompt).trim();
+        if (text) prompts.push(text);
+      } else if (update?.sessionUpdate === 'agent_message_chunk') {
+        // The agent's text comes in pieces; they are one reply each until the next prompt.
+        const text = textOf([update.content]);
+        if (replies.length > prompts.length - 1 && replies.length) replies[replies.length - 1] += text;
+        else replies.push(text);
+      } else if (update?.sessionUpdate === 'session_info_update' && typeof update.title === 'string') {
+        title = update.title.trim() || title;
+      }
     }
   }
   if (!header || typeof header.id !== 'string') return null;
@@ -116,7 +139,7 @@ export class JournalRefused extends Error {
   }
 }
 
-/** Every summary in one sessions directory (omp's own, or the archive). @param {string} root */
+/** Every summary in one sessions directory (a harness's own, or an archive). @param {string} root */
 function createShelf(root) {
   /** @type {Map<string, { size: number, mtimeMs: number, summary: Summary | null }>} */
   const cache = new Map();
@@ -137,8 +160,8 @@ function createShelf(root) {
   }
 
   return {
-    /** Every conversation; with a query, those it finds, best first. @param {string} query @returns {Promise<PastSession[]>} */
-    async list(query) {
+    /** Every conversation with at least one prompt. @returns {Promise<Summary[]>} */
+    async summaries() {
       const files = await journals();
       const seen = new Set(files);
       for (const file of cache.keys()) if (!seen.has(file)) cache.delete(file);
@@ -154,12 +177,7 @@ function createShelf(root) {
           return summary;
         }),
       );
-
-      const listed = /** @type {Summary[]} */ (summaries.filter((s) => s !== null && s.prompts > 0));
-      /** @param {Summary} s @returns {Omit<PastSession, 'match'>} */
-      const past = ({ index: _index, ...rest }) => rest;
-      if (!query.trim()) return listed.map(past);
-      return rank(listed, query).map(({ doc, snippet, terms }) => ({ ...past(doc), match: { snippet, terms } }));
+      return /** @type {Summary[]} */ (summaries.filter((s) => s !== null && s.prompts > 0));
     },
   };
 }
@@ -237,7 +255,7 @@ async function moveSession(fromRoot, toRoot, rel) {
   await mkdir(dirname(to), { recursive: true });
   await moveFile(from, to).catch((/** @type {NodeJS.ErrnoException} */ err) => {
     if (err.code === 'EEXIST') throw new JournalRefused(409, `already there, not replaced: ${to}`);
-    if (err.code === 'EXDEV') throw new JournalRefused(409, `the archive must be on the same volume as omp's sessions: ${toRoot}`);
+    if (err.code === 'EXDEV') throw new JournalRefused(409, `the archive must be on the same volume as the sessions it keeps: ${toRoot}`);
     throw err;
   });
   if (hasFolder) {
@@ -253,12 +271,27 @@ async function moveSession(fromRoot, toRoot, rel) {
 }
 
 /**
- * @param {{ root: string, archive: string }} options `root` is omp's sessions directory;
- *   `archive` is where archived sessions are kept, in the same layout
+ * The place whose sessions directory (`from: 'root'`) or archive (`'archive'`) holds journal
+ * `file`, and where in it; refused as `journalUnder` refuses when none does.
+ * @param {Place[]} places @param {'root' | 'archive'} from @param {unknown} file @returns {[Place, string]}
  */
-export function createHistory({ root, archive }) {
-  const sessions = createShelf(root);
-  const archived = createShelf(archive);
+function placeOf(places, from, file) {
+  for (const place of places) {
+    try {
+      return [place, journalUnder(place[from], file)];
+    } catch {}
+  }
+  return [places[0], journalUnder(places[0][from], file)];
+}
+
+/**
+ * @param {{ places: Place[] }} options each harness's sessions directory with its archive, in the
+ *   same layout: omp's first, then Cockpit's own for Antigravity's conversations
+ */
+export function createHistory({ places }) {
+  const shelves = places.map((place) => ({ sessions: createShelf(place.root), archived: createShelf(place.archive) }));
+  const archives = places.map((place) => place.archive);
+  const dirs = places.flatMap((place) => [place.root, place.archive]);
   /** @type {Set<(changed: ReadonlySet<string | null>) => void>} */
   const listeners = new Set();
   /** Journals changed since the last notice; null for a change the platform could not place. @type {Set<string | null>} */
@@ -287,7 +320,7 @@ export function createHistory({ root, archive }) {
   }
 
   function startWatching() {
-    watchers = [root, archive].flatMap((dir) => {
+    watchers = dirs.flatMap((dir) => {
       try {
         mkdirSync(dir, { recursive: true }); // a directory that is not there yet cannot be watched
         return [watch(dir, { recursive: true }, (_type, name) => changed(dir, name ? String(name) : null))];
@@ -300,7 +333,7 @@ export function createHistory({ root, archive }) {
 
   return {
     /**
-     * Calls `fn` (coalesced) whenever a journal in omp's sessions or the archive changes,
+     * Calls `fn` (coalesced) whenever a journal in a sessions directory or an archive changes,
      * appears or goes, with the paths of the journals that did (null for a change the platform
      * could not place), until the returned function is called.
      * @param {(changed: ReadonlySet<string | null>) => void} fn @returns {() => void}
@@ -325,65 +358,78 @@ export function createHistory({ root, archive }) {
      * @param {string} [query] @param {{ archived?: boolean }} [options]
      * @returns {Promise<PastSession[]>}
      */
-    list: (query = '', options = {}) => (options.archived ? archived : sessions).list(query),
+    async list(query = '', options = {}) {
+      const listed = (await Promise.all(shelves.map((s) => (options.archived ? s.archived : s.sessions).summaries()))).flat();
+      /** @param {Summary} s @returns {Omit<PastSession, 'match'>} */
+      const past = ({ index: _index, ...rest }) => rest;
+      if (!query.trim()) return listed.map(past);
+      return rank(listed, query).map(({ doc, snippet, terms }) => ({ ...past(doc), match: { snippet, terms } }));
+    },
     /**
      * The conversation in a journal `list()` lists, archived or not (`conversation.js`).
-     * @param {unknown} file untrusted: refused unless it is a journal in either directory
+     * @param {unknown} file untrusted: refused unless it is a journal in one of the directories
      * @returns {Promise<Conversation>}
      */
     conversation: async (file) => {
-      const [base, rel] = journalIn([root, archive], file);
-      return { ...(await readConversation(join(base, rel))), archived: base === archive };
+      const [base, rel] = journalIn(dirs, file);
+      return { ...(await readConversation(join(base, rel))), archived: archives.includes(base) };
     },
     /**
-     * Whether `file` names a journal in either directory, archived or not: a conversation
+     * Whether `file` names a journal in one of the directories, archived or not: a conversation
      * `list()` lists, never a subagent's or an artifact (`journalUnder`). Whether it exists
      * is not looked at.
      * @param {string} file
      */
     isJournal(file) {
       try {
-        journalIn([root, archive], file);
+        journalIn(dirs, file);
         return true;
       } catch {
         return false;
       }
     },
     /**
-     * Whether `file` names a journal in the archive: one to read, not to carry on.
+     * Whether `file` names a journal in an archive: one to read, not to carry on.
      * @param {string} file
      */
     isArchived(file) {
       try {
-        journalUnder(archive, file);
+        journalIn(archives, file);
         return true;
       } catch {
         return false;
       }
     },
     /**
-     * Whether the journal omp kept at `file` (in its sessions) has been archived: it is in the
-     * archive now, and no longer where it was.
+     * Whether the journal kept at `file` (in a sessions directory) has been archived: it is in
+     * its archive now, and no longer where it was.
      * @param {string} file
      */
     async archivedFrom(file) {
-      let rel;
+      let found;
       try {
-        rel = journalUnder(root, file);
+        found = placeOf(places, 'root', file);
       } catch {
         return false;
       }
-      return !(await exists(join(root, rel))) && (await exists(join(archive, rel)));
+      const [place, rel] = found;
+      return !(await exists(join(place.root, rel))) && (await exists(join(place.archive, rel)));
     },
     /**
-     * Moves a journal listed by `list()` into the archive; returns where it is now.
-     * @param {unknown} file untrusted: refused unless it is a journal in omp's sessions directory
+     * Moves a journal listed by `list()` into its archive; returns where it is now.
+     * @param {unknown} file untrusted: refused unless it is a journal in a sessions directory
      */
-    archive: async (file) => moveSession(root, archive, journalUnder(root, file)),
+    archive: async (file) => {
+      const [place, rel] = placeOf(places, 'root', file);
+      return moveSession(place.root, place.archive, rel);
+    },
     /**
      * Moves an archived journal back where it was; refused if a file is there now.
-     * @param {unknown} file untrusted: refused unless it is a journal in the archive
+     * @param {unknown} file untrusted: refused unless it is a journal in an archive
      */
-    restore: async (file) => moveSession(archive, root, journalUnder(archive, file)),
+    restore: async (file) => {
+      const [place, rel] = placeOf(places, 'archive', file);
+      return moveSession(place.archive, place.root, rel);
+    },
   };
 }

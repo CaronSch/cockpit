@@ -254,7 +254,7 @@ beforeAll(async () => {
     launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), extensions: [], overlays: [], thinking: null, model: settings.all().model }),
   });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { runHelper }) });
-  const history = createHistory({ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') });
+  const history = createHistory({ places: [{ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') }] });
   github = createGithub({ ghPath: FAKE_GH });
   delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
   bugbot = await loadBugbot({ file: join(cwd, 'state', 'bugbot.json'), github, delivery, pollMs: 100 });
@@ -321,7 +321,7 @@ beforeAll(async () => {
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),
     // Never started: nothing measured, nothing crossed.
     risks: await loadRisks(
-      { risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] },
+      { risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', agyPath: 'agy', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] },
       { file: join(cwd, 'state', 'risks-seen.json') },
     ),
     stats,
@@ -333,7 +333,7 @@ beforeAll(async () => {
     origins: await loadOrigins({ file: join(cwd, 'state', 'origins.json') }),
     token: TOKEN,
     root: ROOT,
-    config: { defaultCwd: cwd, home: cwd, scratchpadDir: join(cwd, 'state', 'scratchpads'), idleCompactAfterMs: 60_000, version: '0.0.0' },
+    config: { defaultCwd: cwd, home: cwd, scratchpadDir: join(cwd, 'state', 'scratchpads'), idleCompactAfterMs: 60_000, version: '0.0.0', agy: false },
   };
   const daemon = createDaemon(daemonOptions);
   server = serveLoopback(daemon, 0);

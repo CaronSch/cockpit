@@ -8,16 +8,18 @@
  *
  * omp defaults to the `omp` on PATH, else ~/.local/bin/omp, where omp's installer (https://omp.sh,
  * run by install.sh) puts it without adding it to PATH; the GitHub CLI defaults to the
- * `gh` on PATH (https://cli.github.com; without it, pull requests are not offered). `--cwd` is the
+ * `gh` on PATH (https://cli.github.com; without it, pull requests are not offered). Google's
+ * Antigravity CLI is the `agy` on PATH, else `~/.local/bin/agy` where its installer puts it,
+ * unless `--agy` says otherwise (without it, agent windows offer only omp). `--cwd` is the
  * directory a new agent window suggests, the home directory unless given. Phone access runs the
  * `tailscale` on PATH unless `--tailscale` says otherwise, and listens on the Mac's Tailscale
  * address at `--remote-port`, the daemon's port unless given.
- * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
+ * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_AGY, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
  * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), push.json (the phones' notification subscriptions and the daemon's key for them), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
- * their fork starts), scratchpads/, attachments/, memory/ (each project's memory, by key, while memory is Cockpit's own), workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
+ * their fork starts), scratchpads/, attachments/, memory/ (each project's memory, by key, while memory is Cockpit's own), workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), agy/sessions/ (the journals of Antigravity's conversations), archive/sessions/, the archived omp sessions, and archive/agy/, the archived Antigravity ones), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
  * COCKPIT_IDLE_COMPACT_MIN_TOKENS (from what size idle compaction applies, see
@@ -82,7 +84,7 @@ import { trackStateFiles } from './state-file.js';
 const ROOT = resolve(import.meta.dir, '..');
 
 const { values } = parseArgs({
-  options: { port: { type: 'string' }, omp: { type: 'string' }, gh: { type: 'string' }, cwd: { type: 'string' }, tailscale: { type: 'string' }, 'remote-port': { type: 'string' } },
+  options: { port: { type: 'string' }, omp: { type: 'string' }, gh: { type: 'string' }, agy: { type: 'string' }, cwd: { type: 'string' }, tailscale: { type: 'string' }, 'remote-port': { type: 'string' } },
 });
 const port = Number(values.port ?? process.env.COCKPIT_PORT ?? 4777);
 // omp's installer puts omp in ~/.local/bin and only says how to add that to PATH: a daemon started
@@ -93,6 +95,9 @@ const ompPath = ompOption.includes('/') ? resolve(ompOption) : ompOption;
 const ghOption = values.gh ?? process.env.COCKPIT_GH ?? 'gh';
 // gh runs in the directory of the repository asked about: a path must not depend on it.
 const ghPath = ghOption.includes('/') ? resolve(ghOption) : ghOption;
+// Google's installer puts agy where omp's puts omp, and leaves PATH to the user's shell profile.
+const agyOption = values.agy ?? process.env.COCKPIT_AGY ?? Bun.which('agy') ?? join(homedir(), '.local', 'bin', 'agy');
+const agyPath = (await Bun.file(resolve(agyOption)).exists()) ? resolve(agyOption) : null;
 const tailscaleOption = values.tailscale ?? process.env.COCKPIT_TAILSCALE ?? 'tailscale';
 const tailscalePath = tailscaleOption.includes('/') ? resolve(tailscaleOption) : tailscaleOption;
 const remotePort = Number(values['remote-port'] ?? process.env.COCKPIT_REMOTE_PORT ?? port);
@@ -125,7 +130,8 @@ const settings = await loadSettings({ file: join(stateDir, 'settings.json'), fir
 const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
 const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');
-const history = createHistory({ root: ompSessions, archive: archivedSessions });
+const agyPlace = { root: join(stateDir, 'agy', 'sessions'), archive: join(stateDir, 'archive', 'agy') };
+const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace] });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
 const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);
 // Helpers spend from the same accounts, in the same order, as the agents.
@@ -147,6 +153,7 @@ const asides = createAsides({ dir: join(stateDir, 'asides') });
 const recaps = await loadRecaps({ file: join(stateDir, 'recaps.json'), ask: (input) => askRecap(input, { runHelper }) }).catch(unreadable);
 const hub = createHub({
   ompPath,
+  agy: { path: agyPath, root: agyPlace.root },
   unread,
   ...(sleepAfter > 0 ? { sleepAfterMs: sleepAfter } : {}),
   idleCompaction: {
@@ -333,7 +340,7 @@ hub.onActivity(() => updates.activityChanged());
 // The thresholds in RISKS.md a machine can measure, as the daemon starts and every day: a crossed
 // one shows in the top bar while Risk notices is on, until its user dismisses it.
 const risks = await loadRisks(
-  { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, stateDir, sessionRoots: [ompSessions, archivedSessions] },
+  { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, agyPath: agyPath ?? 'agy', stateDir, sessionRoots: [ompSessions, archivedSessions] },
   { file: join(stateDir, 'risks-seen.json') },
 ).catch(unreadable);
 const backups = await createBackups({
@@ -392,6 +399,7 @@ const daemon = createDaemon({
     scratchpadDir,
     idleCompactAfterMs,
     version,
+    agy: agyPath !== null,
   },
 });
 /** @type {ReturnType<typeof serveLoopback>} */
