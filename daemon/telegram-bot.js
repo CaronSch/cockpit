@@ -3,7 +3,13 @@
  * the transport telegram.js uses when the user connects a bot. New messages come by long polling
  * (`getUpdates`), from the offset telegram.js keeps, so a daemon restart neither loses nor repeats
  * them. A bot cannot read a chat's history: what it saw since the daemon started is kept here, in
- * memory, for the tool's `chats` and `read`.
+ * memory, for the tool's `chats` and `read`, and for finding a reply's direct-messages topic.
+ *
+ * A channel's direct-messages inbox (`is_direct_messages`) gives each person who writes to it a
+ * topic of their own, and Telegram takes a message there only with its topic
+ * (`direct_messages_topic_id`): a reply's own id does not say it. So a send there takes the topic
+ * of the message it answers, as this bot saw it, and is refused before anything is sent when that
+ * is unknown: a guess could answer one person in another's topic.
  *
  * The token is a secret: it is in every request's URL, so no error raised here quotes the URL.
  */
@@ -37,6 +43,7 @@ const message = (msg, own) => ({
   media: MEDIA.find((kind) => msg[kind] !== undefined) ?? null,
   date: msg.date * 1000,
   replyTo: msg.reply_to_message?.message_id ?? null,
+  topic: msg.direct_messages_topic?.topic_id ?? null,
 });
 
 /**
@@ -71,14 +78,27 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
   const me = await call('getMe');
   /** What the bot saw, by chat, oldest first. @type {Map<number, TelegramMessage[]>} */
   const seen = new Map();
-  /** @param {TelegramMessage} m */
-  function remember(m) {
+  /** Which chats are a channel's direct-messages inbox, as Telegram said. @type {Map<number, boolean>} */
+  const inboxes = new Map();
+  /** @param {any} msg the Bot API message @param {boolean} own */
+  function remember(msg, own) {
+    const m = message(msg, own);
+    inboxes.set(m.chatId, msg.chat.is_direct_messages === true);
     const kept = seen.get(m.chatId) ?? [];
     kept.push(m);
     if (kept.length > MAX_KEPT) kept.shift();
     // Most recent chat last, as a Map keeps the order of insertion.
     seen.delete(m.chatId);
     seen.set(m.chatId, kept);
+    return m;
+  }
+  /** Whether `chat` is a channel's direct-messages inbox, asking Telegram once for a chat not seen. @param {number | string} chat */
+  async function inbox(chat) {
+    const known = inboxes.get(Number(chat));
+    if (known !== undefined) return known;
+    const info = await call('getChat', { chat_id: chat });
+    inboxes.set(info.id, info.is_direct_messages === true);
+    return info.is_direct_messages === true;
   }
 
   return {
@@ -94,10 +114,7 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
             troubled = false;
             backoff = 1000;
             for (const update of updates) {
-              if (!update.message) continue;
-              const m = message(update.message, false);
-              remember(m);
-              onMessage(m);
+              if (update.message) onMessage(remember(update.message, false));
             }
             if (updates.length) offset.set(updates[updates.length - 1].update_id + 1);
           } catch (err) {
@@ -112,15 +129,33 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
         }
       })();
     },
-    async send(chat, text, replyTo) {
-      const sent = await call('sendMessage', { chat_id: chat, text, ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) });
-      remember(message(sent, true));
+    async topicOf(chat, replyTo) {
+      const answered = replyTo === null ? undefined : seen.get(Number(chat))?.find((m) => m.id === replyTo);
+      if (answered?.topic != null) return answered.topic;
+      if (!(await inbox(chat))) return null;
+      throw new TelegramRefused(
+        400,
+        replyTo === null
+          ? `chat ${chat} is a channel's direct messages, where each person has a topic of their own: answer one with \`reply_to\` set to their message. Nothing was sent.`
+          : answered
+            ? `message ${replyTo} carries no direct-messages topic, so whose topic to answer in is unknown. Nothing was sent.`
+            : `message ${replyTo} is not one this bot saw in chat ${chat} since Cockpit started, so whose direct-messages topic it is in is unknown: \`read\` lists those it saw. Nothing was sent.`,
+      );
+    },
+    async send(chat, text, replyTo, topic) {
+      const sent = await call('sendMessage', {
+        chat_id: chat,
+        text,
+        ...(topic !== null ? { direct_messages_topic_id: topic } : {}),
+        ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+      });
+      remember(sent, true);
       return { id: sent.message_id, chatId: sent.chat.id };
     },
     async chats(limit) {
       /** @type {TelegramChat[]} */
       const chats = [];
-      for (const [id, kept] of seen) chats.push({ id, title: kept[kept.length - 1].chatTitle, kind: id < 0 ? 'group' : 'private' });
+      for (const [id, kept] of seen) chats.push({ id, title: kept[kept.length - 1].chatTitle, kind: inboxes.get(id) ? 'channel direct messages' : id < 0 ? 'group' : 'private' });
       return chats.reverse().slice(0, limit);
     },
     async history(chat, limit) {

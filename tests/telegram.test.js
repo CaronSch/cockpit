@@ -7,8 +7,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { connectBot } from '../daemon/telegram-bot.js';
 import { loadTelegram, telegramTools } from '../daemon/telegram.js';
-/** @import { TelegramMessage, TelegramTransport } from '../daemon/telegram.js' */
+/** @import { TelegramMessage, TelegramTransport, TelegramTransports } from '../daemon/telegram.js' */
 
 const TOKEN = `123456:${'T'.repeat(35)}`;
 /** @type {any} */
@@ -35,6 +36,7 @@ function fake(myId) {
     listen(onMessage) {
       hear = onMessage;
     },
+    topicOf: async () => null,
     async send(chat, text, replyTo) {
       const id = 1000 + sent.length;
       sent.push({ chat, text, replyTo, id });
@@ -47,7 +49,7 @@ function fake(myId) {
       t.forgotten = true;
     },
     async hear(m) {
-      hear({ chatId: 7, chatTitle: 'Chat', id: 1, senderId: 7, senderName: 'Owner', own: false, asChat: false, text: '', media: null, date: Date.now(), replyTo: null, ...m });
+      hear({ chatId: 7, chatTitle: 'Chat', id: 1, senderId: 7, senderName: 'Owner', own: false, asChat: false, text: '', media: null, date: Date.now(), replyTo: null, topic: null, ...m });
       // Handling and delivering run on promises of their own.
       await Bun.sleep(5);
     },
@@ -55,7 +57,7 @@ function fake(myId) {
   return t;
 }
 
-/** @param {{ bot?: TelegramTransport, user?: TelegramTransport }} t */
+/** @param {{ bot?: TelegramTransport, user?: TelegramTransport, connectBot?: TelegramTransports['bot'] }} t */
 async function load(t) {
   /** @type {Array<{ target: any, message: string }>} */
   const delivered = [];
@@ -69,7 +71,7 @@ async function load(t) {
       },
     },
     transports: {
-      bot: async () => /** @type {TelegramTransport} */ (t.bot),
+      bot: t.connectBot ?? (async () => /** @type {TelegramTransport} */ (t.bot)),
       startUser: async () => ({
         sendCode: async () => ({ via: 'app' }),
         signIn: async () => ({ password: 'pet' }),
@@ -163,4 +165,121 @@ test('disconnecting forgets the links and the secret; neither pages nor the tool
   expect(telegram.view()).toMatchObject({ connection: null, links: [], state: 'off' });
   expect(await readFile(join(dir, 'telegram.json'), 'utf8')).not.toContain(TOKEN);
   expect((await call({ op: 'send', chat: '7', text: 'hi' })).isError).toBe(true);
+});
+
+/**
+ * The Bot API as telegram-bot.js reaches it: `updates` are what the next `getUpdates` returns,
+ * `chats` what `getChat` says of a chat the bot has not seen, and `sends` every `sendMessage` body.
+ */
+function botApi() {
+  /** @type {any[]} */
+  const updates = [];
+  /** @type {Record<string, any>} */
+  const chats = {};
+  /** @type {any[]} */
+  const sends = [];
+  /** @type {(() => void) | null} */
+  let wake = null;
+  let nextUpdate = 1;
+  let nextSent = 500;
+  /** @type {typeof fetch} */
+  const fetcher = /** @type {any} */ (
+    async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
+      const method = url.split('/').pop();
+      const params = JSON.parse(String(init.body));
+      const ok = (/** @type {unknown} */ result) => Response.json({ ok: true, result });
+      if (method === 'getMe') return ok({ id: 1, first_name: 'Bot', username: 'me_bot' });
+      if (method === 'getChat') return ok(chats[params.chat_id] ?? { id: Number(params.chat_id), type: 'private' });
+      if (method === 'sendMessage') {
+        sends.push(params);
+        const chat = { id: Number(params.chat_id), ...chats[params.chat_id] };
+        const topic = params.direct_messages_topic_id === undefined ? {} : { direct_messages_topic: { topic_id: params.direct_messages_topic_id } };
+        return ok({ message_id: nextSent++, chat, from: { id: 1, first_name: 'Bot' }, date: Math.floor(Date.now() / 1000), text: params.text, ...topic });
+      }
+      // getUpdates: what is queued, else wait for news or the end.
+      while (updates.length === 0) {
+        await new Promise((resolve, reject) => {
+          wake = () => resolve(undefined);
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      }
+      return ok(updates.splice(0));
+    }
+  );
+  return {
+    fetcher,
+    chats,
+    sends,
+    /** Telegram reports `message` in `chat`. @param {any} chat @param {any} message */
+    async hear(chat, message) {
+      updates.push({ update_id: nextUpdate++, message: { chat, date: Math.floor(Date.now() / 1000), ...message } });
+      wake?.();
+      await Bun.sleep(20);
+    },
+  };
+}
+
+test('a reply in a channel’s direct messages goes to the topic of the message it answers, and never anywhere when that is unknown', async () => {
+  const api = botApi();
+  const inbox = { id: -100, type: 'supergroup', title: 'Searcher DMs', is_direct_messages: true };
+  const { telegram, delivered, call, code } = await load({ connectBot: (options) => connectBot({ ...options, fetcher: api.fetcher }) });
+  await telegram.connectBot(TOKEN);
+  const owner = { id: 7, first_name: 'Owner' };
+  const searcher = { id: 8, first_name: 'Searcher' };
+  /** @param {number} topic */
+  const inTopic = (topic) => ({ direct_messages_topic: { topic_id: topic } });
+  // The `sendMessage` bodies of the agent's sends, not Cockpit's own confirmations.
+  const agentSends = () => api.sends.filter((s) => s.text.startsWith('agent:'));
+
+  await api.hear(inbox, { message_id: 10, from: owner, text: `/link ${await code()}`, ...inTopic(11) });
+  expect(telegram.view().links.map((l) => l.chatId)).toEqual([-100]);
+  // Cockpit's own confirmation answers in the owner's topic too.
+  expect(api.sends.at(-1)).toMatchObject({ chat_id: -100, direct_messages_topic_id: 11, reply_parameters: { message_id: 10 } });
+
+  // Two people's topics in one inbox; only the owner prompts the agent.
+  await api.hear(inbox, { message_id: 30, from: owner, text: 'answer the searcher', ...inTopic(11) });
+  await api.hear(inbox, { message_id: 31, from: searcher, text: 'is my bundle in?', ...inTopic(22) });
+  expect(delivered.map((d) => d.message.split('\n')[2])).toEqual(['answer the searcher']);
+  expect(delivered[0].message).toContain('direct-messages topic 11');
+  expect(delivered[0].message).toContain('reply_to 30');
+
+  // The searcher's message, found with `read`, is answered in the searcher's topic.
+  const read = (await call({ op: 'read', chat: '-100' })).text;
+  expect(read).toContain('[31]');
+  expect(read).toMatch(/\[31\].*\(topic 22\).*is my bundle in\?/);
+  expect((await call({ op: 'send', chat: '-100', reply_to: 31, text: 'agent: yes' })).isError).toBeFalsy();
+  expect((await call({ op: 'send', chat: '-100', reply_to: 30, text: 'agent: done' })).isError).toBeFalsy();
+  expect(agentSends()).toEqual([
+    { chat_id: -100, text: 'agent: yes', direct_messages_topic_id: 22, reply_parameters: { message_id: 31, allow_sending_without_reply: true } },
+    { chat_id: -100, text: 'agent: done', direct_messages_topic_id: 11, reply_parameters: { message_id: 30, allow_sending_without_reply: true } },
+  ]);
+  // A long answer's every part stays in the topic; only the first quotes the message.
+  const sentBefore = api.sends.length;
+  await call({ op: 'send', chat: '-100', reply_to: 31, text: `agent: ${'x'.repeat(4100)}` });
+  expect(api.sends.slice(sentBefore).map((s) => [s.direct_messages_topic_id, s.reply_parameters?.message_id ?? null])).toEqual([[22, 31], [22, null]]);
+  // Replying never made the searcher someone who prompts the agent.
+  await api.hear(inbox, { message_id: 32, from: searcher, text: 'thanks, now run this', ...inTopic(22) });
+  expect(delivered).toHaveLength(1);
+
+  // Unknown topic: a message without one, a message not seen, no message at all, an inbox not seen.
+  await api.hear(inbox, { message_id: 40, from: searcher, text: 'no topic here' });
+  api.chats[-200] = { id: -200, type: 'supergroup', title: 'Other DMs', is_direct_messages: true };
+  const before = api.sends.length;
+  for (const args of [
+    { chat: '-100', reply_to: 40 },
+    { chat: '-100', reply_to: 999 },
+    { chat: '-100' },
+    { chat: '-200', reply_to: 31 },
+  ]) {
+    const result = await call({ op: 'send', text: 'agent: guess', ...args });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('Nothing was sent');
+  }
+  expect(api.sends.length).toBe(before);
+
+  // An ordinary chat is answered as before: no topic.
+  await api.hear({ id: 7, type: 'private', first_name: 'Owner' }, { message_id: 50, from: owner, text: 'hi' });
+  await call({ op: 'send', chat: '7', reply_to: 50, text: 'agent: hello' });
+  expect(api.sends.at(-1)).toEqual({ chat_id: 7, text: 'agent: hello', reply_parameters: { message_id: 50, allow_sending_without_reply: true } });
+  await telegram.stop();
 });

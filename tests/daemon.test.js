@@ -261,7 +261,7 @@ beforeAll(async () => {
   const problems = await loadProblems({ file: join(cwd, 'state', 'problems.json') });
   // Telegram through a stand-in bot: nothing reaches Telegram.
   /** @type {import('../daemon/telegram.js').TelegramTransport} */
-  const bot = { me: { id: 1, name: 'Test bot', username: 'test_bot' }, listen() {}, send: async (chat) => ({ id: 1, chatId: Number(chat) }), chats: async () => [], history: async () => [], stop: async () => {}, forget: async () => {} };
+  const bot = { me: { id: 1, name: 'Test bot', username: 'test_bot' }, listen() {}, topicOf: async () => null, send: async (chat) => ({ id: 1, chatId: Number(chat) }), chats: async () => [], history: async () => [], stop: async () => {}, forget: async () => {} };
   const telegram = await loadTelegram({
     file: join(cwd, 'state', 'telegram.json'),
     dir: join(cwd, 'state', 'telegram'),
