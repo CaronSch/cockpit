@@ -101,7 +101,10 @@ async function summarise(file, info) {
       const { message } = entry;
       const update = message?.params?.update;
       if (entry.dir === 'out' && message?.method === 'session/prompt') {
-        const text = textOf(message.params?.prompt).trim();
+        // A prompt of files alone is named by them.
+        const blocks = message.params?.prompt;
+        const files = Array.isArray(blocks) ? blocks.flatMap((b) => (typeof b?.uri === 'string' ? [decodeURIComponent(b.uri).split('/').pop()] : [])) : [];
+        const text = textOf(blocks).trim() || files.join(', ');
         if (text) prompts.push(text);
       } else if (update?.sessionUpdate === 'agent_message_chunk') {
         // The agent's text comes in pieces; they are one reply each until the next prompt.

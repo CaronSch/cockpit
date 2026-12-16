@@ -103,12 +103,14 @@ import { drawRecap } from '../ui/recap-card.js';
  */
 
 /**
- * Why a message waits in an Antigravity conversation's box while its agent works: ACP has no
- * steering. While it waits on its user's answer, that answer comes first.
- * @param {boolean} asking
+ * Why a message stays in an Antigravity conversation's box while its agent works: ACP has no
+ * steering. Worded to stay true once the turn moves on (a note is never rewritten).
+ * @param {boolean} asking whether the agent waits on its user's answer
  */
 const agyBusy = (asking) =>
-  asking ? 'Not sent: Antigravity is waiting for your answer above. Answer it, then send this.' : 'Not sent: Antigravity takes one message at a time. Send this once its turn ends, or stop it.';
+  asking
+    ? 'Antigravity was waiting for your answer to its question: this message stays in the box until its turn ends.'
+    : 'Antigravity takes one message at a time: this one stays in the box until its turn ends, or until you stop it.';
 
 /**
  * Why a message cannot go to an Antigravity conversation as typed, or null when it can: the
@@ -117,10 +119,10 @@ const agyBusy = (asking) =>
  * @param {string} text what the message box holds
  */
 function agyRefusal(text) {
-  if (forkPrompt(text) !== null) return 'Not sent: an Antigravity conversation cannot be forked.';
-  if (btwQuestion(text) !== null) return 'Not sent: side questions (/btw) are omp’s. Ask Antigravity in the conversation instead.';
-  if (researchPrompt(text) !== null) return 'Not sent: deep research (/research) runs on omp.';
-  if (shellCommand(text) !== null) return 'Not sent: ! commands run through omp. Ask Antigravity to run it, or use a Terminal window.';
+  if (forkPrompt(text) !== null) return 'an Antigravity conversation cannot be forked.';
+  if (btwQuestion(text) !== null) return 'side questions (/btw) are omp’s. Ask Antigravity in the conversation instead.';
+  if (researchPrompt(text) !== null) return 'deep research (/research) runs on omp.';
+  if (shellCommand(text) !== null) return '! commands run through omp. Ask Antigravity to run it, or use a Terminal window.';
   return null;
 }
 
@@ -642,8 +644,6 @@ function createPane(body, ctx, daemon) {
     const node = el('div', 'omp-session');
     const toolbar = el('div', 'omp-toolbar omp-agent-bar');
     const cwdEl = el('span', 'omp-cwd');
-    // Which agent this is, where it is not omp (the start screen's choice).
-    const harnessEl = el('span', 'omp-harness-name', 'Antigravity');
     const modelBtn = toolButton('model…');
     modelBtn.classList.add('omp-model');
     const thinkingBtn = toolButton('think…');
@@ -680,7 +680,7 @@ function createPane(body, ctx, daemon) {
     const stopBtn = toolButton('Stop', 'omp-stop');
     // Shown only while the session's model has no account signed in to talk to it with.
     const signInBtn = toolButton('Sign in');
-    toolbar.append(cwdEl, harnessEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, lastEl, errorBadge, spacer, signInBtn);
+    toolbar.append(cwdEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, lastEl, errorBadge, spacer, signInBtn);
     // Previous/next response: in a long conversation, steps through the agent's answers.
     const navKey = MAC ? '⌘' : 'Ctrl+';
     const prevBtn = navButton('↑', `Previous response (${navKey}↑)`, () => toResponse('previous'));
@@ -1423,7 +1423,7 @@ function createPane(body, ctx, daemon) {
           : viaDaemon('prompt', (session) => daemon.prompt(session, message, state.streaming ? 'steer' : null)).then((res) => {
               // omp says why on its stream; Antigravity's refusal comes only in the answer.
               if (res && !res.ok && agy()) {
-                addNote(state, 'warning', 'send', `Not sent: ${res.error}`);
+                addNote(state, 'warning', 'send', res.error);
                 schedule();
               }
               return res?.ok === true;
@@ -2381,7 +2381,8 @@ function createPane(body, ctx, daemon) {
     function drawToolbar() {
       setText(cwdEl, shortCwd(cwd()));
       const s = state.session;
-      setText(modelBtn, s.model ? s.model.name || s.model.id : 'model…');
+      // Antigravity is named with its model, which shrinks with the toolbar.
+      setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? s.model.name || s.model.id : 'model…'}`);
       setText(thinkingBtn, s.thinkingLevel ? `think: ${s.thinkingLevel}` : 'think…');
       const progress = turnProgress(state);
       progressEl.hidden = !progress;
@@ -2404,8 +2405,10 @@ function createPane(body, ctx, daemon) {
       // signs in with its own CLI, never through omp. Forks and rewinds are omp's (its `--fork` and `branch`).
       signInBtn.hidden = !live || agy() || !needsLogin(state);
       forksBtn.hidden = agy();
-      harnessEl.hidden = !agy();
       node.classList.toggle('is-agy', agy());
+      // Once the session or journal says which agent this is, "+" starts that one (newTab).
+      const known = meta()?.harness ?? asleep?.harness;
+      if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
       stopBtn.disabled = !live || !state.streaming;
       // Its forks counted; related windows on the screen coloured alike (app.js).
       const forks = forksNow();

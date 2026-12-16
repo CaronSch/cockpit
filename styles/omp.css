@@ -834,11 +834,6 @@
   display: none;
 }
 
-/* The toolbar names the agent where it is not omp. */
-.omp-toolbar > .omp-harness-name {
-  color: var(--color-text-dim);
-}
-
 .is-set-aside .omp-rewind-btn {
   display: none;
 }

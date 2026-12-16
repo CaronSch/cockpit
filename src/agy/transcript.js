@@ -158,8 +158,10 @@ function applyUpdate(state, update, at) {
       pushItem(state, { kind: 'user', text: textOf([update.content]), images: 0, byAgent: false, continues: false, at });
       return;
     case 'tool_call':
-    case 'tool_call_update':
       endReplies(state, true);
+      return applyToolCall(state, update, at);
+    // An update to a call already made: what the agent says meanwhile is not ended by it.
+    case 'tool_call_update':
       return applyToolCall(state, update, at);
     case 'plan': {
       // ACP sends the whole plan each time: the turn's one note shows the latest.

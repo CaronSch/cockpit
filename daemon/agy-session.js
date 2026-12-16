@@ -20,7 +20,8 @@
  */
 import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { splitAttachments } from '../src/omp/message.js';
 import { journalEntries } from './conversation.js';
@@ -47,13 +48,15 @@ const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', g
 /**
  * A prompt as ACP content: its text, then each file attached to it (the mentions the message box
  * ends it with, src/omp/message.js) as a block of its own, a picture as an image, any other file
- * as a link the agent reads: omp reads a mention itself, an ACP agent takes what it is sent.
- * @param {string} message
+ * as a link the agent reads: omp reads a mention itself, an ACP agent takes what it is sent. A
+ * path is read as omp reads a mention: from `cwd`, from home with `~/`, or absolute.
+ * @param {string} message @param {string} cwd
  */
-async function promptBlocks(message) {
+async function promptBlocks(message, cwd) {
   const { text, files } = splitAttachments(message);
   const attached = await Promise.all(
-    files.map(async (path) => {
+    files.map(async (named) => {
+      const path = resolve(cwd, named.startsWith('~/') ? join(homedir(), named.slice(2)) : named);
       const uri = pathToFileURL(path).href;
       const mimeType = IMAGE_TYPES[path.split('.').pop()?.toLowerCase() ?? ''];
       return mimeType ? { type: 'image', mimeType, data: (await readFile(path)).toString('base64'), uri } : { type: 'resource_link', uri, name: basename(path) };
@@ -297,7 +300,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     meta: () => meta,
     async prompt(message) {
       ready();
-      const prompt = await promptBlocks(message);
+      const prompt = await promptBlocks(message, cwd);
       if (turn) return { ok: false, error: ONE_AT_A_TIME };
       turn = send('session/prompt', { sessionId, prompt });
       const ended = () => {
