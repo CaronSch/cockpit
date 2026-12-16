@@ -79,7 +79,7 @@ else
   say "Cloning Cockpit into $(tilde "$DIR")"
   git clone --quiet "$REPO" "$DIR"
 fi
-(cd "$DIR" && bun install --silent)
+(cd "$DIR" && bun install --frozen-lockfile --silent)
 
 # omp follows Claude Code's global instructions
 agents=$OMP_AGENT_DIR/AGENTS.md
