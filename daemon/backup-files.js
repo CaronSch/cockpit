@@ -2,7 +2,8 @@
  * The files a backup can carry, in either direction. A name in the backup is relative to one
  * of four known roots, never a path chosen by the sender. The same rules prune the walk and
  * admit restored files. In particular there is no fallback for a new file beside the daemon's
- * token or omp's databases, and Claude projects contribute only their memory directories.
+ * token or omp's databases, and Claude projects contribute only their memory directories, as
+ * Cockpit's memory only its projects' folders (not a cleanup's or an import's copies beside them).
  */
 import { createReadStream } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
@@ -21,7 +22,7 @@ export class BackupRefused extends Error {
 }
 
 export const GROUPS = [
-  { id: 'memories', label: 'Memories', detail: 'Every Claude project’s memory folder and omp’s memories, lessons and learned skills. Learned skills can run code.' },
+  { id: 'memories', label: 'Memories', detail: 'Cockpit’s memory of each project, every Claude project’s memory folder, and omp’s memories, lessons and learned skills. Learned skills can run code.' },
   { id: 'sessions', label: 'Conversations', detail: 'Active omp journals, subagents and their files, including tool output.' },
   { id: 'archive', label: 'Archived conversations', detail: 'Both the Cockpit and omp archives, including compressed journals and their files.' },
   { id: 'blobs', label: 'Shared conversation files', detail: 'All omp blobs, including images and compaction pages. Shared by active and archived conversations.' },
@@ -113,6 +114,9 @@ function groupOf(parts, directory) {
       if (name.endsWith('.assets') && PAD_ID.test(name.slice(0, -7)) && (directory ? depth === 3 : depth === 4 && ASSET_NAME.test(child))) return 'notes';
     } else if (folder === 'attachments') {
       if (depth === 2 || (/^\d{4}-\d{2}-\d{2}$/.test(name) && (directory ? depth === 3 : depth === 4 && ASSET_NAME.test(child)))) return 'attachments';
+    } else if (folder === 'memory') {
+      // A project's folder is named by its key (letters, digits and `-`, as Claude Code's).
+      if (depth === 2 ? directory : /^[A-Za-z0-9-]+$/.test(name) && (directory || depth > 3)) return 'memories';
     }
     return;
   }

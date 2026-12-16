@@ -100,9 +100,9 @@ export async function relocation(dir, m, roots, remap, signal) {
     const key = parts[index];
     if (keys.has(key)) parts[index] = keys.get(key);
     else if (group === 'memories') {
-      // A memory can outlive every journal of its project.
+      // A memory can outlive every journal of its project. Cockpit's own store keys projects as Claude Code does.
       for (const [from, to] of sorted) {
-        const encode = parts[0] === 'claude' ? claudeKey : (/** @type {string} */ s) => ompKey(s).slice(0, -2);
+        const encode = parts[0] === 'agent' ? (/** @type {string} */ s) => ompKey(s).slice(0, -2) : claudeKey;
         const prefix = encode(from);
         if (key.startsWith(prefix + '-')) {
           parts[index] = encode(to) + key.slice(prefix.length);

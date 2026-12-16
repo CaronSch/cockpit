@@ -8,7 +8,8 @@
  * desktop notifications (sessions/notify.js). Below them the menu lists the daemon's settings
  * (daemon/settings.js), the same for every browser, while the daemon can be reached: its
  * switches, Phone access (turning it on opens the phone setup, ui/phone-setup.js), Telegram (its
- * button opens the Telegram setup, ui/telegram-setup.js), which browser agents drive, and
+ * button opens the Telegram setup, ui/telegram-setup.js), which browser agents drive, where they
+ * keep their memory (with Import existing memories, which opens an Agent window), and
  * Accounts, whose button opens the Accounts window (ui/accounts.js), where omp is signed in to
  * model providers and their accounts are ordered.
  * The Setup window (widgets/setup.js) offers the same ones but Telegram, Phone access in a step of
@@ -23,6 +24,7 @@ import { openOnHover } from './hover-menu.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Notifier } from '../sessions/notify.js' */
 /** @import { BrowserChoice } from '../../daemon/browser.js' */
+/** @import { DaemonSettings, MemoryStore } from '../../daemon/settings.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 
 const SETTINGS_KEY = 'cockpit.settings';
@@ -45,7 +47,7 @@ const SETTINGS = [
   },
 ];
 
-/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'plans' | 'memory' | 'adhd' | 'riskNotice'} DaemonSwitch */
+/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
 /** @typedef {{ key: DaemonSwitch, label: string, detail: string }} DaemonSetting */
 
 /** The daemon's switches, in the order the menu lists them. @type {readonly DaemonSetting[]} */
@@ -66,11 +68,6 @@ export const DAEMON_SETTINGS = [
     detail: 'Agents keep a plan you can follow for a large task',
   },
   {
-    key: 'memory',
-    label: 'Shared memory',
-    detail: 'Agents keep notes on what they learn about each project, in Claude Code’s memory',
-  },
-  {
     key: 'adhd',
     label: 'I have ADHD',
     detail: 'Replies lead with the next step: numbered, short, no preamble',
@@ -82,9 +79,9 @@ export const DAEMON_SETTINGS = [
   },
 ];
 
-/** @typedef {{ value: BrowserChoice, label: string, detail: string }} BrowserOption */
+/** @template {string} T @typedef {{ value: T, label: string, detail: string }} ChoiceOption */
 
-/** Which browser agents drive (daemon/browser.js), as Setup and the menu offer it. @type {readonly BrowserOption[]} */
+/** Which browser agents drive (daemon/browser.js), as Setup and the menu offer it. @type {readonly ChoiceOption<BrowserChoice>[]} */
 const BROWSER_OPTIONS = [
   {
     value: 'isolated',
@@ -108,6 +105,39 @@ const BROWSER_SETTING = Object.freeze({
   label: 'Agents’ browser',
   detail: 'Where agents open web pages',
 });
+
+/** Where agents keep their memory of each project (daemon/settings.js `memory`). @type {readonly ChoiceOption<MemoryStore>[]} */
+const MEMORY_OPTIONS = [
+  {
+    value: 'cockpit',
+    label: 'Cockpit’s own',
+    detail: 'Agents keep notes on each project, for the next agent there',
+  },
+  {
+    value: 'claude',
+    label: 'Shared with Claude Code',
+    detail: 'The notes Claude Code keeps, read and written by both',
+  },
+  {
+    value: 'off',
+    label: 'Off',
+    detail: 'Cockpit gives agents no project memory to load or save',
+  },
+];
+
+/** The heading of the memory choice, and what it is about. */
+const MEMORY_SETTING = Object.freeze({
+  label: 'Memory',
+  detail: 'What agents remember about each project between conversations',
+});
+
+/**
+ * The request an import agent is opened with (the cockpit-memory-import skill, daemon/memory/):
+ * other tools' memory stores, and their past conversations too if `conversations`.
+ * @param {boolean} conversations
+ */
+const importRequest = (conversations) =>
+  `Import what my other coding tools remember into my agents' memory, following the cockpit-memory-import skill: their memory stores${conversations ? ', and my past conversations too' : '. Leave past conversations out'}.`;
 
 /** @typedef {Record<SettingKey, boolean>} Settings */
 
@@ -223,16 +253,18 @@ export function phoneAccess(daemon) {
 }
 
 /**
- * The browser choice (the daemon's `browser`): one radio per option with what it means, each
- * changing the daemon's setting; `show` follows a change made elsewhere.
- * @param {DaemonClient} daemon @param {BrowserChoice} choice
+ * A choice of one of the daemon's settings: one radio per option with what it means, each
+ * changing the setting; `show` follows a change made elsewhere.
+ * @template {'browser' | 'memory'} K
+ * @param {DaemonClient} daemon @param {K} key @param {{ label: string, detail: string }} heading
+ * @param {readonly ChoiceOption<DaemonSettings[K]>[]} options @param {DaemonSettings[K]} choice
  */
-export function browserChoice(daemon, choice) {
+function choiceGroup(daemon, key, heading, options, choice) {
   const root = el('fieldset', 'config-group');
-  root.append(el('legend', 'config-legend', BROWSER_SETTING.label), el('p', 'config-detail', BROWSER_SETTING.detail));
-  const name = `browser-${crypto.randomUUID().slice(0, 8)}`;
+  root.append(el('legend', 'config-legend', heading.label), el('p', 'config-detail', heading.detail));
+  const name = `${key}-${crypto.randomUUID().slice(0, 8)}`;
   let current = choice;
-  const radios = BROWSER_OPTIONS.map((option) => {
+  const radios = options.map((option) => {
     const row = el('label', 'config-setting');
     const radio = el('input');
     radio.type = 'radio';
@@ -240,17 +272,45 @@ export function browserChoice(daemon, choice) {
     radio.value = option.value;
     radio.checked = option.value === choice;
     // The daemon tells every page, this one too; until then the radio shows the choice.
-    radio.addEventListener('change', () => radio.checked && daemon.changeSettings({ browser: option.value }).catch(() => show(current)));
+    radio.addEventListener('change', () => radio.checked && daemon.changeSettings({ [key]: option.value }).catch(() => show(current)));
     row.append(radio, el('span', '', option.label), el('span', 'config-detail', option.detail));
     root.append(row);
     return radio;
   });
-  /** @param {BrowserChoice} next */
+  /** @param {DaemonSettings[K]} next */
   function show(next) {
     current = next;
     for (const radio of radios) radio.checked = radio.value === next;
   }
   return { root, show };
+}
+
+/** The browser choice (the daemon's `browser`). @param {DaemonClient} daemon @param {BrowserChoice} choice */
+export const browserChoice = (daemon, choice) => choiceGroup(daemon, 'browser', BROWSER_SETTING, BROWSER_OPTIONS, choice);
+
+/**
+ * The memory choice (the daemon's `memory`) and, while memory is on, Import existing memories:
+ * `openAgent` opens an Agent window with the request waiting in its box, to read, and send on the
+ * model the user picks.
+ * @param {DaemonClient} daemon @param {MemoryStore} choice @param {(request: string) => void} openAgent
+ */
+export function memoryChoice(daemon, choice, openAgent) {
+  const group = choiceGroup(daemon, 'memory', MEMORY_SETTING, MEMORY_OPTIONS, choice);
+  const panel = el('div', 'config-memory-import');
+  const conversations = switchRow('Also from past conversations', 'Slower and costs more; the model you pick reads them', false, () => {});
+  panel.append(
+    conversations.row,
+    button('btn', 'Import existing memories', () => openAgent(importRequest(conversations.box.checked))),
+    el('p', 'config-detail', 'An agent looks for what other coding tools remember, and shows you before anything goes live'),
+  );
+  group.root.append(panel);
+  /** @param {MemoryStore} next */
+  function show(next) {
+    group.show(next);
+    panel.hidden = next === 'off';
+  }
+  show(choice);
+  return { root: group.root, show };
 }
 
 /**
@@ -300,10 +360,11 @@ function accountsGroup(open) {
 const heading = (text) => el('p', 'config-heading', text);
 
 /**
- * The top bar's Config button and its menu. `show` shows a conversation in an agent window.
- * @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null, show: (params: LeafParams) => void }} options
+ * The top bar's Config button and its menu. `show` shows a conversation in an agent window;
+ * `openAgent` opens a new one.
+ * @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null, show: (params: LeafParams) => void, openAgent: (params: LeafParams) => void }} options
  */
-export function createConfigMenu({ daemon, notifier, openBackup, show }) {
+export function createConfigMenu({ daemon, notifier, openBackup, show, openAgent }) {
   const root = el('div', 'config');
   const toggle = button('topbar-btn config-toggle', 'Config');
   toggle.setAttribute('aria-haspopup', 'true');
@@ -328,6 +389,8 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
   const daemonBoxes = new Map();
   /** The browser choice, while the menu is open with the daemon's settings. @type {ReturnType<typeof browserChoice> | null} */
   let browser = null;
+  /** The memory choice, while the menu is open with the daemon's settings. @type {ReturnType<typeof memoryChoice> | null} */
+  let memory = null;
   /** Phone access, while the menu is open with the daemon's settings. @type {ReturnType<typeof phoneAccess> | null} */
   let phone = null;
   /** Telegram, while the menu is open with the daemon's settings. @type {ReturnType<typeof telegramGroup> | null} */
@@ -337,6 +400,12 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
     const atDaemon = daemon.settings();
     daemonBoxes.clear();
     browser = atDaemon ? browserChoice(daemon, atDaemon.browser) : null;
+    memory = atDaemon
+      ? memoryChoice(daemon, atDaemon.memory, (prompt) => {
+          menu.hidePopover();
+          openAgent({ cwd: '~', prompt });
+        })
+      : null;
     phone = atDaemon ? phoneAccess(daemon) : null;
     // The popup closes the menu, whose button would then hold focus hidden: Config takes it back.
     telegram = atDaemon
@@ -371,6 +440,7 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
       ...(phone ? [phone.root] : []),
       ...(telegram ? [telegram.root] : []),
       ...(browser ? [browser.root] : []),
+      ...(memory ? [memory.root] : []),
       ...(accounts ? [accounts] : []),
     );
   }
@@ -381,6 +451,7 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
     if (!browser) return render();
     for (const [key, box] of daemonBoxes) box.checked = atDaemon[key];
     browser.show(atDaemon.browser);
+    memory?.show(atDaemon.memory);
     phone?.show();
   });
   daemon.onTelegram(() => {

@@ -33,7 +33,7 @@
  *
  * Each omp starts with what `launchWith` says then for its directory: what it appends to its
  * system prompt, what it adds to its environment, which of the daemon's own tools it is given
- * (`hostTools`, omp-session.js), the extension packages it loads (`extensions`: shared memory's)
+ * (`hostTools`, omp-session.js), the extension packages it loads (`extensions`: memory's)
  * and the settings overlays it loads (`overlays`: the account order
  * and its project's connector choices), which the daemon's settings change (plans.js, adhd.js, browser.js, accounts.js, connectors.js) and omp
  * keeps for the life of the process, and the model and effort a new conversation starts with

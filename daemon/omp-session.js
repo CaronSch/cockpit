@@ -74,7 +74,7 @@ const OMP_OVERLAY = join(import.meta.dir, 'omp-overlay.yml');
  * extension beside them (gatherer-guard.js) into every session and subagent.
  */
 const RESEARCH = join(import.meta.dir, 'research');
-/** Shared memory's extension package (memory/shared-memory.js and its cleanup skill), given while the setting is on. */
+/** Memory's extension package (memory/project-memory.js and its skills), given while memory is on. */
 export const MEMORY = join(import.meta.dir, 'memory');
 
 /** Successful responses after which omp is logged in to other providers. */
@@ -162,7 +162,7 @@ export const allHostTools = (...providers) => ({
  * `env` is added to the daemon's environment for it (browser.js), `hostTools` are the
  * daemon's tools it is given (schedule.js, problems.js and connectors.js, and plans.js while plans
  * are on), `extensions` the extension packages it loads beside deep research's (`MEMORY` while
- * shared memory is on), and `overlays` the settings overlays loaded after the workbench's own, in order, a
+ * memory is on), and `overlays` the settings overlays loaded after the workbench's own, in order, a
  * later one winning, each with the text it holds: Cockpit's account order (accounts.js) and its
  * project's connector choices (connectors.js), each only when it changes something. `thinking`
  * and `model` are for fresh conversations only: resumed and forked conversations keep their journal's settings.

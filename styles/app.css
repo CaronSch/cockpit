@@ -627,8 +627,9 @@ input[type='radio']:checked {
   padding: 0 8px;
 }
 
-/* Phone access, while on: how it is doing, and Set up a phone. */
-.config-phone-panel {
+/* Phone access, while on: how it is doing, and Set up a phone. Memory, while on: Import. */
+.config-phone-panel,
+.config-memory-import {
   display: flex;
   flex-direction: column;
   align-items: start;
@@ -636,12 +637,20 @@ input[type='radio']:checked {
   padding: 0 6px 4px;
 }
 
-.config-phone-panel[hidden] {
+.config-phone-panel[hidden],
+.config-memory-import[hidden] {
   display: none;
 }
 
-.config-phone-panel p {
+.config-phone-panel p,
+.config-memory-import p {
   margin: 0;
+}
+
+/* Its switch lines up with the menu's others, outside the panel's padding. */
+.config-memory-import > .config-setting {
+  align-self: stretch;
+  margin: 0 -6px;
 }
 
 .config-phone-panel.is-error .config-phone-state {
