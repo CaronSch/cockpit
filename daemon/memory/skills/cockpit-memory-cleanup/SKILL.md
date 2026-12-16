@@ -26,12 +26,12 @@ Tell your user the numbers in two or three lines before going on.
 
 ## 2. Copy
 
-If `<proj>/memory.cleanup` exists, a cleanup was started and not finished: ask your user whether to discard that copy (`rm -r` it) or carry on with it as it is, and skip the rest of this step if carrying on. If `find <mem> -type l` lists anything, stop and tell your user which: a linked topic file would be changed through the copy.
+If `<proj>/memory.cleanup` exists, a cleanup was started and not finished: ask your user whether to discard that copy (`rm -r` it and `<proj>/memory.cleanup.started`) or carry on with it as it is, and skip the rest of this step if carrying on. If `find <mem> -type l` lists anything, stop and tell your user which: a linked topic file would be changed through the copy.
 
-Otherwise copy, and note which files the copy started from:
+Otherwise copy, and note beside it which files the copy started from, and when:
 
 ```sh
-mkdir <proj>/memory.cleanup && cp -Rp <mem>/. <proj>/memory.cleanup/ && (cd <mem> && find . -type f | sort) > <proj>/memory.cleanup/.started
+mkdir <proj>/memory.cleanup && cp -Rp <mem>/. <proj>/memory.cleanup/ && (cd <mem> && find . -type f | sort) > <proj>/memory.cleanup.started
 ```
 
 From here on, edit only `<proj>/memory.cleanup/`.
@@ -54,14 +54,13 @@ Rewrite `memory.cleanup/MEMORY.md`: one line per topic file, `- [Title](file.md)
 
 ## 5. Show your user, then swap on their yes
 
-Other sessions may write to the live folder meanwhile. These two commands list what changed there since the copy, written or changed, then deleted:
+Other sessions may write to the live folder meanwhile. This lists what changed there since it was last noted, written or changed, then deleted, and notes it again at once, so a write that lands while you fold these in is listed next time:
 
 ```sh
-find <mem> -type f -newer <proj>/memory.cleanup/.started
-(cd <mem> && find . -type f | sort) | comm -13 - <proj>/memory.cleanup/.started
+cd <proj> && find <mem> -type f -newer memory.cleanup.started; (cd <mem> && find . -type f | sort) | comm -13 - memory.cleanup.started; (cd <mem> && find . -type f | sort) > memory.cleanup.next && mv memory.cleanup.next memory.cleanup.started
 ```
 
-Fold each change into the copy as in step 3 (a memory deleted there is deleted from the copy too, with its index line), then note the live folder again: `(cd <mem> && find . -type f | sort) > <proj>/memory.cleanup/.started`.
+Fold each change it lists into the copy as in step 3 (a memory deleted there is deleted from the copy too, with its index line). Run it again until it lists nothing.
 
 Then show your user:
 
@@ -70,10 +69,12 @@ Then show your user:
 - What you could not decide, and any memory holding a secret.
 - `diff -rq <mem> <proj>/memory.cleanup` for the full picture, and offer to show any file.
 
-Ask whether to swap. On a clear yes, run the two commands again: if either lists anything, fold it in, note the folder again, tell your user what came in, and ask again. Only when both list nothing, swap:
+Ask whether to swap. On a clear yes, swap with this one command, which moves nothing if the live folder changed since it was last noted:
 
 ```sh
-rm <proj>/memory.cleanup/.started && mv <mem> <proj>/memory.before-cleanup-$(date +%Y-%m-%dT%H%M%S) && mv <proj>/memory.cleanup <mem>
+cd <proj> && test -z "$(find <mem> -type f -newer memory.cleanup.started)" && test -z "$( (cd <mem> && find . -type f | sort) | comm -13 - memory.cleanup.started)" && rm memory.cleanup.started && mv <mem> "memory.before-cleanup-$(date +%Y-%m-%dT%H%M%S)" && mv memory.cleanup <mem>
 ```
 
-Then tell your user where the old folder is: putting it back undoes the cleanup. On a no, leave both folders as they are and say so.
+If it moved nothing, run the listing command above, fold in what came, tell your user what it was, and ask again.
+
+Once it has swapped, tell your user where the old folder is: putting it back undoes the cleanup. On a no, leave both folders as they are and say so.
