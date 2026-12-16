@@ -43,7 +43,7 @@ import { linkWindow } from '../ui/window-link.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
-import { addAsides, addNote, applyEvent, conversationName, createTranscript, handsTurnBack, needsLogin, seedConversation } from '../omp/transcript.js';
+import { addAsides, addNote, applyEvent, conversationName, createTranscript, needsLogin, seedConversation } from '../omp/transcript.js';
 import { renderItem, renderPending, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
@@ -61,7 +61,7 @@ import { createPullSuggest } from '../omp/pr-suggest.js';
 import { attachPullDrag } from '../github/pull-window.js';
 import { attachFileRefs } from '../files/file-window.js';
 import { toolFiles } from '../omp/tool-files.js';
-import { awaitedAfter } from '../omp/activity.js';
+import { awaitedAfter, signalOf } from '../omp/activity.js';
 import { compactWork, isNarration, isResponse, promptsAndResponses, responseStarts } from '../omp/visibility.js';
 import { unreadLineAt } from '../omp/unread-line.js';
 import { foldQuietRuns, readScheduled } from '../omp/scheduled-runs.js';
@@ -1101,7 +1101,10 @@ function createPane(body, ctx, daemon) {
         if (!live || daemon.replayed(event)) editorSeen = Math.max(editorSeen, target.editorText?.seq ?? 0);
         else if (reading()) readLive = awaitedAfter(readLive, event);
         // A turn handed back live, not replayed, gets a suggested reply.
-        if (live && !daemon.replayed(event) && target === state && event.kind === 'frame' && event.frame.type === 'agent_end' && handsTurnBack(event.frame)) suggestNext();
+        if (live && !daemon.replayed(event) && target === state) {
+          const signal = signalOf(event);
+          if (signal?.kind === 'turnEnd' && signal.handsBack) suggestNext();
+        }
         schedule();
       });
       live = true;
@@ -1160,19 +1163,22 @@ function createPane(body, ctx, daemon) {
 
     // ── commands ──
     /**
-     * Sends one omp command, waking the conversation first. Failed answers are surfaced by the
-     * transcript (they come back through the stream); a transport failure becomes a note here.
-     * @param {Record<string, unknown>} command @returns {Promise<RpcResponse | null>}
+     * Asks the daemon for something (`call`, given the session), waking the conversation first.
+     * Failed answers are surfaced by the transcript (they come back through the stream); a
+     * transport failure becomes a note here, under `label`, and null.
+     * @template T @param {string} label @param {(session: string) => Promise<T>} call @returns {Promise<T | null>}
      */
-    async function rpc(command) {
+    async function viaDaemon(label, call) {
       try {
-        return await daemon.rpc(await wake(), command);
+        return await call(await wake());
       } catch (err) {
-        addNote(state, 'error', String(command.type), errorMessage(err));
+        addNote(state, 'error', label, errorMessage(err));
         schedule();
         return null;
       }
     }
+    /** Sends one of omp's own commands (see `viaDaemon`). @param {Record<string, unknown>} command @returns {Promise<RpcResponse | null>} */
+    const rpc = (command) => viaDaemon(String(command.type), (session) => daemon.rpc(session, command));
 
     // ── rewind ──
     // Rewind on one of the user's prompts puts it back in the box to reword, and marks what
@@ -1335,16 +1341,13 @@ function createPane(body, ctx, daemon) {
       // A bare `.` goes as omp's continue directive, a steer like any message while a turn
       // runs: the agent carries on with what it was doing instead of answering a prompt.
       const message = outgoingPrompt(text);
-      /** @type {Record<string, unknown>} */
-      const request =
+      const taking =
         shell !== null
-          ? { type: 'bash', command: shell }
-          : state.streaming
-            ? { type: 'prompt', message, streamingBehavior: 'steer' }
-            : { type: 'prompt', message };
-      void rpc(request).then((res) => {
-        // Give it all back if omp refused it and nothing new has been written since.
-        if ((!res || !res.success) && !leaving) taken.restore();
+          ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
+          : viaDaemon('prompt', (session) => daemon.prompt(session, message, state.streaming ? 'steer' : null)).then((res) => res?.ok === true);
+      void taking.then((took) => {
+        // Give it all back if the agent refused it and nothing new has been written since.
+        if (!took && !leaving) taken.restore();
       });
     }
 
@@ -1433,11 +1436,9 @@ function createPane(body, ctx, daemon) {
 
     async function stop() {
       if (!ready() || !state.streaming) return;
-      const res = await rpc({ type: 'abort_and_restore_queue' });
-      if (!res?.success) return;
-      /** @type {Array<{ text?: unknown }>} */
-      const restored = [...(res.data?.steering ?? []), ...(res.data?.followUp ?? [])];
-      const texts = restored.map((m) => str(m?.text)).filter((t) => t !== null).map((t) => (isContinueDirective(t) ? '.' : t));
+      const res = await viaDaemon('stop', (session) => daemon.stop(session));
+      if (!res?.stopped) return;
+      const texts = res.restored.map((t) => (isContinueDirective(t) ? '.' : t));
       if (texts.length) {
         composer.setText([...texts, draft.value].filter(Boolean).join('\n\n'));
         draft.focus();

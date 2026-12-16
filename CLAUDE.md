@@ -521,7 +521,7 @@ each line of it is paid for in every session.
 - `src/layout/neighbors.js` — Geometric neighbour lookup for keyboard moves
 - `src/layout/snap.js` — Magnetic sash behaviour: detents pull the sash onto aligned positions, then minimum sizes clamp the result.
 - `src/main.js` — Bootstrap: starts the app and shows a visible error if it cannot.
-- `src/omp/activity.js` — Which omp events make a session "unread"
+- `src/omp/activity.js` — What an agent's events mean for its user
 - `src/omp/annotation-marks.js` — Highlights on the parts of agent replies the user commented on or asked about
 - `src/omp/chart-spec.js` — What of a chart's compiled Vega spec may reach the page
 - `src/omp/code-copy.js` — A fenced code block as rendered Markdown shows it, with a Copy button in its top-right corner that copies the code itself

@@ -19,6 +19,7 @@
 import { loadStateFile } from './state-file.js';
 import { listLeaves } from '../src/layout/grid-model.js';
 import { isContinueDirective } from '../src/omp/message.js';
+import { ASKING } from '../src/omp/activity.js';
 import { dayKey } from '../src/stats/derive.js';
 import { addUsage, HELPER_FEATURES } from './model-helper.js';
 /** @import { HelperDays, RecordHelperUsage } from './model-helper.js' */
@@ -32,7 +33,6 @@ const VERSION = 1;
 const FLUSH_MS = 60_000;
 const KEEP_DAYS = 400;
 const WORKER_IDLE_MS = 3 * 60_000;
-const DIALOGS = new Set(['select', 'confirm', 'input', 'editor', 'ask', 'form']);
 
 /** Counts by key. @typedef {Record<string, number>} Counts */
 /** @typedef {{ version: 1, since: number, counts: Counts, days: Record<string, Counts>, helperDays?: HelperDays, helperSince?: number }} StatsFile */
@@ -57,19 +57,22 @@ function isHelperDay(features) {
 }
 
 /**
- * What kind of command a window sent an agent (POST /api/sessions/:id/rpc): a prompt by how it
- * went (`prompt`, `steer`, `followUp`, `continue` for a `.`, `slash` for a slash command), a shell
- * window's progress guess (`guess`, the workbench's own `btw`), else omp's command type.
+ * What kind of message a window sent an agent (POST /api/sessions/:id/prompt), by how it went:
+ * `prompt`, its `behavior` (`steer`, `followUp`), `continue` for a `.`, `slash` for a slash command.
+ * @param {string} message @param {string | null} behavior
+ */
+export function promptKind(message, behavior) {
+  if (isContinueDirective(message)) return 'continue';
+  if (message.startsWith('/')) return 'slash';
+  return behavior ?? 'prompt';
+}
+
+/**
+ * What kind of omp command a window sent an agent (POST /api/sessions/:id/rpc): a shell window's
+ * progress guess (`guess`, the workbench's own `btw`), else omp's command type.
  * @param {Record<string, unknown>} command
  */
-export function commandKind(command) {
-  if (command.guess === true) return 'guess';
-  if (command.type !== 'prompt') return String(command.type);
-  const text = typeof command.message === 'string' ? command.message : '';
-  if (isContinueDirective(text)) return 'continue';
-  if (text.startsWith('/')) return 'slash';
-  return typeof command.streamingBehavior === 'string' ? command.streamingBehavior : 'prompt';
-}
+export const commandKind = (command) => (command.guess === true ? 'guess' : String(command.type));
 
 /**
  * Loads the counts kept in `file` (none yet if it does not exist). `roots` are omp's sessions
@@ -205,7 +208,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
           }
         } else if (event.kind === 'frame') {
           const { type, method } = event.frame;
-          if (type === 'extension_ui_request' && DIALOGS.has(method)) count(`dialog:${method}`);
+          if (type === 'extension_ui_request' && ASKING.has(method)) count(`dialog:${method}`);
           else if (type === 'auto_retry_start') count('retry');
           else if (type === 'auto_compaction_start') count('compaction:auto');
         }

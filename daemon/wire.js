@@ -90,7 +90,10 @@
  *                                      kills it if it lingers), as it does by itself once idle
  *                                      and unused (see `sleep.js`), or when the daemon exits
  *   POST   /api/sessions/:id/seen      → 204: a window is being used on the session: it stays awake
- *   POST   /api/sessions/:id/rpc       omp command without `id` → 202 { id }: the id the daemon gave
+ *   POST   /api/sessions/:id/prompt    { message, behavior? } → PromptResult, once the agent took it
+ *   POST   /api/sessions/:id/stop      → StopResult: the turn stopped, its queued messages given back
+ *   POST   /api/sessions/:id/rpc       omp command without `id` (not `prompt` or
+ *                                      `abort_and_restore_queue`: the two above) → 202 { id }: the id the daemon gave
  *                                      the command; omp's response frame, carrying it, arrives on
  *                                      the stream. A `btw` with `guess: true` is a shell's progress
  *                                      guess (the flag never reaches omp): any other `btw` cancels
@@ -540,6 +543,20 @@
  * omp's reply to one command (see omp's rpc docs). `success: false` is a normal answer,
  * not a transport failure.
  * @typedef {{ type: 'response', command: string, success: boolean, data?: any, error?: string, code?: string, id?: string }} RpcResponse
+ */
+
+/**
+ * Sending a message to an agent, whichever harness runs it (`POST /api/sessions/:id/prompt`): with
+ * `behavior` while a turn runs, `steer` it or follow it once it ends (`followUp`). The answer comes
+ * once the agent took the message, or refused it.
+ * @typedef {'steer' | 'followUp'} PromptBehavior
+ * @typedef {{ ok: true } | { ok: false, error: string }} PromptResult
+ */
+
+/**
+ * Stopping an agent's turn (`POST /api/sessions/:id/stop`): whether it stopped, and the messages
+ * it had queued and gave back, oldest first, for the message box.
+ * @typedef {{ stopped: boolean, restored: string[] }} StopResult
  */
 
 /**

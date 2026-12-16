@@ -29,7 +29,7 @@ import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
 import { BackupRefused } from './backup-files.js';
-import { commandKind } from './stats.js';
+import { commandKind, promptKind } from './stats.js';
 import { REPO } from '../src/github/pr-refs.js';
 import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
 import { PAD_ID } from '../src/scratchpad/blocks.js';
@@ -211,6 +211,8 @@ const PHONE_ROUTES = new Set([
   '/api/sessions',
   '/api/sessions/:id',
   '/api/sessions/:id/seen',
+  '/api/sessions/:id/prompt',
+  '/api/sessions/:id/stop',
   '/api/sessions/:id/rpc',
   '/api/sessions/:id/ui',
   '/api/schedule/main-chat',
@@ -1145,11 +1147,36 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
+        // What every harness's session answers, in this request (unlike omp's own commands, below):
+        // once the agent took the message or stopped. Taking it may wait on what the agent does
+        // first (a compaction, an image to prepare), past Bun's 10 s idle cut-off: no idle timeout.
+        '/api/sessions/:id/prompt': api({
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
+            const session = sessionOf(req);
+            const { message, behavior = null } = (await readJson(req)) ?? {};
+            if (typeof message !== 'string' || !(behavior === null || behavior === 'steer' || behavior === 'followUp')) {
+              throw new HttpError(400, "expected { message: string, behavior?: 'steer' | 'followUp' }");
+            }
+            const result = await session.prompt(message, behavior);
+            tally(`rpc:${promptKind(message, behavior)}`);
+            return json(result);
+          },
+        }),
+        '/api/sessions/:id/stop': api({
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
+            const result = await sessionOf(req).stop();
+            tally('rpc:abort_and_restore_queue');
+            return json(result);
+          },
+        }),
         '/api/sessions/:id/rpc': api({
           POST: async (req) => {
             const session = sessionOf(req);
             const command = asCommand(await readJson(req));
             if (command.type === 'extension_ui_response') throw new HttpError(400, 'send dialog answers to /ui');
+            if (command.type === 'prompt' || command.type === 'abort_and_restore_queue') throw new HttpError(400, 'send messages to /prompt and stop turns with /stop');
             // omp's answer travels on the stream, never in this request: some commands answer only
             // when they finish (`bash`, `login`, `compact`), and holding those open would tie up
             // the browser's six connections per host.

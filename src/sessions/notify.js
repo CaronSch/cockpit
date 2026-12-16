@@ -21,7 +21,7 @@
  */
 import { readPref, writePref } from '../ui/prefs.js';
 import { tildeHome } from '../ui/format.js';
-import { alertOf, alertText, awaitsUser } from '../omp/activity.js';
+import { alertOf, alertText, signalOf, waitsOnUser } from '../omp/activity.js';
 import { formQuestion } from '../omp/html-form.js';
 import { conversationKey, follow, followedName, isRunning, noteEvent, showConversation } from './running.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
@@ -44,8 +44,8 @@ const SETTLE_MS = 1000;
  * @param {SessionEvent} event @param {boolean} replayed @returns {Alert | null}
  */
 function alertFor(event, replayed) {
-  if (replayed || event.kind !== 'frame' || !awaitsUser(event)) return null;
-  return { ...alertOf(event.frame, formQuestion), at: event.at };
+  const signal = replayed ? null : signalOf(event);
+  return signal && waitsOnUser(signal) ? { ...alertOf(signal, formQuestion), at: event.at } : null;
 }
 
 /**
