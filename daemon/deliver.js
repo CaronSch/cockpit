@@ -72,8 +72,8 @@ export function createDelivery({ hub, isArchived }) {
       await untilReady(id);
       const session = hub.get(id);
       if (!session) throw new DeliveryRefused(409, 'the agent exited before it took the message');
-      const res = await session.command({ type: 'prompt', message, streamingBehavior: 'followUp' }).response;
-      if (!res.success) throw new DeliveryRefused(409, `the agent did not take the message: ${res.error ?? 'refused'}`);
+      const res = await session.prompt(message, 'followUp');
+      if (!res.ok) throw new DeliveryRefused(409, `the agent did not take the message: ${res.error}`);
       return id;
     },
   };

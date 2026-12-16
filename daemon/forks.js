@@ -32,7 +32,7 @@ import { OMP_ID } from './unread.js';
 import { isContinueDirective } from '../src/omp/message.js';
 import { contentText } from '../src/omp/transcript.js';
 /** @import { Hub } from './hub.js' */
-/** @import { SessionMeta } from './wire.js' */
+/** @import { PromptResult, SessionMeta } from './wire.js' */
 
 const VERSION = 1;
 
@@ -185,8 +185,9 @@ export function createForker({ hub, forks, scratchDir, nameFork }) {
     }
     const session = hub.get(id);
     if (fork.prompt && meta.status === 'ready' && session) {
-      const res = await session.command({ type: 'prompt', message: fork.prompt }).response.catch((err) => ({ success: false, error: String(err) }));
-      if (!res.success) console.error(`[daemon] a fork did not take its prompt: ${'error' in res ? res.error : 'refused'}`);
+      /** @type {PromptResult} */
+      const res = await session.prompt(fork.prompt).catch((err) => ({ ok: false, error: String(err) }));
+      if (!res.ok) console.error(`[daemon] a fork did not take its prompt: ${res.error}`);
     }
   }
 
