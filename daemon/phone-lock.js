@@ -169,9 +169,13 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       unlocks.set(id, { streams: 0, used: at, asked: at });
       return id;
     },
-    /** Forgets every passkey and unlock: a lost phone opens nothing any more. */
+    /**
+     * Forgets every passkey and unlock, and the QR code's ticket: a lost phone opens nothing any
+     * more, and a ticket still in its browser's history makes no passkey.
+     */
     async forget() {
       unlocks.clear();
+      ticket = null;
       await store.set([]);
     },
     /**

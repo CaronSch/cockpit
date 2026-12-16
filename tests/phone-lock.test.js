@@ -74,12 +74,14 @@ describe('unlocking the page', () => {
     assert.equal(await lock.unlock(SITE, await passkey.answer(lock.challenge(), writePurpose('POST', '/api/sessions/x/rpc'))), null, 'an answer for something else');
   });
 
-  test('forgotten, the passkey opens nothing, and pages it unlocked are locked', async () => {
+  test('forgotten, the passkey opens nothing, pages it unlocked are locked, and a ticket not yet used makes no passkey', async () => {
     const setup = await lockWithPasskey();
     const id = await unlock(setup);
+    const ticket = setup.lock.ticket();
     await setup.lock.forget();
     assert.equal((await setup.lock.check(request('/api/config', { unlock: id }), SITE, false))?.locked, true);
     assert.equal(await setup.lock.unlock(SITE, await setup.passkey.answer(setup.lock.challenge(), UNLOCK)), null);
+    assert.equal(await setup.lock.register(SITE, fakePasskey(SITE).register(ticket)), false, 'a ticket left in a lost phone’s history');
   });
 });
 

@@ -20,6 +20,7 @@
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
 import { conversationName, createTranscript, seedConversation } from '../src/omp/transcript.js';
+import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { Item, Transcript } from '../src/omp/transcript.js' */
 /** @import { TodoPhase } from '../src/omp/todos.js' */
 /** @import { Conversation } from './wire.js' */
@@ -97,8 +98,8 @@ export function recapInput({ title, items, todo, working }) {
     .slice(-REPLIES);
   for (const text of replies) parts.push(`[agent]\n${text}`);
   parts.push(working ? 'The agent is still working on its latest turn.' : 'The agent has handed its turn back.');
-  // omp reads a file for every `@path` in a prompt: the conversation's own are only quoted here.
-  return parts.join('\n\n').replaceAll('@', '＠');
+  // omp reads a file for every `@path` in a prompt: the conversation's own are defused here.
+  return defuseMentions(parts.join('\n\n'));
 }
 
 /**

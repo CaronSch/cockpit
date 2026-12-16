@@ -5,7 +5,7 @@
 import { expect, test } from 'bun:test';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { refusal } from '../daemon/research/gatherer-guard.js';
+import { refusal, refusedLanding } from '../daemon/research/gatherer-guard.js';
 
 const root = join(homedir(), 'research');
 const where = { artifacts: new Set(['7']), root };
@@ -52,4 +52,22 @@ test('a gatherer reads one public page, the rest of a page it read, or one file 
   ]) {
     expect(allowed('read', path)).toBe(false);
   }
+});
+
+test('a gatherer has only its own tools, however omp came to offer it more', () => {
+  for (const tool of ['web_search', 'yield']) expect(refusal(tool, {}, where)).toBeNull();
+  for (const tool of ['bash', 'edit', 'eval', 'mcp__github_create_issue', 'telegram', 'task', 'fetch', '']) expect(refusal(tool, {}, where)).not.toBeNull();
+});
+
+test('a page that leads to the Mac or its network, by a redirect or by DNS, is taken back', async () => {
+  /** @param {string[]} addresses */
+  const dns = (...addresses) => async () => addresses.map((address) => ({ address }));
+  expect(await refusedLanding('https://www.gov.uk/heat-pumps', dns('151.101.0.144', '2a04:4e42::144'))).toBeNull();
+  for (const url of ['http://127.0.0.1:11434/api/tags', 'http://localhost/', 'https://router.lan/', 'https://example.org:8443/']) {
+    expect(await refusedLanding(url, dns('93.184.216.34'))).not.toBeNull();
+  }
+  for (const address of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.101.102.103', '0.0.0.0', '::1', 'fd7a:115c:a1e0::1', 'fe80::1', '::ffff:192.168.1.1']) {
+    expect(await refusedLanding('https://rebind.example.org/', dns('93.184.216.34', address))).not.toBeNull();
+  }
+  expect(await refusedLanding('https://gone.example.org/', async () => { throw new Error('ENOTFOUND'); })).not.toBeNull();
 });

@@ -76,6 +76,19 @@ function transport({ tg, hooks }, me, dir) {
   /** @param {Peer} chat */
   const title = (chat) => (chat.id === me.id ? 'Saved Messages' : chat.displayName);
   /**
+   * Who first wrote a forwarded message: mtcute names a user who hides their account, and throws
+   * where Telegram names no one. Null if it is not a forward.
+   * @param {Message} m
+   */
+  const origin = (m) => {
+    if (!m.forward) return null;
+    try {
+      return m.forward.sender.displayName;
+    } catch {
+      return 'someone Telegram does not name';
+    }
+  };
+  /**
    * The user's own messages are `own` by their sender: mtcute counts Saved Messages as incoming.
    * @param {Message} m @returns {TelegramMessage}
    */
@@ -85,8 +98,10 @@ function transport({ tg, hooks }, me, dir) {
     id: m.id,
     senderId: m.sender.id,
     senderName: m.sender.displayName,
+    senderUsername: m.sender.username ?? null,
     own: m.sender.id === me.id,
     asChat: m.sender.type === 'chat',
+    forwardedFrom: origin(m),
     text: m.text,
     media: m.media?.type ?? null,
     date: m.date.getTime(),
@@ -117,15 +132,6 @@ function transport({ tg, hooks }, me, dir) {
       asked(async () => {
         const sent = await tg.sendText(chat, text, replyTo ? { replyTo } : {});
         return { id: sent.id, chatId: sent.chat.id };
-      }),
-    chats: (limit) =>
-      asked(async () => {
-        const chats = [];
-        for await (const dialog of tg.iterDialogs({ limit })) {
-          const p = dialog.peer;
-          chats.push({ id: p.id, title: title(p), kind: p.type === 'chat' ? p.chatType : p.isBot ? 'bot' : 'private' });
-        }
-        return chats;
       }),
     history: (chat, limit) => asked(async () => [...(await tg.getHistory(chat, { limit }))].reverse().map(message)),
     stop: () => tg.destroy(),

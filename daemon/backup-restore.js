@@ -96,9 +96,9 @@ function groupFiles(items) {
   }
 }
 
-/** @param {string} dir @param {Manifest} m @param {BackupRoots} roots @param {Record<string,string>} browser @param {Record<string,string>} remap @param {Validate} validate */
-export async function preview(dir, m, roots, browser, remap, validate) {
-  const move = await relocation(dir, m, roots, remap);
+/** @param {string} dir @param {Manifest} m @param {BackupRoots} roots @param {Record<string,string>} browser @param {Record<string,string>} remap @param {Validate} validate @param {AbortSignal} [signal] */
+export async function preview(dir, m, roots, browser, remap, validate, signal) {
+  const move = await relocation(dir, m, roots, remap, signal);
   const { files, warnings } = await inventory(roots);
   const local = new Map(files.map(f => [f.path, f]));
   /** @type {Map<string,Item>} */
@@ -107,6 +107,7 @@ export async function preview(dir, m, roots, browser, remap, validate) {
   const imported = {};
   const targets = new Set();
   for (const [i, entry] of m.files.entries()) {
+    signal?.throwIfAborted();
     const path = move.target(entry);
     const group = entry.group;
     let file = join(dir, String(i));
@@ -320,7 +321,8 @@ export async function restore(roots, plan, request, quiesce) {
   try {
     for (const {path, current, incoming} of writes) {
       const file = await safeTarget(roots, path, current);
-      if (incoming) await install(incoming.file, file, incoming.entry);
+      // Only Agent setup's tools and hooks are meant to run: nothing else keeps an execute bit.
+      if (incoming) await install(incoming.file, file, { mode: incoming.entry.group === 'agent' ? incoming.entry.mode : 0, mtime: incoming.entry.mtime });
       else await removeFile(path, file);
       applied++;
     }

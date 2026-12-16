@@ -9,6 +9,7 @@
  * role with thinking off, no tools and no session, reading the source's title and the prompt
  * only.
  */
+import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 
 /** How long the title may take before the prompt's first words stand in for it. */
@@ -24,9 +25,13 @@ const FORK_TITLE_SYSTEM_PROMPT =
   'Reply with the fork\'s title only: 2 to 6 words, sentence case, no quotes, no trailing punctuation, saying what the fork sets out to do. ' +
   "It must differ from the original's title: name what is new in the fork, not the shared topic.";
 
-/** What the title model reads: the source's title, then the fork's first prompt. @param {string} prompt @param {string | null} sourceTitle */
+/**
+ * What the title model reads: the source's title, then the fork's first prompt, with the `@`
+ * mentions omp would attach files for defused.
+ * @param {string} prompt @param {string | null} sourceTitle
+ */
 const forkTitleInput = (prompt, sourceTitle) =>
-  `Original conversation's title: ${sourceTitle?.trim() || '(untitled)'}\n\nFirst message in the fork:\n${prompt.trim().slice(0, MAX_PROMPT_CHARS)}`;
+  defuseMentions(`Original conversation's title: ${sourceTitle?.trim() || '(untitled)'}\n\nFirst message in the fork:\n${prompt.trim().slice(0, MAX_PROMPT_CHARS)}`);
 
 /** `text` on one line, cut to fit a top bar. @param {string} text */
 function oneLine(text) {

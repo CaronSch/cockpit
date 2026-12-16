@@ -29,10 +29,13 @@ import { opensInViewer } from '../ui/image-viewer.js';
 
 /**
  * How a reply is rendered: `reply` names the reply (its item and block), so the images it
- * shows are its own (see renderImage); `files` marks the text files it names. `lastRepo` (set
- * by renderMarkdown) is the repository the text last named, through a pull request link or an
- * `owner/name#123`: a bare `#123` after it is of that repository, not the conversation's.
- * @typedef {{ reply?: string, files?: boolean, lastRepo?: { name: string | null } }} RenderOptions
+ * shows are its own (see renderImage); `files` marks the text files it names; `dataFiles` lets
+ * its charts read the files on this machine they name (visuals.js): only an agent's own reply,
+ * never text from elsewhere (a prompt, which may come from Telegram or a pull request, a pull
+ * request's text, a Markdown file). `lastRepo` (set by renderMarkdown) is the repository the
+ * text last named, through a pull request link or an `owner/name#123`: a bare `#123` after it
+ * is of that repository, not the conversation's.
+ * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null } }} RenderOptions
  */
 
 /** @param {string} source @param {RenderOptions} [options] @returns {DocumentFragment} */
@@ -87,7 +90,7 @@ function renderBlock(block, options) {
     case 'table':
       return renderTable(block, options);
     case 'visual':
-      return renderVisual(block.lang, block.source);
+      return renderVisual(block.lang, block.source, { dataFiles: options.dataFiles });
     case 'rule':
       return el('hr');
     case 'quote': {

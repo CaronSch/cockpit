@@ -5,7 +5,7 @@
  * phone that no longer trusts it), with its SHA-256
  * fingerprint to check once installed. Then the sign-in QR code (an image, never markup), which
  * also makes the phone's passkey (daemon/phone-lock.js), its address and whose devices get in,
- * and Forget passkeys, for a lost phone. Turning Phone access on (settings.js `phoneAccess`, in
+ * and Forget passkeys, for a lost phone (it unlinks Telegram's chats too). Turning Phone access on (settings.js `phoneAccess`, in
  * Config and Setup) opens it, and so does Set up a phone while it is on. Done, Esc or a click
  * outside closes it, and so does Phone access going off. What it shows is asked of the daemon
  * each time Phone access comes on (the Mac's address may change).
@@ -169,12 +169,13 @@ function sendCertificate(daemon, print) {
 
 /**
  * How many passkeys can unlock the phone's page, and Forget them, for a lost phone: it opens
- * nothing any more, and a phone kept gets a new one from the QR code.
+ * nothing any more, and a phone kept gets a new one from the QR code. Every Telegram chat linked
+ * to a conversation is unlinked with them: Telegram on the phone prompts agents without a passkey.
  * @param {DaemonClient} daemon @param {number} count
  */
 function forgetPasskeys(daemon, count) {
   const root = el('div', 'phone-setup-passkeys');
-  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, and gets no notifications.`);
+  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, gets no notifications, and every Telegram chat linked to an agent is unlinked.`);
   root.append(line);
   if (count > 0) {
     const forget = button('btn', 'Forget passkeys', () => {
@@ -182,7 +183,7 @@ function forgetPasskeys(daemon, count) {
       daemon.forgetPasskeys().then(
         () => {
           forget.remove();
-          line.textContent = 'Forgotten: no phone opens Cockpit until one scans the QR code again.';
+          line.textContent = 'Forgotten, and Telegram chats unlinked: no phone opens Cockpit until one scans the QR code again.';
         },
         (err) => {
           forget.disabled = false;

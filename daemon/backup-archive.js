@@ -11,6 +11,13 @@ import { BackupRefused, GROUPS, destination, checkBlobs, inventory } from './bac
 /** @import { BackupFile, BackupRoots } from './backup-files.js' */
 /** @typedef {Omit<BackupFile, 'file'> & {sha256:string}} Entry */
 /** @typedef {{format:number,created:string,version:string,roots:BackupRoots,groups:string[],warnings:string[],files:Entry[]}} Manifest */
+// Backups are mostly journals, which gzip to a third or a seventh of their size; a lone file of
+// repetitive tool output can shrink 200 times, a crafted gzip member 1000 times. A backup's
+// declared contents never near 50 times its file, nor a compressed journal 50 times its size.
+export const MAX_RATIO = 50;
+export const MIN_INFLATED = 64 * 1024 * 1024;
+// Inspecting leaves this much free for everything else, or a tenth of a small disk.
+const RESERVE = 5 * 1024 ** 3;
 
 const MAX_MANIFEST = 64 * 1024 * 1024;
 
@@ -47,9 +54,9 @@ export async function unchanged(file, expected) {
   if (!s.isFile() || s.size !== expected.size || s.mtimeMs !== expected.mtime) throw new BackupRefused(`${file} changed. Refresh the preview when writes have finished.`);
 }
 
-/** @param {string[]} args @param {string} cwd */
-function tar(args, cwd) {
-  return Bun.spawn(['/usr/bin/tar', ...args], { cwd, env: { PATH: '/usr/bin:/bin', COPYFILE_DISABLE: '1', LC_ALL: 'C' }, stdout: 'pipe', stderr: 'ignore', stdin: 'ignore' });
+/** @param {string[]} args @param {string} cwd @param {AbortSignal} [signal] */
+function tar(args, cwd, signal) {
+  return Bun.spawn(['/usr/bin/tar', ...args], { cwd, env: { PATH: '/usr/bin:/bin', COPYFILE_DISABLE: '1', LC_ALL: 'C' }, stdout: 'pipe', stderr: 'ignore', stdin: 'ignore', signal });
 }
 
 /** @param {string} dir @param {BackupRoots} roots @param {string} version @param {Set<string>} include @param {Record<string,string>} browser @param {string} passphrase */
@@ -115,8 +122,8 @@ function validate(m, roots) {
   return m;
 }
 
-/** @param {string} dir @param {BackupRoots} roots @param {string} passphrase */
-export async function unpack(dir, roots, passphrase) {
+/** @param {string} dir @param {BackupRoots} roots @param {string} passphrase @param {AbortSignal} [signal] */
+export async function unpack(dir, roots, passphrase, signal) {
   const packed = join(dir, 'archive.tar.gz');
   const age = new Decrypter();
   age.addPassphrase(passphrase);
@@ -128,7 +135,7 @@ export async function unpack(dir, roots, passphrase) {
     await rm(packed, {force:true});
     throw new BackupRefused('Could not decrypt the backup. Check the passphrase, file integrity and free disk space.');
   }
-  const archive = tar(['-xOzf', 'archive.tar.gz'], dir);
+  const archive = tar(['-xOzf', 'archive.tar.gz'], dir, signal);
   const reader = archive.stdout.getReader();
   /** @type {Uint8Array} */
   let chunk = new Uint8Array();
@@ -150,10 +157,15 @@ export async function unpack(dir, roots, passphrase) {
       chunk = chunk.subarray(part.length + 1);
       if (end >= 0) break;
     }
+    signal?.throwIfAborted();
     const manifest = validate(JSON.parse(Buffer.concat(line).toString()), roots);
+    const declared = manifest.files.reduce((n, f) => n + f.size, 0);
+    if (declared > Math.max(MIN_INFLATED, Bun.file(join(dir, 'backup.age')).size * MAX_RATIO)) throw new BackupRefused('The backup claims far more data than its file can hold.');
     const space = await statfs(dir);
-    if (manifest.files.reduce((n, f) => n + f.size, 0) > space.bavail * space.bsize) throw new Error('Not enough space to inspect the backup.');
+    const reserve = Math.min(RESERVE, space.blocks * space.bsize / 10);
+    if (declared + reserve > space.bavail * space.bsize) throw new BackupRefused('Not enough free space to inspect the backup.');
     for (const [i, f] of manifest.files.entries()) {
+      signal?.throwIfAborted();
       const hash = new Bun.CryptoHasher('sha256');
       const sink = Bun.file(join(dir, String(i))).writer();
       try {

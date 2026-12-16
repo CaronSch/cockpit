@@ -30,6 +30,9 @@ test('a portable inventory finds all memory trees and both archives without walk
       ['sessions/-A/one.jsonl', 'sessions'],
       ['sessions/-A/one/worker.jsonl', 'sessions'],
       ['sessions/-A/one/worker/local/3.log', 'sessions'],
+      ['sessions/-A/one/7.bash.log', 'sessions'],
+      ['sessions/-A/one/worker.md', 'sessions'],
+      ['sessions/-A/one/btw-history/entry-ab12.json', 'sessions'],
       ['state/archive/sessions/-A/two.jsonl', 'archive'],
       ['agent/archive/sessions/-B/three.jsonl.gz', 'archive'],
       ['agent/archive/sessions/-B/three/local/result.csv', 'archive'],
@@ -56,6 +59,8 @@ test('a portable inventory finds all memory trees and both archives without walk
     for (const path of ['agent.db', 'secrets.yml', 'sessions/-wrong/other.jsonl', 'extensions/tool/.env', 'extensions/tool/node_modules/lib/index.js']) await put(join(roots.agent, path));
     await put(join(roots.claude, 'projects/-Users-test-A/unrelated.jsonl'));
     await put(join(roots.sessions, '-A/.one.jsonl.lock.os'));
+    // Only what omp writes beside a journal: nothing an agent started there would read as configuration.
+    for (const path of ['mcp.json', '.mcp.json', '.omp/mcp.json', 'worker/settings.json', 'local/.claude/x.md']) await put(join(roots.sessions, '-A/one', path));
     await symlink(roots.state, join(roots.agent, 'skills', 'linked'));
     await symlink(join(roots.state, 'token'), join(roots.claude, 'projects/-Users-test-A/memory/linked.md'));
     const { files, warnings } = await inventory(roots);
@@ -78,6 +83,8 @@ test('an archive cannot select a new root, escape a tree, alias a filename or ov
     'agent/skills/a\\..\\b', 'agent/skills/a//b', 'agent/skills/./b', 'agent/skills/file:stream',
     'agent/skills/a\0b', 'agent/skills/\ud800.md',
     'agent/skills', 'agent/sessions/proj/chat.jsonl', 'agent/blobs/not-a-hash', 'sessions/p/not-a-journal',
+    'sessions/p/x/mcp.json', 'sessions/p/x/.mcp.json', 'sessions/p/x/.omp/mcp.json', 'sessions/p/x/sub/.mcp.json',
+    'agent/archive/sessions/p/x/mcp.json', 'state/archive/sessions/p/x/local/.omp/mcp.json',
     'agent/auth.json', 'agent/agent.db', 'agent/skills/tool/.env.local', 'agent/extensions/x/credentials.json',
     'agent/skills/tool/.git/config', 'agent/skills/tool/key.pem', 'agent/skills/tool/node_modules/x/main.js',
     'claude/projects/project/history.jsonl', 'claude/projects/project/other/memory/MEMORY.md',

@@ -19,7 +19,7 @@ import { loadStateFile } from './state-file.js';
 /** @typedef {{id:string, label:string, detail:string, files:number, bytes:number}} BackupGroup */
 /** @typedef {{created:string, version:string, groups:string[], filename:string, bytes:number}} BackupExport */
 /** @typedef {{id:string, created:string, version:string, groups:BackupGroup[], warnings:string[], projects:{from:string,to:string,exists:boolean}[], changes:{path:string, group:string, kind:'new'|'same'|'conflict'|'remove', both:boolean, merge?:boolean, movedFrom?:string}[]}} BackupPreview */
-/** @typedef {{dir:string, kind:'export'|'upload', filename?:string, manifest?:Manifest, plan?:Preview, offset:number, busy:boolean, timer?:ReturnType<typeof setTimeout>}} Transfer */
+/** @typedef {{dir:string, kind:'export'|'upload', filename?:string, manifest?:Manifest, plan?:Preview, offset:number, busy:boolean, stop?:AbortController, discarded?:boolean, timer?:ReturnType<typeof setTimeout>}} Transfer */
 
 const RECORD_VERSION = 1;
 
@@ -52,17 +52,27 @@ export async function createBackups({ roots, version, validate, quiesce, restart
   const jobs = new Map();
   let restoring = false;
   /** @param {string} id */
-  async function discard(id) {
+  async function remove(id) {
     const job = jobs.get(id);
     if (!job) return;
     clearTimeout(job.timer);
     jobs.delete(id);
     await rm(job.dir, { recursive:true, force:true });
   }
+  /** An inspection under way stops; any other work finishes first. Either way its files go after.
+   * @param {string} id */
+  function discard(id) {
+    const job = jobs.get(id);
+    if (!job?.busy) return void remove(id);
+    job.discarded = true;
+    job.stop?.abort();
+  }
   /** @param {string} id @param {Transfer} job */
   function release(id, job) {
     job.busy = false;
-    job.timer = setTimeout(() => void discard(id), 30 * 60_000);
+    job.stop = undefined;
+    if (job.discarded) return void remove(id);
+    job.timer = setTimeout(() => void remove(id), 30 * 60_000);
     job.timer.unref();
   }
   /** @param {string} id @param {Transfer['kind']} kind */
@@ -96,24 +106,25 @@ export async function createBackups({ roots, version, validate, quiesce, restart
         release(id, job);
         return { id, warnings: result?.warnings ?? [] };
       } catch (error) {
-        await discard(id);
+        await remove(id);
         throw error;
       }
     }
     const {id} = body;
     if (action === 'discard') {
-      if (jobs.get(id)?.busy) throw new BackupRefused('Transfer is still in progress.');
-      await discard(id);
+      discard(id);
       return {};
     }
     const job = acquire(id, 'upload');
     try {
       if (action === 'inspect' || action === 'preview') {
-        if (action === 'inspect') job.manifest = await unpack(job.dir, roots, body.passphrase);
+        job.stop = new AbortController();
+        const { signal } = job.stop;
+        if (action === 'inspect') job.manifest = await unpack(job.dir, roots, body.passphrase, signal);
         const manifest = job.manifest;
         if (!manifest) throw new BackupRefused('Unlock the backup first.');
         job.plan = undefined;
-        const plan = await preview(job.dir, manifest, roots, preferences(body.browser), body.remap ?? {}, validate);
+        const plan = await preview(job.dir, manifest, roots, preferences(body.browser), body.remap ?? {}, validate, signal);
         job.plan = plan;
         return /** @satisfies {BackupPreview} */ ({
           id, version:manifest.version, created:manifest.created, groups:totals(manifest.files, manifest.groups), projects:plan.projects,
@@ -143,7 +154,7 @@ export async function createBackups({ roots, version, validate, quiesce, restart
   return {
     command,
     restoring: () => restoring,
-    close: () => Promise.all([...jobs.keys()].map(discard)),
+    close: () => Promise.all([...jobs.keys()].map(remove)),
     /** @param {string} id @param {number} offset @param {Uint8Array} bytes */
     async upload(id, offset, bytes) {
       const job = acquire(id, 'upload');

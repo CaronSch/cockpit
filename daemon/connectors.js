@@ -44,6 +44,7 @@ import { loadStateFile } from './state-file.js';
 import { projectOf, projectOfSync } from './projects.js';
 import { EVERYTHING_OVERLAY, mcpServers, ompSettings, ompSettingsSync, skills } from './omp-catalog.js';
 import { addedIn, serverUses } from './connector-usage.js';
+import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { CatalogItem, OmpSettings } from './omp-catalog.js' */
 /** @import { Usage } from './connector-usage.js' */
 /** @import { Stats } from './stats.js' */
@@ -77,11 +78,21 @@ const emptyLevel = () => ({ mcp: {}, skill: {}, setting: {} });
 const isChoice = (c) => typeof c?.on === 'boolean' && typeof c.by === 'string' && Number.isFinite(c.at);
 /** @param {any} o */
 const isRecord = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
+/**
+ * What an omp setting's key looks like (`git.enabled`, `providers.muse-code.storeResponses`): no
+ * part of it reaches into an object's prototype as the overlay is built (`setPath`). Whether omp
+ * has it is asked as the overlay is built: only a boolean omp lists in the directory goes in.
+ */
+const SETTING_KEY = /^[A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)*$/;
+/** @param {string} key */
+const isSettingKey = (key) => SETTING_KEY.test(key) && !key.split('.').some((part) => part === 'prototype' || part === 'constructor');
 /** @param {any} data parsed untrusted JSON @returns {data is { version: 1 } & ConnectorsState} */
 const isConnectorsFile = (data) =>
   data?.version === VERSION &&
   isRecord(data.levels) &&
-  Object.values(data.levels).every((level) => KINDS.every((kind) => isRecord(level?.[kind]) && Object.values(level[kind]).every(isChoice))) &&
+  Object.values(data.levels).every(
+    (level) => KINDS.every((kind) => isRecord(level?.[kind]) && Object.values(level[kind]).every(isChoice)) && Object.keys(level.setting).every(isSettingKey),
+  ) &&
   isRecord(data.known) &&
   ['mcp', 'skill'].every((kind) => isRecord(data.known[kind]) && Object.values(data.known[kind]).every((k) => k?.where === null || typeof k?.where === 'string')) &&
   Array.isArray(data.scanned) &&
@@ -110,7 +121,7 @@ export function parseProposals(answer) {
   }
   return (Array.isArray(data?.items) ? data.items : []).flatMap((/** @type {any} */ i) =>
     (i?.kind === 'mcp' || i?.kind === 'skill') && typeof i.name === 'string' && typeof i.on === 'boolean'
-      ? [{ kind: i.kind, name: i.name, on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim() : '' }]
+      ? [{ kind: i.kind, name: i.name.replaceAll('\u2060', ''), on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim() : '' }]
       : [],
   );
 }
@@ -207,7 +218,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
       const values = new Map(omp.booleans.map((s) => [s.key, s.value]));
       for (const key of settingKeys) {
         const choice = choiceOf(project, 'setting', key).choice;
-        if (choice && choice.on !== values.get(key)) setPath(settings, key, choice.on);
+        if (choice && values.has(key) && choice.on !== values.get(key)) setPath(settings, key, choice.on);
       }
     }
     return { settings, notes };
@@ -401,6 +412,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     const levels = { ...store.get().levels };
     const next = { ...(levels[level] ?? emptyLevel()) };
     for (const { kind, name, on } of changes) {
+      if (kind === 'setting' && !isSettingKey(name)) throw new Error(`not an omp setting: ${name}`);
       const { [name]: _, ...rest } = next[kind];
       next[kind] = on === null ? rest : { ...rest, [name]: { on, by, at: Date.now() } };
     }
@@ -465,12 +477,14 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
       const { sessions, usage } = used;
       const items = itemsOf(project, project, usage).filter((i) => i.kind !== 'setting' && !i.ompOff);
       if (!items.length) return [];
-      const input = [
+      // Descriptions are MCP commands and URLs, and skill descriptions, from the project's own
+      // files: their `@` mentions are defused, as omp would attach the files they name.
+      const input = defuseMentions([
         `Project: ${basename(project)} (${project})`,
         `Conversations in its history: ${sessions}`,
         '',
         ...items.map((i) => [i.kind, i.name, i.on ? 'on' : 'off', `used ${i.uses ?? 0}`, i.description.replace(/\s+/g, ' ')].join('\t')),
-      ].join('\n');
+      ].join('\n'));
       const current = new Map(items.map((i) => [`${i.kind}\0${i.name}`, i.on]));
       return (await askSuggestions(input, runHelper)).filter((p) => current.has(`${p.kind}\0${p.name}`) && current.get(`${p.kind}\0${p.name}`) !== p.on);
     },

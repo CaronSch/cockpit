@@ -6,6 +6,7 @@
  * with thinking off, no tools and no session, reading the user's latest few prompts (their
  * voice; the window sends three) and the agent's turn only.
  */
+import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 
 /** A suggestion that has not come by then is no longer worth showing. */
@@ -30,22 +31,26 @@ const WRAPPING_QUOTES = /^(?:"([^"]*)"|“([^“”]*)”|`([^`]*)`)$/;
 
 /**
  * What the model reads: the user's latest prompts, then the end of the agent's turn. omp reads
- * a file for every `@path` in a prompt: theirs are only quoted here.
+ * a file for every `@path` in a prompt: theirs are defused here (src/omp/defuse-mentions.js).
  * @param {readonly string[]} prompts @param {string} reply
  */
 function suggestionInput(prompts, reply) {
   const latest = prompts.map((p) => `[user] ${p.trim().slice(0, PROMPT_CHARS)}`);
   const turn = reply.length > REPLY_CHARS ? `[…] ${reply.slice(-REPLY_CHARS)}` : reply;
-  return `The user's latest messages, oldest first:\n\n${latest.join('\n\n')}\n\nThe agent's reply:\n\n${turn.trim()}`.replaceAll('@', '＠');
+  return defuseMentions(`The user's latest messages, oldest first:\n\n${latest.join('\n\n')}\n\nThe agent's reply:\n\n${turn.trim()}`);
 }
 
-/** The suggestion in the model's answer, on one line; null when it gave none or rambled. @param {string} answer */
+/**
+ * The suggestion in the model's answer, on one line, without the word joiners it may have copied
+ * from what it read, so a mention in it works once sent; null when it gave none or rambled.
+ * @param {string} answer
+ */
 function parseSuggestion(answer) {
-  let text = answer.replace(/\s+/g, ' ').trim();
+  let text = answer.replaceAll('\u2060', '').replace(/\s+/g, ' ').trim();
   const quoted = WRAPPING_QUOTES.exec(text);
   if (quoted) text = (quoted[1] ?? quoted[2] ?? quoted[3] ?? '').trim();
   if (!text || text.includes(NO_SUGGESTION) || text.length > MAX_SUGGESTION_CHARS) return null;
-  return text.replaceAll('＠', '@');
+  return text;
 }
 
 /**

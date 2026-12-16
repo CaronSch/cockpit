@@ -29,6 +29,11 @@ export const VENDOR_FILES = /** @type {Record<string, string>} */ ({
   'vendor/xterm.css': 'node_modules/@xterm/xterm/css/xterm.css',
   'vendor/addon-fit.mjs': 'node_modules/@xterm/addon-fit/lib/addon-fit.mjs',
 });
+/**
+ * What only the workbench's page uses, which the phone listener (remote.js) does not serve: the
+ * page, and the files of the terminal only it opens.
+ */
+export const DESKTOP_FILES = ['index.html', 'vendor/xterm.mjs', 'vendor/xterm.css', 'vendor/addon-fit.mjs'];
 /** The file types served, and so the only ones a version counts. */
 export const CONTENT_TYPES = /** @type {Record<string, string>} */ ({
   '.html': 'text/html; charset=utf-8',

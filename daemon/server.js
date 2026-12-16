@@ -1,8 +1,9 @@
 /**
  * HTTP face of the daemon: the workbench's static files, the JSON API and the event stream
- * (routes in `wire.js`), the same on each listener: loopback, and the remote one Phone access
- * opens on the tailnet (remote.js), whose whois gate runs before anything else; then the guard
- * of the listener's names (guard.js) on all of them.
+ * (routes in `wire.js`), on each listener: loopback (127.0.0.1 and ::1), and the remote one Phone
+ * access opens on the tailnet (remote.js), whose whois gate runs before anything else and which
+ * serves only the phone's page and the routes it uses (`PHONE_ROUTES`); then the guard of the
+ * listener's names (guard.js) on all of them.
  */
 import { homedir } from 'node:os';
 import { extname, isAbsolute, resolve, sep } from 'node:path';
@@ -33,7 +34,7 @@ import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
 import { PAD_ID } from '../src/scratchpad/blocks.js';
 import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
 import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
-import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
+import { CONTENT_TYPES, DESKTOP_FILES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
 /** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
@@ -76,8 +77,8 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /**
  * Where the daemon listens and for whom: `hosts` are the names it answers to (with the port it
  * is bound to, see guard.js); `admit`, when set, decides first whether the peer may be served at
- * all (remote.js's whois gate); `remote` is the tailnet listener, which neither tells nor changes
- * Phone access and sends `/` to the phone's page; `tls`, when set, is the certificate (PEM) and
+ * all (remote.js's whois gate); `remote` is the tailnet listener, which serves the phone's page
+ * (`/` sends it there) and the routes it uses only (`PHONE_ROUTES`); `tls`, when set, is the certificate (PEM) and
  * key it serves HTTPS with, and its sign-in cookie is then `Secure`.
  * @typedef {{ hostname: string, port: number, hosts: readonly string[], admit: ((req: Request, server: Server<undefined>) => Promise<boolean>) | null, remote: boolean, tls: { cert: string, key: string } | null }} Listener
  */
@@ -107,6 +108,9 @@ const BASE_HEADERS = {
   'referrer-policy': 'no-referrer',
   'content-security-policy': "frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
+  // No other site may load what the daemon serves, even as an image or a script: a page could
+  // tell Cockpit runs, or more.
+  'cross-origin-resource-policy': 'same-origin',
 };
 /**
  * Uploaded files are served from the workbench's own origin, so they must never run: no
@@ -129,6 +133,88 @@ const LOCAL_FILE_TYPES = /** @type {Record<string, string>} */ ({
 
 /** A file an agent's reply showed: never run as a page, and read fresh (it may be redrawn). */
 const FILE_HEADERS = { ...BASE_HEADERS, 'content-security-policy': ASSET_HEADERS['content-security-policy'] };
+
+/** A page's inline scripts (its import map): the body of each `<script>` without a `src`. */
+const INLINE_SCRIPT = /<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g;
+
+/**
+ * What a page (`PAGE_FILES`) may load, and nothing else: its own scripts and the vendor files,
+ * Vega's compiled expressions (`'unsafe-eval'`: Vega compiles them with `Function`), its inline
+ * scripts by their hashes, taken from the page as served so an edit to its import map is allowed
+ * with it; its own styles and inline ones (Mermaid's, xterm's) and Google's fonts; images from the
+ * daemon or made in the page; the daemon alone to talk to. Nothing a reply, a chart or a diagram
+ * names can be fetched from anywhere else.
+ * @param {string} html the page as served
+ */
+function pagePolicy(html) {
+  const inline = [...html.matchAll(INLINE_SCRIPT)].map(([, body]) => `'sha256-${new Bun.CryptoHasher('sha256').update(body).digest('base64')}'`);
+  return [
+    "default-src 'none'",
+    `script-src 'self' 'unsafe-eval' ${inline.join(' ')}`.trimEnd(),
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    'font-src https://fonts.gstatic.com',
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+/** The one service worker the daemon serves (the phone app's, app/sw.js). */
+const PHONE_WORKER = '/app/sw.js';
+/**
+ * Answered for any other service worker script the browser asks for: a worker that unregisters
+ * itself. A server that once held the daemon's name at its port (another user of the Mac, while
+ * the daemon was down) could have registered a worker of its own on the daemon's origin; the
+ * browser, checking that worker for an update, installs this in its place, and it goes.
+ */
+const EVICTING_WORKER = "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()));\n";
+
+/**
+ * The routes the phone listener serves: what the phone's page (src/phone.js, with the Sessions
+ * and Agent widgets it shows) asks for, and nothing else, so an unlocked phone, or a page typed
+ * into its address bar, reaches no more of the Mac than that page shows: no files but images, no
+ * shells, settings, backups, Telegram, GitHub or Phone access's own controls. Any other route is
+ * not found there (`/api/*`).
+ */
+const PHONE_ROUTES = new Set([
+  '/api/stream',
+  '/api/events/:seq',
+  '/api/config',
+  '/api/history',
+  '/api/history/archive',
+  '/api/history/restore',
+  '/api/conversation',
+  '/api/unread/:id',
+  '/api/unread/:id/read',
+  '/api/pins/:id',
+  '/api/recaps/:id',
+  '/api/decisions/:id',
+  '/api/asides/:id',
+  '/api/plans/:id',
+  '/api/annotations/:id',
+  '/api/annotations/:id/:annotation',
+  '/api/reply-suggestion',
+  '/api/attachments',
+  '/api/sessions',
+  '/api/sessions/:id',
+  '/api/sessions/:id/seen',
+  '/api/sessions/:id/rpc',
+  '/api/sessions/:id/ui',
+  '/api/schedule/main-chat',
+  '/api/schedule/:id',
+  '/api/subagent',
+  '/api/file',
+  '/api/phone/challenge',
+  '/api/phone/passkey',
+  '/api/phone/unlock',
+  '/api/push',
+  '/api/*',
+]);
 
 class HttpError extends Error {
   /** @param {number} status @param {string} message */
@@ -295,8 +381,8 @@ function errorResponse(err) {
   return json({ error: err instanceof Error ? err.message : String(err) }, status);
 }
 
-/** The loopback listener on `port` (0 picks a free one). @param {number} port @returns {Listener} */
-export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
+/** A loopback listener on `hostname` and `port` (0 picks a free one). @param {string} hostname @param {number} port @returns {Listener} */
+const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_HOSTS, admit: null, remote: false, tls: null });
 
 /** @import { Backups } from './backup.js' */
 /**
@@ -310,7 +396,8 @@ export const loopbackListener = (port) => ({ hostname: '127.0.0.1', port, hosts:
 export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
-  const phoneWorker = resolve(rootDir, 'app/sw.js');
+  const desktopFiles = DESKTOP_FILES.map((file) => resolve(rootDir, Object.hasOwn(VENDOR_FILES, file) ? VENDOR_FILES[file] : file));
+  const phoneWorker = resolve(rootDir, `.${PHONE_WORKER}`);
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
   const uiVersion = createUiVersion(rootDir);
 
@@ -478,8 +565,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     });
   }
 
-  /** @param {string} pathname */
-  async function serveStatic(pathname) {
+  /** @param {string} pathname @param {boolean} remote whether the phone listener asks: it serves no file only the workbench uses */
+  async function serveStatic(pathname, remote) {
     let decoded;
     try {
       decoded = decodeURIComponent(pathname === '/' ? '/index.html' : pathname === '/phone' ? '/phone.html' : pathname);
@@ -488,12 +575,17 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     }
     // Check the allowlist on the resolved file, never the raw path: `/src/..%2f…` passes a
     // prefix test and decodes to a file outside `src/`.
-    const vendor = VENDOR_FILES[decoded.slice(1)];
+    const vendor = Object.hasOwn(VENDOR_FILES, decoded.slice(1)) ? VENDOR_FILES[decoded.slice(1)] : undefined;
     const path = resolve(rootDir, vendor ?? `.${decoded}`);
-    const allowed = vendor !== undefined || pageFiles.includes(path) || staticDirs.some((dir) => path.startsWith(dir + sep));
+    const page = pageFiles.includes(path);
+    const allowed = (vendor !== undefined || page || staticDirs.some((dir) => path.startsWith(dir + sep))) && !(remote && desktopFiles.includes(path));
     const type = CONTENT_TYPES[extname(path)];
     const file = Bun.file(path);
     if (!allowed || !type || !(await file.exists())) return text('not found', 404);
+    if (page) {
+      const html = await file.text();
+      return new Response(html, { headers: { ...BASE_HEADERS, 'content-type': type, 'content-security-policy': pagePolicy(html) } });
+    }
     // The phone app's service worker may serve the phone page, outside its own folder (sessions/phone-notify.js).
     const scope = /** @type {Record<string, string>} */ (path === phoneWorker ? { 'service-worker-allowed': '/phone' } : {});
     return new Response(file, { headers: { ...BASE_HEADERS, 'content-type': type, ...scope } });
@@ -586,6 +678,18 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           (await admit(req, srv)) ? handler(req, srv) : text('Forbidden: only the Mac owner’s own devices may connect.', 403)
       );
     };
+    /**
+     * `handler`, but for a service worker script other than the phone app's: `EVICTING_WORKER`.
+     * @template {(req: any, srv: Server<undefined>) => Response | Promise<Response>} H
+     * @param {H} handler @returns {H}
+     */
+    const evicting = (handler) =>
+      /** @type {H} */ (
+        (/** @type {Request} */ req, /** @type {Server<undefined>} */ srv) =>
+          req.headers.get('service-worker') === 'script' && new URL(req.url).pathname !== PHONE_WORKER
+            ? new Response(EVICTING_WORKER, { headers: { ...BASE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } })
+            : handler(req, srv)
+      );
 
     /** Counts `key` for stats.js, and again under `phone:` when the phone asked. @param {string} key */
     const tally = (key) => {
@@ -599,11 +703,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       return res;
     };
 
-    /** Connecting Telegram, and widening who may prompt an agent from it, is done on the Mac. @param {Handler} handler @returns {Handler} */
-    const onMac = (handler) => async (req, srv) => {
-      if (listener.remote) throw new HttpError(404, 'no such route');
-      return handler(req, srv);
-    };
     /** The string `key` of the JSON body. @param {Request} req @param {string} key */
     const field = async (req, key) => {
       const value = (await readJson(req))?.[key];
@@ -611,9 +710,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       return value.trim();
     };
 
-    /** Backups never cross the phone listener, even on an unlocked device. @param {Handler} handler */
-    const localBackup = (handler) => async (/** @type {Parameters<Handler>[0]} */ req, /** @type {Server<undefined>} */ srv) => {
-      if (listener.remote) throw new HttpError(404, 'no such route');
+    /** A backup's transfer takes as long as it takes: no idle timeout. @param {Handler} handler */
+    const transfer = (handler) => async (/** @type {Parameters<Handler>[0]} */ req, /** @type {Server<undefined>} */ srv) => {
       srv.timeout(req, 0);
       return handler(req, srv);
     };
@@ -631,13 +729,13 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }),
         '/api/config': api({ GET: () => json(config) }),
         '/api/backup/:action': api({
-          POST: localBackup(async (req) => json(await backups.command(req.params.action, await readJson(req)))),
+          POST: transfer(async (req) => json(await backups.command(req.params.action, await readJson(req)))),
         }),
         '/api/backup/upload/:id': api({
-          PUT: localBackup(async (req) => json(await backups.upload(req.params.id, Number(new URL(req.url).searchParams.get('offset')), await req.bytes()))),
+          PUT: transfer(async (req) => json(await backups.upload(req.params.id, Number(new URL(req.url).searchParams.get('offset')), await req.bytes()))),
         }),
         '/api/backup/download/:id': api({
-          GET: localBackup((req) => {
+          GET: transfer((req) => {
             const { file, filename } = backups.download(req.params.id);
             return new Response(file, { headers: {
               ...BASE_HEADERS, 'content-type': 'application/octet-stream',
@@ -772,28 +870,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           PUT: async (req) => {
             const patch = await readJson(req);
             if (!isSettingsPatch(patch)) throw new HttpError(400, "expected some of the daemon's settings (daemon/settings.js), each with a value it may take");
-            // The phone must not lock itself out (or anyone in): Phone access and its lock are set on the Mac.
-            if (listener.remote && Object.hasOwn(patch, 'remote')) throw new HttpError(403, 'Phone access is switched on the Mac');
-            if (listener.remote && Object.hasOwn(patch, 'phoneUnlockMinutes')) throw new HttpError(403, 'The phone’s passkey is set on the Mac');
             await settings.set(patch);
             return json(settings.all());
           },
         }),
-        '/api/remote': api({
-          GET: () => {
-            if (listener.remote) throw new HttpError(404, 'no such route');
-            return json(remote.info());
-          },
-        }),
-        '/api/remote/devices': api({
-          GET: async () => {
-            if (listener.remote) throw new HttpError(404, 'no such route');
-            return json({ devices: await remote.devices() });
-          },
-        }),
+        '/api/remote': api({ GET: () => json(remote.info()) }),
+        '/api/remote/devices': api({ GET: async () => json({ devices: await remote.devices() }) }),
         '/api/remote/certificate': api({
           POST: async (req) => {
-            if (listener.remote) throw new HttpError(404, 'no such route');
             const to = (await readJson(req))?.to;
             if (typeof to !== 'string') throw new HttpError(400, 'expected { to: string }');
             await remote.sendCertificate(to);
@@ -802,17 +886,18 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }),
         '/api/remote/certificate/renew': api({
           POST: async () => {
-            if (listener.remote) throw new HttpError(404, 'no such route');
             await remote.renewCertificate();
             return noContent();
           },
         }),
+        // The lost phone's action: the phone, and every way it reached the Mac, is shut out.
         '/api/remote/passkeys': api({
           DELETE: async () => {
-            if (listener.remote) throw new HttpError(404, 'no such route');
             await phoneLock.forget();
             // A lost phone is told of no conversation either: a phone set up again subscribes anew.
             await push.forgetAll();
+            // A chat linked from Telegram on the phone prompts agents without its passkey.
+            await telegram.forgetLinks();
             // A phone page open now holds its stream: cut every connection, so it finds itself locked.
             await remote.reopen();
             return noContent();
@@ -1092,52 +1177,61 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           },
         }),
         '/api/telegram': api({
-          DELETE: onMac(async () => {
+          DELETE: async () => {
             await telegram.disconnect();
             return noContent();
-          }),
+          },
         }),
         '/api/telegram/bot': api({
-          POST: onMac(async (req) => {
+          POST: async (req) => {
             await telegram.connectBot(await field(req, 'token'));
             return noContent();
-          }),
+          },
         }),
         '/api/telegram/account': api({
-          POST: onMac(async (req) => {
+          POST: async (req) => {
             const body = (await readJson(req)) ?? {};
             if (typeof body.apiHash !== 'string' || typeof body.phone !== 'string') throw new HttpError(400, 'expected { apiId, apiHash, phone }');
             await telegram.startAccount({ apiId: Number(body.apiId), apiHash: body.apiHash.trim(), phone: body.phone });
             return noContent();
-          }),
-          DELETE: onMac(async () => {
+          },
+          DELETE: async () => {
             await telegram.cancelLogin();
             return noContent();
-          }),
+          },
         }),
         '/api/telegram/account/code': api({
-          POST: onMac(async (req) => {
+          POST: async (req) => {
             await telegram.code(await field(req, 'code'));
             return noContent();
-          }),
+          },
         }),
         '/api/telegram/account/password': api({
-          POST: onMac(async (req) => {
+          POST: async (req) => {
             const password = (await readJson(req))?.password;
             if (typeof password !== 'string') throw new HttpError(400, 'expected { password: string }');
             await telegram.password(password);
             return noContent();
-          }),
+          },
         }),
         '/api/telegram/links/:id': api({
-          PATCH: onMac(async (req) => {
+          PATCH: async (req) => {
             const anyone = (await readJson(req))?.anyone;
             if (typeof anyone !== 'boolean') throw new HttpError(400, 'expected { anyone: boolean }');
             await telegram.setAnyone(req.params.id, anyone);
             return noContent();
-          }),
+          },
           DELETE: async (req) => {
             await telegram.unlink(req.params.id);
+            return noContent();
+          },
+        }),
+        // A bot's pending `/link`, allowed or refused from Telegram setup.
+        '/api/telegram/pending/:id': api({
+          POST: async (req) => {
+            const allow = (await readJson(req))?.allow;
+            if (typeof allow !== 'boolean') throw new HttpError(400, 'expected { allow: boolean }');
+            await telegram.decideLink(req.params.id, allow);
             return noContent();
           },
         }),
@@ -1164,7 +1258,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/file': api({
           GET: async (req) => {
             const path = resolvePath(new URL(req.url).searchParams.get('path') ?? '', homedir());
-            const type = LOCAL_FILE_TYPES[extname(path).toLowerCase()];
+            // The phone draws no charts: it reads images only.
+            const type = (listener.remote ? IMAGE_TYPES : LOCAL_FILE_TYPES)[extname(path).toLowerCase()];
             const file = Bun.file(path);
             if (!type || !(await file.exists())) throw new HttpError(404, 'no such image or data file');
             return new Response(file, { headers: { ...FILE_HEADERS, 'content-type': type } });
@@ -1296,21 +1391,24 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/*': api(() => json({ error: 'no such route' }, 404)),
     };
 
+    const served = listener.remote ? Object.entries(routes).filter(([path]) => PHONE_ROUTES.has(path)) : Object.entries(routes);
     return Bun.serve({
       hostname: listener.hostname,
       port: listener.port,
       ...(listener.tls ? { tls: listener.tls } : {}),
       maxRequestBodySize: MAX_BODY_BYTES,
-      routes: Object.fromEntries(Object.entries(routes).map(([path, handler]) => [path, gated(counted(path, handler))])),
-      fetch: gated(async (req, srv) => {
-        if (!isAllowedHost(req.headers.get('host'), names(srv))) return text('unexpected Host header', 403);
-        if (req.method !== 'GET' && req.method !== 'HEAD') return text('method not allowed', 405);
-        const url = new URL(req.url);
-        if (url.searchParams.has('token')) return bootstrap(url, listener.tls !== null);
-        // The tailnet listener is the phone's: its page is the only one there.
-        if (listener.remote && url.pathname === '/') return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
-        return serveStatic(url.pathname);
-      }),
+      routes: Object.fromEntries(served.map(([path, handler]) => [path, gated(evicting(counted(path, handler)))])),
+      fetch: gated(
+        evicting(async (req, srv) => {
+          if (!isAllowedHost(req.headers.get('host'), names(srv))) return text('unexpected Host header', 403);
+          if (req.method !== 'GET' && req.method !== 'HEAD') return text('method not allowed', 405);
+          const url = new URL(req.url);
+          if (url.searchParams.has('token')) return bootstrap(url, listener.tls !== null);
+          // The tailnet listener is the phone's: its page is the only one there.
+          if (listener.remote && url.pathname === '/') return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
+          return serveStatic(url.pathname, listener.remote);
+        }),
+      ),
       error: errorResponse,
     });
   }
@@ -1319,7 +1417,27 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 }
 
 /**
- * Starts serving on `127.0.0.1:port` (0 picks a free port); throws if the port is taken.
- * @param {DaemonOptions & { port: number }} options
+ * Serves `daemon` on loopback at `port` (0 picks a free one), on 127.0.0.1 and ::1 alike: browsers
+ * take `localhost` and `cockpit.localhost` to either (Chromium to ::1 first), so an address left
+ * free would let anyone on the Mac listen there and be sent the token cookie. Throws, holding
+ * neither, if either is taken.
+ * @param {{ serve: (listener: Listener) => Server<undefined> }} daemon @param {number} port
+ * @returns {{ port: number, stop: (closeActive?: boolean) => Promise<void> }}
  */
-export const createDaemonServer = (options) => createDaemon(options).serve(loopbackListener(options.port));
+export function serveLoopback(daemon, port) {
+  const v4 = daemon.serve(loopbackListener('127.0.0.1', port));
+  const bound = /** @type {number} */ (v4.port);
+  let v6;
+  try {
+    v6 = daemon.serve(loopbackListener('::1', bound));
+  } catch (err) {
+    void v4.stop(true);
+    throw err;
+  }
+  return {
+    port: bound,
+    async stop(closeActive = false) {
+      await Promise.all([v4.stop(closeActive), v6.stop(closeActive)]);
+    },
+  };
+}

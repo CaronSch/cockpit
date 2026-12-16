@@ -205,6 +205,7 @@ function createSubagentWindow(body, ctx, daemon) {
     const itemCtx = {
       tools: state.tools,
       open: openDetails,
+      dataFiles: true, // its own replies may draw charts from the files they name (omp/visuals.js)
       sender: (/** @type {Item} */ item) => `${senders.get(item.key) ?? parent} → ${self}`,
     };
     /** @type {Array<{ key: string, rev: string, render: () => HTMLElement }>} */

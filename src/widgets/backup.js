@@ -339,7 +339,7 @@ export default {
       destroy() {
         destroyed = true;
         reset();
-        if (!busy) discard();
+        discard();
         window.removeEventListener('pagehide', leaving);
         root.remove();
       },
