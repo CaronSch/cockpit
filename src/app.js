@@ -4,7 +4,7 @@
  * The layout is the workspace this window shows (workspace/shown.js), which the daemon keeps;
  * the app starts once it is loaded, and swaps the layout when the window shows another.
  */
-import { activateTab, addTab, applyDrop, branch, findLeaf, insertBeside, listLeaves, moveLeaf, removeLeaf, setLeafParams } from './layout/grid-model.js';
+import { activateTab, addTab, applyDrop, branch, findLeaf, findSlot, insertBeside, listLeaves, moveLeaf, removeLeaf, setLeafParams } from './layout/grid-model.js';
 import { computeLayout } from './layout/compute-layout.js';
 import { findNeighbor, DIRECTION_KEYS } from './layout/neighbors.js';
 import { createAtom } from './state/atom.js';
@@ -198,7 +198,9 @@ export async function createApp(root) {
       openTab(/** @type {string} */ type, /** @type {LeafParams} */ params) {
         const tree = layoutAtom.get();
         const opened = newWidgetLeaf(type, params);
-        api.commitTree(tree && findLeaf(tree, leaf.id) ? addTab(tree, leaf.id, opened) : opened, { animate: true });
+        const slot = findSlot(tree, leaf.id);
+        const index = slot?.kind === 'stack' ? slot.tabs.findIndex((tab) => tab.id === leaf.id) + 1 : undefined;
+        api.commitTree(slot ? addTab(tree, leaf.id, opened, index) : opened, { animate: true });
       },
       showWidget: (/** @type {string} */ type, /** @type {LeafParams} */ params) => showWidget(type, params),
       showInTab: (/** @type {string} */ type, /** @type {LeafParams} */ params, /** @type {TabMatch} */ match) => showInTab(type, params, match),
