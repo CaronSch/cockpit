@@ -215,6 +215,7 @@ const PHONE_ROUTES = new Set([
   '/api/sessions/:id/stop',
   '/api/sessions/:id/rpc',
   '/api/sessions/:id/ui',
+  '/api/sessions/:id/option',
   '/api/schedule/main-chat',
   '/api/schedule/:id',
   // What the message box's `@` file and `#` pull request suggestions list: names, never a file's contents.

@@ -1387,4 +1387,4 @@ function unrecognised(state, label, frame) {
 /** @template T @template {PropertyKey} K @typedef {T extends unknown ? Omit<T, K> : never} DistributiveOmit */
 
 // For agy/transcript.js, which makes the same items from Antigravity's messages.
-export { push as pushItem, touch as touchItem, unrecognised as addUnrecognised };
+export { push as pushItem, touch as touchItem, unrecognised as addUnrecognised, upsertNote };

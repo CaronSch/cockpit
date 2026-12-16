@@ -11,7 +11,8 @@
  * options: its model and thinking level) are session state. As omp's reducer, it drops nothing:
  * a message it does not know is an unrecognised item.
  */
-import { addNote, addUnrecognised, pushItem, touchItem } from '../omp/transcript.js';
+import { mention } from '../omp/message.js';
+import { addNote, addUnrecognised, pushItem, touchItem, upsertNote } from '../omp/transcript.js';
 /** @import { AcpEntry, SessionEvent } from '../../daemon/wire.js' */
 /** @import { AssistantItem, Transcript, ToolRun } from '../omp/transcript.js' */
 
@@ -44,6 +45,17 @@ export function permissionQuestion(params) {
 
 /** The text of ACP content blocks. @param {unknown} blocks */
 const textOf = (blocks) => (Array.isArray(blocks) ? blocks.map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '');
+
+/**
+ * A prompt as its window shows it: its text, then each file it carried (an image or a link,
+ * daemon/agy-session.js) as a mention, as omp's prompts carry them, which the transcript draws as
+ * an attachment (src/omp/message.js `splitAttachments`).
+ * @param {unknown} blocks
+ */
+function promptText(blocks) {
+  const files = Array.isArray(blocks) ? blocks.flatMap((b) => (typeof b?.uri === 'string' && b.uri.startsWith('file:') ? [mention(decodeURIComponent(new URL(b.uri).pathname))] : [])) : [];
+  return [textOf(blocks), ...files].filter(Boolean).join('\n\n');
+}
 
 /** A tool call's content as a tool card shows it: text as it is, a diff as its lines. @param {unknown} content */
 function contentText(content) {
@@ -83,7 +95,7 @@ function applyMessage(state, { dir, message, answers }, at) {
       state.dialogs = state.dialogs.filter((d) => d.id !== String(message.id));
     } else if (message.method === 'session/prompt') {
       endReplies(state);
-      pushItem(state, { kind: 'user', text: textOf(message.params?.prompt), images: 0, byAgent: false, continues: false, at });
+      pushItem(state, { kind: 'user', text: promptText(message.params?.prompt), images: 0, byAgent: false, continues: false, at });
       state.streaming = true;
       state.lastError = null;
     }
@@ -95,7 +107,8 @@ function applyMessage(state, { dir, message, answers }, at) {
   if (message.method === 'session/request_permission') {
     const params = message.params ?? {};
     const options = Array.isArray(params.options) ? params.options : [];
-    state.dialogs.push({ id: String(message.id), method: 'select', title: permissionQuestion(params), options: options.map((/** @type {any} */ o) => String(o.name ?? o.optionId)) });
+    const detail = contentText(params.toolCall?.content);
+    state.dialogs.push({ id: String(message.id), method: 'select', approval: true, title: permissionQuestion(params), detail, options: options.map((/** @type {any} */ o) => String(o.name ?? o.optionId)) });
     if (params.toolCall) applyToolCall(state, params.toolCall, at);
     return;
   }
@@ -110,8 +123,9 @@ function applyAnswer(state, message, answers) {
     endReplies(state);
     const stopReason = message.result?.stopReason;
     if (message.error) {
-      state.lastError = message.error.message ?? 'the turn failed';
-      addNote(state, 'error', 'prompt', `Antigravity: ${state.lastError}`);
+      const error = String(message.error.message ?? 'the turn failed');
+      state.lastError = error;
+      addNote(state, 'error', 'prompt', error);
     } else if (stopReason === 'cancelled') {
       addNote(state, 'muted', 'prompt', 'Aborted');
     } else if (stopReason !== 'end_turn') {
@@ -120,7 +134,7 @@ function applyAnswer(state, message, answers) {
     return;
   }
   if (answers && QUIET_REQUESTS.has(answers)) {
-    if (message.error) addNote(state, 'error', answers, `Antigravity: ${message.error.message ?? 'refused'}`);
+    if (message.error) addNote(state, 'error', answers, message.error.message ?? 'refused');
     else if (Array.isArray(message.result?.configOptions)) setOptions(state, message.result.configOptions);
     return;
   }
@@ -145,11 +159,13 @@ function applyUpdate(state, update, at) {
       return;
     case 'tool_call':
     case 'tool_call_update':
-      endReplies(state);
+      endReplies(state, true);
       return applyToolCall(state, update, at);
     case 'plan': {
+      // ACP sends the whole plan each time: the turn's one note shows the latest.
       const entries = Array.isArray(update.entries) ? update.entries : [];
-      addNote(state, 'muted', 'plan', `Plan:\n${entries.map((/** @type {any} */ e) => `- [${e.status ?? ''}] ${e.content ?? ''}`).join('\n')}`);
+      const turn = state.items.findLast((i) => i.kind === 'user');
+      upsertNote(state, `acp-plan:${turn?.key ?? ''}`, 'plan', entries.map((/** @type {any} */ e) => `- [${e.status ?? ''}] ${e.content ?? ''}`).join('\n'), null, false);
       return;
     }
     case 'usage_update':
@@ -187,13 +203,18 @@ function replyItem(state, messageId, at) {
   return /** @type {AssistantItem} */ (pushItem(state, { kind: 'assistant', blocks: [], stopReason: null, errorMessage: null, model: state.session.model?.id ?? null, ended: false, at }, key));
 }
 
-/** Ends the agent's replies still open: a new step, a tool call or the turn's end follows them. @param {Transcript} state */
-function endReplies(state) {
+/**
+ * Ends the agent's replies still open: a new step, a tool call (`toolUse`: what they said led to
+ * it, narration rather than a response) or the turn's end follows them.
+ * @param {Transcript} state @param {boolean} [toolUse]
+ */
+function endReplies(state, toolUse = false) {
   for (let i = state.items.length - 1; i >= 0; i--) {
     const item = state.items[i];
     if (item.kind === 'user') break;
     if (item.kind === 'assistant' && !item.ended) {
       item.ended = true;
+      if (toolUse) item.stopReason = 'toolUse';
       touchItem(item);
     }
   }

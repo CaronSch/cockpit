@@ -1,9 +1,11 @@
 import { test, expect } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launchAgy } from '../daemon/agy-session.js';
+import { composeMessage, splitAttachments } from '../src/omp/message.js';
+import { applyEvent, createTranscript } from '../src/omp/transcript.js';
 /** @import { SessionEventBody } from '../daemon/omp-session.js' */
 
 const FAKE_AGY = resolve(import.meta.dir, 'fixtures/fake-agy.js');
@@ -82,4 +84,23 @@ test('a permission is answered by the option its dialog picked, and stopping ans
   const answers = events.filter((e) => e.kind === 'acp' && e.dir === 'out' && e.answers === 'session/request_permission');
   assert.deepEqual(answers.map((e) => e.kind === 'acp' && e.message.result.outcome), [{ outcome: 'selected', optionId: 'deny' }, { outcome: 'cancelled' }]);
   await session.close();
+});
+
+test('files attached to a prompt go to Antigravity as an image and a link, and come back as attachments', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agy-session-'));
+  const picture = join(root, 'shot one.png');
+  const notes = join(root, 'notes.txt');
+  await writeFile(picture, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  await writeFile(notes, 'alpha\n');
+  const { session, events } = await start(root);
+  await session.prompt(composeMessage('look', [], [picture, notes]));
+  await until(() => turnsEnded(events) === 1);
+  await session.close();
+  const said = events.flatMap((e) => (e.kind === 'acp' && e.message.params?.update?.content?.text ? [e.message.params.update.content.text] : []));
+  assert.deepEqual(said, ['echo: look [image, resource_link]']);
+  // The window shows the prompt as it was written: its text, the files as attachments.
+  const state = createTranscript();
+  for (const event of events) if (event.kind === 'acp') applyEvent(state, { ...event, seq: 0, at: 0, session: 's' });
+  const user = state.items.find((i) => i.kind === 'user');
+  assert.deepEqual(user?.kind === 'user' && splitAttachments(user.text), { text: 'look', files: [picture, notes] });
 });

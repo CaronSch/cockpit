@@ -19,8 +19,10 @@
  * (`prompt`), and stopping (`session/cancel`) gives nothing back.
  */
 import { createWriteStream, readFileSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { splitAttachments } from '../src/omp/message.js';
 import { journalEntries } from './conversation.js';
 import { createFrameDecoder } from './frame-decoder.js';
 import { SessionNotRunning } from './omp-session.js';
@@ -38,6 +40,27 @@ const AUTH_REQUIRED = -32000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_GARBLED_CHARS = 64 * 1024;
 const ONE_AT_A_TIME = 'Antigravity takes one message at a time: wait for its turn to end, or stop it.';
+
+/** The pictures a prompt carries as images (ACP `image` blocks, which agy takes), by extension. @type {Record<string, string>} */
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+/**
+ * A prompt as ACP content: its text, then each file attached to it (the mentions the message box
+ * ends it with, src/omp/message.js) as a block of its own, a picture as an image, any other file
+ * as a link the agent reads: omp reads a mention itself, an ACP agent takes what it is sent.
+ * @param {string} message
+ */
+async function promptBlocks(message) {
+  const { text, files } = splitAttachments(message);
+  const attached = await Promise.all(
+    files.map(async (path) => {
+      const uri = pathToFileURL(path).href;
+      const mimeType = IMAGE_TYPES[path.split('.').pop()?.toLowerCase() ?? ''];
+      return mimeType ? { type: 'image', mimeType, data: (await readFile(path)).toString('base64'), uri } : { type: 'resource_link', uri, name: basename(path) };
+    }),
+  );
+  return [...(text ? [{ type: 'text', text }] : []), ...attached];
+}
 
 /** ACP config options as their values, by id. @param {Record<string, any>[]} options @returns {Map<string, string>} */
 const settingsOf = (options) => new Map(options.flatMap((o) => (typeof o?.id === 'string' && typeof o.currentValue === 'string' ? [[o.id, o.currentValue]] : [])));
@@ -274,8 +297,9 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     meta: () => meta,
     async prompt(message) {
       ready();
+      const prompt = await promptBlocks(message);
       if (turn) return { ok: false, error: ONE_AT_A_TIME };
-      turn = send('session/prompt', { sessionId, prompt: [{ type: 'text', text: message }] });
+      turn = send('session/prompt', { sessionId, prompt });
       const ended = () => {
         turn = null;
       };
@@ -295,8 +319,10 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     respondUi(response) {
       ready();
       const id = String(response.id);
-      const option = asked.get(id)?.options.find((o) => o.name === response.value);
-      answer(id, response.cancelled === true || !option ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: option.optionId });
+      const options = asked.get(id)?.options ?? [];
+      // Dismissed, the request is refused: ACP's `cancelled` is for a turn being stopped.
+      const option = response.cancelled === true ? options.find((o) => o.kind === 'reject_once') : options.find((o) => o.name === response.value);
+      answer(id, option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' });
     },
     async setOption(configId, value) {
       ready();

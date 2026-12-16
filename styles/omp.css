@@ -834,6 +834,11 @@
   display: none;
 }
 
+/* The toolbar names the agent where it is not omp. */
+.omp-toolbar > .omp-harness-name {
+  color: var(--color-text-dim);
+}
+
 .is-set-aside .omp-rewind-btn {
   display: none;
 }
@@ -1600,6 +1605,13 @@
 .omp-dialog-message {
   margin: 0;
   white-space: pre-wrap;
+}
+
+/* What a permission would let the agent do (an edit's diff), scrolled when long. */
+.omp-dialog-detail {
+  max-height: 12em;
+  margin: 0;
+  overflow: auto;
 }
 
 /* Its foot: Submit or Yes and No, and how long it waits, when it has them. */

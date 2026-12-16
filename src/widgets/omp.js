@@ -102,8 +102,13 @@ import { drawRecap } from '../ui/recap-card.js';
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
  */
 
-/** Why a message waits in an Antigravity conversation's box while its agent works: ACP has no steering. */
-const AGY_ONE_AT_A_TIME = 'Not sent: Antigravity takes one message at a time. Wait for its turn to end, or press Esc to stop it.';
+/**
+ * Why a message waits in an Antigravity conversation's box while its agent works: ACP has no
+ * steering. While it waits on its user's answer, that answer comes first.
+ * @param {boolean} asking
+ */
+const agyBusy = (asking) =>
+  asking ? 'Not sent: Antigravity is waiting for your answer above. Answer it, then send this.' : 'Not sent: Antigravity takes one message at a time. Send this once its turn ends, or stop it.';
 
 /**
  * Why a message cannot go to an Antigravity conversation as typed, or null when it can: the
@@ -180,7 +185,7 @@ export default {
   glyph: '✦',
   description: 'Chat with a coding agent in a directory',
   /** The + after its tabs: another agent window beside it, starting in the same directory. @param {LeafParams} params */
-  newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null }),
+  newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: params.harness === 'agy' ? 'agy' : null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {
@@ -480,7 +485,7 @@ function createPane(body, ctx, daemon) {
       input.type = 'radio';
       input.name = 'harness';
       input.value = value;
-      input.checked = value === 'omp';
+      input.checked = value === (params().harness ?? 'omp');
       label.append(input, text);
       return label;
     };
@@ -637,6 +642,8 @@ function createPane(body, ctx, daemon) {
     const node = el('div', 'omp-session');
     const toolbar = el('div', 'omp-toolbar omp-agent-bar');
     const cwdEl = el('span', 'omp-cwd');
+    // Which agent this is, where it is not omp (the start screen's choice).
+    const harnessEl = el('span', 'omp-harness-name', 'Antigravity');
     const modelBtn = toolButton('model…');
     modelBtn.classList.add('omp-model');
     const thinkingBtn = toolButton('think…');
@@ -673,7 +680,7 @@ function createPane(body, ctx, daemon) {
     const stopBtn = toolButton('Stop', 'omp-stop');
     // Shown only while the session's model has no account signed in to talk to it with.
     const signInBtn = toolButton('Sign in');
-    toolbar.append(cwdEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, lastEl, errorBadge, spacer, signInBtn);
+    toolbar.append(cwdEl, harnessEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, lastEl, errorBadge, spacer, signInBtn);
     // Previous/next response: in a long conversation, steps through the agent's answers.
     const navKey = MAC ? '⌘' : 'Ctrl+';
     const prevBtn = navButton('↑', `Previous response (${navKey}↑)`, () => toResponse('previous'));
@@ -1024,7 +1031,8 @@ function createPane(body, ctx, daemon) {
         addNote(state, 'error', 'attach', text);
         schedule();
       },
-      shellDir: () => ({ label: tildeHome(cwd(), home), path: cwd() }),
+      // A `!` command runs where omp runs it; Antigravity runs none from here.
+      shellDir: () => (agy() ? null : { label: tildeHome(cwd(), home), path: cwd() }),
       // An attached image shows in the image viewer; any other file as a file window's tab.
       preview: (card) => {
         if (card.preview) showImage(card.preview, card.name);
@@ -1100,10 +1108,12 @@ function createPane(body, ctx, daemon) {
     /** The conversation's directory: where omp runs, and where `!` commands run. */
     const cwd = () => params().cwd ?? meta()?.cwd ?? asleep?.cwd ?? '';
     /**
-     * Whether omp has this conversation on disk, so it can be resumed or forked: read from its
-     * journal, or a journal the session started from, or omp wrote a new one's as the model replied.
+     * Whether the conversation is on disk, so it can be resumed or forked: read from its
+     * journal, or a journal the session started from, or omp wrote a new one's as the model
+     * replied, or (Antigravity's, which the daemon keeps) a prompt was sent.
      */
-    const saved = () => asleep !== null || Boolean(meta()?.resume || meta()?.fork) || state.items.some((i) => i.kind === 'assistant' && i.ended);
+    const saved = () =>
+      asleep !== null || Boolean(meta()?.resume || meta()?.fork) || state.items.some((i) => (i.kind === 'assistant' && i.ended) || (i.kind === 'user' && agy()));
     const forkable = () => Boolean(file) && saved() && !agy();
     /**
      * A new conversation nothing was said in yet: a session of its own (not a journal being read,
@@ -1347,16 +1357,18 @@ function createPane(body, ctx, daemon) {
     }
 
     async function send() {
-      // A bare `!` names no command: leave it in the box rather than run nothing.
-      if (shellCommand(draft.value) === '') return;
       // An Antigravity conversation has none of the workbench's omp commands but /new and
       // /archive, and takes one message at a time (ACP has no steering).
-      const refused = agy() && !afreshCommand(draft.value) ? (agyRefusal(draft.value) ?? (state.streaming ? AGY_ONE_AT_A_TIME : null)) : null;
+      const refused = agy() && !afreshCommand(draft.value) ? (agyRefusal(draft.value) ?? (state.streaming ? agyBusy(state.dialogs.length > 0) : null)) : null;
       if (refused) {
         hideSuggestions();
-        addNote(state, 'error', 'agy', refused);
+        followEnd();
+        const last = state.items.at(-1);
+        if (!(last?.kind === 'note' && last.text === refused)) addNote(state, 'warning', 'send', refused);
         return schedule();
       }
+      // A bare `!` names no command: leave it in the box rather than run nothing.
+      if (shellCommand(draft.value) === '') return;
       followEnd();
       // `/fork <prompt>` is the workbench's: a fork of this conversation, in a new tab.
       const forking = forkPrompt(draft.value);
@@ -1402,13 +1414,20 @@ function createPane(body, ctx, daemon) {
       hideSuggestions();
       if (rewindTo && !(await applyRewind(rewindTo))) return taken.restore();
       const shell = shellCommand(text);
-      // A bare `.` goes as omp's continue directive, a steer like any message while a turn
+      // A bare `.` goes to omp as its continue directive, a steer like any message while a turn
       // runs: the agent carries on with what it was doing instead of answering a prompt.
-      const message = outgoingPrompt(text);
+      const message = agy() ? text : outgoingPrompt(text);
       const taking =
         shell !== null
           ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
-          : viaDaemon('prompt', (session) => daemon.prompt(session, message, state.streaming ? 'steer' : null)).then((res) => res?.ok === true);
+          : viaDaemon('prompt', (session) => daemon.prompt(session, message, state.streaming ? 'steer' : null)).then((res) => {
+              // omp says why on its stream; Antigravity's refusal comes only in the answer.
+              if (res && !res.ok && agy()) {
+                addNote(state, 'warning', 'send', `Not sent: ${res.error}`);
+                schedule();
+              }
+              return res?.ok === true;
+            });
       void taking.then((took) => {
         // Give it all back if the agent refused it and nothing new has been written since.
         if (!took && !leaving) taken.restore();
@@ -2385,6 +2404,7 @@ function createPane(body, ctx, daemon) {
       // signs in with its own CLI, never through omp. Forks and rewinds are omp's (its `--fork` and `branch`).
       signInBtn.hidden = !live || agy() || !needsLogin(state);
       forksBtn.hidden = agy();
+      harnessEl.hidden = !agy();
       node.classList.toggle('is-agy', agy());
       stopBtn.disabled = !live || !state.streaming;
       // Its forks counted; related windows on the screen coloured alike (app.js).

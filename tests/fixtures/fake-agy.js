@@ -4,7 +4,7 @@
  * for the agy session's tests (tests/agy-session.test.js). It knows one setting, the thinking
  * level, which a new or resumed conversation starts at `high`, as agy does. A prompt holding
  * `ask` asks a permission first and says which option it got; one holding `wait` runs until it
- * is cancelled; any other is echoed back.
+ * is cancelled; any other is echoed back, with the kinds of the blocks that came with its text.
  */
 const settings = () => [
   { id: 'thought_level', name: 'Thinking Level', category: 'thought_level', type: 'select', currentValue: level, options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
@@ -51,7 +51,8 @@ async function handle(message) {
         const options = [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }];
         send({ id: asked, method: 'session/request_permission', params: { sessionId: params.sessionId, toolCall: { toolCallId: 'call-1', title: 'notes.txt', kind: 'edit', status: 'pending' }, options } });
       } else if (!text.includes('wait')) {
-        update(params.sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'step-1', content: { type: 'text', text: `echo: ${text}` } });
+        const with_ = params.prompt.filter((/** @type {any} */ b) => b.type !== 'text').map((/** @type {any} */ b) => b.type);
+        update(params.sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'step-1', content: { type: 'text', text: `echo: ${text}${with_.length ? ` [${with_.join(', ')}]` : ''}` } });
         resolve('end_turn');
       }
       const stopReason = await promise;

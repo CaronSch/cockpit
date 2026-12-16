@@ -638,10 +638,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   routes every harness answers (`/prompt`, `/stop`, `/option` for agy); agy has a reducer of its
   own (`src/agy/transcript.js`) folding into omp's items; every other command is still omp's.
 - **An Antigravity conversation is not carried everywhere an omp one is.** Backups leave its
-  journals (`<state>/agy/`, `<state>/archive/agy/`) out, and Spotlight's Ask, recaps, decision
-  reviews, Stats and the phone's settings menus read or offer omp's only. *Response:* add the
-  two directories to `daemon/backup-files.js` first (a restore that loses conversations is the
-  costly one), then each reader as it is wanted.
+  journals (`<state>/agy/`, `<state>/archive/agy/`) out, and Spotlight's Ask and Stats read
+  omp's only. Recaps, decision reviews and suggested replies do read it, on omp's helper model, so
+  its text also reaches that model's provider. *Response:* add the two directories to
+  `daemon/backup-files.js` first (a restore that loses conversations is the costly one), then
+  each reader as it is wanted.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 

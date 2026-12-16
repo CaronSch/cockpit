@@ -52,7 +52,7 @@ const size = (bytes) =>
  *   pane: HTMLElement,
  *   upload: (file: Blob, name: string) => Promise<string>,
  *   onError: (message: string) => void,
- *   shellDir: () => { label: string, path: string },
+ *   shellDir: () => { label: string, path: string } | null,
  *   preview: (card: FileCard) => void,
  *   onChange?: () => void,
  *   onAnnotation?: (id: string, comment: string | null) => void,
@@ -245,16 +245,16 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     onChange();
   }
 
-  /** Shell mode while the draft is a `!` command: it looks like one and says where it runs. */
+  /** Shell mode while the draft is a `!` command where commands run (`shellDir`): it looks like one and says where it runs. */
   function drawMode() {
-    const next = shellCommand(draft.value) !== null;
+    const dir = shellDir();
+    const next = dir !== null && shellCommand(draft.value) !== null;
     if (next === shell) return;
     shell = next;
     root.classList.toggle('is-shell', shell);
     mark.hidden = !shell;
     sendFace(shell);
-    if (shell) {
-      const dir = shellDir();
+    if (dir && shell) {
       markDir.textContent = `· ${dir.label}`;
       draft.setAttribute('aria-describedby', mark.id);
     } else {
