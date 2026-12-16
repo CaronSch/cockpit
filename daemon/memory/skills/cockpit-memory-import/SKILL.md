@@ -44,7 +44,7 @@ A memory belongs to the project it is about:
 
 - Claude Code's folders and Cockpit's are named by the key itself: keep it.
 - A memory or conversation that names a path (Codex, journals): the project is that path's repository, keyed as in step 1, or the path itself when it is in none or no longer exists.
-- omp names a project's memory folder `--<its absolute path, less the leading />--`, each `/` made `-`: undo that, checking with `ls` which reading of its dashes exists.
+- omp names a project's memory folder `--<its absolute path, less the leading />--`, each `/` made `-`: undo that, checking with `ls` which reading of its dashes exists, then place that path as the bullet above says.
 
 A memory you cannot place: leave it out and list it. A preference that holds for every project is not a project memory: keep it for step 5.
 
