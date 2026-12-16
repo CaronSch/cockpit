@@ -224,8 +224,8 @@ function removeFrom(node, id) {
     const at = node.tabs.findIndex((t) => t.id === id);
     if (at === -1) return node;
     const tabs = node.tabs.toSpliced(at, 1);
-    // Closing the tab shown shows the one that took its place, else the one before it.
-    const next = node.active === id ? tabs[Math.min(at, tabs.length - 1)].id : node.active;
+    // When the shown tab leaves, show its left neighbor, or its right neighbor if it was first.
+    const next = node.active === id ? tabs[Math.max(0, at - 1)].id : node.active;
     return slotOf(tabs, next);
   }
 

@@ -161,10 +161,14 @@ describe('stacks', () => {
     assert.equal(isValidTree(stacked()), true);
   });
 
-  test('closing the shown tab shows the next one, else the one before; one left is a plain window', () => {
-    assert.equal(asStack(asBranch(removeLeaf(stacked(), 'c')).children[1]).active, 'd');
-    const lastShown = activateTab(stacked(), 'd');
-    assert.equal(asStack(asBranch(removeLeaf(lastShown, 'd')).children[1]).active, 'c');
+  test('closing the shown tab prefers the tab to its left, else the one to its right', () => {
+    assert.equal(asStack(asBranch(removeLeaf(stacked(), 'c')).children[1]).active, 'b');
+    const firstShown = activateTab(stacked(), 'b');
+    assert.equal(asStack(asBranch(removeLeaf(firstShown, 'b')).children[1]).active, 'c');
+  });
+
+  test('closing a hidden tab keeps the shown tab; one left is a plain window', () => {
+    assert.equal(asStack(asBranch(removeLeaf(stacked(), 'b')).children[1]).active, 'c');
     const one = asBranch(removeLeaf(removeLeaf(stacked(), 'b'), 'c'));
     assert.deepEqual(one.children[1], leaf('d', 'x'));
     assert.deepEqual(one.sizes, [0.5, 0.5], 'the slot keeps its size');
@@ -188,7 +192,7 @@ describe('stacks', () => {
   test('a tab moved to an edge of its own stack leaves it for a slot beside it', () => {
     const next = asBranch(moveLeaf(stacked(), 'c', 'c', 'right'));
     assert.deepEqual(ids(next), ['a', 'b', 'd', 'c']);
-    assert.equal(asStack(next.children[1]).active, 'd');
+    assert.equal(asStack(next.children[1]).active, 'b');
     const tree = stacked();
     assert.equal(moveLeaf(tree, 'c', 'b', 'center'), tree, 'into its own stack: nothing moves');
   });
