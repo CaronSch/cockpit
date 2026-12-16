@@ -173,33 +173,39 @@ function sendCertificate(daemon, print) {
 /**
  * How many passkeys can unlock the phone's page, and Forget them, for a lost phone: it opens
  * nothing any more, and a phone kept gets a new one from the QR code, drawn afresh in `qr` (the
- * one shown signs nobody in once forgotten). Every Telegram chat linked to a conversation is
- * unlinked with them: Telegram on the phone prompts agents without a passkey.
+ * one shown signs nobody in once forgotten: it is hidden at once). Every Telegram chat linked to a
+ * conversation is unlinked with them, as Telegram on the phone prompts agents without a passkey;
+ * the text says so, with how many, when there are any.
  * @param {DaemonClient} daemon @param {number} count @param {HTMLImageElement} qr
  */
 function forgetPasskeys(daemon, count, qr) {
   const root = el('div', 'phone-setup-passkeys');
-  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, gets no notifications, and every Telegram chat linked to an agent is unlinked.`);
+  const chats = daemon.telegram()?.links.length ?? 0;
+  const unlinked = chats === 0 ? '' : chats === 1 ? ', and its linked Telegram chat is unlinked (relink it from its agent)' : `, and its ${chats} linked Telegram chats are unlinked (relink each from its agent)`;
+  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, gets no notifications${unlinked}.`);
   root.append(line);
   if (count > 0) {
     const forget = button('btn', 'Forget passkeys', () => {
       forget.disabled = true;
-      daemon
-        .forgetPasskeys()
-        .then(
-          async () => {
-            forget.remove();
-            line.textContent = 'Forgotten, and Telegram chats unlinked: no phone opens Cockpit until one scans the QR code again.';
+      daemon.forgetPasskeys().then(
+        async () => {
+          forget.remove();
+          line.textContent = `${chats === 0 ? 'Forgotten' : `Forgotten, and Telegram ${chats === 1 ? 'chat' : 'chats'} unlinked`}: no phone opens Cockpit until one scans the QR code again.`;
+          qr.hidden = true;
+          try {
             const info = await daemon.remoteInfo();
-            if (info.qr !== null) qr.src = qrSource(info.qr);
-          },
-          (err) => {
-            forget.disabled = false;
-            line.textContent = `Not forgotten: ${errorMessage(err)}`;
-          },
-        )
-        // Phone access went off meanwhile: the popup closes with it.
-        .catch(() => {});
+            if (info.qr === null) throw new Error('Phone access is not on');
+            qr.src = qrSource(info.qr);
+            qr.hidden = false;
+          } catch {
+            qr.replaceWith(el('p', 'phone-setup-detail', 'Reopen Set up a phone for a new QR code.'));
+          }
+        },
+        (err) => {
+          forget.disabled = false;
+          line.textContent = `Not forgotten: ${errorMessage(err)}`;
+        },
+      );
     });
     root.append(forget);
   }

@@ -107,7 +107,7 @@ function startsElsewhere(roots, path, data) {
     else {
       const dir = value.trim();
       if (holdsBackupFiles(roots, resolve(roots.home, dir === '~' || dir.startsWith('~/') ? roots.home + dir.slice(1) : dir))) {
-        throw new BackupRefused(`${path} opens a window in a folder of Cockpit’s or omp’s own files, which a backup can fill.`);
+        throw new BackupRefused(`Cockpit will not restore this backup: ${path} opens a window in a folder of Cockpit’s or omp’s own files, which a backup can fill.`);
       }
     }
   }

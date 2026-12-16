@@ -30,11 +30,11 @@ import { opensInViewer } from '../ui/image-viewer.js';
 /**
  * How a reply is rendered: `reply` names the reply (its item and block), so the images it
  * shows are its own (see renderImage); `files` marks the text files it names; `dataFiles` lets
- * its charts read the files on this machine they name (visuals.js): only an agent's own reply,
- * never text from elsewhere (a prompt, which may come from Telegram or a pull request, a pull
- * request's text, a Markdown file). `lastRepo` (set by renderMarkdown) is the repository the
- * text last named, through a pull request link or an `owner/name#123`: a bare `#123` after it
- * is of that repository, not the conversation's.
+ * its charts read the files on this machine they name (visuals.js): only what an agent wrote
+ * (its replies, plans, scheduled answers), never text from elsewhere (a prompt, which may come
+ * from Telegram or a pull request, a pull request's text, a Markdown file). `lastRepo` (set by
+ * renderMarkdown) is the repository the text last named, through a pull request link or an
+ * `owner/name#123`: a bare `#123` after it is of that repository, not the conversation's.
  * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null } }} RenderOptions
  */
 

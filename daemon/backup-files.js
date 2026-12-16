@@ -21,7 +21,7 @@ export class BackupRefused extends Error {
 }
 
 export const GROUPS = [
-  { id: 'memories', label: 'Memories', detail: 'Every Claude project’s memory folder and omp’s memories, lessons and learned skills.' },
+  { id: 'memories', label: 'Memories', detail: 'Every Claude project’s memory folder and omp’s memories, lessons and learned skills. Learned skills can run code.' },
   { id: 'sessions', label: 'Conversations', detail: 'Active omp journals, subagents and their files, including tool output.' },
   { id: 'archive', label: 'Archived conversations', detail: 'Both the Cockpit and omp archives, including compressed journals and their files.' },
   { id: 'blobs', label: 'Shared conversation files', detail: 'All omp blobs, including images and compaction pages. Shared by active and archived conversations.' },

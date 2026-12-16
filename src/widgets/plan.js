@@ -85,7 +85,7 @@ function renderEntry(entry, now) {
   if (entry.kind === 'revision') {
     const before = el('details', 'plan-entry-before');
     const md = el('div', 'omp-md');
-    md.append(renderMarkdown(entry.text));
+    md.append(renderMarkdown(entry.text, { dataFiles: true }));
     before.append(el('summary', undefined, 'The plan before'), md);
     item.append(before);
   }
@@ -170,7 +170,7 @@ function createPlanWindow(body, ctx, daemon) {
 
     const approach = el('section', 'plan-section');
     const md = el('div', 'omp-md plan-body');
-    md.append(renderMarkdown(plan.body));
+    md.append(renderMarkdown(plan.body, { dataFiles: true })); // the agent's own text: its charts may read files (omp/visuals.js)
     approach.append(el('h3', 'plan-section-title', 'Plan'), md);
 
     const steps = el('section', 'plan-section');

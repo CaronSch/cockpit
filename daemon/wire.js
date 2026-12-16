@@ -97,7 +97,9 @@
  *                                      is on its way or answered (omp-session.js `sideQuestion`)
  *   POST   /api/sessions/:id/ui        omp `extension_ui_response` → 204
  *   GET    /api/files?dir=path         → DirListing: the folder `dir` names (relative to home,
- *                                      `~/…` or absolute, as `cwd` above), or 404
+ *                                      `~/…` or absolute, as `cwd` above), or 404. On the phone listener
+ *                                      too, for the message box's `@` suggestions, as the two
+ *                                      `/api/github/pulls` and `/api/github/repos` below are for `#`
  *   GET    /api/file?path=path         → a file an agent's reply shows: an image (png, jpeg, gif, webp,
  *                                      avif) or a chart's data (json, csv, tsv), by extension; path
  *                                      as `dir` above; else 404. On the phone listener, images only
@@ -254,8 +256,8 @@
  * events up to it that follow are a replay), how many events that replay holds (`replay`, so a
  * page can draw once it has them all), session list, unread conversations, forks, settings, Bugbot watches,
  * scheduled prompts, problems agents reported, Telegram (no secrets), the Setup window's login, UI version, awake sessions' activity, Phone access, the
- * terminals running, every conversation's recap and the connection's own `stream` id; on the phone listener, no login or terminals,
- * and no `scratchpad`, `login` or `terminals` events after it. A session event of 64 KiB or more (a
+ * terminals running, every conversation's recap and the connection's own `stream` id; on the phone listener, no Telegram (null), login or
+ * terminals, and no `scratchpad`, `telegram`, `login` or `terminals` events after it. A session event of 64 KiB or more (a
  * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
  * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
  * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `recap`, `plan`, `annotations`, `settings`,
@@ -389,7 +391,7 @@
  * measured thresholds in RISKS.md that are crossed (`risks.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
  */
 
 /**

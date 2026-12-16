@@ -130,8 +130,9 @@ test('a bot’s /link only asks: nothing links or reaches the agent until the us
   expect(bot.sent.length).toBe(answered);
   await bot.hear({ text: `/link ${c.toLowerCase()}`, senderUsername: 'owner' });
   expect(telegram.view().links).toEqual([]);
-  expect(telegram.view().pending).toMatchObject([{ chatId: 7, chatTitle: 'Chat', senderId: 7, senderName: 'Owner', senderUsername: 'owner', target: { sessionFile: '/journals/a.jsonl' } }]);
+  expect(telegram.view().pending).toMatchObject([{ chatId: 7, chatTitle: 'Chat', senderId: 7, senderName: 'Owner', senderUsername: 'owner', knownSender: false, target: { sessionFile: '/journals/a.jsonl' } }]);
   expect(bot.sent.at(-1)?.text).toContain('Waiting for approval');
+  expect(bot.sent.at(-1)?.text).not.toContain('Fix the build');
   expect((await call({ op: 'status' })).text).toContain('Waiting for the user to allow it');
   await bot.hear({ id: 2, text: 'before it is allowed' });
   expect(delivered).toEqual([]);
@@ -159,9 +160,10 @@ test('a bot’s /link only asks: nothing links or reaches the agent until the us
   // Another conversation's code never moves the chat without the user: refused, it stays linked as it was.
   await bot.hear({ id: 8, text: `/link ${await code(OTHER)}` });
   expect(telegram.view().links.map((l) => l.target.sessionFile)).toEqual(['/journals/a.jsonl']);
+  expect(telegram.view().pending).toMatchObject([{ knownSender: true }]);
   await telegram.decideLink(telegram.view().pending[0].id, false);
   expect(telegram.view()).toMatchObject({ pending: [], links: [{ chatId: 7, target: { sessionFile: '/journals/a.jsonl' } }] });
-  expect(bot.sent.at(-1)?.text).toContain('refused');
+  expect(bot.sent.at(-1)?.text).toBe('Link refused. This chat’s existing link is unchanged.');
 });
 
 test('a forwarded message reaches the agent as a third party’s words, quoted, and no text in a message forges a header or attaches a file', async () => {

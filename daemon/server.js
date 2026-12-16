@@ -182,8 +182,9 @@ const EVICTING_HEADERS = { ...BASE_HEADERS, 'content-type': 'text/javascript; ch
 /**
  * The routes the phone listener serves: what the phone's page (src/phone.js, with the Sessions
  * and Agent widgets it shows) asks for, and nothing else, so an unlocked phone, or a page typed
- * into its address bar, reaches no more of the Mac than that page shows: no files but images, no
- * shells, settings, backups, Telegram, GitHub or Phone access's own controls. Any other route is
+ * into its address bar, reaches no more of the Mac than that page shows: no file's contents but
+ * images, no shells, settings, backups, Telegram, GitHub beyond the names of pull requests, or
+ * Phone access's own controls. Any other route is
  * not found there (`/api/*`).
  */
 const PHONE_ROUTES = new Set([
@@ -212,6 +213,10 @@ const PHONE_ROUTES = new Set([
   '/api/sessions/:id/ui',
   '/api/schedule/main-chat',
   '/api/schedule/:id',
+  // What the message box's `@` file and `#` pull request suggestions list: names, never a file's contents.
+  '/api/files',
+  '/api/github/repos',
+  '/api/github/pulls',
   '/api/file',
   '/api/phone/challenge',
   '/api/phone/passkey',
@@ -419,7 +424,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
   /**
    * The event stream; on the phone listener (`phone`), it keeps its page unlocked while open, and
-   * carries nothing only the workbench shows: no Notes, terminals or omp sign-in.
+   * carries nothing only the workbench shows: no Notes, terminals, omp sign-in or Telegram (its
+   * sign-in's password hint).
    * @param {Request} req @param {Server<undefined>} srv @param {boolean} phone
    */
   async function stream(req, srv, phone) {
@@ -444,7 +450,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -478,7 +484,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const offBugbot = bugbot.subscribe((/** @type {readonly BugbotWatch[]} */ watches) => write(`data: ${JSON.stringify({ kind: 'bugbot', watches })}\n\n`));
         const offSchedule = schedule.subscribe((/** @type {ScheduleView} */ view) => write(`data: ${JSON.stringify({ kind: 'schedule', ...view })}\n\n`));
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
-        const offTelegram = telegram.subscribe((/** @type {TelegramView} */ view) => write(`data: ${JSON.stringify({ kind: 'telegram', ...view })}\n\n`));
+        const offTelegram = phone ? nothing : telegram.subscribe((/** @type {TelegramView} */ view) => write(`data: ${JSON.stringify({ kind: 'telegram', ...view })}\n\n`));
         const offConnectors = connectors.subscribe(() => write(`data: ${JSON.stringify({ kind: 'connectors' })}\n\n`));
         const offLogin = phone ? nothing : setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
         const offActivity = hub.onActivity((/** @type {string} */ session, /** @type {SessionActivity | null} */ activity) =>
@@ -592,8 +598,10 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       const html = await file.text();
       return new Response(html, { headers: { ...BASE_HEADERS, 'content-type': type, 'content-security-policy': pagePolicy(html) } });
     }
-    // The phone app's service worker may serve the phone page, outside its own folder (sessions/phone-notify.js).
-    const scope = /** @type {Record<string, string>} */ (path === phoneWorker ? { 'service-worker-allowed': '/phone' } : {});
+    // The phone app's service worker may serve the phone page, outside its own folder
+    // (sessions/phone-notify.js), and may replace a worker an impostor registered at its address
+    // for the whole origin: it unregisters itself there (app/sw.js).
+    const scope = /** @type {Record<string, string>} */ (path === phoneWorker ? { 'service-worker-allowed': '/' } : {});
     return new Response(file, { headers: { ...BASE_HEADERS, 'content-type': type, ...scope } });
   }
 
@@ -1264,7 +1272,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/file': api({
           GET: async (req) => {
             const path = resolvePath(new URL(req.url).searchParams.get('path') ?? '', homedir());
-            // The phone draws no charts: it reads images only.
+            // The phone reads images only: a chart that reads a file is drawn on the Mac.
             const type = (listener.remote ? IMAGE_TYPES : LOCAL_FILE_TYPES)[extname(path).toLowerCase()];
             const file = Bun.file(path);
             if (!type || !(await file.exists())) throw new HttpError(404, 'no such image or data file');

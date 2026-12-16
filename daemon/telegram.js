@@ -151,14 +151,14 @@ export class TelegramRefused extends Error {
 /**
  * What pages see: the connection without its secrets, how it is doing, an account's sign-in
  * under way (the step it waits on, and how the code was sent), the links, and the links waiting
- * for their user's approval.
+ * for their user's approval (`knownSender`: who sent its code owns another link already).
  * @typedef {{
  *   connection: { kind: 'bot' | 'user', me: TelegramPeer } | null,
  *   state: 'off' | 'connecting' | 'on' | 'error' | 'refused',
  *   error: string | null,
  *   login: { step: 'code' | 'password', phone: string, via: string, hint: string | null } | null,
  *   links: Array<Omit<TelegramLink, 'ownerId'>>,
- *   pending: TelegramPendingLink[],
+ *   pending: Array<TelegramPendingLink & { knownSender: boolean }>,
  * }} TelegramView
  */
 /** @typedef {{ connection: TelegramConnection | null, offset: number, links: readonly TelegramLink[] }} TelegramState */
@@ -340,7 +340,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       error,
       login: login ? { step: login.step, phone: login.phone, via: login.via, hint: login.hint } : null,
       links: links.map(({ ownerId, ...link }) => link),
-      pending: [...requests.values()].map((r) => r.link),
+      pending: [...requests.values()].map((r) => ({ ...r.link, knownSender: links.some((l) => l.ownerId === r.link.senderId) })),
     };
   }
   /** The view pages last heard: a change that leaves it as it was (a bot's offset) is not news. */
@@ -569,7 +569,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     for (const [id, r] of requests) if (r.link.chatId === m.chatId) requests.delete(id);
     requests.set(link.id, { link, m });
     changed();
-    answer(m, `Waiting for approval: once it is allowed in Cockpit, on the Mac (Config, Telegram), what you send here goes to ${called(asked.conversation)}.`);
+    answer(m, 'Waiting for approval in Cockpit on the Mac (Config → Telegram). If Cockpit restarts first, ask the agent for a new code.');
   }
 
   /** Links the chat `link` names, replacing any link it had, and says so there. @param {TelegramPendingLink} link @param {TelegramMessage} m */
@@ -727,7 +727,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       requests.delete(id);
       if (allow) return linkChat(request.link, request.m);
       changed();
-      answer(request.m, 'This link was refused in Cockpit: what you send here reaches no agent.');
+      const kept = store.get().links.some((l) => l.chatId === request.link.chatId);
+      answer(request.m, kept ? 'Link refused. This chat’s existing link is unchanged.' : 'This link was refused in Cockpit: what you send here reaches no agent.');
     },
 
     /** Forgets every link, link code and link waiting for approval, keeping the connection. */

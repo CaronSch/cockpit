@@ -11,8 +11,9 @@
  * daemon's, so every page shows the same one. Connected, its heading says how the connection is
  * doing; one Telegram refuses offers the forms again, as the same bot or account keeps its links.
  * Below: how to link a chat (an agent gives the code), the links a bot's `/link` asked for, each
- * with the chat, who sent the code (name, @username and Telegram id) and the conversation it would
- * reach, to Allow or Refuse (anyone who can message a bot can send it a code), then each linked
+ * with the chat, who sent the code (name and @username), how long ago, whether from the account
+ * behind the user's other links, and the conversation it would reach, to Allow or Refuse (anyone
+ * who can message a bot can send it a code), then each linked
  * chat, the conversation it reaches (a click shows it in an agent window, closing the popup), who
  * may prompt it (only who linked it, or, after a warning, anyone in the chat: chosen here alone)
  * and Unlink. Done, Esc or a click outside closes it. Secrets go to the daemon in a request body and
@@ -21,6 +22,7 @@
 import { button, el, setText } from './dom.js';
 import { errorMessage } from './format.js';
 import { showConversation } from '../sessions/running.js';
+import { ago } from '../timeline/time.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
@@ -76,7 +78,7 @@ export function telegramText(view) {
   const as = connection.kind === 'bot' ? `@${connection.me.username ?? connection.me.name}` : connection.me.name;
   const state = { on: 'connected', connecting: 'connecting…', error: 'retrying', refused: 'refused: connect again', off: '' }[view.state];
   const links = view.links.length === 1 ? '1 linked chat' : `${view.links.length} linked chats`;
-  const waiting = view.pending.length ? `; ${view.pending.length} to allow` : '';
+  const waiting = view.pending.length === 1 ? '; 1 link to allow' : view.pending.length ? `; ${view.pending.length} links to allow` : '';
   return `${as}, ${state}; ${links}${waiting}`;
 }
 
@@ -164,7 +166,7 @@ export function openTelegramSetup(daemon, show) {
     return { row, radio };
   };
   const botWay = option('A bot', 'Only chats with the bot reach your agents; nothing of your account is shared. The simplest.');
-  const userWay = option('Your own account', 'Agents read and send as you, in the chats you link to them and Saved Messages. Needs an app of your own from my.telegram.org.');
+  const userWay = option('Your own account', 'Agents read and send as you, only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
   botWay.radio.checked = true;
   choice.append(botWay.row, userWay.row);
 
@@ -211,7 +213,7 @@ export function openTelegramSetup(daemon, show) {
 
   const waiting = el('section', 'setup-step');
   const requestList = el('ul', 'telegram-links');
-  waiting.append(el('h3', 'setup-step-title', 'Waiting for you'), requestList);
+  waiting.append(el('h3', 'setup-step-title', 'Needs your approval'), requestList);
 
   const linked = el('section', 'setup-step');
   const linkList = el('ul', 'telegram-links');
@@ -249,17 +251,21 @@ export function openTelegramSetup(daemon, show) {
    */
   function requestRow(request, links) {
     const row = el('li', 'telegram-link telegram-request');
-    const sender = `${request.senderName}${request.senderUsername ? ` (@${request.senderUsername})` : ''}, Telegram id ${request.senderId}`;
+    const sender = `${request.senderName}${request.senderUsername ? ` (@${request.senderUsername})` : ''}`;
+    const where = request.chatId < 0 ? 'in this group' : 'in a private chat with the bot';
+    const account = request.knownSender ? 'the account behind your other links' : 'an account none of your links has';
     const replaced = links.find((l) => l.chatId === request.chatId);
-    const about = el('p', 'setup-about', `${sender}, sent the code in chat ${request.chatId}. Allow it only if that was you: messages from there will prompt the agent, which can run commands on this Mac.`);
-    if (replaced) about.append(` It replaces this chat’s link to ${replaced.conversation ? `“${replaced.conversation}”` : 'another conversation'}.`);
+    const age = Date.now() - request.createdAt;
+    const about = el('p', 'setup-about', `${sender} sent the code ${age < 60_000 ? 'just now' : `${ago(age)} ago`} ${where}, from ${account}.`);
+    const warning = el('p', 'setup-about', 'Allow only if you sent this code. Only their messages in this chat will prompt the agent, which can run commands on this Mac.');
+    if (replaced) warning.append(` It replaces this chat’s link to ${replaced.conversation ? `“${replaced.conversation}”` : 'another conversation'}.`);
     const controls = el('div', 'setup-actions');
     const allow = button('btn btn-accent', 'Allow', () => void act(() => daemon.decideTelegramLink(request.id, true)));
     allow.setAttribute('aria-label', `Allow linking ${request.chatTitle}`);
     const refuse = button('btn', 'Refuse', () => void act(() => daemon.decideTelegramLink(request.id, false)));
     refuse.setAttribute('aria-label', `Refuse linking ${request.chatTitle}`);
     controls.append(allow, refuse);
-    row.append(linkHead(request), about, controls);
+    row.append(linkHead(request), about, warning, controls);
     return row;
   }
 

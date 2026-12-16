@@ -498,8 +498,9 @@ describe('loopback guard', () => {
       assert.equal(res.headers.get('service-worker-allowed'), '/', `${path}: it may replace a worker registered for the whole origin`);
     }
     const own = await call({ path: '/app/sw.js', auth: false, headers: worker });
-    assert.doesNotMatch(own.text, /unregister/);
-    assert.equal(own.headers.get('service-worker-allowed'), '/phone');
+    assert.match(own.text, /showNotification/, 'the phone app’s own worker');
+    // Allowed the whole origin, so it replaces an impostor's worker registered at its own address (and then unregisters itself).
+    assert.equal(own.headers.get('service-worker-allowed'), '/');
   });
 });
 
@@ -672,7 +673,7 @@ describe('Phone access', () => {
       assert.equal((await call({ ...tailnet, method: 'DELETE', path: '/api/telegram' })).status, 404);
       const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
       const hello = events.find((e) => e.kind === 'hello');
-      assert.equal(hello?.kind === 'hello' && hello.telegram.connection?.kind, 'bot');
+      assert.equal(hello?.kind === 'hello' && hello.telegram?.connection?.kind, 'bot');
       assert.ok(!JSON.stringify(events).includes(token), 'the token stays with the daemon');
     } finally {
       assert.equal((await call({ method: 'DELETE', path: '/api/telegram' })).status, 204);
@@ -766,18 +767,18 @@ describe('Phone access', () => {
       }
       assert.equal((await call({ ...at, path: '/index.html' })).status, 404, 'the workbench’s page, not the phone’s');
       assert.equal((await call({ path: '/index.html' })).status, 200, 'on loopback');
-      for (const path of ['/api/history', '/api/config', `/api/file?path=${encodeURIComponent(picture)}`]) {
+      // The message box's `@` file suggestions list folders on the phone too: names, not contents.
+      for (const path of ['/api/history', '/api/config', `/api/file?path=${encodeURIComponent(picture)}`, `/api/files?dir=${encodeURIComponent(cwd)}`]) {
         assert.equal((await call({ ...at, path })).status, 200, path);
       }
       /** @type {Array<{ method?: string, path: string, body?: unknown }>} */
       const desktopOnly = [
         { path: `/api/file?path=${encodeURIComponent(data)}` },
         { path: `/api/text?path=${encodeURIComponent(data)}` },
-        { path: `/api/files?dir=${encodeURIComponent(cwd)}` },
         { path: '/api/stats' },
         { path: `/api/subagent?file=${encodeURIComponent(data)}` },
         { path: '/api/connectors' },
-        { path: '/api/github/pulls?repo=owner/name' },
+        { path: '/api/github/pull?repo=owner/name&number=1' },
         { path: '/api/scratchpads' },
         { path: '/api/workspaces' },
         { method: 'POST', path: '/api/terminals', body: { cwd } },
@@ -793,7 +794,7 @@ describe('Phone access', () => {
     }
   });
 
-  test('the phone’s stream carries no Notes, terminals or omp sign-in', async () => {
+  test('the phone’s stream carries no Notes, terminals, omp sign-in or Telegram', async () => {
     await switchRemote(true);
     try {
       const { unlock } = await unlockPhone();
@@ -802,16 +803,18 @@ describe('Phone access', () => {
       const pad = '/api/scratchpads/phone-stream';
       const { rev } = (await call({ path: pad })).json;
       assert.equal((await call({ method: 'PUT', path: pad, body: { text: 'a note the phone must not get', base: rev } })).status, 200);
-      // The pin comes after the note: once the phone has it, the note had its chance.
+      // The Notes edit and Telegram connecting come before the pin: once the phone has the pin, they had their chance.
+      assert.equal((await call({ method: 'POST', path: '/api/telegram/bot', body: { token: `123456:${'T'.repeat(35)}` } })).status, 204);
       assert.equal((await call({ method: 'PUT', path: '/api/pins/phone-stream' })).status, 204);
       const { events } = await phone.until((events) => events.some((e) => e.kind === 'pins'));
       const hello = events.find((e) => e.kind === 'hello');
-      assert.ok(hello?.kind === 'hello' && hello.login === null && hello.terminals.length === 0);
-      assert.ok(!events.some((e) => e.kind === 'scratchpad' || e.kind === 'login' || e.kind === 'terminals'));
+      assert.ok(hello?.kind === 'hello' && hello.login === null && hello.terminals.length === 0 && hello.telegram === null);
+      assert.ok(!events.some((e) => e.kind === 'scratchpad' || e.kind === 'login' || e.kind === 'terminals' || e.kind === 'telegram'));
       assert.ok(!JSON.stringify(events).includes('a note the phone must not get'));
       assert.equal((await call({ method: 'DELETE', path: '/api/pins/phone-stream' })).status, 204);
       assert.equal((await call({ method: 'DELETE', path: pad })).status, 204);
       assert.equal((await call({ method: 'DELETE', path: `/api/terminals/${shell.id}` })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: '/api/telegram' })).status, 204);
     } finally {
       await switchRemote(false);
     }

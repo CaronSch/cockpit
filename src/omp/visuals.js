@@ -22,9 +22,10 @@
  * (`secure`: a diagram's directives and front matter cannot write CSS or turn on HTML labels);
  * a diagram with a picture that does not load (the page's CSP refuses one from elsewhere) is
  * not drawn. Vega's loader takes only files on this machine, through the daemon
- * (`/api/file`), and only where the caller allows it (`dataFiles`: an agent's own replies);
- * elsewhere (a pull request's text, a prompt sent from Telegram, a Markdown file) a chart that
- * names a file is not drawn. Vega has ways out besides its loader, which chart-spec.js closes
+ * (`/api/file`), and only where the caller allows it (`dataFiles`: what an agent wrote, its
+ * replies, plans and scheduled answers) and never on the phone, whose daemon gives it no data
+ * files; elsewhere (a pull request's text, a prompt sent from Telegram, a Markdown file) a chart
+ * that names a file is not drawn. Vega has ways out besides its loader, which chart-spec.js closes
  * before a chart is built: a mark's `blend` is written into a `style` attribute, and its
  * `cursor` (or a `cursor` signal) becomes the pointer's CSS, either able to name a URL; its
  * `href` is a link a click follows. A mark's `fill` or `stroke`, written as given, may name a
@@ -169,6 +170,22 @@ function localFile(uri) {
   return `/api/file?path=${encodeURIComponent(uri)}`;
 }
 
+/** Whether this page is the phone's (phone.html, served at `/phone`): its daemon gives it images, never data files (daemon/server.js). */
+const onPhone = () => location.pathname === '/phone';
+
+/** A chart not drawn on purpose: its message is the whole line shown in its place. */
+class Refused extends Error {}
+
+/**
+ * Why a chart that reads `uri` is not drawn here: not on the phone, nor outside an agent's own
+ * reply. Named by the file's base name: the source, shown above the line, has the rest.
+ * @param {string} uri
+ */
+function refusal(uri) {
+  const name = uri.split('/').pop() || uri;
+  return new Refused(onPhone() ? `Could not draw this chart on the phone: it reads a file on the Mac (${name})` : `Could not draw this chart: it reads a file (${name}), and only charts in an agent’s reply may.`);
+}
+
 /**
  * Settings a diagram's own directives and front matter may not change, beside those Mermaid
  * locks itself (its `secure` list, which this one joins): Cockpit's look, and with it everything
@@ -272,7 +289,7 @@ async function drawMermaid(source) {
   try {
     return (await drawn).svg;
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'EncodingError') throw new Error('it shows a picture from elsewhere, which Cockpit does not load');
+    if (err instanceof DOMException && err.name === 'EncodingError') throw new Error('a picture in it did not load (Cockpit shows no pictures from the web)');
     throw err;
   }
 }
@@ -397,8 +414,8 @@ async function vegaView(source, dataFiles) {
   // a link (`href`, which safeSpec drops) opens nothing.
   loader.sanitize = (/** @type {string} */ uri, /** @type {any} */ options) => {
     if (options?.context === 'href') return Promise.reject(new Error('a chart opens no links'));
-    if (!dataFiles) {
-      const refused = new Error(`it reads a file, which only an agent’s own reply may (${uri})`);
+    if (!dataFiles || onPhone()) {
+      const refused = refusal(uri);
       errors.push(refused); // an image's failed load is not logged
       return Promise.reject(refused);
     }
@@ -611,7 +628,8 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   /** @param {unknown} err */
   const failed = (err) => {
     const code = renderCode(source, lang);
-    card.replaceWith(code, el('p', 'md-visual-error', `Could not draw this ${kind}: ${err instanceof Error ? err.message : String(err)}`));
+    const reason = err instanceof Refused ? err.message : `Could not draw this ${kind}: ${err instanceof Error ? err.message : String(err)}`;
+    card.replaceWith(code, el('p', 'md-visual-error', reason));
     code.dispatchEvent(new Event('load'));
   };
   const at = drawingKey(lang, source, dataFiles);

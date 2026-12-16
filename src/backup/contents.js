@@ -335,7 +335,7 @@ export function review(preview, options, actions) {
     trust.type = 'checkbox';
     trust.onchange = () => { apply.disabled = !trust.checked; };
     const check = el('label', 'backup-check');
-    check.append(trust, code ? 'I trust this backup. Agent configuration and skills can run code on this Mac.' : 'I trust this backup and have reviewed the changes.');
+    check.append(trust, code ? 'I trust this backup. Its skills and agent setup can run code on this Mac.' : 'I trust this backup and have reviewed the changes.');
     const all = plan.groups.length === preview.groups.length;
     const copies = resolutions['Keep both'].length;
     confirm.replaceChildren(

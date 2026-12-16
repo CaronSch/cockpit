@@ -398,7 +398,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let telegram = null;
   /** @type {Set<() => void>} */
   const telegramListeners = new Set();
-  /** @param {TelegramView} next */
+  /** @param {TelegramView | null} next */
   const setTelegram = (next) => {
     telegram = next;
     for (const fn of telegramListeners) fn();

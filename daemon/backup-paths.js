@@ -90,7 +90,7 @@ export async function relocation(dir, m, roots, remap, signal) {
     }
   }
   for (const [i, { header }] of journals) {
-    if (holdsBackupFiles(roots, map(header.cwd))) throw new BackupRefused(`${m.files[i].path} works in a folder of Cockpit’s or omp’s own files, which a backup can fill.`);
+    if (holdsBackupFiles(roots, map(header.cwd))) throw new BackupRefused(`Cockpit will not restore this backup: ${m.files[i].path} works in a folder of Cockpit’s or omp’s own files, which a backup can fill.`);
   }
   /** @param {Entry} entry */
   function target({path, group}) {
@@ -135,7 +135,7 @@ export async function relocation(dir, m, roots, remap, signal) {
     async function* replaceHeader(chunks) {
       let offset = 0;
       for await (const chunk of chunks) {
-        if (offset + chunk.length > limit) throw new BackupRefused(`${m.files[i].path} inflates implausibly.`);
+        if (offset + chunk.length > limit) throw new BackupRefused(`${m.files[i].path} unpacks to far more than its size allows.`);
         if (offset < start) yield chunk.subarray(0, start - offset);
         if (offset <= start && offset + chunk.length > start) yield Buffer.from(JSON.stringify(updated));
         if (offset + chunk.length > start + bytes) yield chunk.subarray(Math.max(0, start + bytes - offset));
