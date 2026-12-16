@@ -28,7 +28,6 @@ export const VENDOR_FILES = /** @type {Record<string, string>} */ ({
   // Loaded only when a terminal window first opens (src/widgets/terminal.js): ES modules and a stylesheet.
   'vendor/xterm.mjs': 'node_modules/@xterm/xterm/lib/xterm.mjs',
   'vendor/xterm.css': 'node_modules/@xterm/xterm/css/xterm.css',
-  'vendor/addon-fit.mjs': 'node_modules/@xterm/addon-fit/lib/addon-fit.mjs',
 });
 /** The file types served, and so the only ones a version counts. */
 export const CONTENT_TYPES = /** @type {Record<string, string>} */ ({

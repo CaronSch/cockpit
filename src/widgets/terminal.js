@@ -23,7 +23,11 @@ import { getDaemon } from '../daemon/client.js';
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ITheme, Terminal } from '@xterm/xterm' */
-/** @import { FitAddon } from '@xterm/addon-fit' */
+/**
+ * What `fitSize` reads of xterm.js's internals: the size of a cell as drawn, which xterm.js does
+ * not expose. Its own fit addon reads the same.
+ * @typedef {{ _core?: { _renderService?: { dimensions?: { css: { cell: { width: number, height: number } } } } } }} XtermInternals
+ */
 
 export default {
   type: 'terminal',
@@ -57,7 +61,27 @@ async function xtermIn(XTerm, screen) {
   return new XTerm({ fontFamily, fontSize, theme: appTheme(), cursorBlink: true, scrollback: SCROLLBACK_LINES });
 }
 
-/** xterm.js and its stylesheet, loaded once, when a terminal is first shown. @type {Promise<{ Terminal: typeof Terminal, FitAddon: typeof FitAddon }> | null} */
+/**
+ * The columns and rows `t` fits in its element's parent, as xterm.js's fit addon (MIT) works them
+ * out: the parent's size less the element's padding and the scrollbar, in whole cells. Null until
+ * `t` is open and drawn. After an xterm.js upgrade, check the terminal still fills its window: the
+ * cell size is read from xterm.js's internals (`XtermInternals`), which an upgrade may move.
+ * @param {Terminal} t
+ */
+function fitSize(t) {
+  const parent = t.element?.parentElement;
+  const cell = /** @type {XtermInternals} */ (/** @type {unknown} */ (t))._core?._renderService?.dimensions?.css.cell;
+  if (!t.element || !parent || !cell?.width || !cell.height) return null;
+  const outer = getComputedStyle(parent);
+  const inner = getComputedStyle(t.element);
+  const px = (/** @type {CSSStyleDeclaration} */ style, /** @type {string} */ name) => parseInt(style.getPropertyValue(name));
+  const scrollbar = t.options.scrollback === 0 ? 0 : t.options.overviewRuler?.width || 14;
+  const width = Math.max(0, px(outer, 'width')) - px(inner, 'padding-left') - px(inner, 'padding-right') - scrollbar;
+  const height = px(outer, 'height') - px(inner, 'padding-top') - px(inner, 'padding-bottom');
+  return { cols: Math.max(2, Math.floor(width / cell.width)), rows: Math.max(1, Math.floor(height / cell.height)) };
+}
+
+/** xterm.js and its stylesheet, loaded once, when a terminal is first shown. @type {Promise<typeof Terminal> | null} */
 let xterm = null;
 function loadXterm() {
   xterm ??= (async () => {
@@ -69,8 +93,8 @@ function loadXterm() {
       sheet.onerror = () => reject(new Error('xterm.css did not load'));
     });
     document.head.append(sheet);
-    const [{ Terminal }, { FitAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), styled]);
-    return { Terminal, FitAddon };
+    const [{ Terminal }] = await Promise.all([import('@xterm/xterm'), styled]);
+    return Terminal;
   })();
   // A failure is not kept: the next terminal shown tries again.
   xterm.catch(() => (xterm = null));
@@ -173,19 +197,17 @@ function createTerminalWindow(body, ctx, daemon) {
    * `FALLBACK_SIZE` when the window has no size (a tab behind another).
    */
   async function measure() {
-    const { Terminal, FitAddon } = await loadXterm();
+    const Terminal = await loadXterm();
     const probe = el('div', 'term-view term-probe');
     const screen = el('div', 'term-screen');
     probe.append(screen);
     root.append(probe);
     try {
       const t = await xtermIn(Terminal, screen);
-      const fit = new FitAddon();
-      t.loadAddon(fit);
       t.open(screen);
-      const size = fit.proposeDimensions();
+      const size = fitSize(t);
       t.dispose();
-      return size && size.cols > 0 && size.rows > 0 ? { cols: size.cols, rows: size.rows } : FALLBACK_SIZE;
+      return size ?? FALLBACK_SIZE;
     } finally {
       probe.remove();
     }
@@ -260,8 +282,6 @@ function createTerminalWindow(body, ctx, daemon) {
 
     /** @type {Terminal | null} */
     let term = null;
-    /** @type {FitAddon | null} */
-    let fit = null;
     let destroyed = false;
     /**
      * Whether the scrollback is being written: the answers xterm.js gives to the queries in it
@@ -290,8 +310,8 @@ function createTerminalWindow(body, ctx, daemon) {
     /** Fits the terminal to the window and, when that changed it, tells the daemon. */
     function fitToWindow() {
       // A tab behind another has no size, and asking for one lays out its hidden content.
-      if (!ctx.shown || !term || !fit || replaying || !screen.clientWidth || !screen.clientHeight) return;
-      const size = fit.proposeDimensions();
+      if (!ctx.shown || !term || replaying || !screen.clientWidth || !screen.clientHeight) return;
+      const size = fitSize(term);
       if (!size || !(size.cols > 0) || !(size.rows > 0)) return;
       if (size.cols !== term.cols || size.rows !== term.rows) term.resize(size.cols, size.rows);
       const now = `${term.cols}x${term.rows}`;
@@ -306,14 +326,12 @@ function createTerminalWindow(body, ctx, daemon) {
     };
 
     loadXterm()
-      .then(async ({ Terminal, FitAddon }) => {
+      .then(async (Terminal) => {
         if (destroyed) return;
         const fontSize = () => parseFloat(getComputedStyle(screen).fontSize);
         const t = await xtermIn(Terminal, screen);
         if (destroyed) return t.dispose();
         term = t;
-        fit = new FitAddon();
-        t.loadAddon(fit);
         t.open(screen);
         t.onData((data) => replaying || daemon.typeInto(id, data));
         t.onBinary((data) => replaying || daemon.typeInto(id, data, true));

@@ -349,16 +349,16 @@ telemetry views, cmux-parity features beyond the above.
   - `mermaid`, `vega` and `vega-lite` (diagrams and charts agents write as fenced
     blocks, `src/omp/visuals.js`): their UMD builds are served at `/vendor/…` and
     loaded as classic scripts only when a reply first holds one.
-  - `uqr` (QR codes): the daemon draws Phone access's sign-in QR code as an SVG
-    (`daemon/remote.js`); the browser never loads it.
-  - `@xterm/xterm` and `@xterm/addon-fit` (terminal emulation for the Terminal window, VS Code's
-    own, and fitting it to the window): their ES modules and stylesheet are served at
-    `/vendor/xterm.mjs`, `/vendor/addon-fit.mjs` and `/vendor/xterm.css` (the import map in
+  - `@xterm/xterm` (terminal emulation for the Terminal window, VS Code's own): its ES module
+    and stylesheet are served at `/vendor/xterm.mjs` and `/vendor/xterm.css` (the import map in
     `index.html`), loaded only when a terminal window first opens. The pseudo-terminal itself
     needs no dependency: Bun has one (`Bun.spawn`'s `terminal`).
   - `@mtcute/bun` (Telegram's MTProto client, for connecting the user's own Telegram account):
     the daemon imports it only once an account is connected (`daemon/telegram-user.js`). A bot
     needs no dependency: the Bot API is HTTPS.
+
+  Versions are pinned exactly, `bun install` takes none published under a week ago
+  (`bunfig.toml`), and `install.sh` installs only what `bun.lock` names.
 - omp is not a dependency: the user installs it on its own (https://omp.sh; `install.sh` runs
   omp's installer) and the daemon runs the `omp` on PATH, else `~/.local/bin/omp`. Cockpit needs
   omp 19.4.9 or later, the one it was checked against (`OMP_MIN` in
@@ -677,6 +677,7 @@ each line of it is paid for in every session.
 - `daemon/problems.js` — Problems agents report: through the `report_problem` tool the daemon gives every omp it launches
 - `daemon/projects.js` — The project a directory belongs to, so the worktrees of one repository share their settings
 - `daemon/push.js` — Phone notifications: once the phone app (phone.html) turns them on, the daemon tells the owner's phone when an agent is done or asks something
+- `daemon/qr.js` — QR codes, drawn as SVG: the sign-in code Phone access shows
 - `daemon/recaps.js` — Recaps: what a conversation is for, in three sentences
 - `daemon/remote.js` — Phone access (settings.js `remote`): while it is on, the daemon also serves the owner's own devices on their tailnet, through a second listener bound to the Mac's Tailscale IPv4 with the phone page's routes only
 - `daemon/reply-suggestion.js` — A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, greyed in the empty message box, and Tab takes it
@@ -740,6 +741,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/accounts.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->
