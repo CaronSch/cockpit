@@ -105,7 +105,7 @@ class Stopped extends Error {}
 /** @typedef {{ id: number, name: string, username: string | null }} TelegramPeer */
 /** Which connection: the bot, or the user's own account. @typedef {'bot' | 'account'} TelegramVia */
 /** The bot as kept: its token is a secret; `offset` is where its updates resume. @typedef {{ token: string, me: TelegramPeer, offset: number }} TelegramBot */
-/** The account as kept: its api_hash is a secret; `readOnly`: agents may not send through it. @typedef {{ apiId: number, apiHash: string, me: TelegramPeer, readOnly: boolean }} TelegramAccount */
+/** The account as kept: its api_hash is a secret; `readOnly`: the agents' tool may not send through it. @typedef {{ apiId: number, apiHash: string, me: TelegramPeer, readOnly: boolean }} TelegramAccount */
 /**
  * A chat linked to a conversation through connection `via`: `ownerId` sent the code, and alone
  * prompts it unless `anyone`. `conversation` is what the conversation was called when linked.
@@ -535,7 +535,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     let first = true;
     for (const part of parts(text)) {
       const why = stop();
-      if (why) throw new Stopped(`Not all sent: ${why}${ids.length ? ` after message ${ids.join(', ')} went` : ''}, so the rest was not sent.`);
+      if (why) throw new Stopped(ids.length ? `Not all sent: ${why} after message ${ids.join(', ')} went, so the rest was not sent.` : `Nothing sent: ${why}.`);
       const sent = { via, chatId: chat, id: /** @type {number | null} */ (null), text: part, at };
       sends.push(sent);
       /** @type {{ id: number, chatId: number }} */
@@ -821,7 +821,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     /** Ends connection `via` for good and forgets the links made through it (and an account's session). @param {TelegramVia} via */
     disconnect: (via) => change(via, () => end(via), { replacing: false }),
 
-    /** Whether agents may only read through the account, never send as its user. @param {boolean} readOnly */
+    /** Whether the agents' tool may only read through the account, never send as its user. @param {boolean} readOnly */
     async setReadOnly(readOnly) {
       const account = store.get().account;
       if (!account) throw new TelegramRefused(409, 'Your account is not connected');

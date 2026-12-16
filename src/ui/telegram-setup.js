@@ -374,7 +374,7 @@ export function openTelegramSetup(daemon, show) {
       account.trouble.textContent = a.error ?? '';
       account.trouble.dataset.refused = String(accountRefused);
       account.howTo.hidden = accountRefused;
-      account.howTo.textContent = `To link a chat, ask an agent to link its conversation to Telegram through your account: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent reads${a.readOnly ? '' : ' and replies as you'} only in the chats linked to its conversation, and Saved Messages.`;
+      account.howTo.textContent = `To link a chat, ask an agent to link its conversation to Telegram through your account: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent’s Telegram tool reads${a.readOnly ? '' : ' and replies as you'} only in the chats linked to its conversation, and Saved Messages.`;
       readOnly.checked = a.readOnly;
     }
     if (login) {

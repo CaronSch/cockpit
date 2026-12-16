@@ -263,7 +263,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   Stats is.
 - Telegram (`src/ui/telegram-setup.js`, opened from Config; `daemon/telegram.js`,
   `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram through a
-  bot, the user's own account (its tool read only if they choose), or both. A chat is linked to a
+  bot, the user's own account (read only if they choose), or both. A chat is linked to a
   conversation only by a one-time code its agent's `telegram` tool gives, sent as `/link CODE`
   from Telegram: on an account only the user's own message links, and a bot's link waits for the
   user to allow it in Telegram setup, so no agent binds itself to a chat. Only who sent it prompts

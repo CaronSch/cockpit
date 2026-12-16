@@ -167,10 +167,11 @@
  *   DELETE /api/problems/:id           → 204: the user dismissed a problem an agent reported (see
  *                                      `problems.js`); 404 for one that is not kept
  *   POST   /api/telegram/bot           { token } → 204: Telegram connected as that bot (see
- *                                      `telegram.js`); 400 for a token Telegram refuses, 409 while a bot is connected
+ *                                      `telegram.js`); 400 for a token Telegram refuses, 409 while a working bot is connected or
+ *                                      another change is under way
  *   POST   /api/telegram/account       { apiId, apiHash, phone } → 204: signing in to that account
  *                                      began, Telegram sent a code (the view's `login` waits on it)
- *   PATCH  /api/telegram/account       { readOnly } → 204: whether agents may only read through it
+ *   PATCH  /api/telegram/account       { readOnly } → 204: whether the agents' tool may only read through it
  *   DELETE /api/telegram/account       → 204: that sign-in given up
  *   POST   /api/telegram/account/code  { code } → 204: the code, which connects or asks for the password
  *   POST   /api/telegram/account/password { password } → 204: the two-step password, which connects

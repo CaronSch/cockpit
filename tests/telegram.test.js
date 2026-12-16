@@ -398,6 +398,17 @@ test('a read-only account lets agents read and be prompted through it, but nothi
   await telegram.setReadOnly(false);
   expect((await call({ op: 'send', chat: '-9', text: 'now I may' })).isError).toBeFalsy();
   expect(user.sent.at(-1)?.text).toBe('now I may');
+
+  // Made read only while a long send is under way: the part after it does not go.
+  const send = user.send;
+  user.send = async (chat, text, replyTo, topic) => {
+    const done = await send(chat, text, replyTo, topic);
+    await telegram.setReadOnly(true);
+    return done;
+  };
+  const sentBefore = user.sent.length;
+  expect((await call({ op: 'send', chat: '-9', text: 'x'.repeat(5000) })).isError).toBe(true);
+  expect(user.sent.length - sentBefore).toBe(1);
 });
 
 test('a file from when one connection was kept loads as that connection, with its links through it, and an account still sends', async () => {
