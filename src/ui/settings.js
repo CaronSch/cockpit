@@ -45,7 +45,7 @@ const SETTINGS = [
   },
 ];
 
-/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
+/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'plans' | 'memory' | 'adhd' | 'riskNotice'} DaemonSwitch */
 /** @typedef {{ key: DaemonSwitch, label: string, detail: string }} DaemonSetting */
 
 /** The daemon's switches, in the order the menu lists them. @type {readonly DaemonSetting[]} */
@@ -64,6 +64,11 @@ export const DAEMON_SETTINGS = [
     key: 'plans',
     label: 'Plans',
     detail: 'Agents keep a plan you can follow for a large task',
+  },
+  {
+    key: 'memory',
+    label: 'Shared memory',
+    detail: 'Agents remember what they learn about each project, in the same memory as Claude Code',
   },
   {
     key: 'adhd',

@@ -449,6 +449,21 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   both were, a web page was read, and `tool.read` in eval gave `{ text, details }` with
   `details.method` and `details.meta.truncation`'s `artifactId` and `totalLines`).
 
+- **Shared memory leans on omp's extension events and on Claude Code's memory folder.** While the
+  setting is on, every omp gets `-e daemon/memory`: `shared-memory.js` answers `before_agent_start`
+  with `{ systemPrompt: [...event.systemPrompt, block] }` for the main agent only (`ctx.agent.kind`,
+  `ctx.cwd`), skips the block when a part already starts with its heading (a user's own memory
+  extension, which omp runs before `-e` ones), and after a `tool_result` whose `input` names
+  `MEMORY.md` and changed it, returns `{ additionalContext }`, which omp puts beside the result. The
+  folder is Claude Code's: `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<main checkout, every
+  non-alphanumeric made ->/memory/`, of which 200 lines or 25,000 bytes of `MEMORY.md` load.
+  19.4.9 live: one block with a personal memory extension loaded too, the cleanup skill listed, and
+  the note reaching the model after a `bash` append at 167, 207 and 302 lines. A change shows up as
+  agents that never mention memory (the block dropped), two blocks, no note after a write, or
+  memories Claude Code does not see (its key or limits changed). *Response:* re-read omp's
+  `extensibility/extensions/types.ts` and Claude Code's memory docs, and rerun those checks with
+  `CLAUDE_CONFIG_DIR` set to a scratch folder.
+
 - **Decision reviews lean on `omp -p` and message timestamps.** `daemon/model-helper.js` runs them
   with `--no-session --no-tools … --model @smol --thinking off --system-prompt <prompt> <turn>`.
   `daemon/decisions.js` reads the decisions from the answer, one a line; a turn is named by its user message's

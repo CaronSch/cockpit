@@ -59,8 +59,7 @@ Planned capabilities:
   Every omp is also given the daemon's own tools (omp's RPC host tools: `set_host_tools` as it is
   set up, `host_tool_call` answered with `host_tool_result`; `HostTools` in
   `daemon/omp-session.js`, several joined by `allHostTools`): the `schedule` tool (`daemon/schedule.js`) and, with Plans on, the
-  `plan` tool (`daemon/plans.js`), and what deep research runs on (`-e daemon/research`, an omp extension
-  package: the `cockpit-research` skill, the `research-gatherer` subagent and the guard on it; `/research`,
+  `plan` tool (`daemon/plans.js`), and deep research (`-e daemon/research`; `/research`,
   below). omp is the `omp` on PATH, else `~/.local/bin/omp` (where omp's
   installer puts it without adding it to PATH), unless `--omp` says otherwise. Prefer Bun's own
   APIs where they make the code smaller. Every omp also gets the daemon's `report_problem` tool
@@ -183,7 +182,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
     (`daemon/omp-overlay.yml`); how many gatherers run, and the lead's own turns, only the
     skill bounds.
   - The daemon's switches (`daemon/settings.js`, the same for every browser): idle compaction,
-    decision reviews, plans, *I have ADHD* (`daemon/adhd.js`), which browser agents drive
+    decision reviews, plans, shared memory (on in new installs only), *I have ADHD* (`daemon/adhd.js`), which browser agents drive
     (`daemon/browser.js`), Phone access and Risk notices: a crossed RISKS.md threshold in the top
     bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp
     fixes its system prompt, environment and tools as it starts, so a change reaches a running
@@ -665,6 +664,7 @@ each line of it is paid for in every session.
 - `daemon/hub.js` — The daemon's omp sessions and the single ordered event log the browser replays.
 - `daemon/idle-compaction.js` — Idle compaction, as Claude Code does it: a long conversation left idle is compacted shortly before its prompt cache expires, while the summary request can still read the conversation from the cache
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback
+- `daemon/memory/shared-memory.js` — Shared memory: Claude Code's memory for Cockpit's agents.
 - `daemon/model-helper.js` — Runs Cockpit's one-shot omp helpers without a journal, collecting model usage but never keeping their prompts or replies.
 - `daemon/omp-catalog.js` — What omp would load in a directory, for the Connectors window
 - `daemon/omp-paths.js` — Paths as omp's file tools take them, for the guards that judge an agent's calls before omp makes them
@@ -741,6 +741,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/accounts.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

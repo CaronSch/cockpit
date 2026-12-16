@@ -74,6 +74,8 @@ const OMP_OVERLAY = join(import.meta.dir, 'omp-overlay.yml');
  * extension beside them (gatherer-guard.js) into every session and subagent.
  */
 const RESEARCH = join(import.meta.dir, 'research');
+/** Shared memory's extension package (memory/shared-memory.js and its cleanup skill), given while the setting is on. */
+export const MEMORY = join(import.meta.dir, 'memory');
 
 /** Successful responses after which omp is logged in to other providers. */
 const LOGIN_CHANGING_COMMANDS = new Set(['login', 'logout']);
@@ -159,11 +161,12 @@ export const allHostTools = (...providers) => ({
  * system prompt (the workbench's own, with whatever the daemon's settings add: plans.js, adhd.js),
  * `env` is added to the daemon's environment for it (browser.js), `hostTools` are the
  * daemon's tools it is given (schedule.js, problems.js and connectors.js, and plans.js while plans
- * are on), and `overlays` the settings overlays loaded after the workbench's own, in order, a
+ * are on), `extensions` the extension packages it loads beside deep research's (`MEMORY` while
+ * shared memory is on), and `overlays` the settings overlays loaded after the workbench's own, in order, a
  * later one winning, each with the text it holds: Cockpit's account order (accounts.js) and its
  * project's connector choices (connectors.js), each only when it changes something. `thinking`
  * and `model` are for fresh conversations only: resumed and forked conversations keep their journal's settings.
- * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, overlays: Array<{ file: string, text: string }>, thinking: string | null, model: ModelPick | null }} LaunchWith
+ * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, extensions: readonly string[], overlays: Array<{ file: string, text: string }>, thinking: string | null, model: ModelPick | null }} LaunchWith
  */
 
 /**
@@ -176,7 +179,7 @@ export const allHostTools = (...providers) => ({
  * } & Partial<LaunchWith>} options
  * @returns {OmpSession}
  */
-export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, overlays = [], thinking = null, model = null }) {
+export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, extensions = [], overlays = [], thinking = null, model = null }) {
   const startedAt = now();
   /** @type {SessionMeta} */
   let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null };
@@ -211,7 +214,8 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     const from = resume ? ['--resume', resume] : fork ? ['--fork', fork] : thinking ? ['--thinking', thinking] : [];
     // omp loads overlays in order, a later one winning: the daemon's own over the workbench's.
     const configs = [OMP_OVERLAY, ...overlays.map((o) => o.file)].flatMap((file) => ['--config', file]);
-    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...configs, '-e', RESEARCH, '--append-system-prompt', appendSystemPrompt, ...from], {
+    const packages = [RESEARCH, ...extensions].flatMap((dir) => ['-e', dir]);
+    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...configs, ...packages, '--append-system-prompt', appendSystemPrompt, ...from], {
       cwd,
       env: { ...process.env, ...env },
       stdin: 'pipe',

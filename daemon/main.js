@@ -46,7 +46,7 @@ import { createGithub } from './github.js';
 import { createHub } from './hub.js';
 import { withAdhdRules } from './adhd.js';
 import { browserEnv } from './browser.js';
-import { APPEND_SYSTEM_PROMPT, allHostTools } from './omp-session.js';
+import { APPEND_SYSTEM_PROMPT, MEMORY, allHostTools } from './omp-session.js';
 import { IDLE_COMPACT_AFTER_MS, IDLE_COMPACT_MIN_TOKENS, IDLE_COMPACT_TOKENS_FLOOR } from './idle-compaction.js';
 import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
@@ -186,13 +186,13 @@ const hub = createHub({
   },
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
   // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
-  // to every agent's system prompt; the browser choice, its environment. An agent's shell also
+  // to every agent's system prompt; shared memory, its extension package; the browser choice, its environment. An agent's shell also
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
   // prompts for its own conversation, report problems to its user and turn on a connector its
   // user agrees to, and while Telegram is connected read and send there; it loads the account
   // order and its project's connector choices. A new conversation starts with the model and effort last picked.
   launchWith: (cwd) => {
-    const { plans: planning, adhd, browser, thinkingLevel, model } = settings.all();
+    const { plans: planning, adhd, memory, browser, thinkingLevel, model } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
@@ -203,6 +203,7 @@ const hub = createHub({
         ...(planning ? [planTools(() => plans)] : []),
         ...(telegram.connected() ? [telegramTools(telegram)] : []),
       ),
+      extensions: memory ? [MEMORY] : [],
       overlays: [accountsOverlay(), connectorsOverlay(cwd)].filter((o) => o !== null),
       thinking: thinkingLevel,
       model,

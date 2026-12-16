@@ -5,7 +5,7 @@
  * in the state directory.
  *
  * `<file>` (state-file.js): `{ version: 1, settings: { [key]: value } }`; a key it lacks has
- * its default.
+ * its default, but for `memory`, which a new install (no file yet) starts with on.
  */
 import { BROWSER_CHOICES } from './browser.js';
 import { loadStateFile } from './state-file.js';
@@ -17,14 +17,16 @@ const VERSION = 1;
  * `idleCompaction`: compact long conversations left idle (idle-compaction.js); `decisionReview`:
  * after every turn, list the decisions the agent took without its user (decisions.js); `adhd`:
  * agents shape their replies for a reader with ADHD (adhd.js); `plans`: agents keep a plan for a
- * large task, with the `plan` tool (plans.js); `browser`: which browser agents
+ * large task, with the `plan` tool (plans.js); `memory`: agents share Claude Code's per-project
+ * memory (memory/shared-memory.js), off in an install whose settings predate it, so its agents
+ * load nothing new until its user turns it on; `browser`: which browser agents
  * drive (browser.js); `setupDone`: the user has been through Setup, so an empty screen no longer
  * opens it; `remote`: Phone access, the daemon also serving the owner's tailnet devices (remote.js);
  * `phoneUnlockMinutes`: how long the phone's passkey, once asked, lets the phone send without asking
  * again (phone-lock.js; 0: it asks before every send); `riskNotice`: the top bar says when a
  * threshold in RISKS.md is crossed, for who develops Cockpit (risks.js); `thinkingLevel` and
  * `model`: the effort and model last picked in an Agent window, for new conversations only.
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null }} DaemonSettings
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, memory: boolean, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null }} DaemonSettings
  */
 
 /**
@@ -36,7 +38,7 @@ const VERSION = 1;
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, memory: false, browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null });
 
 /** The longest the phone's passkey may unlock sending for: a day. */
 const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
@@ -47,6 +49,7 @@ const VALID = Object.freeze({
   decisionReview: (value) => typeof value === 'boolean',
   adhd: (value) => typeof value === 'boolean',
   plans: (value) => typeof value === 'boolean',
+  memory: (value) => typeof value === 'boolean',
   browser: (value) => BROWSER_CHOICES.includes(/** @type {BrowserChoice} */ (value)),
   setupDone: (value) => typeof value === 'boolean',
   remote: (value) => typeof value === 'boolean',
@@ -74,14 +77,15 @@ export function isSettingsPatch(value) {
 }
 
 /**
- * Loads the settings kept in `file` (the defaults if it does not exist yet).
+ * Loads the settings kept in `file` (the defaults if it does not exist yet, with shared memory on:
+ * every install that ever ran an agent has the file, as Setup writes `setupDone`).
  * @param {{ file: string }} options
  */
 export async function loadSettings({ file }) {
   const settings = await loadStateFile({
     file,
     what: 'a settings file',
-    initial: /** @type {DaemonSettings} */ ({ ...DEFAULT_SETTINGS }),
+    initial: /** @type {DaemonSettings} */ ({ ...DEFAULT_SETTINGS, memory: true }),
     read: (data) => (data?.version === VERSION && isSettingsPatch(data.settings) ? { ...DEFAULT_SETTINGS, ...data.settings } : null),
     write: (all) => ({ version: VERSION, settings: all }),
   });
