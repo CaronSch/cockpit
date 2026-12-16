@@ -31,7 +31,7 @@ If `<proj>/memory.cleanup` exists, a cleanup was started and not finished: ask y
 Otherwise copy, and note beside it which files the copy started from, and when:
 
 ```sh
-mkdir <proj>/memory.cleanup && cp -Rp <mem>/. <proj>/memory.cleanup/ && (cd <mem> && find . -type f | sort) > <proj>/memory.cleanup.started
+mkdir <proj>/memory.cleanup && (cd <mem> && find . -type f | sort) > <proj>/memory.cleanup.started && cp -Rp <mem>/. <proj>/memory.cleanup/
 ```
 
 From here on, edit only `<proj>/memory.cleanup/`.
@@ -54,10 +54,10 @@ Rewrite `memory.cleanup/MEMORY.md`: one line per topic file, `- [Title](file.md)
 
 ## 5. Show your user, then swap on their yes
 
-Other sessions may write to the live folder meanwhile. This lists what changed there since it was last noted, written or changed, then deleted, and notes it again at once, so a write that lands while you fold these in is listed next time:
+Other sessions may write to the live folder meanwhile. This notes the live folder again, then lists what changed there since the last note, written or changed, then deleted, so a write that lands while you fold these in is listed next time (one may be listed twice; that is harmless):
 
 ```sh
-cd <proj> && find <mem> -type f -newer memory.cleanup.started; (cd <mem> && find . -type f | sort) | comm -13 - memory.cleanup.started; (cd <mem> && find . -type f | sort) > memory.cleanup.next && mv memory.cleanup.next memory.cleanup.started
+cd <proj> && (cd <mem> && find . -type f | sort) > memory.cleanup.next && find <mem> -type f -newer memory.cleanup.started; comm -13 memory.cleanup.next memory.cleanup.started; mv memory.cleanup.next memory.cleanup.started
 ```
 
 Fold each change it lists into the copy as in step 3 (a memory deleted there is deleted from the copy too, with its index line). Run it again until it lists nothing.
@@ -72,7 +72,7 @@ Then show your user:
 Ask whether to swap. On a clear yes, swap with this one command, which moves nothing if the live folder changed since it was last noted:
 
 ```sh
-cd <proj> && test -z "$(find <mem> -type f -newer memory.cleanup.started)" && test -z "$( (cd <mem> && find . -type f | sort) | comm -13 - memory.cleanup.started)" && rm memory.cleanup.started && mv <mem> "memory.before-cleanup-$(date +%Y-%m-%dT%H%M%S)" && mv memory.cleanup <mem>
+cd <proj> && test -z "$(find <mem> -type f -newer memory.cleanup.started)" && test -z "$( (cd <mem> && find . -type f | sort) | comm -13 - memory.cleanup.started)" && rm memory.cleanup.started && mv <mem> "memory.before-cleanup-$(date +%Y-%m-%dT%H%M%S)" && mv memory.cleanup <mem> && echo swapped || echo "moved nothing: the live folder changed"
 ```
 
 If it moved nothing, run the listing command above, fold in what came, tell your user what it was, and ask again.
