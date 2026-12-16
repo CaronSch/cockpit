@@ -556,6 +556,18 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   update `bugbot.js` (and `BUGBOT_COMMAND`, to `bugbot run`, if `bugbot go` stops working) and
   its tests.
 
+## When agy is upgraded past 1.5.32
+
+- **Antigravity windows lean on what agy 1.5.32 says over ACP.** `daemon/agy-session.js` and
+  `src/agy/transcript.js` read ACP version 1 as agy speaks it, with fields of agy's own (a tool
+  call's `name` and `args`, a chunk's `messageId`), its `thought_level` setting, and a
+  `session/resume` that gives the agent its context back but replays nothing and resets the
+  settings (so Cockpit keeps the journal and sets them again). `tests/fixtures/fake-agy.js` copies
+  those shapes. A change shows up as unrecognised entries, nameless tool cards, a woken
+  conversation that forgot what was said or its thinking level, or a conversation that will not
+  start (its error says why). *Response:* record a fresh exchange with a script driving `agy acp`
+  (never committed: it holds local paths and skill names), compare it with the fake, update both.
+
 ## When Claude Code changes its memory format
 
 - **Memory keeps Claude Code's format.** Shared with Claude Code, agents read and write Claude
@@ -616,15 +628,27 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   list the gaps; the terminal pane running omp's own TUI covers them until omp's
   rpc catches up.
 
-## When a second harness is added
+## When a third harness is added, or Antigravity is used for real work
 
 - **The adapter is shaped around omp.** If omp's rpc vocabulary leaks into the
-  UI, a second harness means rewriting widgets. *Response:* define the daemon's
-  own event vocabulary from what omp and the new harness have in common; make
-  omp an adapter onto it, abstracting only what the new harness needs. In place: what
-  an event means for its user is read in one place (`signalOf`, `src/omp/activity.js`), and
-  sending and stopping are routes every session answers (`/prompt`, `/stop`); the transcript
-  reducer and every other command are still omp's.
+  UI, another harness means rewriting widgets. *Response:* define the daemon's
+  own event vocabulary from what the harnesses have in common; make each an adapter onto it,
+  abstracting only what the new harness needs. In place: what an event means for its user is
+  read in one place (`signalOf`, `src/omp/activity.js`); sending, stopping and a setting are
+  routes every harness answers (`/prompt`, `/stop`, `/option` for agy); agy has a reducer of its
+  own (`src/agy/transcript.js`) folding into omp's items; every other command is still omp's.
+- **An Antigravity conversation is not carried everywhere an omp one is.** Backups leave its
+  journals (`<state>/agy/`, `<state>/archive/agy/`) out, and Stats reads omp's only. Recaps,
+  decision reviews, suggested replies and Spotlight's Ask do read it, on omp's helper or default
+  model, so its text also reaches that model's provider. *Response:* add the two directories to
+  `daemon/backup-files.js` first (a restore that loses conversations is the costly one), then
+  Stats as it is wanted.
+- **Every piece of an Antigravity reply is kept.** ACP streams a reply in chunks and sends no
+  whole message after them, so each chunk stays in the daemon's log, each page's replay and the
+  journal (omp's deltas go once its `message_end` carries the message, `src/omp/event-log.js`).
+  A long conversation replays slowly once it is woken or a page loads. *Response:* have the
+  session emit and journal each step whole as it ends (another step, a tool call, the prompt's
+  answer), with an `event-log.js` rule that the whole step spends its chunks.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 
@@ -826,3 +850,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **Outside contributions.** No contribution guide, no security policy.
   *Response:* add CONTRIBUTING and SECURITY (how to report daemon issues) before
   inviting contributors.
+- **Antigravity's terms.** agy signs in with its user's Google account; a public Cockpit that
+  drives it may fall under Google's terms for clients other than its own. *Response:* read
+  Antigravity's terms before announcing, and if they forbid it, leave Antigravity out of the
+  release.

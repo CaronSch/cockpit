@@ -1,7 +1,7 @@
 # Cockpit
 
 An open-source, in-browser workbench for agentic development with AI coding
-harnesses. v1 drives omp only.
+harnesses. It drives omp, and Google's Antigravity CLI with fewer features.
 
 ## The point: everything is a module
 
@@ -56,12 +56,10 @@ Planned capabilities:
   what the window renders, inviting visuals, and to schedule a check rather than ask its user to
   come back for it (`APPEND_SYSTEM_PROMPT`; it replaces any APPEND_SYSTEM.md the user has), with Plans on also to keep a running todo list and plan for a large task (`PLANS_PROMPT`),
   and with the `PI_BROWSER_*` variables the Agents’ browser setting picks (`daemon/browser.js`).
-  Every omp is also given the daemon's own tools (omp's RPC host tools: `set_host_tools` as it is
-  set up, `host_tool_call` answered with `host_tool_result`; `HostTools` in
+  Every omp is also given the daemon's own tools (omp's RPC host tools, `HostTools` in
   `daemon/omp-session.js`): the `schedule` tool (`daemon/schedule.js`) and, with Plans on, the
   `plan` tool (`daemon/plans.js`), and deep research (`-e daemon/research`; `/research`,
-  below). omp is the `omp` on PATH, else `~/.local/bin/omp` (where omp's
-  installer puts it without adding it to PATH), unless `--omp` says otherwise. Prefer Bun's own
+  below). omp is the `omp` on PATH, else `~/.local/bin/omp`, unless `--omp` says otherwise. Prefer Bun's own
   APIs where they make the code smaller. Every omp also gets the daemon's `report_problem` tool
   (`daemon/problems.js`), so an agent run unattended can tell its user what it cannot fix, the
   `connectors` tool (`daemon/connectors.js`) to turn on, with its user's say-so, an MCP server or
@@ -70,21 +68,18 @@ Planned capabilities:
   It also runs the Terminal windows' shells (`daemon/terminals.js`): the user's login shell in a
   pseudo-terminal of Bun's own (`Bun.spawn`'s `terminal`), owned like omp, never by a window.
   The workbench is self-contained: it shows agents it launched and does not attach
-  to sessions started in other terminals. Later it also samples process trees,
-  proxies model calls and observes the filesystem.
+  to sessions started in other terminals. An Agent window may run Google's Antigravity CLI
+  instead (`agy acp`, `daemon/agy-session.js`), with nothing added.
 - **Wire** (`daemon/wire.js`): a JSON API for commands and one Server-Sent Events
-  stream per page carrying every session's events in order: each omp stdout frame
-  (without what omp keeps of its messages for itself and no window reads: `inputTransformations`,
-  `requestControls`, `thinkingSignature`, a tool result's `details.trace`), each frame the daemon wrote to omp, stderr lines, undecodable stdout
+  stream per page carrying every session's events in order: each omp stdout frame (less what
+  only omp reads), each frame the daemon wrote to omp, each ACP message to or from agy, stderr lines, undecodable stdout
   (`garbled`) and session status changes, less what no window needs any more
   (`src/omp/event-log.js`: finished streams' deltas, a tool's progress once newer progress or its
   end carries it, ended sessions). The browser replays it on load, so a
-  window shows the same history whether it was open all along or not; the `hello` says how many
-  events the replay holds, and an agent window draws once they are all in, not event by event.
+  window shows the same history whether it was open all along or not.
   An event of 64 KiB or more (a resumed conversation's history, tens of megabytes) goes on the
   stream as a stub (`large`) the page reads whole over HTTP (`GET /api/events/:seq`, gzipped), its
-  session's later events waiting for it: written on the open stream, the browser got the end of
-  one only with the stream's next writes (its heartbeats), 30 s on.
+  session's later events waiting for it.
   `src/daemon/client.js` is the browser side; widgets never open their own
   connections. The daemon also does omp's housekeeping once for every window: its
   setup fetches a resumed or forked session's history before the session is ready,
@@ -124,8 +119,7 @@ Planned capabilities:
   a port change (the scratchpad's notes) is a file in the state directory
   (`~/.cockpit`). Closing a window must never delete it.
 - **Layouts live with the daemon too.** A **workspace** is a named layout of windows, as a
-  macOS desktop is, kept in order in `~/.cockpit/workspaces.json` (`daemon/workspace.js`; the
-  per-window "screens" kept before became one workspace each, once). Each browser window shows
+  macOS desktop is, kept in order in `~/.cockpit/workspaces.json` (`daemon/workspace.js`). Each browser window shows
   one workspace at a time and switches between them in place (`src/workspace/shown.js`); the
   address keeps the one shown (`?workspace=<id>`), so a reload or a duplicated tab shows it
   again, and a new tab shows the one this browser showed last. Two browser windows may show
@@ -176,6 +170,8 @@ widget list below name the rest, and the modules' leading comments hold the deta
     without changing omp's defaults. Resumed and forked conversations keep their own settings.
   - Forks (`daemon/forks.js`) are sessions of their own on omp's `--fork`; the fork registry,
     not the journals, says what each came from.
+  - Antigravity (`src/agy/transcript.js`) has none of omp's own commands (rewind, fork, `/btw`,
+    `!`, `/research`, the queue) and takes one message at a time; backups leave its journals out.
   - Deep research (`/research`): an ordinary prompt telling the agent to follow the
     `cockpit-research` skill, which with its `research-gatherer` subagent and the guard on it
     lives in `daemon/research/`. Each gatherer's model requests are bounded
@@ -291,10 +287,10 @@ telemetry views, cmux-parity features beyond the above.
   public, a second user, remote access, a new platform) goes in `RISKS.md`,
   under the threshold at which it bites.
 - **Read a deferred risk when your change approaches it**: the `RISKS.md` section for a
-  telemetry feature, omp's, `gh`'s or Tailscale's interfaces, what the daemon keeps on disk,
-  remote access, a second harness or going public (omp's is split by what leans on omp: read the
+  telemetry feature, omp's, `gh`'s, agy's or Tailscale's interfaces, what the daemon keeps on disk,
+  remote access, another harness or going public (omp's is split by what leans on omp: read the
   part for what you change). Run `bun run risks` before changing how the
-  daemon talks to omp, `gh` or Tailscale, or what it keeps on disk. A crossed threshold goes to
+  daemon talks to omp, `gh`, agy or Tailscale, or what it keeps on disk. A crossed threshold goes to
   the owner, with the fix proposed, before other work. When a risk is fixed, delete its entry.
 
 ## Invariants (current stage)
@@ -328,7 +324,7 @@ telemetry views, cmux-parity features beyond the above.
   terminals and backups are the Mac's alone. A tailnet's other users can reach the Mac's ports:
   the gate, not the network, keeps them out.
 - Every agent the workbench shows was launched by the daemon.
-- An omp event or message kind the adapter does not know is shown as an
+- An event or message kind (omp's or ACP's) the adapter does not know is shown as an
   unrecognised entry, never dropped. Telemetry that silently loses events lies.
 
 ## Constraints
@@ -365,7 +361,8 @@ telemetry views, cmux-parity features beyond the above.
   it). The version the fake omp in `tests/` was
   recorded from is in `RISKS.md`; a newer installed omp means re-recording frames. GitHub's
   CLI `gh` (https://cli.github.com) is not one either: the daemon runs the `gh` on PATH, signed
-  in as the user, and the tests drive `tests/fixtures/fake-gh.js` instead.
+  in as the user, and the tests drive `tests/fixtures/fake-gh.js` instead. Nor is Google's `agy`
+  (the `agy` on PATH, else `~/.local/bin/agy`; tests drive `tests/fixtures/fake-agy.js`).
 - Types are JSDoc in the `.js` files, checked by `tsc` in strict mode. No `.ts`
   files, no `@ts-ignore`/`@ts-expect-error`; `any` only for untrusted input
   (parsed JSON, storage). A type lives in the module that owns the value and is
@@ -392,7 +389,7 @@ telemetry views, cmux-parity features beyond the above.
   `http://cockpit.localhost:4777/?token=…` (it carries the token; the browser
   keeps a cookie afterwards). Cookies and browser storage are per address, so a
   new address (`127.0.0.1` still works) needs the printed URL once. `--port`,
-  `--omp <path>` (or `COCKPIT_OMP`), `--gh <path>` (or `COCKPIT_GH`), `--cwd <dir>` (or `COCKPIT_CWD`: the
+  `--omp <path>` (or `COCKPIT_OMP`), `--gh <path>` (or `COCKPIT_GH`), `--agy <path>` (or `COCKPIT_AGY`), `--cwd <dir>` (or `COCKPIT_CWD`: the
   directory a new agent window suggests, home by default) and `COCKPIT_STATE_DIR`
   override the defaults; `COCKPIT_IDLE_COMPACT_MIN_TOKENS` sets idle compaction's
   threshold (at least 100K), `COCKPIT_BUGBOT_POLL_MS` how often a Bugbot review is looked for;
@@ -498,6 +495,7 @@ each line of it is paid for in every session.
 
 ### Modules (`src/` browser, `daemon/` local daemon)
 
+- `src/agy/transcript.js` — Transcript reducer for an Antigravity conversation
 - `src/app.js` — Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together.
 - `src/backup/contents.js` — Backup contents: category selection and sizes for export and restore, then the verified archive’s project paths, changes and conflict choices.
 - `src/daemon/client.js` — Browser side of the daemon connection: one event stream per page, shared by every widget.
@@ -562,7 +560,7 @@ each line of it is paid for in every session.
 - `src/omp/table-text.js` — Plain-text forms of a parsed Markdown table
 - `src/omp/todos.js` — How far along the agent is, from the todo list omp agents keep with their `todo` tool
 - `src/omp/tool-files.js` — The files an agent's tool calls named, so a path its replies shorten opens in full
-- `src/omp/transcript.js` — Transcript reducer for one omp session: folds the daemon's SessionEvents into display items plus derived session state, with no DOM.
+- `src/omp/transcript.js` — Transcript reducer for one agent session
 - `src/omp/unread-line.js` — Where an agent window's unread line goes
 - `src/omp/visibility.js` — Which transcript items an agent pane shows
 - `src/omp/visuals.js` — Diagrams and charts in agent replies: a closed ```mermaid fence is drawn by Mermaid, a closed ```vega-lite fence
@@ -636,6 +634,7 @@ each line of it is paid for in every session.
 - `src/workspace/shown.js` — The workspace this browser window shows: picked as the page opens, switched from the top bar or the keyboard, saved back as its layout changes, and kept in step with other browser windows showing the same one.
 - `daemon/accounts.js` — Accounts: each provider's accounts, balanced or in fallback order, for the Accounts window
 - `daemon/adhd.js` — "I have ADHD" (the Config menu's switch, settings.js `adhd`)
+- `daemon/agy-session.js` — One Antigravity CLI process (`agy acp`, Google's agent) holding one conversation
 - `daemon/annotations.js` — Annotations: the comments and questions the user left on parts of an agent's replies, as in Google Docs
 - `daemon/asides.js` — Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs
 - `daemon/ask-guard.js` — The guard on Spotlight's Ask (ask.js): an omp extension the daemon loads
@@ -660,7 +659,7 @@ each line of it is paid for in every session.
 - `daemon/frame-decoder.js` — Decodes omp's stdout: newline-delimited JSON frames, with protocol-v2 `rpc_chunk` sequences reassembled into the one frame they carry.
 - `daemon/github.js` — GitHub, through the user's own `gh` CLI (https://cli.github.com), signed in as they are
 - `daemon/guard.js` — Request guard: decides which requests may reach the daemon, on each of its listeners
-- `daemon/history.js` — Past omp sessions, read from omp's session files
+- `daemon/history.js` — Past conversations, read from their journals
 - `daemon/hub.js` — The daemon's omp sessions and the single ordered event log the browser replays.
 - `daemon/idle-compaction.js` — Idle compaction, as Claude Code does it: a long conversation left idle is compacted shortly before its prompt cache expires, while the summary request can still read the conversation from the cache
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback
@@ -741,6 +740,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/accounts.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/agy-session.test.js`, `tests/agy-transcript.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

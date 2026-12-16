@@ -41,11 +41,17 @@
  * idle (when the settings change, when its turn ends, or at the next
  * sweep), so the next message wakes its conversation as an omp launched now would run it.
  * `onLaunch` hears the directory of each omp launched.
+ *
+ * A conversation can be held by Google's Antigravity CLI instead (`harness: 'agy'`,
+ * agy-session.js), started so or woken from a journal under `agy.root`: it runs as Antigravity
+ * made it, so nothing above about what an omp is given, or idle compaction, applies to it.
  */
 import { randomBytes } from 'node:crypto';
+import { resolve, sep } from 'node:path';
 import { daemonNow } from './clock.js';
 import { IDLE_COMPACT, createIdleCompaction, followIdleCompaction, idleCompactionNow } from './idle-compaction.js';
-import { APPEND_SYSTEM_PROMPT, NO_HOST_TOOLS, launchOmp } from './omp-session.js';
+import { APPEND_SYSTEM_PROMPT, NO_HOST_TOOLS, SessionNotRunning, launchOmp } from './omp-session.js';
+import { launchAgy } from './agy-session.js';
 import { SLEEP_AFTER_MS, sleepsNow } from './sleep.js';
 import { OMP_ID } from './unread.js';
 import { signalOf, waitsOnUser } from '../src/omp/activity.js';
@@ -53,18 +59,22 @@ import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
 import { applyEvent, conversationName, createTranscript } from '../src/omp/transcript.js';
 import { runningWork } from '../src/omp/running-work.js';
 import { quietTurn } from '../src/omp/scheduled-runs.js';
-/** @import { SessionActivity, SessionEvent, SessionMeta } from './wire.js' */
+/** @import { Harness, SessionActivity, SessionEvent, SessionMeta } from './wire.js' */
+/** @import { AgySession } from './agy-session.js' */
 /** @import { Item, Transcript } from '../src/omp/transcript.js' */
 /** @import { TodoPhase } from '../src/omp/todos.js' */
 /** @import { HostTools, LaunchWith, OmpSession, SessionEventBody } from './omp-session.js' */
 /** @import { IdleCompaction, IdleCompactionOptions } from './idle-compaction.js' */
 /** @import { UnreadStore } from './unread.js' */
 
+/** A session of either harness: omp's answers omp's own commands too (`command`, `sideQuestion`). @typedef {OmpSession | AgySession} Session */
+
 /**
  * @typedef {{
  *   bootId: string,
- *   create(options: { cwd: string, resume: string | null, fork: string | null }): SessionMeta,
- *   get(id: string): OmpSession | null,
+ *   create(options: { cwd: string, resume: string | null, fork: string | null, harness?: Harness }): SessionMeta,
+ *   get(id: string): Session | null,
+ *   harnessOf(file: string): Harness,
  *   list(): SessionMeta[],
  *   writing(file: string): SessionMeta | null,
  *   wrote(file: string): boolean,
@@ -110,18 +120,20 @@ const sameActivity = (a, b) =>
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript, turn: Item[], quiet: boolean) => void,
  *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string) => LaunchWith, onLaunch?: (cwd: string) => void,
+ *   agy?: { path: string | null, root: string } | null,
  * }} options `idleCompaction`: compacts while `on()` (the user's setting); none when null.
  *   `onTurnEnded` hears each time a session's agent hands its turn back, with the session as its events tell it,
  *   the items of that turn (empty if the hub did not see it start) and whether it was quiet scheduled runs alone.
- *   `launchWith` is how an omp launched now runs.
+ *   `launchWith` is how an omp launched now runs. `agy` is the Antigravity CLI to run (null when it
+ *   is not installed) and where its conversations' journals go.
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {} }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, agy = null }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
   let latest = 0;
-  /** @type {Map<string, OmpSession>} */
+  /** @type {Map<string, Session>} */
   const sessions = new Map();
   /**
    * How each session is doing (read from its events, as windows read them), when it last did
@@ -136,7 +148,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   /** @type {Set<(session: string, activity: SessionActivity | null) => void>} */
   const activityListeners = new Set();
 
-  /** @param {string} session @param {SessionEventBody} body */
+  /** Reports `body` as an event of `session`; answers the time stamped on it. @param {string} session @param {SessionEventBody} body */
   function emit(session, body) {
     // A frame is kept, and sent, without what no window reads of it (event-log.js `slimFrame`).
     const kept = body.kind === 'frame' ? { ...body, frame: slimFrame(body.frame) } : body;
@@ -201,11 +213,14 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     if (changed !== undefined) for (const fn of activityListeners) fn(session, changed);
     const ompId = seen?.transcript.meta?.ompId;
     if (ompId && OMP_ID.test(ompId) && waitsOnUser(signal) && !quiet) void unread.awaited(ompId, event.at);
+    return event.at;
   }
 
   const metas = () => [...sessions.values()].map((s) => s.meta());
-  /** Awake with nothing under way. @param {OmpSession} session @param {Transcript} transcript */
+  /** Awake with nothing under way. @param {Session} session @param {Transcript} transcript */
   const idleNow = (session, transcript) => sleepsNow({ meta: session.meta(), transcript, usedAt: 0 }, 0, 0);
+  /** Whether `file` is an Antigravity conversation's journal. @param {string} file */
+  const agyJournal = (file) => agy !== null && resolve(file).startsWith(agy.root + sep);
   /** How an omp runs for the life of its process (its tools by name), excluding the model and effort a fresh conversation starts with. @param {LaunchWith} launch */
   const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name), launch.extensions, launch.overlays.map((o) => o.text)]);
   /** How each session's omp was launched (`launchKey`), by session. @type {Map<string, string>} */
@@ -218,7 +233,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   function sleepIfOutdated(id) {
     const session = sessions.get(id);
     const seen = activity.get(id);
-    if (session && seen && launchedWith.get(id) !== launchKey(launchWith(session.meta().cwd)) && idleNow(session, seen.transcript)) void session.close();
+    if (session && seen && launchedWith.has(id) && launchedWith.get(id) !== launchKey(launchWith(session.meta().cwd)) && idleNow(session, seen.transcript)) void session.close();
   }
   const sweep = setInterval(() => {
     const at = now();
@@ -226,7 +241,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       const seen = activity.get(id);
       if (!seen) continue;
       const compaction = idleCompaction?.on() ? idleCompactionNow(seen.compaction, at) : null;
-      if (compaction === 'due' && idleNow(session, seen.transcript)) {
+      if (compaction === 'due' && 'command' in session && idleNow(session, seen.transcript)) {
         seen.compaction.dueAt = null;
         session.command(IDLE_COMPACT).response.catch(() => {});
       } else if (compaction !== 'waiting' && sleepsNow({ meta: session.meta(), ...seen }, at, sleepAfterMs)) {
@@ -240,17 +255,27 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
 
   return {
     bootId,
-    create({ cwd, resume, fork }) {
+    create({ cwd, resume, fork, harness = 'omp' }) {
+      const onAgy = resume ? agyJournal(resume) : harness === 'agy';
+      if (onAgy && !agy?.path) throw new SessionNotRunning('the Antigravity CLI (agy) is not installed');
       const id = `s_${randomBytes(4).toString('hex')}`;
       // Followed before launching: the launch reports the session's first events at once.
       activity.set(id, { transcript: createTranscript(), usedAt: now(), compaction: createIdleCompaction() });
-      const how = launchWith(cwd);
-      launchedWith.set(id, launchKey(how));
-      const session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
-      onLaunch(cwd);
+      /** @type {Session} */
+      let session;
+      if (onAgy && agy?.path) {
+        session = launchAgy({ id, cwd, resume, root: agy.root, agyPath: agy.path, now, emit: (body) => emit(id, body) });
+      } else {
+        const how = launchWith(cwd);
+        launchedWith.set(id, launchKey(how));
+        session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
+        onLaunch(cwd);
+      }
       sessions.set(id, session);
       return session.meta();
     },
+    // Which harness a conversation's journal is for: agy's are kept apart from omp's.
+    harnessOf: (file) => (agyJournal(file) ? 'agy' : 'omp'),
     get: (id) => sessions.get(id) ?? null,
     list: metas,
     // Two omp processes must never write one journal: resuming it twice, or archiving it under one.

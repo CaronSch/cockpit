@@ -8,32 +8,44 @@
  */
 import { el, svg } from '../ui/dom.js';
 
-/** Tips about the workbench, true of it as it is: keep each to one sentence or two. */
-export const TIPS = [
+/** Tips about the workbench, true of it as it is, in a conversation with any agent: keep each to one sentence or two. */
+const TIPS = [
   '`/new` starts a fresh conversation in this window and leaves this one in Sessions; `/archive` archives this one first',
-  '`/fork <prompt>` opens a fork of the conversation as a new tab, or drag Send onto the grid to place one where you drop it',
-  '`/research <question>` runs deep research: subagents search the web, every quote is checked against its page, and you get a sourced report',
-  'Start a line with `!` to run it as a shell command in the session’s directory, even while the agent works',
-  'Send just `.` and the agent carries on with what it was doing, no prompt needed',
   '⌘↑ and ⌘↓ (Ctrl elsewhere) jump between the agent’s responses in a long conversation',
-  'Select text in a reply to Comment on it (quoted with your next prompt) or Ask about it on the side, without adding to the conversation; C and A do the same',
-  'Up in an empty message box steps back through this conversation’s prompts and `!` commands',
+  'Up in an empty message box steps back through this conversation’s prompts',
   'Esc in the message box stops a running turn',
   'Type `@` and a path to mention a file; Tab completes it',
   'In a GitHub repository, `#` suggests pull requests to mention',
   'Paste a screenshot or drop a file into the message box and it goes with your next prompt',
+  'Select text in a reply and Comment on it: the quote goes with your next prompt; C does the same',
   '⌘K opens Spotlight: search every conversation, or ask in plain words where something was said',
-  'The chart icon in the top bar shows how hooked you are: tokens, spend, models, streaks and when you prompt, from every conversation',
-  'Agents can schedule a check for later with their `schedule` tool; the Timeline window shows what is coming',
   'The + after a window’s title opens another agent in the same directory, as a tab',
   'Drop a window on another window’s middle to stack them as tabs; drag a tab out to split it off again',
-  'A window dims once its conversation has been quiet 54 minutes: its prompt cache is about to expire',
   'Pin a conversation in Sessions (☆) to keep it at the top; Archive hides one, and View → Archived sessions brings it back',
   'Tab indents in the message box, as in a code editor; Esc then Tab leaves it',
 ];
 
-/** One tip, at random. @param {() => number} [random] */
-export const pickTip = (random = Math.random) => TIPS[Math.floor(random() * TIPS.length)];
+/** Tips true only of a conversation with omp: its own features, and what Cockpit gives the agents it runs. */
+const OMP_TIPS = [
+  '`/fork <prompt>` opens a fork of the conversation as a new tab, or drag Send onto the grid to place one where you drop it',
+  '`/research <question>` runs deep research: subagents search the web, every quote is checked against its page, and you get a sourced report',
+  'Start a line with `!` to run it as a shell command in the session’s directory, even while the agent works',
+  'Send just `.` and the agent carries on with what it was doing, no prompt needed',
+  'Select text in a reply and Ask about it on the side, without adding to the conversation; A does the same',
+  'The chart icon in the top bar shows how hooked you are: tokens, spend, models, streaks and when you prompt, from every conversation',
+  'Agents can schedule a check for later with their `schedule` tool; the Timeline window shows what is coming',
+  'A window dims once its conversation has been quiet 54 minutes: its prompt cache is about to expire',
+];
+
+/**
+ * The tip `roll` (0 to 1, drawn once per window) falls on among those true of the conversation:
+ * with omp, or with another agent (Antigravity).
+ * @param {number} roll @param {boolean} omp
+ */
+export function pickTip(roll, omp) {
+  const tips = omp ? [...TIPS, ...OMP_TIPS] : TIPS;
+  return tips[Math.floor(roll * tips.length)];
+}
 
 /**
  * The mark: the top bar's rounded square (styles/app.css `.brand-mark`) in pixels, its corners

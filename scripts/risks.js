@@ -24,6 +24,7 @@ const results = await measureRisks({
   ompPath: process.env.COCKPIT_OMP ?? (Bun.which('omp') ? 'omp' : join(homedir(), '.local', 'bin', 'omp')),
   ghPath: process.env.COCKPIT_GH ?? 'gh',
   tailscalePath: process.env.COCKPIT_TAILSCALE ?? 'tailscale',
+  agyPath: process.env.COCKPIT_AGY ?? (Bun.which('agy') ? 'agy' : join(homedir(), '.local', 'bin', 'agy')),
   stateDir,
   sessionRoots: [ompSessions, join(stateDir, 'archive', 'sessions')],
 });

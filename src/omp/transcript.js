@@ -1,6 +1,7 @@
 /**
- * Transcript reducer for one omp session: folds the daemon's SessionEvents into display
- * items plus derived session state, with no DOM.
+ * Transcript reducer for one agent session: folds the daemon's SessionEvents into display
+ * items plus derived session state, with no DOM. omp's events are read here; an Antigravity
+ * conversation's ACP messages by agy/transcript.js, into the same items.
  *
  * `applyEvent` mutates the state it is given (the stream is high-frequency; copying the
  * whole transcript per delta would be wasteful) and bumps each changed item's `rev`, so a
@@ -15,7 +16,9 @@ import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
 import { btwAsked, isContinueDirective } from './message.js';
 import { messageCost } from './spend.js';
-/** @import { SessionEvent, SessionMeta } from '../../daemon/wire.js' */
+import { applyAcp } from '../agy/transcript.js';
+/** @import { AcpEntry, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
+/** @import { ConfigOption } from '../agy/transcript.js' */
 /** @import { TodoPhase } from './todos.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
 
@@ -183,6 +186,7 @@ import { messageCost } from './spend.js';
  *   sizing: string | null,
  *   counted: Set<string>,
  *   nextKey: number,
+ *   options: ConfigOption[],
  * }} Transcript
  */
 
@@ -247,6 +251,7 @@ export function createTranscript() {
     sizing: null,
     counted: new Set(),
     nextKey: 0,
+    options: [],
   };
 }
 
@@ -281,6 +286,10 @@ export function applyEvent(state, event) {
       return state;
     case 'garbled':
       push(state, { kind: 'unrecognised', label: 'garbled stdout', raw: `${event.error}\n\n${event.line}` });
+      return state;
+    case 'acp':
+    case 'acp-history':
+      applyAcp(state, event);
       return state;
     default:
       push(state, { kind: 'unrecognised', label: `event ${String(/** @type {any} */ (event).kind)}`, raw: json(event) });
@@ -1039,11 +1048,12 @@ function seed(state, messages) {
 /**
  * Shows a conversation read from its journal while no omp holds it (daemon/conversation.js):
  * its messages as `get_messages` would seed them, and what the journal says of the session,
- * the model as `provider/id`.
+ * the model as `provider/id`; an Antigravity conversation's ACP messages (`entries`) as they came.
  * @param {Transcript} state
- * @param {{ messages: any[], title: string | null, model: string | null, thinkingLevel: string | null }} conversation
+ * @param {{ messages: any[], title: string | null, model: string | null, thinkingLevel: string | null, entries?: AcpEntry[] }} conversation
  */
-export function seedConversation(state, { messages, title, model, thinkingLevel }) {
+export function seedConversation(state, { messages, title, model, thinkingLevel, entries }) {
+  if (entries) return void applyAcp(state, { kind: 'acp-history', entries, seq: 0, at: 0, session: '' });
   seed(state, messages);
   const [provider, ...id] = model?.split('/') ?? [];
   state.session = {
@@ -1376,3 +1386,6 @@ function unrecognised(state, label, frame) {
 }
 
 /** @template T @template {PropertyKey} K @typedef {T extends unknown ? Omit<T, K> : never} DistributiveOmit */
+
+// For agy/transcript.js, which makes the same items from Antigravity's messages.
+export { push as pushItem, touch as touchItem, unrecognised as addUnrecognised, upsertNote, ensureTool, touchTool };
