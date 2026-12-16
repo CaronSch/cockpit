@@ -344,6 +344,9 @@ export async function createApp(root) {
   function drawTabs() {
     strips.draw(shownTree);
     drawOutlines();
+  }
+
+  function focusDrawnTab() {
     if (!focusTab) return;
     // A stack closed down to one window has no tabs left: its grip keeps the focus.
     (document.getElementById(tabId(focusTab)) ?? renderer.frameElement(focusTab)?.querySelector('.widget-grip'))?.focus();
@@ -376,6 +379,7 @@ export async function createApp(root) {
     renderer.render(shown, layout, { animate });
     shownTree = shown;
     drawTabs();
+    focusDrawnTab();
     drawFamilies(); // a window colours its bar as it mounts, before the renderer lists its frame
     emptyEl.hidden = Boolean(tree);
   }
@@ -526,6 +530,16 @@ export async function createApp(root) {
     api.commitTree(removeLeaf(layoutAtom.get(), id), { animate: true });
   }
 
+  /** After a keyboard close, focus the window the remaining stack shows. @param {string} id */
+  function closeFocusedWindow(id) {
+    const before = findSlot(layoutAtom.get(), id);
+    const survivor = before?.kind === 'stack' ? before.tabs.find((tab) => tab.id !== id) : undefined;
+    closeWindow(id);
+    if (!survivor) return;
+    const after = findSlot(layoutAtom.get(), survivor.id);
+    focusTab = after?.kind === 'stack' ? after.active : survivor.id;
+  }
+
   /** Opens another window of window `id`'s kind as a tab beside it, as its `newTab` says. @param {string} id */
   function newTabBeside(id) {
     const tree = layoutAtom.get();
@@ -616,12 +630,10 @@ export async function createApp(root) {
     if (to !== undefined) {
       event.preventDefault();
       focusTab = /** @type {string} */ (tabs[(to + tabs.length) % tabs.length].dataset.id);
-      if (!showTab(focusTab)) drawTabs(); // already shown: no redraw to move focus
+      if (!showTab(focusTab)) focusDrawnTab(); // already shown: no layout redraw
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      // Focus stays in the strip: on the tab shown next, as the stack (if any is left) shows it.
-      focusTab = /** @type {string | undefined} */ ((tabs[at + 1] ?? tabs[at - 1])?.dataset.id) ?? null;
-      closeWindow(/** @type {string} */ (tab.dataset.id));
+      closeFocusedWindow(/** @type {string} */ (tab.dataset.id));
     }
   });
 
@@ -631,7 +643,7 @@ export async function createApp(root) {
     const id = /** @type {string} */ (/** @type {HTMLElement} */ (grip.closest('.widget')).dataset.id);
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      closeWindow(id);
+      closeFocusedWindow(id);
       return;
     }
     const tree = layoutAtom.get();
