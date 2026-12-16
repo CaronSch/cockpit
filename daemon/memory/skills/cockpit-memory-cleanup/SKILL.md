@@ -72,7 +72,7 @@ Then show your user:
 Ask whether to swap. On a clear yes, swap with this one command, which moves nothing if the live folder changed since it was last noted:
 
 ```sh
-cd <proj> && test -z "$(find <mem> -type f -newer memory.cleanup.started)" && test -z "$( (cd <mem> && find . -type f | sort) | comm -13 - memory.cleanup.started)" && rm memory.cleanup.started && mv <mem> "memory.before-cleanup-$(date +%Y-%m-%dT%H%M%S)" && mv memory.cleanup <mem> && echo swapped || echo "moved nothing: the live folder changed"
+cd <proj> && if test -z "$(find <mem> -type f -newer memory.cleanup.started)" && test -z "$( (cd <mem> && find . -type f | sort) | comm -13 - memory.cleanup.started)"; then rm memory.cleanup.started && mv <mem> "memory.before-cleanup-$(date +%Y-%m-%dT%H%M%S)" && mv memory.cleanup <mem> && echo swapped; else echo "moved nothing: the live folder changed"; fi
 ```
 
 If it moved nothing, run the listing command above, fold in what came, tell your user what it was, and ask again.
