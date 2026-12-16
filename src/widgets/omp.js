@@ -109,8 +109,8 @@ import { drawRecap } from '../ui/recap-card.js';
  */
 const agyBusy = (asking) =>
   asking
-    ? 'Antigravity was waiting for your answer to its question: this message stays in the box until its turn ends.'
-    : 'Antigravity takes one message at a time: this one stays in the box until its turn ends, or until you stop it.';
+    ? 'Antigravity was waiting for your answer to its question: this message stays in the box, so send it once the turn ends.'
+    : 'Antigravity takes one message at a time: this one stays in the box, so send it once the turn ends, or stop the turn.';
 
 /**
  * Why a message cannot go to an Antigravity conversation as typed, or null when it can: the
