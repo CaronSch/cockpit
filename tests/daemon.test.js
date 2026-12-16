@@ -43,6 +43,7 @@ import { loadRisks } from '../daemon/risks.js';
 import { loadStats } from '../daemon/stats.js';
 import { createModelHelper } from '../daemon/model-helper.js';
 import { loadConnectors } from '../daemon/connectors.js';
+import { loadAccounts } from '../daemon/accounts.js';
 import { loadPhoneLock } from '../daemon/phone-lock.js';
 import { PASSKEY_HEADER, UNLOCK, writePurpose } from '../src/passkey.js';
 import { fakePasskey } from './fixtures/fake-passkey.js';
@@ -226,7 +227,7 @@ async function rpc(id, command) {
 
 /** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
 const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'problems' && e.kind !== 'telegram' && e.kind !== 'connectors' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'risks' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
+  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'problems' && e.kind !== 'telegram' && e.kind !== 'connectors' && e.kind !== 'accounts' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'risks' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
 
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
@@ -250,7 +251,7 @@ beforeAll(async () => {
       decisions.turnEnded(transcript);
       recaps.turnEnded(transcript);
     },
-    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), config: null, thinking: null, model: settings.all().model }),
+    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), overlays: [], thinking: null, model: settings.all().model }),
   });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { runHelper }) });
   const history = createHistory({ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') });
@@ -325,6 +326,7 @@ beforeAll(async () => {
     ),
     stats,
     connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats, runHelper }),
+    accounts: await loadAccounts({ file: join(cwd, 'state', 'accounts.json'), dir: join(cwd, 'state', 'accounts'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent') }),
     scratchpads: createScratchpads({ dir: join(cwd, 'state', 'scratchpads') }),
     attachments: createAttachments({ dir: join(cwd, 'state', 'attachments') }),
     workspaces: await loadWorkspaces({ file: join(cwd, 'state', 'workspaces.json'), legacyDir: join(cwd, 'state', 'workspaces') }),

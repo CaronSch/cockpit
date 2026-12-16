@@ -1,6 +1,7 @@
 /* Stats (src/ui/stats.js): a window floating over the workbench, translucent as Spotlight is,
    its groups in two columns, numbers in the code font, charts in the theme's colours. Connectors
-   (src/ui/connectors.js, styles/connectors.css) shares its frame: box, header, close, button. */
+   (src/ui/connectors.js, styles/connectors.css) and Accounts (src/ui/accounts.js,
+   styles/accounts.css) share its frame: box, header, close, button. */
 .stats {
   inset: 4vh 0 auto;
   width: min(1180px, calc(100vw - 32px));
@@ -8,7 +9,8 @@
 }
 
 .stats,
-.connectors {
+.connectors,
+.accounts {
   margin: 0 auto;
   padding: 0;
   overflow: hidden;
@@ -21,7 +23,8 @@
 }
 
 .stats[open],
-.connectors[open] {
+.connectors[open],
+.accounts[open] {
   display: flex;
   flex-direction: column;
   animation: stats-in var(--duration-fast) var(--ease-snap);
@@ -35,7 +38,8 @@
 }
 
 .stats::backdrop,
-.connectors::backdrop {
+.connectors::backdrop,
+.accounts::backdrop {
   background: oklch(0% 0 0 / 0.45);
   backdrop-filter: blur(2px);
 }

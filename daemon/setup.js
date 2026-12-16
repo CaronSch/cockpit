@@ -9,8 +9,10 @@
  * lists the providers to pick from by number, opens the provider's sign-in page in the default
  * browser, and finishes once the browser comes back to its local callback (a few providers ask
  * for a code to paste instead). It reads its answers from stdin line by line, so the window shows
- * its output as it comes and sends what its user types as lines. One login runs at a time, for
- * every page.
+ * its output as it comes and sends what its user types as lines. What omp waits on is read from
+ * the end of its output (`loginAsk`): its numbered provider list, which the window offers as a
+ * list to search and answers with the number picked, or a line to type. One login runs at a time,
+ * for every page.
  */
 import { readTailnet } from './remote.js';
 /** @import { Subprocess } from 'bun' */
@@ -35,12 +37,52 @@ const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
  * @typedef {{ omp: SetupCheck, models: SetupCheck, gh: SetupCheck, tailscale: SetupCheck }} SetupStatus
  */
 
+/** One entry of a numbered list omp waits on: the number to type, and what it stands for. @typedef {{ number: string, label: string }} LoginChoice */
+
 /**
- * The `omp login` the window runs: its output so far, whether it still runs, and how it ended.
- * @typedef {{ running: boolean, output: string, exitCode: number | null }} LoginState
+ * What a running `omp login` waits on: a pick from its numbered list (`title` over the
+ * `choices`), or a line typed at its `prompt` (a code to paste).
+ * @typedef {{ kind: 'pick', title: string, choices: LoginChoice[] } | { kind: 'line', prompt: string }} LoginAsk
  */
 
-/** A login could not do what was asked: another one runs or none does (409), or a provider is not one (400). */
+/**
+ * The `omp login` the window runs: its output so far, whether it still runs, and how it ended
+ * (`cancelled`: its user ended it); what it waits on now, and the sign-in page it opened (the
+ * last one), to open in another browser or profile signed in to another account.
+ * @typedef {{ running: boolean, output: string, exitCode: number | null, cancelled: boolean, ask: LoginAsk | null, url: string | null }} LoginState
+ */
+
+/** omp's numbered pick (cli/oauth-terminal.ts): its prompt, the output's unfinished last line. */
+const PICK_PROMPT = /^Enter number \(1-\d+\):\s*$/;
+const PICK_ITEM = /^\s+(\d+)\. (.+)$/;
+/** A question omp asks (`message:`, readline's prompt): a last line not ended, ending in `:` or `?`. */
+const LINE_PROMPT = /[:?]\s*$/;
+/** The sign-in page omp prints as it opens it. */
+const SIGN_IN_URL = /Open this URL in your browser:\n(https?:\/\/\S+)/g;
+
+/**
+ * What omp login waits on, from the end of its `output`: an unfinished last line is its prompt.
+ * Its numbered list is a pick; a list that does not read as omp's leaves a line to type the
+ * number at, so a changed format degrades rather than blocks.
+ * @param {string} output @returns {LoginAsk | null}
+ */
+export function loginAsk(output) {
+  const lines = output.replaceAll('\r', '').split('\n');
+  const last = /** @type {string} */ (lines.pop());
+  if (!LINE_PROMPT.test(last)) return null;
+  if (PICK_PROMPT.test(last)) {
+    // The list, a blank line under it, and over it its title and a blank line.
+    let at = lines.length - 1;
+    if (lines[at] === '') at--;
+    /** @type {LoginChoice[]} */
+    const choices = [];
+    for (let m; at >= 0 && (m = PICK_ITEM.exec(lines[at])); at--) choices.unshift({ number: m[1], label: m[2].trim() });
+    if (choices.length && lines[at] === '' && lines[at - 1]?.trim()) return { kind: 'pick', title: lines[at - 1].trim(), choices };
+  }
+  return { kind: 'line', prompt: last.trim() };
+}
+
+/** A login could not do what was asked: another one runs or none does (409), a provider is not one (400), or omp could not be run (502). */
 export class LoginRefused extends Error {
   /** @param {number} status @param {string} message */
   constructor(status, message) {
@@ -167,7 +209,8 @@ export function createSetup({ ompPath, ghPath, tailscalePath, env = process.env 
   const listeners = new Set();
   /** @param {Partial<LoginState>} patch */
   const update = (patch) => {
-    login = { .../** @type {LoginState} */ (login), ...patch };
+    const next = { .../** @type {LoginState} */ (login), ...patch };
+    login = { ...next, ask: next.running ? loginAsk(next.output) : null, url: [...next.output.matchAll(SIGN_IN_URL)].at(-1)?.[1] ?? null };
     for (const fn of listeners) fn(login);
   };
   /** @param {string} text */
@@ -206,12 +249,14 @@ export function createSetup({ ompPath, ghPath, tailscalePath, env = process.env 
         try {
           started = Bun.spawn([ompPath, 'login', ...(provider ? [provider] : [])], { env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
         } catch (err) {
-          login = { running: false, output: `could not run ${ompPath}: ${err instanceof Error ? err.message : err}\n`, exitCode: null };
+          const said = `could not run ${ompPath}: ${err instanceof Error ? err.message : err}`;
+          login = { running: false, output: `${said}\n`, exitCode: null, cancelled: false, ask: null, url: null };
           for (const fn of listeners) fn(login);
-          return;
+          // Said to whoever asked, too: their panel shows only logins it saw run.
+          throw new LoginRefused(502, said);
         }
         proc = started;
-        login = { running: true, output: '', exitCode: null };
+        login = { running: true, output: '', exitCode: null, cancelled: false, ask: null, url: null };
         for (const fn of listeners) fn(login);
         void Promise.all([follow(started.stdout), follow(started.stderr), started.exited]).then(([, , code]) => {
           if (proc === started) proc = null;
@@ -232,7 +277,9 @@ export function createSetup({ ompPath, ghPath, tailscalePath, env = process.env 
       },
       /** Ends the running login, if there is one. */
       cancel() {
-        proc?.kill();
+        if (!proc) return;
+        update({ cancelled: true });
+        proc.kill();
       },
       /** Hears every change to the login. @param {(login: LoginState | null) => void} fn */
       subscribe(fn) {

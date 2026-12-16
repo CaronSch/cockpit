@@ -28,7 +28,7 @@ export const GROUPS = [
   { id: 'notes', label: 'Notes', detail: 'Scratchpads and the images and files in them.' },
   { id: 'attachments', label: 'Attachments', detail: 'Files dropped or pasted into agent messages.' },
   { id: 'workspaces', label: 'Workspaces', detail: 'Window layouts, their settings and where conversations started.' },
-  { id: 'settings', label: 'Cockpit settings', detail: 'Daemon preferences, connector choices and dismissed risk notices.' },
+  { id: 'settings', label: 'Cockpit settings', detail: 'Daemon preferences, connector choices, account order and nicknames, and dismissed risk notices.' },
   { id: 'agent', label: 'Agent setup', detail: 'omp and Claude settings, instructions, skills, commands, agents and extensions. May contain secrets or run code.' },
   { id: 'metadata', label: 'Conversation details', detail: 'Pins, unread marks, forks, recaps, plans, comments, side questions, reviews, problems and stats.' },
   { id: 'automation', label: 'Automation', detail: 'Scheduled prompts and past runs, and Bugbot watches. These can send messages to agents.' },
@@ -38,7 +38,7 @@ export const GROUPS = [
 const ROOTS = /** @type {const} */ (['state', 'agent', 'sessions', 'claude']);
 const STATE = new Map([
   ['workspaces.json', 'workspaces'], ['origins.json', 'workspaces'],
-  ['settings.json', 'settings'], ['connectors.json', 'settings'], ['risks-seen.json', 'settings'],
+  ['settings.json', 'settings'], ['connectors.json', 'settings'], ['accounts.json', 'settings'], ['risks-seen.json', 'settings'],
   ['pins.json', 'metadata'], ['unread.json', 'metadata'], ['forks.json', 'metadata'],
   ['recaps.json', 'metadata'], ['problems.json', 'metadata'], ['stats.json', 'metadata'],
   ['schedule.json', 'automation'], ['bugbot.json', 'automation'],

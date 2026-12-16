@@ -71,7 +71,8 @@
  *                                      in, and `gh` is signed in (see `setup.js`; takes seconds)
  *   POST   /api/setup/login            { provider? } → 202 { login: LoginState }: `omp login` started,
  *                                      for that provider or to pick one; 409 while one runs
- *   POST   /api/setup/login/input      { line } → 204: the line typed at the login's prompt; 409 when
+ *   POST   /api/setup/login/input      { line } → 204: the line typed at the login's prompt (the
+ *                                      number of a choice while it waits on a pick); 409 when
  *                                      none runs
  *   DELETE /api/setup/login            → 204: the running login, if any, ended
  *   GET    /api/sessions               → { sessions: SessionMeta[] }
@@ -186,6 +187,20 @@
  *   POST   /api/connectors/suggest     { project } → { proposals: ConnectorProposal[] }: what
  *                                      a model would change, from the project's history (a one-shot
  *                                      omp; up to two minutes); nothing is applied
+ *   GET    /api/accounts               → AccountsView: the accounts omp is signed in to, by provider,
+ *                                      with each provider's mode and order, each account's plan,
+ *                                      limits and nickname (`accounts.js`; takes a second or two)
+ *   PUT    /api/accounts/names         { key, name } → 204: an account's nickname ('' forgets it)
+ *   PUT    /api/accounts/:provider     { mode: 'balance' | 'fallback', order?: string[] } → 204: how
+ *                                      omp spreads the provider's conversations, and its accounts'
+ *                                      order by key, first first (without it, the order kept);
+ *                                      404 for a key not one of its accounts with an identity,
+ *                                      400 for an order omp refuses to start with
+ *   DELETE /api/accounts/:provider/:credentialId → { warning: string | null }: omp signed out of
+ *                                      that account, which is forgotten here (`warning`: the
+ *                                      provider did not confirm); 404 for one omp does not hold.
+ *                                      Every page hears `accounts` after each change and reads
+ *                                      its view again
  *   GET    /api/github/pulls?cwd=dir, or ?repo=owner/name → PullList: the pull requests of the
  *                                      GitHub repository `dir` (as `cwd` above) is in, or of the one
  *                                      named, newest first, or why there are none to list (`gh`
@@ -261,7 +276,7 @@
  * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
  * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
  * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `recap`, `plan`, `annotations`, `settings`,
- * `bugbot`, `schedule`, `problems`, `telegram`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
+ * `bugbot`, `schedule`, `problems`, `telegram`, `connectors`, `accounts`, `login`, `activity`, `remote`, `terminals`, `terminal` and `subagent` events carry no id and are not replayed: a reconnecting page reads GET /api/scratchpads/:id,
  * GET /api/history, GET /api/decisions/:ompId, GET /api/plans/:ompId and GET /api/annotations/:ompId instead, its `hello` carries the rest, and it
  * watches its terminals and subagents again (their scrollback, or the journal read again, is their replay).
  */
@@ -472,6 +487,7 @@
 /** Sent to every page after a problem was reported, dismissed, withdrawn or moved by a rewind, with all of them. @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
 /** Sent to every page after Telegram changed: connected, signing in, its state, its links. @typedef {{ kind: 'telegram' } & TelegramView} TelegramEvent */
 /** Sent to every page after a connector choice changed (connectors.js): a window showing them reads them again. @typedef {{ kind: 'connectors' }} ConnectorsEvent */
+/** Sent to every page after an account choice changed or an account was signed out (accounts.js): a window showing them reads them again. @typedef {{ kind: 'accounts' }} AccountsEvent */
 
 /** Sent to every page as the Setup window's `omp login` starts, prints, is answered or ends. @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
 
@@ -491,7 +507,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle

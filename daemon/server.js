@@ -21,6 +21,7 @@ import { TelegramRefused } from './telegram.js';
 import { AnnotationRefused } from './annotations.js';
 import { GithubError } from './github.js';
 import { LoginRefused } from './setup.js';
+import { AccountsRefused } from './accounts.js';
 import { RemoteRefused } from './remote.js';
 import { UNLOCK_COOKIE } from './phone-lock.js';
 import { isSubscription } from './push.js';
@@ -71,6 +72,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Terminals } from './terminals.js' */
 /** @import { Stats } from './stats.js' */
 /** @import { Connectors } from './connectors.js' */
+/** @import { Accounts } from './accounts.js' */
 /** @import { ConnectorChange } from './wire.js' */
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @typedef {(req: BunRequest, server: Server<undefined>) => Response | Promise<Response>} Handler */
@@ -379,7 +381,7 @@ async function compressed(req, res) {
 /** @param {unknown} err */
 function errorResponse(err) {
   const status =
-    err instanceof HttpError || err instanceof BackupRefused || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TelegramRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
+    err instanceof HttpError || err instanceof BackupRefused || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof AccountsRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TelegramRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
       ? err.status
       : err instanceof SessionNotRunning
         ? 409
@@ -395,14 +397,14 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -424,8 +426,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
   /**
    * The event stream; on the phone listener (`phone`), it keeps its page unlocked while open, and
-   * carries nothing only the workbench shows: no Notes, terminals, omp sign-in or Telegram (its
-   * sign-in's password hint).
+   * carries nothing only the workbench shows: no Notes, terminals, omp sign-in, accounts or
+   * Telegram (its sign-in's password hint).
    * @param {Request} req @param {Server<undefined>} srv @param {boolean} phone
    */
   async function stream(req, srv, phone) {
@@ -460,7 +462,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const unsubscribe = hub.subscribe((event) => {
           if (wanted(event)) send(event);
         });
-        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, telegram, connectors, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
+        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, telegram, connectors, accounts, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
         const nothing = () => {};
         const offScratchpad = phone
           ? nothing
@@ -486,6 +488,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
         const offTelegram = phone ? nothing : telegram.subscribe((/** @type {TelegramView} */ view) => write(`data: ${JSON.stringify({ kind: 'telegram', ...view })}\n\n`));
         const offConnectors = connectors.subscribe(() => write(`data: ${JSON.stringify({ kind: 'connectors' })}\n\n`));
+        const offAccounts = phone ? nothing : accounts.subscribe(() => write(`data: ${JSON.stringify({ kind: 'accounts' })}\n\n`));
         const offLogin = phone ? nothing : setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
         const offActivity = hub.onActivity((/** @type {string} */ session, /** @type {SessionActivity | null} */ activity) =>
           write(`data: ${JSON.stringify({ kind: 'activity', session, activity })}\n\n`),
@@ -520,6 +523,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offProblems();
           offTelegram();
           offConnectors();
+          offAccounts();
           offLogin();
           offActivity();
           offRemote();
@@ -717,6 +721,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       return res;
     };
 
+    /**
+     * Account requests wait their turn behind each other, each running omp a few times: longer
+     * than Bun's 10 s idle cut-off at worst. @param {Handler} handler @returns {Handler}
+     */
+    const queued = (handler) => async (req, srv) => {
+      srv.timeout(req, 120);
+      return handler(req, srv);
+    };
     /** The string `key` of the JSON body. @param {Request} req @param {string} key */
     const field = async (req, key) => {
       const value = (await readJson(req))?.[key];
@@ -780,6 +792,33 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             if (!(typeof project === 'string' && isAbsolute(project))) throw new HttpError(400, 'expected { project: string }');
             return json({ proposals: await connectors.suggest(project) });
           },
+        }),
+        // Every open page hears a change (`accounts` on the stream) and reads its view again.
+        '/api/accounts': api({ GET: queued(async () => json(await accounts.view())) }),
+        '/api/accounts/names': api({
+          PUT: queued(async (req) => {
+            const { key, name } = (await readJson(req)) ?? {};
+            if (typeof key !== 'string' || typeof name !== 'string') throw new HttpError(400, 'expected { key: string, name: string }');
+            await accounts.rename(key, name);
+            return noContent();
+          }),
+        }),
+        '/api/accounts/:provider': api({
+          PUT: queued(async (req) => {
+            const { mode, order = null } = (await readJson(req)) ?? {};
+            if ((mode !== 'balance' && mode !== 'fallback') || !(order === null || (Array.isArray(order) && order.every((k) => typeof k === 'string')))) {
+              throw new HttpError(400, "expected { mode: 'balance' | 'fallback', order?: string[] }");
+            }
+            await accounts.choose(req.params.provider, mode, order);
+            return noContent();
+          }),
+        }),
+        '/api/accounts/:provider/:credentialId': api({
+          DELETE: queued(async (req) => {
+            const credentialId = Number(req.params.credentialId);
+            if (!Number.isInteger(credentialId)) throw new HttpError(404, 'no such account');
+            return json(await accounts.remove(req.params.provider, credentialId));
+          }),
         }),
         '/api/ui': api({ GET: async () => json({ version: await uiVersion.current() }) }),
         '/api/history': api({

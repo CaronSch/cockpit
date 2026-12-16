@@ -17,7 +17,7 @@
  * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), push.json (the phones' notification subscriptions and the daemon's key for them), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
- * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
+ * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
  * COCKPIT_IDLE_COMPACT_MIN_TOKENS (from what size idle compaction applies, see
@@ -72,6 +72,7 @@ import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
 import { createModelHelper } from './model-helper.js';
 import { connectorTools, loadConnectors } from './connectors.js';
+import { loadAccounts } from './accounts.js';
 import { cockpitVersion } from './version.js';
 import { createBackups } from './backup.js';
 import { BackupRefused } from './backup-files.js';
@@ -124,7 +125,9 @@ const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.jso
 const archivedSessions = join(stateDir, 'archive', 'sessions');
 const history = createHistory({ root: ompSessions, archive: archivedSessions });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
-const runHelper = createModelHelper(ompPath, stats.recordHelperUsage);
+const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);
+// Helpers spend from the same accounts, in the same order, as the agents.
+const runHelper = createModelHelper(ompPath, stats.recordHelperUsage, () => accountsOverlay()?.file ?? null);
 const sleepAfter = Number(process.env.COCKPIT_SLEEP_AFTER_MS);
 const compactAfter = Number(process.env.COCKPIT_IDLE_COMPACT_AFTER_MS);
 const idleCompactAfterMs = compactAfter > 0 ? compactAfter : IDLE_COMPACT_AFTER_MS;
@@ -186,8 +189,8 @@ const hub = createHub({
   // to every agent's system prompt; the browser choice, its environment. An agent's shell also
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
   // prompts for its own conversation, report problems to its user and turn on a connector its
-  // user agrees to, and while Telegram is connected read and send there; it loads its project's
-  // connector choices. A new conversation starts with the model and effort last picked.
+  // user agrees to, and while Telegram is connected read and send there; it loads the account
+  // order and its project's connector choices. A new conversation starts with the model and effort last picked.
   launchWith: (cwd) => {
     const { plans: planning, adhd, browser, thinkingLevel, model } = settings.all();
     return {
@@ -200,7 +203,7 @@ const hub = createHub({
         ...(planning ? [planTools(() => plans)] : []),
         ...(telegram.connected() ? [telegramTools(telegram)] : []),
       ),
-      config: connectorsOverlay(cwd),
+      overlays: [accountsOverlay(), connectorsOverlay(cwd)].filter((o) => o !== null),
       thinking: thinkingLevel,
       model,
     };
@@ -215,9 +218,10 @@ hub.subscribe((event) => {
   if (isSettingsPatch({ thinkingLevel })) void settings.set({ thinkingLevel });
 });
 // Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
-// a connector choice.
+// a connector choice, and an account order.
 settings.subscribe(() => hub.launchChanged());
 connectors.subscribe(() => hub.launchChanged());
+accounts.subscribe(() => hub.launchChanged());
 const stopWatchingConnectors = connectors.watch();
 void connectors.notice(tmpdir()).catch((err) => console.error('[daemon] could not look at the connectors:', err));
 
@@ -231,6 +235,19 @@ function connectorsOverlay(cwd) {
     return connectors.overlay(cwd);
   } catch (err) {
     console.error(`[daemon] could not apply the connector choices in ${cwd}:`, err);
+    return null;
+  }
+}
+
+/**
+ * The overlay of the account order; none when it cannot be written, so omp balances the accounts
+ * as it does on its own, rather than no omp.
+ */
+function accountsOverlay() {
+  try {
+    return accounts.overlay();
+  } catch (err) {
+    console.error('[daemon] could not apply the account order:', err);
     return null;
   }
 }
@@ -275,6 +292,24 @@ const schedule = await loadSchedule({
 }).catch(unreadable);
 const scratchpadDir = join(stateDir, 'scratchpads');
 const setup = createSetup({ ompPath, ghPath, tailscalePath });
+// An account signed in, from Setup, Accounts or an agent window's own login, takes its place in
+// its provider's order, and can no longer make an order ambiguous; an order kept from before is
+// tried on omp as the daemon starts, as the accounts may have changed while it was not running.
+/** @param {boolean} [recheck] tries the order on omp even if nothing Cockpit sees changed */
+const refreshAccounts = (recheck) => accounts.refresh(recheck).catch((err) => console.error('[daemon] could not read the accounts:', err));
+const accountsChecked = refreshAccounts();
+let loginRan = false;
+setup.login.subscribe((login) => {
+  if (loginRan && !login?.running) refreshAccounts();
+  loginRan = login?.running ?? false;
+});
+hub.subscribe((event) => {
+  if (event.kind === 'frame' && event.frame.type === 'response' && event.frame.command === 'login' && event.frame.success === true) void refreshAccounts();
+  // An omp that would not start, or a request omp refused over the account order, may have met an
+  // account signed in outside Cockpit (a terminal's `omp login`) that the order now names twice.
+  else if (event.kind === 'session' && event.meta.status === 'failed') void refreshAccounts(true);
+  else if (event.kind === 'frame' && event.frame.type === 'message_end' && /auth\.accountPolicies\[\d+\]/.test(event.frame.message?.errorMessage ?? '')) void refreshAccounts(true);
+});
 // Phone access serves the phone page's routes on the tailnet: `daemon` is there by the time it is switched on.
 const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, lock: phoneLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
@@ -344,6 +379,7 @@ const daemon = createDaemon({
   risks,
   stats,
   connectors,
+  accounts,
   token,
   root: ROOT,
   config: {
@@ -372,8 +408,8 @@ ompVersion(ompPath).then((version) => {
   const tooOld = ompTooOld(version);
   console.log(tooOld ? `omp: ${tooOld}` : `omp: ${version}`);
 });
-// The agents a restart (`bun run restart`) cut short carry on.
-void wakeInterrupted(stateDir, delivery.deliver);
+// The agents a restart (`bun run restart`) cut short carry on, once the account order is tried.
+void accountsChecked.then(() => wakeInterrupted(stateDir, delivery.deliver));
 // Every hour (and now): is there a newer Cockpit on GitHub?
 updates.start();
 risks.start();

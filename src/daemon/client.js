@@ -57,6 +57,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { StatsReport } from '../../daemon/stats.js' */
 /** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
+/** @import { AccountsMode, AccountsView } from '../../daemon/accounts.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
 /** @import { BackupExport, BackupGroup, BackupPreview } from '../../daemon/backup.js' */
@@ -158,6 +159,11 @@ export class DaemonError extends Error {
  *   connectors(project: string | null): Promise<ConnectorsView>,
  *   changeConnectors(project: string | null, changes: ConnectorChange[], options?: { suggested?: boolean }): Promise<void>,
  *   suggestConnectors(project: string): Promise<ConnectorProposal[]>,
+ *   accounts(): Promise<AccountsView>,
+ *   chooseAccounts(provider: string, mode: AccountsMode, order?: string[]): Promise<void>,
+ *   renameAccount(key: string, name: string): Promise<void>,
+ *   removeAccount(provider: string, credentialId: number): Promise<{ warning: string | null }>,
+ *   onAccounts(fn: () => void): () => void,
  *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
@@ -389,6 +395,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const problemListeners = new Set();
   /** Hear a change to the connector choices (connectors.js). @type {Set<() => void>} */
   const connectorListeners = new Set();
+  /** Hear a change to the account choices, or an account signed out (accounts.js). @type {Set<() => void>} */
+  const accountListeners = new Set();
   /** @param {readonly ProblemReport[]} next */
   const setProblems = (next) => {
     problems = next;
@@ -631,6 +639,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return setTelegram(view);
     }
     if (event.kind === 'connectors') return connectorListeners.forEach((fn) => fn());
+    if (event.kind === 'accounts') return accountListeners.forEach((fn) => fn());
     if (event.kind === 'login') return setLogin(event.login);
     if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
     if (event.kind === 'update') return setUpdate(event.update);
@@ -1170,6 +1179,18 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       await request('/api/connectors', { method: 'PUT', body: JSON.stringify({ project, changes, suggested }) });
     },
     suggestConnectors: async (project) => (await request('/api/connectors/suggest', { method: 'POST', body: JSON.stringify({ project }) })).proposals,
+    accounts: () => request('/api/accounts'),
+    async chooseAccounts(provider, mode, order) {
+      await request(`/api/accounts/${encodeURIComponent(provider)}`, { method: 'PUT', body: JSON.stringify({ mode, order }) });
+    },
+    async renameAccount(key, name) {
+      await request('/api/accounts/names', { method: 'PUT', body: JSON.stringify({ key, name }) });
+    },
+    removeAccount: (provider, credentialId) => request(`/api/accounts/${encodeURIComponent(provider)}/${credentialId}`, { method: 'DELETE' }),
+    onAccounts(fn) {
+      accountListeners.add(fn);
+      return () => accountListeners.delete(fn);
+    },
     async createSession({ cwd, resume, fork, prompt, workspace }) {
       const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace }) });
       // The stream may have told of the session already, and newer: its answer is the oldest news.

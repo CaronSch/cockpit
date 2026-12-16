@@ -187,8 +187,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
     (`daemon/browser.js`), Phone access and Risk notices: a crossed RISKS.md threshold in the top
     bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp
     fixes its system prompt, environment and tools as it starts, so a change reaches a running
-    conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts runs
-    the daemon's `omp login`; the rest of Config is per browser (`src/ui/settings.js`).
+    conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts puts
+    each provider on Balance or Fallback (omp's `auth.accountPolicies` in an overlay every omp
+    loads, `daemon/accounts.js`); the rest of Config is per browser (`src/ui/settings.js`).
 - Backup & Restore is loopback only. Import only trusted archives: agent configuration can run
   code, so a restore writes a conversation's folder only with what omp writes there, refuses a
   journal whose directory is one a backup fills, and keeps the execute bit only for Agent setup.
@@ -227,9 +228,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   with its decisions and why, while the *Plans* switch is on. Kept in `~/.cockpit/plans/`; a
   fork starts without one.
 - Subagent windows (the `subagent` widget, `daemon/subagents.js`, `src/omp/subagent-follow.js`):
-  a subagent at work, followed read only from its journal. The daemon looks at a watched
-  journal every 300 ms instead of watching the folder: Bun's recursive watch drops paths that
-  deep, and the journal may not exist yet when the window opens.
+  a subagent at work, followed read only from its journal, looked at every 300 ms.
 - Shell command windows (the `shell` widget, `src/omp/conversation-follow.js`): a shell an agent
   runs, read only, from the conversation's events while awake or its journal while not.
 - Nothing pops up on hover but the top bar's menus (`src/ui/hover-menu.js`), a name cut short
@@ -244,8 +243,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   `src/ui/phone-setup.js`; the page: `phone.html`, `src/phone.js`, `src/phone-lock.js`): the
   Sessions and Agent widgets on the owner's phone over Tailscale, behind the gate and the lock in
   Invariants. The phone opens it at the Mac's MagicDNS name, as a passkey cannot be made for an
-  address. The web-app manifest and its icons (`app/`) are served as `src/` is, without the
-  token, because Chrome fetches a manifest without cookies.
+  address.
   A phone's bell turns on its notifications (`daemon/push.js`, `src/sessions/phone-notify.js`,
   the service worker `app/sw.js`): Web Push, since only its push service (Google's) wakes a Chrome
   app in the background; encrypted for the phone, so Google sees when, never what. By the owner's
@@ -266,8 +264,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   Stats is.
 - Telegram (`src/ui/telegram-setup.js`, opened from Config; `daemon/telegram.js`,
   `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram, through a
-  bot (Bot API, its token alone) or the user's own account (MTProto, an app of theirs from
-  my.telegram.org), one at a time. A chat is linked to a conversation only by a one-time code its
+  bot or the user's own account, one at a time. A chat is linked to a conversation only by a one-time code its
   agent's `telegram` tool gives, sent as `/link CODE` from Telegram: on an account only the user's
   own message links, and a bot's link waits for the user to allow it in Telegram setup, so no
   agent binds itself to a chat. Only who sent it prompts the conversation, unless the user lets
@@ -591,6 +588,7 @@ each line of it is paid for in every session.
 - `src/stats/spend-chart.js` — Daily estimated model spend, with interchangeable model and feature stacks and a full token and cost breakdown for the selected day.
 - `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) and the Scheduled runs window
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested
+- `src/ui/accounts.js` — Accounts: each provider's accounts, balanced or in fallback order, in a window opened from Config
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
 - `src/ui/click-focus.js` — Click-to-focus, as in a terminal: a plain click on a window's own surface puts the caret at the end of its main text box, while clicks on controls, in boxes of their own, and those that end a text selection do what they did before.
 - `src/ui/connectors.js` — Connectors: which MCP servers, skills and omp settings the agents of each project load, in a window floating over the workbench, opened from the top bar.
@@ -637,6 +635,7 @@ each line of it is paid for in every session.
 - `src/widgets/timeline.js` — A timeline of the agents, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon
 - `src/workspace/shown.js` — The workspace this browser window shows: picked as the page opens, switched from the top bar or the keyboard, saved back as its layout changes, and kept in step with other browser windows showing the same one.
+- `daemon/accounts.js` — Accounts: each provider's accounts, balanced or in fallback order, for the Accounts window
 - `daemon/adhd.js` — "I have ADHD" (the Config menu's switch, settings.js `adhd`)
 - `daemon/annotations.js` — Annotations: the comments and questions the user left on parts of an agent's replies, as in Google Docs
 - `daemon/asides.js` — Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs
@@ -742,6 +741,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

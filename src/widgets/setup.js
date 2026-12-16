@@ -74,7 +74,7 @@ export default {
     // A login that ends may have signed in: see.
     const login = createLogin(daemon, { onEnded: () => void check() });
     models.todo.append(
-      para(login.signIn, ' runs omp login: pick a provider by number below, then finish in the browser tab it opens.'),
+      para(login.signIn, ' runs omp login: pick a provider below, then finish in the browser tab it opens. Config’s Accounts adds more accounts later.'),
       login.panel,
       para('Or set an API key (', shell('ANTHROPIC_API_KEY'), ', ', shell('OPENAI_API_KEY'), '…) in the shell that runs ', shell('bun start'), ', and restart it.'),
     );

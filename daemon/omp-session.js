@@ -159,10 +159,11 @@ export const allHostTools = (...providers) => ({
  * system prompt (the workbench's own, with whatever the daemon's settings add: plans.js, adhd.js),
  * `env` is added to the daemon's environment for it (browser.js), `hostTools` are the
  * daemon's tools it is given (schedule.js, problems.js and connectors.js, and plans.js while plans
- * are on), and `config` the overlay of its project's connector choices (connectors.js), loaded
- * after the workbench's own, with the text it holds; none when they change nothing. `thinking`
+ * are on), and `overlays` the settings overlays loaded after the workbench's own, in order, a
+ * later one winning, each with the text it holds: Cockpit's account order (accounts.js) and its
+ * project's connector choices (connectors.js), each only when it changes something. `thinking`
  * and `model` are for fresh conversations only: resumed and forked conversations keep their journal's settings.
- * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, config: { file: string, text: string } | null, thinking: string | null, model: ModelPick | null }} LaunchWith
+ * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, overlays: Array<{ file: string, text: string }>, thinking: string | null, model: ModelPick | null }} LaunchWith
  */
 
 /**
@@ -175,7 +176,7 @@ export const allHostTools = (...providers) => ({
  * } & Partial<LaunchWith>} options
  * @returns {OmpSession}
  */
-export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, config = null, thinking = null, model = null }) {
+export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, overlays = [], thinking = null, model = null }) {
   const startedAt = now();
   /** @type {SessionMeta} */
   let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null };
@@ -208,9 +209,9 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   try {
     // `--thinking` outranks the level a journal holds, so only a new conversation is given one.
     const from = resume ? ['--resume', resume] : fork ? ['--fork', fork] : thinking ? ['--thinking', thinking] : [];
-    // omp loads overlays in order, a later one winning: the project's choices over the workbench's.
-    const overlays = ['--config', OMP_OVERLAY, ...(config ? ['--config', config.file] : [])];
-    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...overlays, '-e', RESEARCH, '--append-system-prompt', appendSystemPrompt, ...from], {
+    // omp loads overlays in order, a later one winning: the daemon's own over the workbench's.
+    const configs = [OMP_OVERLAY, ...overlays.map((o) => o.file)].flatMap((file) => ['--config', file]);
+    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...configs, '-e', RESEARCH, '--append-system-prompt', appendSystemPrompt, ...from], {
       cwd,
       env: { ...process.env, ...env },
       stdin: 'pipe',

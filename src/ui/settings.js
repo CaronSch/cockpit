@@ -9,7 +9,8 @@
  * (daemon/settings.js), the same for every browser, while the daemon can be reached: its
  * switches, Phone access (turning it on opens the phone setup, ui/phone-setup.js), Telegram (its
  * button opens the Telegram setup, ui/telegram-setup.js), which browser agents drive, and
- * Accounts, which signs omp in to a model provider (ui/login.js).
+ * Accounts, whose button opens the Accounts window (ui/accounts.js), where omp is signed in to
+ * model providers and their accounts are ordered.
  * The Setup window (widgets/setup.js) offers the same ones but Telegram, Phone access in a step of
  * its own.
  */
@@ -17,7 +18,7 @@ import { button, el } from './dom.js';
 import { openPhoneSetup, remoteText } from './phone-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
-import { createLogin } from './login.js';
+import { openAccounts } from './accounts.js';
 import { openOnHover } from './hover-menu.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Notifier } from '../sessions/notify.js' */
@@ -283,13 +284,11 @@ function telegramGroup(daemon, open) {
   return { root, show };
 }
 
-/** Accounts: sign omp in to a model provider, or with another account; one row, its login below it while one runs. @param {DaemonClient} daemon */
-function accountsGroup(daemon) {
-  const login = createLogin(daemon);
-  login.signIn.classList.remove('btn-accent');
+/** Accounts: one row, its button opening the Accounts window through `open`. @param {() => void} open */
+function accountsGroup(open) {
   const root = el('div', 'config-accounts');
-  root.append(el('span', 'config-accounts-label', 'Accounts'), el('span', 'config-detail', 'Sign in to a model provider (omp login)'), login.signIn, login.panel);
-  return { root, destroy: login.destroy };
+  root.append(el('span', 'config-accounts-label', 'Accounts'), el('span', 'config-detail', 'Model providers, their accounts, and their order'), button('btn', 'Manage accounts', open));
+  return root;
 }
 
 /** A heading over a group of settings: whose they are. @param {string} text */
@@ -317,11 +316,7 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
   menu.addEventListener('toggle', (event) => {
     const opened = /** @type {ToggleEvent} */ (event).newState === 'open';
     toggle.setAttribute('aria-expanded', String(opened));
-    if (!opened) {
-      accounts?.destroy();
-      accounts = null;
-      return;
-    }
+    if (!opened) return;
     render();
   });
   /** The daemon's settings' switches, while the menu is open. @type {Map<DaemonSwitch, HTMLInputElement>} */
@@ -332,8 +327,6 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
   let phone = null;
   /** Telegram, while the menu is open with the daemon's settings. @type {ReturnType<typeof telegramGroup> | null} */
   let telegram = null;
-  /** Accounts, while the menu is open with the daemon's settings. @type {ReturnType<typeof accountsGroup> | null} */
-  let accounts = null;
   function render() {
     const now = settings.get();
     const atDaemon = daemon.settings();
@@ -347,8 +340,13 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
           openTelegramSetup(daemon, show);
         })
       : null;
-    accounts?.destroy();
-    accounts = atDaemon ? accountsGroup(daemon) : null;
+    const accounts = atDaemon
+      ? accountsGroup(() => {
+          toggle.focus();
+          menu.hidePopover();
+          openAccounts(daemon);
+        })
+      : null;
     menu.replaceChildren(
       ...(backup && atDaemon ? [backup] : []),
       heading('This browser'),
@@ -368,7 +366,7 @@ export function createConfigMenu({ daemon, notifier, openBackup, show }) {
       ...(phone ? [phone.root] : []),
       ...(telegram ? [telegram.root] : []),
       ...(browser ? [browser.root] : []),
-      ...(accounts ? [accounts.root] : []),
+      ...(accounts ? [accounts] : []),
     );
   }
   // Another page may change them while the menu is open here.
