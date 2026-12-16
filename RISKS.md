@@ -479,6 +479,40 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `cli/login-cli.ts`, `cli/oauth-terminal.ts` and `tools/browser.ts` (`resolveBrowserKind`),
   then update `setup.js`, `browser.js` and the fake's `models` and `login`.
 
+### Accounts: several per provider, Balance and Fallback
+
+- **The Accounts window leans on omp's account pool, its usage report and three RPC commands.**
+  `daemon/accounts.js` lists accounts on a short-lived `omp --mode rpc` (`get_login_providers`,
+  then `get_logout_accounts` for each provider signed in to; `logout` signs one out, its
+  `signOutError` saying the provider did not confirm), which omp without any credential refuses
+  to start ("No default model selected"); reads `omp usage --json` (`reports[]`: `provider`,
+  `metadata.credentialId` or, for a report omp merged, `credentialIds`, `email`, `accountId`,
+  `projectId`, `orgId`, `orgName`, `subscriptionPlan` or `planType`, and `limits[]` with `label`,
+  `scope.windowId`, `scope.tier` or `scope.modelId`, `amount.usedFraction`, `status`,
+  `window.resetsAt`; `accountsWithoutUsage[]`, the stored identity of each account with no
+  report); and writes Fallback as an `auth.accountPolicies` overlay (`provider`,
+  `account` selector, `priority`), as omp 19.4.9's `auth/policy.ts` and `auth/rank.ts` read it.
+  A selector names an account by email and organisation, the fields omp's stored identity key
+  holds: omp matches policies against the stored credential, and one naming none is only logged,
+  so a selector field the stored credential lacks would leave Fallback silently ignored for that
+  account. An account without an email (GitHub Copilot's usage reports only an `accountId` it
+  looks up) is therefore not ordered.
+  Copied from omp rather than read: the reserve (10%, `DEFAULT_USAGE_RESERVE_PCT`) and the
+  five-hour window's 85% mark (`PRIMARY_WINDOW_HOT_FRACTION`), which only the window's chips
+  use. An overlay replaces omp's own `auth.accountPolicies` rather than merging it (`config/settings.ts`
+  `#deepMerge`, arrays replaced), so the overlay carries the global config's policies for providers not on Fallback. omp
+  refuses to start on two policies naming one account (or one policy naming two), and refuses a
+  running agent's requests on them, so an order is tried on an omp started with it before agents
+  get it, and again when Cockpit next reads the accounts and finds them changed (each reading,
+  after a login it saw, at start), or whenever omp fails as the order may explain (an agent that
+  would not start, a request refused over `auth.accountPolicies`: an `omp login` in a terminal).
+  Untried or refused, the overlay is withheld and agents balance; a refusal shows in the window.
+  A change in how omp matches a selector shows up as orders refused, or kept and not followed.
+  Other signs: the window empty while agents run, every account unordered, or the
+  Next chip on an account omp does not use. *Response:* re-read `auth/policy.ts`, `auth/rank.ts`,
+  `auth/usage-report.ts`, `cli/usage-cli.ts` and `modes/rpc/rpc-mode.ts` (`get_logout_accounts`,
+  `logout`), then update `accounts.js` and `tests/accounts.test.js`.
+
 ## When `gh` is upgraded past 2.103.3, or Cursor changes Bugbot
 
 - **Pull requests lean on `gh`'s output.** `daemon/github.js` reads `gh pr list`/`pr view

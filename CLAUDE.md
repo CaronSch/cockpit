@@ -185,8 +185,8 @@ widget list below name the rest, and the modules' leading comments hold the deta
     (`daemon/browser.js`), Phone access and Risk notices: a crossed RISKS.md threshold in the top
     bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp
     fixes its system prompt, environment and tools as it starts, so a change reaches a running
-    conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts runs
-    the daemon's `omp login`; the rest of Config is per browser (`src/ui/settings.js`).
+    conversation by putting it to sleep once idle (`launchWith`, `daemon/hub.js`). Accounts opens
+    the Accounts window (below); the rest of Config is per browser (`src/ui/settings.js`).
 - Backup & Restore is loopback only. Import only trusted archives: agent configuration can run
   code. Imported schedules stay paused until rescheduled. `~/.cockpit/last-export.json` records
   the last archive created here, not a confirmed download; restores leave it alone. The Agent
@@ -260,6 +260,14 @@ widget list below name the rest, and the modules' leading comments hold the deta
   later is on only in the project that added it, off elsewhere; one added outside an agent is on
   everywhere, as in omp. It is a modal dialog rather than a grid widget by the owner's choice, as
   Stats is.
+- Accounts (`src/ui/accounts.js`, `daemon/accounts.js`): the accounts omp is signed in to, several
+  per provider, and per provider Balance (omp's own spreading, its default) or Fallback (an order,
+  as omp's `auth.accountPolicies` priorities in an overlay every omp the daemon launches loads,
+  helpers too). Accounts switch per conversation, never per request, as a prompt cache belongs to
+  one account; a conversation stays where it went when the first account recovers. omp keeps the
+  credentials and the account pool; Cockpit keeps only the modes, orders and nicknames
+  (`~/.cockpit/accounts.json`). A modal dialog opened from Config by the owner's choice, as
+  Telegram setup is.
 - Telegram (`src/ui/telegram-setup.js`, opened from Config; `daemon/telegram.js`,
   `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram, through a
   bot (Bot API, its token alone) or the user's own account (MTProto, an app of theirs from
@@ -578,6 +586,7 @@ each line of it is paid for in every session.
 - `src/stats/spend-chart.js` — Daily estimated model spend, with interchangeable model and feature stacks and a full token and cost breakdown for the selected day.
 - `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) and the Scheduled runs window
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested
+- `src/ui/accounts.js` — Accounts: the accounts omp is signed in to, several per provider if wanted, and how a provider's conversations are spread over them, in a window floating over the workbench, opened from Config's Accounts row
 - `src/ui/autosize.js` — Grows a textarea to fit its text, up to a maximum height, after which it scrolls.
 - `src/ui/click-focus.js` — Click-to-focus, as in a terminal: a plain click on a window's own surface puts the caret at the end of its main text box, while clicks on controls, in boxes of their own, and those that end a text selection do what they did before.
 - `src/ui/connectors.js` — Connectors: which MCP servers, skills and omp settings the agents of each project load, in a window floating over the workbench, opened from the top bar.
@@ -624,6 +633,7 @@ each line of it is paid for in every session.
 - `src/widgets/timeline.js` — A timeline of the agents, split by a line at now.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon
 - `src/workspace/shown.js` — The workspace this browser window shows: picked as the page opens, switched from the top bar or the keyboard, saved back as its layout changes, and kept in step with other browser windows showing the same one.
+- `daemon/accounts.js` — Accounts: the accounts omp is signed in to, several per provider if wanted, and how omp spreads a provider's conversations over them, for the Accounts window
 - `daemon/adhd.js` — "I have ADHD" (the Config menu's switch, settings.js `adhd`)
 - `daemon/annotations.js` — Annotations: the comments and questions the user left on parts of an agent's replies, as in Google Docs
 - `daemon/asides.js` — Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs
@@ -726,6 +736,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/annotation-marks.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/annotation-marks.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

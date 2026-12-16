@@ -27,8 +27,12 @@ export function addUsage(totals, input, output, cacheRead, cacheWrite, cost) {
   totals.cost += cost;
 }
 
-/** @param {string} ompPath @param {RecordHelperUsage} record */
-export function createModelHelper(ompPath, record) {
+/**
+ * `overlay` names the settings overlay helpers load with `--config` as they start (the account
+ * order, accounts.js), or null.
+ * @param {string} ompPath @param {RecordHelperUsage} record @param {() => string | null} [overlay]
+ */
+export function createModelHelper(ompPath, record, overlay = () => null) {
   /**
    * Each completed assistant message has its own usage, including tool rounds before the final
    * answer and requests in a run that later fails. `turn_end` and `agent_end` repeat messages.
@@ -36,8 +40,9 @@ export function createModelHelper(ompPath, record) {
    * @param {{ systemPrompt: string, timeoutMs: number, subject?: string, cwd?: string }} options
    */
   return async function runHelper(feature, input, { systemPrompt, timeoutMs, subject = 'model', cwd = tmpdir() }) {
+    const config = overlay();
     const proc = Bun.spawn(
-      [ompPath, '-p', '--mode', 'json', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title',
+      [ompPath, '-p', '--mode', 'json', '--no-session', '--no-tools', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', ...(config ? ['--config', config] : []),
         // With --no-tools these are the whole tool surface, not just the built-in subset.
         ...(feature === 'spotlight-ask' ? ['--tools', 'read,grep,glob', '--auto-approve', '--thinking', 'low'] : ['--model', '@smol', '--thinking', 'off']),
         '--system-prompt', systemPrompt, input],
