@@ -164,7 +164,7 @@ export function openTelegramSetup(daemon, show) {
     const actions = el('div', 'setup-actions');
     actions.append(disconnect);
     root.append(heading, who, trouble, actions);
-    return { root, state, who, trouble, howTo, disconnect, actions };
+    return { root, state, who, trouble, howTo, actions };
   }
 
   // The bot.
@@ -296,7 +296,7 @@ export function openTelegramSetup(daemon, show) {
     const warning =
       link.via === 'bot'
         ? `Anyone who can message the bot in this chat can then make the agent run commands on this Mac${sends ? ' and, through your account, send as you' : ''}. Their messages are marked as a third party’s, but that is not a defence.`
-        : `Anyone who writes in this chat can then make the agent run commands on this Mac${sends ? ' and send as you' : ''}. Their messages are marked as a third party’s, but that is not a defence.`;
+        : 'Anyone who writes in this chat can then make the agent run commands on this Mac and send as you. Their messages are marked as a third party’s, but that is not a defence.';
     if (shared(link)) {
       const pick = el('label', 'telegram-pick');
       const select = el('select', 'omp-field telegram-who');

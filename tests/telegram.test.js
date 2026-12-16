@@ -217,6 +217,8 @@ test('on an account, only the user’s own message links a chat, a stray /link i
   await user.hear({ chatId: 50, senderId: 50, senderName: 'Me', own: true, text: `/link ${c}` });
   expect(telegram.view().links.map((l) => l.chatId)).toEqual([50]);
   expect(telegram.view().pending).toEqual([]);
+  // Cockpit's confirmation, said as the user, quotes no conversation title (a model writes those).
+  expect(user.sent.at(-1)?.text).not.toContain('Fix the build');
 
   await call({ op: 'send', chat: '50', text: 'on it' });
   const sentId = user.sent[user.sent.length - 1].id;
@@ -401,14 +403,24 @@ test('a read-only account lets agents read and be prompted through it, but nothi
 
   // Made read only while a long send is under way: the part after it does not go.
   const send = user.send;
-  user.send = async (chat, text, replyTo, topic) => {
-    const done = await send(chat, text, replyTo, topic);
+  user.send = async (chat, text, replyTo, topic, signal) => {
+    const done = await send(chat, text, replyTo, topic, signal);
     await telegram.setReadOnly(true);
     return done;
   };
   const sentBefore = user.sent.length;
   expect((await call({ op: 'send', chat: '-9', text: 'x'.repeat(5000) })).isError).toBe(true);
   expect(user.sent.length - sentBefore).toBe(1);
+
+  // A send still waiting on Telegram (a slow-mode wait the client would sit out) ends when read only is switched on.
+  await telegram.setReadOnly(false);
+  user.send = (_chat, _text, _replyTo, _topic, signal) =>
+    new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+  const waiting = call({ op: 'send', chat: '-9', text: 'after a wait' });
+  await Bun.sleep(5);
+  await telegram.setReadOnly(true);
+  expect((await waiting).isError).toBe(true);
+  user.send = send;
 });
 
 test('a file from when one connection was kept loads as that connection, with its links through it, and an account still sends', async () => {

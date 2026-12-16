@@ -137,7 +137,7 @@ class Stopped extends Error {}
  *   me: TelegramPeer,
  *   listen(onMessage: (message: TelegramMessage) => void, onTrouble: (error: string | null, refused?: boolean) => void): void,
  *   topicOf(chat: number, replyTo: number | null): Promise<number | null>,
- *   send(chat: number, text: string, replyTo: number | null, topic: number | null): Promise<{ id: number, chatId: number }>,
+ *   send(chat: number, text: string, replyTo: number | null, topic: number | null, signal: AbortSignal | undefined): Promise<{ id: number, chatId: number }>,
  *   history(chat: number, limit: number): Promise<TelegramMessage[]>,
  *   stop(): Promise<void>,
  *   forget(): Promise<void>,
@@ -377,6 +377,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
   const requests = new Map();
   /** The tool's sends of the last `ECHO_MS`: `id` null until Telegram says. @type {Array<{ via: TelegramVia, chatId: number, id: number | null, text: string, at: number }>} */
   let sends = [];
+  /** Ends the agents' sends through the account still under way, once it is made read only. */
+  let agentSends = new AbortController();
   /** Each linked chat's deliveries, by connection and chat, chained so its messages arrive in order. @type {Map<string, Promise<void>>} */
   const queues = new Map();
   let stopped = false;
@@ -522,29 +524,36 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
    * Sends `text` through `via`, in parts if long, the first answering `replyTo`; every part goes
    * to the topic that message is in, found before any is sent. `stop`, asked before each part,
    * says why the rest must not go (an agent's send to a chat unlinked meanwhile, or through an
-   * account made read only), or null.
-   * @param {TelegramVia} via @param {number} chat @param {string} text @param {number | null} replyTo @param {() => string | null} [stop]
+   * account made read only), or null. `signal` ends a part still waiting on Telegram (a flood or
+   * slow-mode wait the account's client would otherwise sit out and retry on its own).
+   * @param {TelegramVia} via @param {number} chat @param {string} text @param {number | null} replyTo
+   * @param {() => string | null} [stop] @param {AbortSignal} [signal]
    */
-  async function send(via, chat, text, replyTo, stop = () => null) {
+  async function send(via, chat, text, replyTo, stop = () => null, signal) {
     const transport = sides[via].transport;
     if (!transport) throw new TelegramRefused(409, unavailable(via));
     const topic = await transport.topicOf(chat, replyTo);
     const at = now();
     sends = sends.filter((s) => at - s.at < ECHO_MS);
+    /** @type {number[]} */
     const ids = [];
     let first = true;
+    /** @param {string} why */
+    const halted = (why) => new Stopped(ids.length ? `Not all sent: ${why} after message ${ids.join(', ')} went, so the rest was not sent.` : `Nothing sent: ${why}.`);
     for (const part of parts(text)) {
       const why = stop();
-      if (why) throw new Stopped(ids.length ? `Not all sent: ${why} after message ${ids.join(', ')} went, so the rest was not sent.` : `Nothing sent: ${why}.`);
+      if (why) throw halted(why);
       const sent = { via, chatId: chat, id: /** @type {number | null} */ (null), text: part, at };
       sends.push(sent);
       /** @type {{ id: number, chatId: number }} */
       let done;
       try {
-        done = await transport.send(chat, part, first ? replyTo : null, topic);
+        done = await transport.send(chat, part, first ? replyTo : null, topic, signal);
       } catch (err) {
         // Not sent, so nothing comes back: it must not hide a message of the same text.
         sends = sends.filter((s) => s !== sent);
+        // A request already on its way when the wait was ended may still have gone: the agent is told it may have.
+        if (signal?.aborted) throw halted(`the account was made read only while this part waited on Telegram (it may have gone)`);
         throw err;
       }
       const { id, chatId } = done;
@@ -612,7 +621,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       }
     } catch (err) {
       if (!(err instanceof DeliveryRefused)) console.error('[telegram] could not deliver a message:', err);
-      answer(link.via, m, `Cockpit could not pass this on to its agent: ${messageOf(err)}`);
+      // Through the account, Cockpit says only what it wrote itself: an error may quote omp.
+      answer(link.via, m, link.via === 'account' ? 'Cockpit could not pass this on to its agent: Cockpit’s Telegram setup and the agent’s window say why.' : `Cockpit could not pass this on to its agent: ${messageOf(err)}`);
     }
   }
 
@@ -666,7 +676,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     // An account's link counts from its `/link`, on Telegram's clock; a bot's from its approval.
     const made = { id: link.id, via, chatId, chatTitle, ownerId: senderId, ownerName: senderName, anyone: false, target, conversation, createdAt: via === 'account' ? m.date : now() };
     await save({ links: [...store.get().links.filter((l) => !replaces(l, via, chatId)), made] });
-    answer(via, m, `Linked to ${called(conversation)} in Cockpit: what you send here goes to its agent.`);
+    // Through the account, Cockpit says only what it wrote itself: a conversation's title is a model's.
+    answer(via, m, via === 'account' ? 'Linked to a conversation in Cockpit: what you send here goes to its agent.' : `Linked to ${called(conversation)} in Cockpit: what you send here goes to its agent.`);
   }
 
   /**
@@ -686,30 +697,6 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     const link = store.get().links.find((l) => l.id === id);
     if (!link) throw new TelegramRefused(404, 'no such link');
     return link;
-  }
-
-  /**
-   * Ends connection `via` for good: its transport, its sign-in under way, an account's session,
-   * and the links made through it.
-   * @param {TelegramVia} via
-   */
-  async function end(via) {
-    if (via === 'account') {
-      await login?.steps.cancel();
-      login = null;
-    }
-    const s = sides[via];
-    s.generation++;
-    clearTimeout(s.retryTimer);
-    const t = s.transport;
-    s.transport = null;
-    forgetPending(via);
-    if (t) await t.forget().catch((err) => console.error('[telegram] could not end the connection cleanly:', messageOf(err)));
-    // An account that never opened (its session ended) still has its session file.
-    if (via === 'account') await rm(dir, { recursive: true, force: true });
-    const links = store.get().links.filter((l) => l.via !== via);
-    await save(via === 'bot' ? { bot: null, links } : { account: null, links });
-    setState(via, 'off', null);
   }
 
   /**
@@ -819,13 +806,39 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       ),
 
     /** Ends connection `via` for good and forgets the links made through it (and an account's session). @param {TelegramVia} via */
-    disconnect: (via) => change(via, () => end(via), { replacing: false }),
+    disconnect: (via) =>
+      change(
+        via,
+        async () => {
+          if (via === 'account') {
+            await login?.steps.cancel();
+            login = null;
+          }
+          const s = sides[via];
+          s.generation++;
+          clearTimeout(s.retryTimer);
+          const t = s.transport;
+          s.transport = null;
+          forgetPending(via);
+          if (t) await t.forget().catch((err) => console.error('[telegram] could not end the connection cleanly:', messageOf(err)));
+          // An account that never opened (its session ended) still has its session file.
+          if (via === 'account') await rm(dir, { recursive: true, force: true });
+          const links = store.get().links.filter((l) => l.via !== via);
+          await save(via === 'bot' ? { bot: null, links } : { account: null, links });
+          setState(via, 'off', null);
+        },
+        { replacing: false },
+      ),
 
     /** Whether the agents' tool may only read through the account, never send as its user. @param {boolean} readOnly */
     async setReadOnly(readOnly) {
       const account = store.get().account;
       if (!account) throw new TelegramRefused(409, 'Your account is not connected');
       await save({ account: { ...account, readOnly } });
+      if (!readOnly) return;
+      // Agents' sends still waiting on Telegram through the account end here, rather than retry later.
+      agentSends.abort();
+      agentSends = new AbortController();
     },
 
     /** Whether anyone in link `id`'s chat may prompt its conversation, or only who linked it. @param {string} id @param {boolean} anyone */
@@ -871,7 +884,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       if (!bot && !account) return refused('Telegram is not connected any more: the user can connect it again from Config, Telegram.');
       if (args.via !== undefined && args.via !== 'bot' && args.via !== 'account') return refused('`via` is bot or account.');
       const via = /** @type {TelegramVia | undefined} */ (args.via);
-      if (via && !store.get()[via]) return refused(`No ${via === 'bot' ? 'bot' : 'account'} is connected: \`status\` says what is.`);
+      if (via && !store.get()[via]) return refused(`No ${via} is connected: \`status\` says what is.`);
       const mine = links.filter((l) => meta.sessionFile !== null && l.target.sessionFile === meta.sessionFile);
       const botName = bot ? `@${bot.me.username ?? bot.me.name}` : null;
       /** The chats this conversation reaches: its links, and the account's Saved Messages, which only its user reads. */
@@ -902,7 +915,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
                 ? `Chats linked to this conversation:\n${mine.map((l) => `- ${l.chatTitle} (chat ${l.chatId}, via ${l.via}): ${l.anyone ? 'anyone in it' : `only ${l.ownerName}`} may prompt you`).join('\n')}`
                 : 'No chat is linked to this conversation: `link` gives a code that links one.',
             );
-            if (account && !mine.some((l) => l.via === 'account' && l.chatId === account.me.id)) {
+            if (account && reach.some((r) => !r.link)) {
               lines.push(`You may also read${account.readOnly ? '' : ' and send'} in Saved Messages (chat ${account.me.id}, via account), which only your user reads.`);
             }
             if (bot && account) lines.push('Both are connected: name one with `via` for `link`, and wherever a chat id is linked through each.');
@@ -961,7 +974,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
                 : found.via === 'account' && store.get().account?.readOnly
                   ? 'the account was made read only'
                   : null;
-            const ids = await send(found.via, found.chat, text, replyTo, stop);
+            const ids = await send(found.via, found.chat, text, replyTo, stop, found.via === 'account' ? agentSends.signal : undefined);
             return { text: `Sent (message ${ids.join(', ')}).` };
           }
           default:
@@ -993,7 +1006,6 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
       await Promise.all([drop('bot'), drop('account'), login?.steps.cancel()]);
     },
   };
-
 }
 
 /** @typedef {Awaited<ReturnType<typeof loadTelegram>>} Telegram */
