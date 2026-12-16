@@ -108,6 +108,8 @@ const stores = trackStateFiles(stateDir, { annotations: isAnnotationsFile, aside
 await recover(roots);
 const version = await cockpitVersion(ROOT);
 
+// No token yet: no daemon ran here before, so this is a new install (settings.js `firstRun`).
+const firstRun = !(await Bun.file(join(stateDir, 'token')).exists());
 const token = await loadToken(stateDir);
 /** @param {unknown} err @returns {never} */
 const unreadable = (err) => {
@@ -119,7 +121,7 @@ const unread = await loadUnread({ file: join(stateDir, 'unread.json') }).catch(u
 const pins = await loadPins({ file: join(stateDir, 'pins.json') }).catch(unreadable);
 const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'), legacyDir: join(stateDir, 'workspaces') }).catch(unreadable);
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
-const settings = await loadSettings({ file: join(stateDir, 'settings.json') }).catch(unreadable);
+const settings = await loadSettings({ file: join(stateDir, 'settings.json'), firstRun }).catch(unreadable);
 const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
 const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');

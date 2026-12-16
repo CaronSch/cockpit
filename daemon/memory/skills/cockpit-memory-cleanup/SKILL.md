@@ -12,25 +12,29 @@ A session loads only the first 200 lines (at most 25,000 bytes) of a project's `
 - A memory is dropped only for a reason you can name: a duplicate, a newer memory contradicts it, or what it names no longer exists (you checked). When you cannot check, keep it.
 - Never merge across types: a `feedback` memory (how the user wants work done) stays apart from `project` and `reference` memories (what is true), even on the same subject.
 - Never drop a `feedback` or `user` memory unless another memory says the same or a newer one of the same type overrides it.
-- A memory holding a password, token or key: leave it as it is, and list it for your user.
+- A memory holding a password, token or key: leave it as it is, and tell your user which file, never the value.
 
 ## 1. Orient
 
 The folder is the one your system prompt names as "Memory dir for this project", unless your user names another. Call it `<mem>`; its parent is `<proj>`. Measure and list, without changing anything:
 
 - `MEMORY.md`: lines and bytes, and how many entries load.
-- Topic files by type (`metadata.type` in each frontmatter).
+- Topic files by type (`metadata.type` in each frontmatter, or `type` in older files).
 - Orphans (a topic file no index line links to) and dead links (an index line whose file is missing).
 
 Tell your user the numbers in two or three lines before going on.
 
 ## 2. Copy
 
+If `<proj>/memory.cleanup` exists, a cleanup was started and not finished: ask your user whether to discard that copy (`rm -r` it) or carry on with it as it is, and skip the rest of this step if carrying on. If `find <mem> -type l` lists anything, stop and tell your user which: a linked topic file would be changed through the copy.
+
+Otherwise copy, and note which files the copy started from:
+
 ```sh
-cp -Rp <mem> <proj>/memory.cleanup && touch <proj>/memory.cleanup/.started
+mkdir <proj>/memory.cleanup && cp -Rp <mem>/. <proj>/memory.cleanup/ && (cd <mem> && find . -type f | sort) > <proj>/memory.cleanup/.started
 ```
 
-If `memory.cleanup` exists already, a cleanup was started and not finished: ask your user whether to discard it or carry on with it. From here on, edit only `<proj>/memory.cleanup/`.
+From here on, edit only `<proj>/memory.cleanup/`.
 
 ## 3. Consolidate
 
@@ -50,13 +54,14 @@ Rewrite `memory.cleanup/MEMORY.md`: one line per topic file, `- [Title](file.md)
 
 ## 5. Show your user, then swap on their yes
 
-Before showing anything, look for memories written to the live folder since the copy, by other sessions:
+Other sessions may write to the live folder meanwhile. These two commands list what changed there since the copy, written or changed, then deleted:
 
 ```sh
 find <mem> -type f -newer <proj>/memory.cleanup/.started
+(cd <mem> && find . -type f | sort) | comm -13 - <proj>/memory.cleanup/.started
 ```
 
-Fold each into the copy as in step 3.
+Fold each change into the copy as in step 3 (a memory deleted there is deleted from the copy too, with its index line), then note the live folder again: `(cd <mem> && find . -type f | sort) > <proj>/memory.cleanup/.started`.
 
 Then show your user:
 
@@ -65,7 +70,7 @@ Then show your user:
 - What you could not decide, and any memory holding a secret.
 - `diff -rq <mem> <proj>/memory.cleanup` for the full picture, and offer to show any file.
 
-Ask whether to swap. Only on a clear yes, run:
+Ask whether to swap. On a clear yes, run the two commands again: if either lists anything, fold it in, note the folder again, tell your user what came in, and ask again. Only when both list nothing, swap:
 
 ```sh
 rm <proj>/memory.cleanup/.started && mv <mem> <proj>/memory.before-cleanup-$(date +%Y-%m-%dT%H%M%S) && mv <proj>/memory.cleanup <mem>

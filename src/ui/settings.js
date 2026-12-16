@@ -68,7 +68,7 @@ export const DAEMON_SETTINGS = [
   {
     key: 'memory',
     label: 'Shared memory',
-    detail: 'Agents remember what they learn about each project, in the same memory as Claude Code',
+    detail: 'Agents keep notes on what they learn about each project, in Claude Code’s memory',
   },
   {
     key: 'adhd',

@@ -8,21 +8,16 @@ import { loadSettings } from '../daemon/settings.js';
 const dir = await mkdtemp(join(tmpdir(), 'ac-settings-test-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
-test('shared memory starts on in a new install and stays off in one whose settings predate it', async () => {
-  const fresh = await loadSettings({ file: join(dir, 'fresh.json') });
-  assert.equal(fresh.all().memory, true);
+test('shared memory starts on in a new install only, never in one that ran before', async () => {
+  // A new install's first run: on, and written, so the next run (no longer the first) keeps it.
+  const fresh = join(dir, 'fresh.json');
+  assert.equal((await loadSettings({ file: fresh, firstRun: true })).all().memory, true);
+  assert.equal((await loadSettings({ file: fresh })).all().memory, true);
 
-  // An install that has run agents has a settings file without the key: its agents must not start
-  // loading memory it never chose, so the key it lacks reads as off.
+  // An install that ran before must not start loading memory it never chose: with no settings
+  // file (Setup skipped, nothing ever switched) and with one that predates the key.
+  assert.equal((await loadSettings({ file: join(dir, 'never-written.json') })).all().memory, false);
   const existing = join(dir, 'existing.json');
   await Bun.write(existing, JSON.stringify({ version: 1, settings: { setupDone: true, plans: true } }));
-  assert.equal((await loadSettings({ file: existing })).all().memory, false);
-
-  // A new install's choice is kept as it is written, and so is a later change.
-  await fresh.set({ setupDone: true });
-  assert.equal((await Bun.file(join(dir, 'fresh.json')).json()).settings.memory, true);
-  const reread = await loadSettings({ file: join(dir, 'fresh.json') });
-  assert.equal(reread.all().memory, true);
-  await reread.set({ memory: false });
-  assert.equal((await loadSettings({ file: join(dir, 'fresh.json') })).all().memory, false);
+  assert.equal((await loadSettings({ file: existing, firstRun: true })).all().memory, false);
 });

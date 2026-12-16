@@ -12,18 +12,20 @@
  * characters, which this does not). Only the index's first 200 lines or 25,000 bytes load, as in
  * Claude Code, snapshotted once per session so an edit mid-session leaves the prompt cache alone.
  *
- * Its size check is Claude Code's too: after a tool call that names `MEMORY.md` and changed it,
- * an index near or past what loads earns the agent a note beside that call's result (omp's
- * `tool_result` `additionalContext`) asking it to tidy the index, or past it by much, to offer its
- * user the cleanup skill beside this file (`skills/cockpit-memory-cleanup/`). A session that
- * starts past the limit sees that in its prompt instead.
+ * Its size check is Claude Code's too: when a tool call that names `MEMORY.md` changed it (it is
+ * measured just before the call and after it, so another conversation's write earns this one
+ * nothing), an index near or past what loads earns the agent a note beside that call's result
+ * (omp's `tool_result` `additionalContext`) asking it to tidy the index, or past it by much, to
+ * offer its user the cleanup skill beside this file (`skills/cockpit-memory-cleanup/`). A session
+ * that starts past the limit is told so in its prompt, the skill named.
  *
  * A system prompt that already holds the block (a memory extension of the user's own, loaded
  * first) does not get it twice.
  */
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { projectOf } from '../projects.js';
 
 /** What of `MEMORY.md` loads at a session's start, in Claude Code and here: its first lines, up to so many bytes. */
 export const MAX_LINES = 200;
@@ -33,13 +35,6 @@ const NEAR = 0.8;
 
 const HEADING = '# Persistent memory (shared with Claude Code)';
 const CLEANUP_SKILL = 'cockpit-memory-cleanup';
-
-/** The repository's main checkout, so its worktrees share one memory; `cwd` itself outside git. @param {string} cwd */
-async function projectRoot(cwd) {
-  const proc = Bun.spawn(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, stdout: 'pipe', stderr: 'ignore' });
-  const out = (await new Response(proc.stdout).text()).trim();
-  return (await proc.exited) === 0 && out.endsWith('/.git') ? dirname(out) : cwd;
-}
 
 /** The memory folder Claude Code keeps for project `root`. @param {string} root */
 export const memoryDir = (root) =>
@@ -62,9 +57,9 @@ export function indexNote(text) {
   const over = lines > MAX_LINES || bytes > MAX_BYTES;
   if (!over && lines <= MAX_LINES * NEAR && bytes <= MAX_BYTES * NEAR) return null;
   const size = `MEMORY.md is now ${lines} lines and ${bytes} bytes; a session loads only its first ${MAX_LINES} lines, up to ${MAX_BYTES} bytes.`;
-  if (!over) return `${size} It is close to that: keep one line per memory, and merge or drop entries that overlap or no longer hold.`;
+  if (!over) return `${size} It is close to that: keep one line per memory, merge entries on one subject into one topic file, and drop only an entry you checked no longer holds.`;
   if (lines <= MAX_LINES * 1.1 && bytes <= MAX_BYTES * 1.1) {
-    return `${size} The entries past that are not loaded. Before you finish, bring it under: merge entries on one subject into one topic file and drop entries that no longer hold.`;
+    return `${size} The entries past that are not loaded. Before you finish, bring it under: merge entries on one subject into one topic file, and drop only an entry you checked no longer holds.`;
   }
   return `${size} The entries past that are not loaded, and it is too far over to fix in passing. Tell your user, and offer to run the ${CLEANUP_SKILL} skill, which consolidates the memory on a copy for them to approve.`;
 }
@@ -81,7 +76,7 @@ function block(dir, index) {
     '- To save: write `<dir>/<kebab-slug>.md` with frontmatter (`name: <slug>`, `description: "<one line>"`, `metadata:` → `type: user|feedback|project|reference`), then a body; feedback/project memories state the rule, then `**Why:**` and `**How to apply:**`. Add one line to MEMORY.md: `- [Title](slug.md) — <hook>`. Update an existing file rather than duplicating it.',
     '- Remove a memory by deleting its file and its MEMORY.md line.',
     '',
-    `## MEMORY.md${cut ? ` (truncated to ${MAX_LINES} lines / ${MAX_BYTES} bytes; keep the index short)` : ''}`,
+    `## MEMORY.md${cut ? ` (truncated to ${MAX_LINES} lines / ${MAX_BYTES} bytes: entries past that are not loaded; the ${CLEANUP_SKILL} skill consolidates the memory)` : ''}`,
     body,
   ].join('\n');
 }
@@ -91,8 +86,10 @@ const markOf = (index) => stat(index).then((s) => `${s.size}:${s.mtimeMs}`, () =
 
 /** @param {any} pi omp's extension API */
 export default function sharedMemory(pi) {
-  /** This session's memory: the index, the block its prompt got, and how the index stood when last measured. @type {Promise<{ index: string, block: string, mark: string | null }> | undefined} */
+  /** This session's memory: the index and the block its prompt got. @type {Promise<{ index: string, block: string }> | undefined} */
   let memory;
+  /** How the index stood just before each call that names it, by call. @type {Map<string, string | null>} */
+  const before = new Map();
   const reset = () => (memory = undefined);
   pi.on('session_start', reset);
   pi.on('session_switch', reset);
@@ -100,23 +97,29 @@ export default function sharedMemory(pi) {
   pi.on('before_agent_start', async (/** @type {{ systemPrompt: string[] }} */ event, /** @type {any} */ ctx) => {
     if (ctx?.agent?.kind === 'sub') return;
     memory ??= (async () => {
-      const dir = memoryDir(await projectRoot(ctx.cwd));
+      const dir = memoryDir(await projectOf(ctx.cwd));
       const index = join(dir, 'MEMORY.md');
-      const mark = await markOf(index);
-      return { index, block: block(dir, mark === null ? null : await Bun.file(index).text()), mark };
+      const text = await Bun.file(index).text().catch(() => null);
+      return { index, block: block(dir, text) };
     })();
     const { block: text } = await memory;
     if (event.systemPrompt.some((part) => part.startsWith(HEADING))) return;
     return { systemPrompt: [...event.systemPrompt, text] };
   });
 
-  pi.on('tool_result', async (/** @type {{ input: unknown }} */ event, /** @type {any} */ ctx) => {
+  pi.on('tool_call', async (/** @type {{ toolCallId: string, input: unknown }} */ event, /** @type {any} */ ctx) => {
     if (ctx?.agent?.kind === 'sub' || !memory || !JSON.stringify(event.input ?? null).includes('MEMORY.md')) return;
-    const state = await memory;
-    const mark = await markOf(state.index);
-    if (mark === null || mark === state.mark) return;
-    state.mark = mark;
-    const note = indexNote(await Bun.file(state.index).text());
+    before.set(event.toolCallId, await markOf((await memory).index));
+  });
+
+  pi.on('tool_result', async (/** @type {{ toolCallId: string }} */ event) => {
+    if (!before.has(event.toolCallId) || !memory) return;
+    const was = before.get(event.toolCallId);
+    before.delete(event.toolCallId);
+    const { index } = await memory;
+    const now = await markOf(index);
+    if (now === null || now === was) return;
+    const note = indexNote(await Bun.file(index).text());
     return note ? { additionalContext: note } : undefined;
   });
 }

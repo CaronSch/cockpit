@@ -406,7 +406,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `discovery/mcp-json.ts` and `extensibility/skills.ts`, then update `connectors.js`,
   `omp-catalog.js` and `connector-usage.js`.
 
-### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research
+### One-shot `omp -p` runs and extensions: Spotlight's Ask, decision reviews, deep research, shared memory
 
 - **Spotlight's Ask leans on `omp -p` with `--only-mcp`, `--tools`, `-e` and `--auto-approve`, and on its guard.** `daemon/model-helper.js` runs it
   with `--no-session --no-extensions --only-mcp cockpit-no-mcp-server --tools read,grep,glob -e daemon/ask-guard.js --auto-approve --thinking low`
@@ -453,8 +453,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   setting is on, every omp gets `-e daemon/memory`: `shared-memory.js` answers `before_agent_start`
   with `{ systemPrompt: [...event.systemPrompt, block] }` for the main agent only (`ctx.agent.kind`,
   `ctx.cwd`), skips the block when a part already starts with its heading (a user's own memory
-  extension, which omp runs before `-e` ones), and after a `tool_result` whose `input` names
-  `MEMORY.md` and changed it, returns `{ additionalContext }`, which omp puts beside the result. The
+  extension, which omp runs before `-e` ones), measures `MEMORY.md` at a `tool_call` whose `input`
+  names it and again at that call's `tool_result` (`toolCallId`), and when it changed, returns
+  `{ additionalContext }`, which omp puts beside the result. The
   folder is Claude Code's: `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<main checkout, every
   non-alphanumeric made ->/memory/`, of which 200 lines or 25,000 bytes of `MEMORY.md` load.
   19.4.9 live: one block with a personal memory extension loaded too, the cleanup skill listed, and
@@ -752,6 +753,12 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   page can schedule its instructions every few minutes under a harmless title; quiet runs mark
   nothing unread and fold away (`daemon/schedule.js`), though the Timeline and the agent window
   list them. *Response:* make the first run of an agent-made repeating prompt a notifying one.
+- **Shared memory carries what an agent read into every later session of its project.** With
+  Shared memory on, an agent saves memories on its own (`daemon/memory/shared-memory.js`), and the
+  index goes into the system prompt of every later Cockpit and Claude Code session in that project:
+  a page or chat that steers one agent can plant an instruction that outlives it. *Response:* have
+  agents that read strangers' text (Telegram, research, quiet scheduled runs) save no memory, or
+  show each memory write in the agent window for its user to keep or drop.
 
 ## When Vega, Mermaid or Temml ship a security fix
 

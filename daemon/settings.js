@@ -5,7 +5,7 @@
  * in the state directory.
  *
  * `<file>` (state-file.js): `{ version: 1, settings: { [key]: value } }`; a key it lacks has
- * its default, but for `memory`, which a new install (no file yet) starts with on.
+ * its default.
  */
 import { BROWSER_CHOICES } from './browser.js';
 import { loadStateFile } from './state-file.js';
@@ -18,8 +18,8 @@ const VERSION = 1;
  * after every turn, list the decisions the agent took without its user (decisions.js); `adhd`:
  * agents shape their replies for a reader with ADHD (adhd.js); `plans`: agents keep a plan for a
  * large task, with the `plan` tool (plans.js); `memory`: agents share Claude Code's per-project
- * memory (memory/shared-memory.js), off in an install whose settings predate it, so its agents
- * load nothing new until its user turns it on; `browser`: which browser agents
+ * memory (memory/shared-memory.js), on only from a new install's first run (`loadSettings`), so an
+ * existing install's agents load nothing new until its user turns it on; `browser`: which browser agents
  * drive (browser.js); `setupDone`: the user has been through Setup, so an empty screen no longer
  * opens it; `remote`: Phone access, the daemon also serving the owner's tailnet devices (remote.js);
  * `phoneUnlockMinutes`: how long the phone's passkey, once asked, lets the phone send without asking
@@ -77,18 +77,21 @@ export function isSettingsPatch(value) {
 }
 
 /**
- * Loads the settings kept in `file` (the defaults if it does not exist yet, with shared memory on:
- * every install that ever ran an agent has the file, as Setup writes `setupDone`).
- * @param {{ file: string }} options
+ * Loads the settings kept in `file` (the defaults if it does not exist yet). On a new install's
+ * first run (`firstRun`: no daemon ran here before, and no file) shared memory is turned on, and
+ * kept so: anywhere else it stays off until its user turns it on.
+ * @param {{ file: string, firstRun?: boolean }} options
  */
-export async function loadSettings({ file }) {
+export async function loadSettings({ file, firstRun = false }) {
+  const fresh = firstRun && !(await Bun.file(file).exists());
   const settings = await loadStateFile({
     file,
     what: 'a settings file',
-    initial: /** @type {DaemonSettings} */ ({ ...DEFAULT_SETTINGS, memory: true }),
+    initial: /** @type {DaemonSettings} */ ({ ...DEFAULT_SETTINGS }),
     read: (data) => (data?.version === VERSION && isSettingsPatch(data.settings) ? { ...DEFAULT_SETTINGS, ...data.settings } : null),
     write: (all) => ({ version: VERSION, settings: all }),
   });
+  if (fresh) await settings.set({ ...settings.get(), memory: true });
   return {
     all: settings.get,
     /** Changes the settings `patch` names. @param {Partial<DaemonSettings>} patch */
