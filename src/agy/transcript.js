@@ -17,8 +17,8 @@ import { addNote, addUnrecognised, ensureTool, pushItem, touchItem, touchTool, u
 /** @import { AssistantItem, Transcript, ToolRun } from '../omp/transcript.js' */
 
 /**
- * One setting the agent offers (ACP's config option): its id, label, kind (`model`,
- * `thought_level`, `mode`…), value now and the values it takes.
+ * One setting the agent offers (ACP's config option): its id, kind (`model`, `thought_level`,
+ * `mode`…), value now and the values it takes.
  * @typedef {{ id: string, category: string | null, currentValue: string, options: Array<{ value: string, name: string }> }} ConfigOption
  */
 

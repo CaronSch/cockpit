@@ -346,8 +346,8 @@
  * A conversation as its journal has it, for a window to show while no omp holds it (see
  * `conversation.js`), `archived` when its journal is in the archive: `messages` as omp's `get_messages` answers once it is resumed, `model`
  * (`provider/id`) and `thinkingLevel` as the journal last recorded them, `id` as PastSession's.
- * An agy conversation (`harness: 'agy'`) also holds its ACP traffic (`entries`), which its
- * window shows; its `messages` are only what was said (the user's prompts, the agent's text).
+ * An agy conversation (`harness: 'agy'`) is its ACP traffic (`entries`) instead, which its reader
+ * folds as its window does; its `messages` are empty.
  * @typedef {{
  *   file: string,
  *   id: string,
