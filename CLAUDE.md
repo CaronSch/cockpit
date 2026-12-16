@@ -266,8 +266,8 @@ widget list below name the rest, and the modules' leading comments hold the deta
   the conversation, unless the user lets anyone in the chat do so; a forward reaches the agent as
   its author's words. The tool reaches only its conversation's linked chats (and an account's
   Saved Messages). Kept in `~/.cockpit/telegram.json` and `~/.cockpit/telegram/`, never in a
-  backup (they hold the token, the api_hash and the session). A popup from Config rather than a
-  grid widget by the owner's choice, as Phone setup is.
+  backup (they hold its secrets). A popup from Config rather than a grid widget by the owner's
+  choice, as Phone setup is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
