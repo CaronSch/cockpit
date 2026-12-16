@@ -32,8 +32,8 @@ import runs from './runs.js';
  * `paramsChanged()` is called after they changed, whoever changed them (this window, or
  * another one showing something in it).
  * `ctx.addWidget(type, params)` opens another window beside the largest one;
- * `ctx.openTab(type, params)` opens one as a tab in this window's place, shown, so nothing is
- * pushed aside (this window waits behind it, a tab of the stack);
+ * `ctx.openTab(type, params)` opens and shows a tab immediately to the right of this window's
+ * tab (or starts a stack with this window), so no window is pushed aside;
  * `ctx.showWidget(type, params)` shows `params` in the window of `type` this screen used last
  * (merging them into its settings, and bringing it to the front of its stack), or opens one if
  * there is none;
