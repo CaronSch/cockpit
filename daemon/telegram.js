@@ -538,11 +538,9 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     /** @type {number[]} */
     const ids = [];
     let first = true;
-    /** @param {string} why */
-    const halted = (why) => new Stopped(ids.length ? `Not all sent: ${why} after message ${ids.join(', ')} went, so the rest was not sent.` : `Nothing sent: ${why}.`);
     for (const part of parts(text)) {
       const why = stop();
-      if (why) throw halted(why);
+      if (why) throw new Stopped(ids.length ? `Not all sent: ${why} after message ${ids.join(', ')} went, so the rest was not sent.` : `Nothing sent: ${why}.`);
       const sent = { via, chatId: chat, id: /** @type {number | null} */ (null), text: part, at };
       sends.push(sent);
       /** @type {{ id: number, chatId: number }} */
