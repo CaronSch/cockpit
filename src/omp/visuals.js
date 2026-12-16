@@ -20,8 +20,8 @@
  * Nothing reaches the network, and nothing a chart read leaves the page. Mermaid runs at its
  * `strict` security level (its output sanitised, no click handlers), with Cockpit's look locked
  * (`secure`: a diagram's directives and front matter cannot write CSS or turn on HTML labels);
- * a picture in a diagram that does not load (the page's CSP refuses one from elsewhere) leaves
- * its node empty. Vega's loader takes only files on this machine, through the daemon
+ * a diagram with a picture that does not load (the page's CSP refuses one from elsewhere) is
+ * not drawn. Vega's loader takes only files on this machine, through the daemon
  * (`/api/file`), and only where the caller allows it (`dataFiles`: an agent's own replies);
  * elsewhere (a pull request's text, a prompt sent from Telegram, a Markdown file) a chart that
  * names a file is not drawn. Vega has ways out besides its loader, which chart-spec.js closes
@@ -255,7 +255,10 @@ let mermaidReady = false;
 let mermaidCount = 0;
 /** The diagram being drawn: Mermaid draws one at a time, so the next waits for it. */
 let mermaidTurn = Promise.resolve();
-/** @param {string} source @returns {Promise<string>} */
+/**
+ * @param {string} source @returns {Promise<string>} the diagram; a picture in it that does not
+ * load fails it, as Mermaid's image shape decodes its picture as it draws
+ */
 async function drawMermaid(source) {
   await load(SCRIPTS.mermaid);
   const mermaid = /** @type {any} */ (window).mermaid;
@@ -264,43 +267,20 @@ async function drawMermaid(source) {
     mermaidReady = true;
   }
   const id = `md-mermaid-${++mermaidCount}`;
-  const drawn = mermaidTurn.then(() => withPictureStandIns(() => mermaid.render(id, source)));
+  const drawn = mermaidTurn.then(() => mermaid.render(id, source));
   mermaidTurn = drawn.catch(() => {});
-  return (await drawn).svg;
+  try {
+    return (await drawn).svg;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'EncodingError') throw new Error('it shows a picture from elsewhere, which Cockpit does not load');
+    throw err;
+  }
 }
-
-/** A transparent GIF of one pixel: the picture drawn in place of one that is not to be had. */
-const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 /** Whether `url` is this page's own (a file the daemon serves) or a `data:` URL. @param {string} url */
 function ownUrl(url) {
   const at = URL.parse(url, location.href);
   return at !== null && (at.protocol === 'data:' || at.origin === location.origin);
-}
-
-/**
- * Runs `draw`, a Mermaid draw, with a blank picture standing in for one that will not load: a
- * diagram's image shape loads its picture as it is drawn (`new Image()`, then `decode()`), and
- * one from elsewhere, which the page's CSP refuses, or a missing one would fail the whole
- * diagram. With the stand-in it draws, that node empty. Mermaid draws one diagram at a time
- * (`mermaidTurn`), so the swap holds for that one alone.
- * @template T @param {() => Promise<T>} draw @returns {Promise<T>}
- */
-async function withPictureStandIns(draw) {
-  const Picture = window.Image;
-  window.Image = class extends Picture {
-    decode() {
-      return super.decode().catch(() => {
-        this.src = BLANK;
-        return super.decode();
-      });
-    }
-  };
-  try {
-    return await draw();
-  } finally {
-    window.Image = Picture;
-  }
 }
 
 /**

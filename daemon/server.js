@@ -34,7 +34,7 @@ import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
 import { PAD_ID } from '../src/scratchpad/blocks.js';
 import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
 import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
-import { CONTENT_TYPES, DESKTOP_FILES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
+import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
 /** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
@@ -173,6 +173,11 @@ const PHONE_WORKER = '/app/sw.js';
  * browser, checking that worker for an update, installs this in its place, and it goes.
  */
 const EVICTING_WORKER = "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()));\n";
+/**
+ * The headers `EVICTING_WORKER` goes with: allowed the whole origin, so it replaces a worker
+ * registered for `/` from a script in a folder.
+ */
+const EVICTING_HEADERS = { ...BASE_HEADERS, 'content-type': 'text/javascript; charset=utf-8', 'service-worker-allowed': '/' };
 
 /**
  * The routes the phone listener serves: what the phone's page (src/phone.js, with the Sessions
@@ -207,7 +212,6 @@ const PHONE_ROUTES = new Set([
   '/api/sessions/:id/ui',
   '/api/schedule/main-chat',
   '/api/schedule/:id',
-  '/api/subagent',
   '/api/file',
   '/api/phone/challenge',
   '/api/phone/passkey',
@@ -396,7 +400,7 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
-  const desktopFiles = DESKTOP_FILES.map((file) => resolve(rootDir, Object.hasOwn(VENDOR_FILES, file) ? VENDOR_FILES[file] : file));
+  const workbenchPage = resolve(rootDir, 'index.html');
   const phoneWorker = resolve(rootDir, `.${PHONE_WORKER}`);
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
   const uiVersion = createUiVersion(rootDir);
@@ -414,10 +418,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   const subagents = createSubagents({ isConversation, isAwake: (journal) => hub.writing(journal) !== null });
 
   /**
-   * The event stream; on the phone listener, it keeps its page unlocked while open.
-   * @param {Request} req @param {Server<undefined>} srv
+   * The event stream; on the phone listener (`phone`), it keeps its page unlocked while open, and
+   * carries nothing only the workbench shows: no Notes, terminals or omp sign-in.
+   * @param {Request} req @param {Server<undefined>} srv @param {boolean} phone
    */
-  async function stream(req, srv) {
+  async function stream(req, srv, phone) {
     const cursors = followed(new URL(req.url).searchParams);
     srv.timeout(req, 0); // an event stream is idle between events; Bun would close it after 10 s
     const ui = await uiVersion.current();
@@ -439,7 +444,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: telegram.view(), login: setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -450,9 +455,10 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           if (wanted(event)) send(event);
         });
         // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, telegram, connectors, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
-        const offScratchpad = scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) =>
-          write(`data: ${JSON.stringify({ kind: 'scratchpad', id, ...pad })}\n\n`),
-        );
+        const nothing = () => {};
+        const offScratchpad = phone
+          ? nothing
+          : scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) => write(`data: ${JSON.stringify({ kind: 'scratchpad', id, ...pad })}\n\n`));
         const offHistory = history.watch(() => write(`data: ${JSON.stringify({ kind: 'history' })}\n\n`));
         const offUnread = unread.subscribe((marks) => write(`data: ${JSON.stringify({ kind: 'unread', unread: marks, from: unread.starts() })}\n\n`));
         const offPins = pins.subscribe((/** @type {Pinned} */ pinned) => write(`data: ${JSON.stringify({ kind: 'pins', pinned })}\n\n`));
@@ -474,14 +480,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
         const offTelegram = telegram.subscribe((/** @type {TelegramView} */ view) => write(`data: ${JSON.stringify({ kind: 'telegram', ...view })}\n\n`));
         const offConnectors = connectors.subscribe(() => write(`data: ${JSON.stringify({ kind: 'connectors' })}\n\n`));
-        const offLogin = setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
+        const offLogin = phone ? nothing : setup.login.subscribe((/** @type {LoginState | null} */ login) => write(`data: ${JSON.stringify({ kind: 'login', login })}\n\n`));
         const offActivity = hub.onActivity((/** @type {string} */ session, /** @type {SessionActivity | null} */ activity) =>
           write(`data: ${JSON.stringify({ kind: 'activity', session, activity })}\n\n`),
         );
         const offRemote = remote.subscribe((/** @type {RemoteState} */ state) => write(`data: ${JSON.stringify({ kind: 'remote', ...state })}\n\n`));
         const offUpdate = updates.subscribe((/** @type {UpdateState | null} */ update) => write(`data: ${JSON.stringify({ kind: 'update', update })}\n\n`));
         const offRisks = risks.subscribe((/** @type {RiskNotice[]} */ crossed) => write(`data: ${JSON.stringify({ kind: 'risks', risks: crossed })}\n\n`));
-        const offTerminals = terminals.subscribe((/** @type {TerminalInfo[]} */ all) => write(`data: ${JSON.stringify({ kind: 'terminals', terminals: all })}\n\n`));
+        const offTerminals = phone ? nothing : terminals.subscribe((/** @type {TerminalInfo[]} */ all) => write(`data: ${JSON.stringify({ kind: 'terminals', terminals: all })}\n\n`));
         /** @type {Map<string, () => void>} */
         const watches = new Map();
         streams.set(streamId, { write, watches });
@@ -578,7 +584,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     const vendor = Object.hasOwn(VENDOR_FILES, decoded.slice(1)) ? VENDOR_FILES[decoded.slice(1)] : undefined;
     const path = resolve(rootDir, vendor ?? `.${decoded}`);
     const page = pageFiles.includes(path);
-    const allowed = (vendor !== undefined || page || staticDirs.some((dir) => path.startsWith(dir + sep))) && !(remote && desktopFiles.includes(path));
+    const allowed = (vendor !== undefined || page || staticDirs.some((dir) => path.startsWith(dir + sep))) && !(remote && path === workbenchPage);
     const type = CONTENT_TYPES[extname(path)];
     const file = Bun.file(path);
     if (!allowed || !type || !(await file.exists())) return text('not found', 404);
@@ -605,8 +611,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
      * handler for the request's method; JSON answers compressed for a client that accepts it.
      * `phone`: what the route needs on the phone listener, or what a request to it needs: an
      * unlocked page, and a passkey for a write (`unlocked`); an unlocked page only, its writes
-     * coming with viewing (`view`: recording what was seen, watching, waking a conversation); or
-     * nothing (`open`: the passkey's own routes).
+     * coming with viewing (`view`: recording what was seen, waking a conversation); or nothing
+     * (`open`: the passkey's own routes).
      * @param {Partial<Record<string, Handler>> | Handler} methods
      * @param {PhoneNeeds | ((req: Request) => Promise<PhoneNeeds>)} [phone]
      * @returns {Handler}
@@ -687,7 +693,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       /** @type {H} */ (
         (/** @type {Request} */ req, /** @type {Server<undefined>} */ srv) =>
           req.headers.get('service-worker') === 'script' && new URL(req.url).pathname !== PHONE_WORKER
-            ? new Response(EVICTING_WORKER, { headers: { ...BASE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } })
+            ? new Response(EVICTING_WORKER, { headers: EVICTING_HEADERS })
             : handler(req, srv)
       );
 
@@ -718,7 +724,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
     /** @type {Record<string, Handler>} */
     const routes = {
-        '/api/stream': api({ GET: stream }),
+        '/api/stream': api({ GET: (req, srv) => stream(req, srv, listener.remote) }),
         // A session event the stream sent as a stub (`large`): gone once the log no longer keeps it.
         '/api/events/:seq': api({
           GET: (req) => {
@@ -1147,7 +1153,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/schedule/runs': api({
           GET: async (req) => json({ runs: schedule.runs(new URL(req.url).searchParams.get('sessionFile')) }),
         }),
-        '/api/schedule/runs/seen': viewing({
+        '/api/schedule/runs/seen': api({
           POST: async (req) => {
             const { sessionFile } = (await readJson(req)) ?? {};
             if (!(sessionFile === null || (typeof sessionFile === 'string' && isAbsolute(sessionFile)))) throw new HttpError(400, 'expected { sessionFile: string | null }');
@@ -1338,7 +1344,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        '/api/terminals/:id/watchers/:stream': viewing({
+        '/api/terminals/:id/watchers/:stream': api({
           PUT: (req) => {
             const { id } = req.params;
             const page = streams.get(req.params.stream);
@@ -1367,7 +1373,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return json(await subagents.read(params.get('file'), from));
           },
         }),
-        '/api/subagent/watchers/:stream': viewing({
+        '/api/subagent/watchers/:stream': api({
           PUT: (req) => {
             const { file } = subagents.journal(new URL(req.url).searchParams.get('file'));
             const page = streams.get(req.params.stream);

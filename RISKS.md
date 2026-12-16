@@ -250,7 +250,11 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   punctuation trimmed from its ends (a path that would lose any is sent quoted), and on
   relative and `~/` paths resolving against the session's directory (`resolveReadPath`). Since
   19.4.9 omp skips a mention starting `@s:` (any case, quoted too) as a secrets mention, so a
-  relative path starting `s:` must be written `./s:…`. Ask relies on the `btw` / `btw_cancel`
+  relative path starting `s:` must be written `./s:…`. Text Cockpit did not write (Telegram
+  messages, PR titles and quotes, Bugbot findings, helpers' inputs) relies on a mention starting
+  only at the start or after white space, `(`, `[`, `{`, `<` or a quote, so a word joiner before
+  its `@` keeps omp from attaching the file it names (`src/omp/defuse-mentions.js`); a change
+  there shows up as nothing, until a planted `@path` attaches. Ask relies on the `btw` / `btw_cancel`
   commands and the `btw_record` / `btw_delta` frames, and on `btw` answering from
   an ephemeral turn that leaves the session's history alone. Its follow-ups rely on
   `btw` with a `recordId` appending a turn to that topic's record (the record is the
@@ -301,7 +305,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   `#shouldHaveSessionFile`) (in `packages/coding-agent/src/` of
   github.com/can1357/oh-my-pi at the installed version's tag) and `StopReason` in
   `packages/ai/src/types.ts`, then update `daemon/omp-session.js`,
-  `src/omp/message.js`, `src/omp/file-mention.js`,
+  `src/omp/message.js`, `src/omp/file-mention.js`, `src/omp/defuse-mentions.js`,
   `src/omp/transcript.js`, `src/omp/todos.js`, `src/omp/shell-progress.js`,
   `src/omp/visibility.js`, `src/widgets/omp.js` and the fake.
 
@@ -659,7 +663,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   conversation. *Response:* a neutral text, the details drawn in the page after unlocking, if
   that matters more than reading them at a glance.
 - **Some writes pass without the passkey.** Writes that come with viewing (`view` in
-  `daemon/server.js`) need an unlocked page only: read marks, `seen`, watching a subagent,
+  `daemon/server.js`) need an unlocked page only: read marks, `seen`,
   reply suggestions (a small model call on the conversation), omp's read commands,
   a push subscription handed over again (one already kept: a new one asks), and waking a
   conversation (a journal the Sessions list knows, resumed, as focusing its message

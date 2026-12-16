@@ -6,7 +6,7 @@
  * with thinking off, no tools and no session, reading the user's latest few prompts (their
  * voice; the window sends three) and the agent's turn only.
  */
-import { defuseMentions } from '../src/omp/defuse-mentions.js';
+import { defuseMentions, restoreMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 
 /** A suggestion that has not come by then is no longer worth showing. */
@@ -41,12 +41,12 @@ function suggestionInput(prompts, reply) {
 }
 
 /**
- * The suggestion in the model's answer, on one line, without the word joiners it may have copied
- * from what it read, so a mention in it works once sent; null when it gave none or rambled.
+ * The suggestion in the model's answer, on one line, with the mentions it may have copied from
+ * what it read restored, so one works once sent; null when it gave none or rambled.
  * @param {string} answer
  */
 function parseSuggestion(answer) {
-  let text = answer.replaceAll('\u2060', '').replace(/\s+/g, ' ').trim();
+  let text = restoreMentions(answer).replace(/\s+/g, ' ').trim();
   const quoted = WRAPPING_QUOTES.exec(text);
   if (quoted) text = (quoted[1] ?? quoted[2] ?? quoted[3] ?? '').trim();
   if (!text || text.includes(NO_SUGGESTION) || text.length > MAX_SUGGESTION_CHARS) return null;

@@ -7,8 +7,14 @@
  * message box, src/omp/message.js) are written after this runs, so they still attach.
  */
 
+/** What goes before an `@` to keep it from starting a mention: a word joiner, which shows nothing. */
+const JOINER = '\u2060';
+
 /** omp's mention boundary: what may come right before an `@` that starts a mention. */
 const MENTION_START = /(^|[\s([{<"'`])@/g;
 
 /** `text` with no `@` omp would read as a file to attach. @param {string} text */
-export const defuseMentions = (text) => text.replace(MENTION_START, '$1\u2060@');
+export const defuseMentions = (text) => text.replace(MENTION_START, `$1${JOINER}@`);
+
+/** `text` as written before `defuseMentions`: for a model's answer that repeats what it was given. @param {string} text */
+export const restoreMentions = (text) => text.replaceAll(JOINER, '');

@@ -44,7 +44,7 @@ import { loadStateFile } from './state-file.js';
 import { projectOf, projectOfSync } from './projects.js';
 import { EVERYTHING_OVERLAY, mcpServers, ompSettings, ompSettingsSync, skills } from './omp-catalog.js';
 import { addedIn, serverUses } from './connector-usage.js';
-import { defuseMentions } from '../src/omp/defuse-mentions.js';
+import { defuseMentions, restoreMentions } from '../src/omp/defuse-mentions.js';
 /** @import { CatalogItem, OmpSettings } from './omp-catalog.js' */
 /** @import { Usage } from './connector-usage.js' */
 /** @import { Stats } from './stats.js' */
@@ -78,21 +78,11 @@ const emptyLevel = () => ({ mcp: {}, skill: {}, setting: {} });
 const isChoice = (c) => typeof c?.on === 'boolean' && typeof c.by === 'string' && Number.isFinite(c.at);
 /** @param {any} o */
 const isRecord = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
-/**
- * What an omp setting's key looks like (`git.enabled`, `providers.muse-code.storeResponses`): no
- * part of it reaches into an object's prototype as the overlay is built (`setPath`). Whether omp
- * has it is asked as the overlay is built: only a boolean omp lists in the directory goes in.
- */
-const SETTING_KEY = /^[A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)*$/;
-/** @param {string} key */
-const isSettingKey = (key) => SETTING_KEY.test(key) && !key.split('.').some((part) => part === 'prototype' || part === 'constructor');
 /** @param {any} data parsed untrusted JSON @returns {data is { version: 1 } & ConnectorsState} */
 const isConnectorsFile = (data) =>
   data?.version === VERSION &&
   isRecord(data.levels) &&
-  Object.values(data.levels).every(
-    (level) => KINDS.every((kind) => isRecord(level?.[kind]) && Object.values(level[kind]).every(isChoice)) && Object.keys(level.setting).every(isSettingKey),
-  ) &&
+  Object.values(data.levels).every((level) => KINDS.every((kind) => isRecord(level?.[kind]) && Object.values(level[kind]).every(isChoice))) &&
   isRecord(data.known) &&
   ['mcp', 'skill'].every((kind) => isRecord(data.known[kind]) && Object.values(data.known[kind]).every((k) => k?.where === null || typeof k?.where === 'string')) &&
   Array.isArray(data.scanned) &&
@@ -121,7 +111,7 @@ export function parseProposals(answer) {
   }
   return (Array.isArray(data?.items) ? data.items : []).flatMap((/** @type {any} */ i) =>
     (i?.kind === 'mcp' || i?.kind === 'skill') && typeof i.name === 'string' && typeof i.on === 'boolean'
-      ? [{ kind: i.kind, name: i.name.replaceAll('\u2060', ''), on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim() : '' }]
+      ? [{ kind: i.kind, name: restoreMentions(i.name), on: i.on, reason: typeof i.reason === 'string' ? i.reason.trim() : '' }]
       : [],
   );
 }
@@ -216,6 +206,8 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
         notes.push("# skills.ignoredSkills: the directory's own list, which this replaces, and the skills turned off.");
       }
       const values = new Map(omp.booleans.map((s) => [s.key, s.value]));
+      // Only a boolean omp lists here goes in: a key it does not know (or `__proto__.x`, from a
+      // restored file or the API) never reaches setPath.
       for (const key of settingKeys) {
         const choice = choiceOf(project, 'setting', key).choice;
         if (choice && values.has(key) && choice.on !== values.get(key)) setPath(settings, key, choice.on);
@@ -412,7 +404,6 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     const levels = { ...store.get().levels };
     const next = { ...(levels[level] ?? emptyLevel()) };
     for (const { kind, name, on } of changes) {
-      if (kind === 'setting' && !isSettingKey(name)) throw new Error(`not an omp setting: ${name}`);
       const { [name]: _, ...rest } = next[kind];
       next[kind] = on === null ? rest : { ...rest, [name]: { on, by, at: Date.now() } };
     }

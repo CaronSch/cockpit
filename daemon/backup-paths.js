@@ -22,6 +22,8 @@ const ompKey = path => `--${path.slice(1).replace(/[/:\\]/g, '-')}--`;
 const journalKey = (path, home) => under(path, home) ? path.slice(home.length).replace(/[/:\\]/g, '-') || '-' : ompKey(path);
 
 /** The session header follows a short, optional title. Read only the head of each journal.
+ * omp writes the header first and its `cwd` absolute; a conversation's journal that does not is
+ * refused, as Cockpit wakes the agent where any later header, or `~/…`, says, unchecked.
  * @param {string} file @param {Entry} entry */
 async function journal(file, entry) {
   if (!['sessions', 'archive'].includes(entry.group) || !/\.jsonl(?:\.gz)?$/.test(entry.path)) return null;
@@ -38,13 +40,14 @@ async function journal(file, entry) {
     }
   } else head = await Bun.file(file).slice(0, 65536).text();
   for (const line of head.split('\n', 2)) {
-    if (!line.includes('"session"')) continue;
     let header;
     try { header = JSON.parse(line); } catch { continue; }
-    if (header?.type === 'session' && typeof header.cwd === 'string' && isAbsolute(header.cwd)) {
-      return { header, start: Buffer.byteLength(head.slice(0, head.indexOf(line))), bytes: Buffer.byteLength(line) };
-    }
+    if (header?.type !== 'session') continue;
+    if (typeof header.cwd !== 'string' || !isAbsolute(header.cwd)) throw new BackupRefused(`${entry.path} names no absolute working directory.`);
+    return { header, start: Buffer.byteLength(head.slice(0, head.indexOf(line))), bytes: Buffer.byteLength(line) };
   }
+  // Subagents' journals and omp's change log are never woken.
+  if (entry.path.split('/').length === (entry.group === 'sessions' ? 3 : 5)) throw new BackupRefused(`${entry.path} does not open with omp’s session header.`);
   return null;
 }
 

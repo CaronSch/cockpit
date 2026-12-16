@@ -142,7 +142,7 @@ export function destination(roots, path) {
  * Compared case-insensitively, as the Mac's file system does.
  * @param {BackupRoots} roots @param {string} dir */
 export function holdsBackupFiles(roots, dir) {
-  const folded = resolve(dir).normalize().toLowerCase();
+  const folded = resolve(dir.trim()).normalize().toLowerCase();
   return ROOTS.some((root) => {
     const path = relative(resolve(roots[root]).normalize().toLowerCase(), folded);
     if (!path || path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) return false;

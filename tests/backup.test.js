@@ -184,7 +184,7 @@ test('an active backup of a now-archived journal cannot silently wake it or spli
   const browser = {};
   const archived = join(roots.state, 'archive/sessions/-a');
   try {
-    await Bun.write(join(roots.sessions,'-a/job.jsonl'), 'journal');
+    await Bun.write(join(roots.sessions,'-a/job.jsonl'), JSON.stringify({type:'session', cwd:'/project'}) + '\n');
     await Bun.write(join(roots.sessions,'-a/job/1.log'), 'spill');
     const exported = await service.command('export', {groups,passphrase,browser:{'cockpit.zoom':'2'}});
     const job = await service.command('upload', {});
@@ -251,6 +251,18 @@ test('a crafted backup cannot plant project configuration among a conversation�
     // omp's local:// folder takes any name, so no journal may start its agent there.
     const local = await craft(dir, roots, [journal(join(folder, 'local')), { path:'sessions/-p/x/local/mcp.json', group:'sessions', data:server }], passphrase);
     await assert.rejects(inspect(local), /folder of Cockpit’s or omp’s own files/);
+    // Nor through a header Cockpit reads but the check would not: `~/…`, or one past the first lines.
+    const tilde = await craft(dir, roots, [journal('~/agent/sessions/-p/x/local')], passphrase);
+    await assert.rejects(inspect(tilde), /absolute working directory/);
+    const late = { path:'sessions/-p/x.jsonl', group:'sessions', data:`{"type":"title"}\n{"type":"message"}\n${journal(join(folder, 'local')).data}` };
+    await assert.rejects(inspect(await craft(dir, roots, [late], passphrase)), /session header/);
+    // A window a restored workspace opens there would start omp or a shell there too.
+    const terminal = { kind:'leaf', id:'t', widget:'terminal', params:{ startIn:'~/agent/sessions/-p/x/local' } };
+    const workspaces = { path:'state/workspaces.json', group:'workspaces', data:JSON.stringify({ version:2, workspaces:[{ id:'ws_00000000', name:'Main', rev:0, tree:terminal }] }) };
+    await assert.rejects(inspect(await craft(dir, roots, [workspaces], passphrase)), /opens a window/);
+    const agent = { kind:'leaf', id:'a', widget:'omp', params:{ cwd:join(roots.claude, 'projects/-p/memory') } };
+    const screens = { path:'state/workspaces/main.json', group:'workspaces', data:JSON.stringify({ version:1, screens:[{ tree:agent }] }) };
+    await assert.rejects(inspect(await craft(dir, roots, [screens], passphrase)), /opens a window/);
     const bomb = await craft(dir, roots, [{ path:'state/scratchpads/pad.md', group:'notes', data:'x', size:65 * 1024 * 1024 }], passphrase);
     await assert.rejects(inspect(bomb), /far more data/);
     assert.equal(await Bun.file(join(folder, 'local/mcp.json')).exists(), false);

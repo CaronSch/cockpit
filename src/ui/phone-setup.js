@@ -71,7 +71,7 @@ export function openPhoneSetup(daemon) {
       .then((info) => {
         if (mine !== asking || info.state !== 'on' || info.qr === null || info.url === null || info.login === null || info.fingerprint === null) return;
         const qr = el('img', 'phone-setup-qr');
-        qr.src = `data:image/svg+xml,${encodeURIComponent(info.qr)}`;
+        qr.src = qrSource(info.qr);
         qr.alt = 'QR code: scan it with your phone to sign in';
         const print = el('p', 'phone-setup-fingerprint', info.fingerprint);
         steps.replaceChildren(
@@ -97,7 +97,7 @@ export function openPhoneSetup(daemon) {
             `Scan it with the phone’s camera and open it in Chrome, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. In Chrome’s menu, Add to home screen → Install makes it an app. Only ${info.login}’s devices get in.`,
           ),
           el('p', 'phone-setup-detail phone-setup-warning', 'A certificate warning when it opens means the phone lacks this Mac’s certificate: never go past it.'),
-          forgetPasskeys(daemon, info.passkeys),
+          forgetPasskeys(daemon, info.passkeys, qr),
         );
       })
       .catch(() => {
@@ -120,6 +120,9 @@ export function openPhoneSetup(daemon) {
   // `show` may have closed it already: Phone access went off as it opened.
   if (shown === dialog) dialog.showModal();
 }
+
+/** The sign-in QR code (an SVG) as an image's source. @param {string} svg */
+const qrSource = (svg) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
 /**
  * A button per device of the owner's that Tailscale lists (an offline one disabled), sending it
@@ -169,27 +172,34 @@ function sendCertificate(daemon, print) {
 
 /**
  * How many passkeys can unlock the phone's page, and Forget them, for a lost phone: it opens
- * nothing any more, and a phone kept gets a new one from the QR code. Every Telegram chat linked
- * to a conversation is unlinked with them: Telegram on the phone prompts agents without a passkey.
- * @param {DaemonClient} daemon @param {number} count
+ * nothing any more, and a phone kept gets a new one from the QR code, drawn afresh in `qr` (the
+ * one shown signs nobody in once forgotten). Every Telegram chat linked to a conversation is
+ * unlinked with them: Telegram on the phone prompts agents without a passkey.
+ * @param {DaemonClient} daemon @param {number} count @param {HTMLImageElement} qr
  */
-function forgetPasskeys(daemon, count) {
+function forgetPasskeys(daemon, count, qr) {
   const root = el('div', 'phone-setup-passkeys');
   const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, gets no notifications, and every Telegram chat linked to an agent is unlinked.`);
   root.append(line);
   if (count > 0) {
     const forget = button('btn', 'Forget passkeys', () => {
       forget.disabled = true;
-      daemon.forgetPasskeys().then(
-        () => {
-          forget.remove();
-          line.textContent = 'Forgotten, and Telegram chats unlinked: no phone opens Cockpit until one scans the QR code again.';
-        },
-        (err) => {
-          forget.disabled = false;
-          line.textContent = `Not forgotten: ${errorMessage(err)}`;
-        },
-      );
+      daemon
+        .forgetPasskeys()
+        .then(
+          async () => {
+            forget.remove();
+            line.textContent = 'Forgotten, and Telegram chats unlinked: no phone opens Cockpit until one scans the QR code again.';
+            const info = await daemon.remoteInfo();
+            if (info.qr !== null) qr.src = qrSource(info.qr);
+          },
+          (err) => {
+            forget.disabled = false;
+            line.textContent = `Not forgotten: ${errorMessage(err)}`;
+          },
+        )
+        // Phone access went off meanwhile: the popup closes with it.
+        .catch(() => {});
     });
     root.append(forget);
   }

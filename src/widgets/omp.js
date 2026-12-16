@@ -1915,8 +1915,7 @@ function createPane(body, ctx, daemon) {
           ending = isNarration(item) ? null : item.key;
         } else if (item.kind === 'work' && item.parts.some((part) => part.kind !== 'note')) ending = null;
       }
-      // The agent's own replies may draw charts from the files they name (omp/visuals.js).
-      const itemCtx = { tools: state.tools, open: openDetails, dataFiles: true };
+      const itemCtx = { tools: state.tools, open: openDetails };
       // Each turn's decision review shows where the turn ends, before the item at its index;
       // one that found no decisions shows nothing.
       const decisions = daemon.decisions(ompId());

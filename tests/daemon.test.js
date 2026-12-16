@@ -495,6 +495,7 @@ describe('loopback guard', () => {
       assert.equal(res.status, 200, path);
       assert.match(res.headers.get('content-type') ?? '', /^text\/javascript/, path);
       assert.match(res.text, /registration\.unregister\(\)/, path);
+      assert.equal(res.headers.get('service-worker-allowed'), '/', `${path}: it may replace a worker registered for the whole origin`);
     }
     const own = await call({ path: '/app/sw.js', auth: false, headers: worker });
     assert.doesNotMatch(own.text, /unregister/);
@@ -763,10 +764,8 @@ describe('Phone access', () => {
       for (const path of ['/phone', '/src/phone.js', '/styles/phone.css', '/app/phone.webmanifest', '/vendor/temml.mjs']) {
         assert.equal((await call({ ...at, path })).status, 200, path);
       }
-      for (const path of ['/index.html', '/vendor/xterm.mjs', '/vendor/xterm.css']) {
-        assert.equal((await call({ ...at, path })).status, 404, `${path}: the workbench’s, not the phone’s`);
-        assert.equal((await call({ path })).status, 200, `${path} on loopback`);
-      }
+      assert.equal((await call({ ...at, path: '/index.html' })).status, 404, 'the workbench’s page, not the phone’s');
+      assert.equal((await call({ path: '/index.html' })).status, 200, 'on loopback');
       for (const path of ['/api/history', '/api/config', `/api/file?path=${encodeURIComponent(picture)}`]) {
         assert.equal((await call({ ...at, path })).status, 200, path);
       }
@@ -776,6 +775,7 @@ describe('Phone access', () => {
         { path: `/api/text?path=${encodeURIComponent(data)}` },
         { path: `/api/files?dir=${encodeURIComponent(cwd)}` },
         { path: '/api/stats' },
+        { path: `/api/subagent?file=${encodeURIComponent(data)}` },
         { path: '/api/connectors' },
         { path: '/api/github/pulls?repo=owner/name' },
         { path: '/api/scratchpads' },
@@ -788,6 +788,30 @@ describe('Phone access', () => {
         assert.equal((await call({ ...at, method, path, body })).status, 404, `${method} ${path}`);
       }
       assert.equal((await call({ path: `/api/file?path=${encodeURIComponent(data)}` })).status, 200, 'loopback draws charts from data files');
+    } finally {
+      await switchRemote(false);
+    }
+  });
+
+  test('the phone’s stream carries no Notes, terminals or omp sign-in', async () => {
+    await switchRemote(true);
+    try {
+      const { unlock } = await unlockPhone();
+      const shell = (await call({ method: 'POST', path: '/api/terminals', body: { cwd, cols: 80, rows: 24 } })).json.terminal;
+      const phone = await openStream({ daemon: remotePort(), secure: true, unlock });
+      const pad = '/api/scratchpads/phone-stream';
+      const { rev } = (await call({ path: pad })).json;
+      assert.equal((await call({ method: 'PUT', path: pad, body: { text: 'a note the phone must not get', base: rev } })).status, 200);
+      // The pin comes after the note: once the phone has it, the note had its chance.
+      assert.equal((await call({ method: 'PUT', path: '/api/pins/phone-stream' })).status, 204);
+      const { events } = await phone.until((events) => events.some((e) => e.kind === 'pins'));
+      const hello = events.find((e) => e.kind === 'hello');
+      assert.ok(hello?.kind === 'hello' && hello.login === null && hello.terminals.length === 0);
+      assert.ok(!events.some((e) => e.kind === 'scratchpad' || e.kind === 'login' || e.kind === 'terminals'));
+      assert.ok(!JSON.stringify(events).includes('a note the phone must not get'));
+      assert.equal((await call({ method: 'DELETE', path: '/api/pins/phone-stream' })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: pad })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: `/api/terminals/${shell.id}` })).status, 204);
     } finally {
       await switchRemote(false);
     }

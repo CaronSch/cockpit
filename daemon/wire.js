@@ -2,9 +2,9 @@
  * Wire contract between the daemon and the browser: session metadata, stream events and
  * HTTP payloads.
  *
- * Routes (all same-origin, authenticated by the `ac_token` cookie; see `guard.js`), the same on
- * the loopback listener and on the remote one Phone access opens on the tailnet (`remote.js`),
- * except where noted:
+ * Routes (all same-origin, authenticated by the `ac_token` cookie; see `guard.js`), served on the
+ * loopback listener; the remote one Phone access opens on the tailnet (`remote.js`) serves only
+ * those the phone's page uses (`PHONE_ROUTES` in `server.js`) and answers 404 for the rest:
  *
  *   GET    /api/config                 → DaemonConfig
  *   POST   /api/backup/:action         → loopback only: inventory, export, upload, inspect, preview, compare, restore or discard
@@ -100,7 +100,7 @@
  *                                      `~/…` or absolute, as `cwd` above), or 404
  *   GET    /api/file?path=path         → a file an agent's reply shows: an image (png, jpeg, gif, webp,
  *                                      avif) or a chart's data (json, csv, tsv), by extension; path
- *                                      as `dir` above; else 404
+ *                                      as `dir` above; else 404. On the phone listener, images only
  *   GET    /api/text?path=path         → TextFile: a text file for the file window (Markdown, JSON, plain
  *                                      text, common code: src/files/file-refs.js), by extension; path as
  *                                      `dir` above; 404 for any other file, or none
@@ -170,8 +170,8 @@
  *   DELETE /api/telegram               → 204: disconnected, every link forgotten, an account logged out
  *   PATCH  /api/telegram/links/:id     { anyone } → 204: whether anyone in a linked chat prompts its
  *                                      conversation, or only who linked it
- *   DELETE /api/telegram/links/:id     → 204: that chat unlinked. Every Telegram route but this one
- *                                      is loopback only: the phone listener answers 404
+ *   DELETE /api/telegram/links/:id     → 204: that chat unlinked
+ *   POST   /api/telegram/pending/:id   { allow } → 204: a bot's pending `/link` allowed or refused
  *   GET    /api/connectors?project=dir → ConnectorsView: the MCP servers, skills and omp settings agents
  *                                      in that project load (a git repository's main checkout, or a
  *                                      directory), with how often its agents used each; without
@@ -197,7 +197,7 @@
  *                                      `bugbot go` commented on the pull request, and its review,
  *                                      once Bugbot posts it, sent to the conversation (see `bugbot.js`)
  *   GET    /api/remote                 → RemoteInfo: Phone access, with the phone's URL and sign-in QR
- *                                      code (loopback only: 404 on the remote listener, as the two below)
+ *                                      code
  *   GET    /api/remote/devices         → { devices: TaildropDevice[] }: the owner's devices Taildrop can
  *                                      send the CA certificate to; 502 with Tailscale's reason
  *   POST   /api/remote/certificate     { to } → 204 once the CA certificate the phone installs was sent
@@ -207,9 +207,9 @@
  *   POST   /api/remote/certificate/renew → 204 once a new CA and certificate serve the phone: it must
  *                                      install the new CA (`fingerprint` in GET /api/remote changes);
  *                                      409 while Phone access is off
- *   DELETE /api/remote/passkeys        → 204: every passkey of the phone's forgotten, every unlock, and
- *                                      every push subscription (loopback only, as the routes above;
- *                                      see `phone-lock.js`)
+ *   DELETE /api/remote/passkeys        → 204: every passkey of the phone's forgotten, every unlock, the
+ *                                      sign-in QR code's ticket, every push subscription, and every
+ *                                      Telegram link (see `phone-lock.js`, `telegram.js`)
  *   GET    /api/phone/challenge        → { challenge, rpId, passkeys }: a nonce for the phone's passkey
  *                                      to sign once, the name it is made for and those registered
  *                                      (the phone listener only, as the two below, which need no unlock)
@@ -246,9 +246,7 @@
  *   GET    /api/events/:seq            → SessionEvent: one the stream sent as a `large` stub; 404 once the
  *                                      log no longer keeps it (its session ended)
  *
- * A `PUT /api/settings` naming `remote` is refused (403) on the remote listener: the phone
- * cannot switch itself off. JSON answers of 64 KiB or more are gzipped for a request that accepts
- * it (the stream never is).
+ * JSON answers of 64 KiB or more are gzipped for a request that accepts it (the stream never is).
  *
  * Errors are `{ error: string }` with a 4xx/5xx status. The stream's SSE ids are
  * `<bootId>:<seq>`, so a reconnect resumes after the last event it saw; the first message
@@ -256,7 +254,8 @@
  * events up to it that follow are a replay), how many events that replay holds (`replay`, so a
  * page can draw once it has them all), session list, unread conversations, forks, settings, Bugbot watches,
  * scheduled prompts, problems agents reported, Telegram (no secrets), the Setup window's login, UI version, awake sessions' activity, Phone access, the
- * terminals running, every conversation's recap and the connection's own `stream` id. A session event of 64 KiB or more (a
+ * terminals running, every conversation's recap and the connection's own `stream` id; on the phone listener, no login or terminals,
+ * and no `scratchpad`, `login` or `terminals` events after it. A session event of 64 KiB or more (a
  * resumed conversation's history) comes as a `large` stub with its id, session and seq, read
  * whole from GET /api/events/:seq: a page delivers it, and the session's events after it, once it is in.
  * `scratchpad`, `history`, `unread`, `pins`, `forks`, `decisions`, `recap`, `plan`, `annotations`, `settings`,

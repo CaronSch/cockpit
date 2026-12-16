@@ -21,10 +21,8 @@ import { timeOfDay } from '../timeline/time.js';
 /**
  * `open` remembers which collapsible parts the user expanded, so redrawing an item while
  * it streams keeps them as they were. `sender`, if given, names who sent a prompt another
- * agent sent (a subagent window knows: its parent, or an agent writing to it). `dataFiles` lets
- * the agent's own replies, and nothing else here, draw charts from the files they name
- * (markdown-dom.js): a prompt may hold text from elsewhere.
- * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string>, sender?: (item: Extract<Item, { kind: 'user' }>) => string, dataFiles?: boolean }} ItemContext
+ * agent sent (a subagent window knows: its parent, or an agent writing to it).
+ * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string>, sender?: (item: Extract<Item, { kind: 'user' }>) => string }} ItemContext
  */
 
 /** One turn of a spinner, in ms (styles/omp.css `.omp-spin`). */
@@ -387,7 +385,9 @@ function renderBlock(block, id, ctx) {
   switch (block.kind) {
     case 'text': {
       const node = el('div', 'omp-md');
-      node.append(renderMarkdown(block.text, { reply: id, files: true, dataFiles: ctx.dataFiles }));
+      // The agent's own reply, alone here, may draw charts from the files it names (visuals.js):
+      // a prompt may hold text from elsewhere.
+      node.append(renderMarkdown(block.text, { reply: id, files: true, dataFiles: true }));
       return node;
     }
     case 'thinking':

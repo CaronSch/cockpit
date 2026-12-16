@@ -227,23 +227,19 @@ export function openTelegramSetup(daemon, show) {
   }
 
   /**
-   * The conversation a link reaches, as a link-like button that shows it in an agent window.
+   * The head of a link's row: its chat, then the conversation it reaches, as a link-like button
+   * that shows it in an agent window.
    * @param {TelegramView['links'][number] | TelegramView['pending'][number]} link
    */
-  function conversationButton(link) {
-    return button('telegram-conversation', link.conversation ?? 'its conversation', () => {
-      const params = showConversation({ file: link.target.sessionFile, meta: null, cwd: link.target.cwd, name: link.conversation });
-      show(params);
-      dialog.close();
-    });
-  }
-
-  /** The head of a link's row: its chat, then the conversation it reaches. @param {TelegramView['links'][number] | TelegramView['pending'][number]} link */
   function linkHead(link) {
     const head = el('div', 'telegram-link-head');
     const arrow = el('span', 'telegram-arrow', ' → ');
     arrow.setAttribute('aria-hidden', 'true');
-    head.append(el('strong', '', link.chatTitle), arrow, conversationButton(link));
+    const conversation = button('telegram-conversation', link.conversation ?? 'its conversation', () => {
+      show(showConversation({ file: link.target.sessionFile, meta: null, cwd: link.target.cwd, name: link.conversation }));
+      dialog.close();
+    });
+    head.append(el('strong', '', link.chatTitle), arrow, conversation);
     return head;
   }
 
