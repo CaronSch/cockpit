@@ -416,9 +416,9 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     },
     async stop() {
       const res = await command({ type: 'abort_and_restore_queue' }).response;
-      /** @type {unknown[]} */
-      const restored = res.success ? [...(res.data?.steering ?? []), ...(res.data?.followUp ?? [])] : [];
-      return { stopped: res.success, restored: restored.flatMap((m) => (m && typeof m === 'object' && 'text' in m && typeof m.text === 'string' ? [m.text] : [])) };
+      /** @type {any[]} */
+      const queued = [...(res.data?.steering ?? []), ...(res.data?.followUp ?? [])];
+      return { stopped: res.success, restored: queued.map((m) => m?.text).filter((text) => typeof text === 'string') };
     },
     command,
     async sideQuestion({ guess: guessing, ...command }) {

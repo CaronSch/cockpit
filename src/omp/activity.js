@@ -4,7 +4,7 @@
  * events are read for that, so unread marks, notifications on the desktop and the phone, the
  * suggested reply and the daemon's turn bookkeeping (daemon/hub.js) agree.
  *
- * A session is "unread" (`awaitsUser`) at the agent's final response, when it hands the turn
+ * A session is "unread" (`waitsOnUser`) at the agent's final response, when it hands the turn
  * back, or at a question it stops to ask. Nothing in between counts (thinking, intermediate
  * replies, tool runs, notices, command output): the user only needs to come back when the agent
  * is done or waiting on them. The daemon marks the conversation unread at each such event
@@ -16,8 +16,8 @@
 import { handsTurnBack } from './transcript.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
 
-/** Dialogs that hold the agent until the user answers (not `notify`, a passing toast). */
-const ASKING = new Set(['select', 'confirm', 'input', 'editor', 'ask', 'form']);
+/** Dialogs that hold the agent until the user answers (not `notify`, a passing toast); Stats counts each kind. */
+export const ASKING = new Set(['select', 'confirm', 'input', 'editor', 'ask', 'form']);
 
 /**
  * What an event means for its user. `turnEnd`: `handsBack` when the turn is the user's again (not
@@ -53,15 +53,12 @@ export function signalOf(event) {
 /** Whether `signal` makes the session wait on its user. @param {Signal | null} signal */
 export const waitsOnUser = (signal) => signal?.kind === 'asks' || (signal?.kind === 'turnEnd' && signal.handsBack);
 
-/** Whether `event` makes the session wait on its user. @param {SessionEvent} event */
-export const awaitsUser = (event) => waitsOnUser(signalOf(event));
-
 /**
  * When the session last waited on its user, given when it did before `event`: the time of the
- * newest event that `awaitsUser`, in daemon time (0 for none).
+ * newest event the session waits on its user after (`waitsOnUser`), in daemon time (0 for none).
  * @param {number} awaitedAt @param {SessionEvent} event
  */
-export const awaitedAfter = (awaitedAt, event) => (awaitsUser(event) ? Math.max(awaitedAt, event.at) : awaitedAt);
+export const awaitedAfter = (awaitedAt, event) => (waitsOnUser(signalOf(event)) ? Math.max(awaitedAt, event.at) : awaitedAt);
 
 /** What a notification says: the agent is done, or asks something (the question, if it gave one). @typedef {{ kind: 'done' | 'asking', question: string | null }} Alert */
 

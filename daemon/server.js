@@ -29,7 +29,7 @@ import { TerminalRefused } from './terminals.js';
 import { createSubagents } from './subagents.js';
 import { UpdateRefused } from './updates.js';
 import { BackupRefused } from './backup-files.js';
-import { commandKind } from './stats.js';
+import { commandKind, promptKind } from './stats.js';
 import { REPO } from '../src/github/pr-refs.js';
 import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
 import { PAD_ID } from '../src/scratchpad/blocks.js';
@@ -1147,22 +1147,25 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        // What every harness's session answers: the reply comes once the agent took the message or
-        // stopped, which is quick, so it travels in this request (unlike omp's own commands, below).
+        // What every harness's session answers, in this request (unlike omp's own commands, below):
+        // once the agent took the message or stopped. Taking it may wait on what the agent does
+        // first (a compaction, an image to prepare), past Bun's 10 s idle cut-off: no idle timeout.
         '/api/sessions/:id/prompt': api({
-          POST: async (req) => {
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
             const session = sessionOf(req);
             const { message, behavior = null } = (await readJson(req)) ?? {};
             if (typeof message !== 'string' || !(behavior === null || behavior === 'steer' || behavior === 'followUp')) {
               throw new HttpError(400, "expected { message: string, behavior?: 'steer' | 'followUp' }");
             }
             const result = await session.prompt(message, behavior);
-            tally(`rpc:${commandKind({ type: 'prompt', message, ...(behavior ? { streamingBehavior: behavior } : {}) })}`);
+            tally(`rpc:${promptKind(message, behavior)}`);
             return json(result);
           },
         }),
         '/api/sessions/:id/stop': api({
-          POST: async (req) => {
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
             const result = await sessionOf(req).stop();
             tally('rpc:abort_and_restore_queue');
             return json(result);
