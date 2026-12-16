@@ -251,7 +251,7 @@ beforeAll(async () => {
       decisions.turnEnded(transcript);
       recaps.turnEnded(transcript);
     },
-    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), overlays: [], thinking: null, model: settings.all().model }),
+    launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), extensions: [], overlays: [], thinking: null, model: settings.all().model }),
   });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { runHelper }) });
   const history = createHistory({ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') });

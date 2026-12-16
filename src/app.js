@@ -699,7 +699,9 @@ export async function createApp(root) {
     show: (params) => showWidget('omp', params),
   });
   const openBackup = WIDGETS.backup ? () => showWidget('backup', {}) : null;
-  query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier, openBackup, show: showFound }).root);
+  // A new agent window for Config's memory import, never a blank one that may show another directory's form.
+  const openAgent = (/** @type {LeafParams} */ params) => showInTab('omp', params, { same: () => false, blank: () => false });
+  query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier, openBackup, show: showFound, openAgent }).root);
   // Shown only while a threshold in RISKS.md the daemon measures is crossed.
   query(root, '.topbar-actions').prepend(createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root);
   // Shown only while this page runs older UI files than the daemon serves.

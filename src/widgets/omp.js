@@ -454,6 +454,7 @@ function createPane(body, ctx, daemon) {
         startLabel: 'Start agent',
         recentLabel: (dir) => `Start an agent in ${dir}`,
         cwd: params().cwd,
+        note: params().prompt ? 'A message waits for this conversation: it goes in the message box once the agent starts, for you to read and send.' : null,
         start: async (dir) => {
           const meta = await daemon.createSession({ cwd: dir, workspace: ctx.workspace });
           ctx.setParams({ session: meta.id, cwd: meta.cwd, sessionFile: null });

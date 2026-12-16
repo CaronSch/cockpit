@@ -8,14 +8,13 @@ import { createGunzip, createGzip } from 'node:zlib';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { BackupRefused, holdsBackupFiles } from './backup-files.js';
+import { claudeKey } from './projects.js';
 import { MIN_INFLATED, MAX_RATIO } from './backup-archive.js';
 /** @import { Manifest, Entry } from './backup-archive.js' */
 /** @import { BackupRoots } from './backup-files.js' */
 
 /** @param {string} value @param {string} root */
 const under = (value, root) => value === root || value.startsWith(root + '/');
-/** @param {string} path */
-const claudeKey = path => path.replace(/[^a-zA-Z0-9]/g, '-');
 /** @param {string} path */
 const ompKey = path => `--${path.slice(1).replace(/[/:\\]/g, '-')}--`;
 /** @param {string} path @param {string} home */
@@ -100,9 +99,9 @@ export async function relocation(dir, m, roots, remap, signal) {
     const key = parts[index];
     if (keys.has(key)) parts[index] = keys.get(key);
     else if (group === 'memories') {
-      // A memory can outlive every journal of its project.
+      // A memory can outlive every journal of its project. Cockpit's own store keys projects as Claude Code does.
       for (const [from, to] of sorted) {
-        const encode = parts[0] === 'claude' ? claudeKey : (/** @type {string} */ s) => ompKey(s).slice(0, -2);
+        const encode = parts[0] === 'agent' ? (/** @type {string} */ s) => ompKey(s).slice(0, -2) : claudeKey;
         const prefix = encode(from);
         if (key.startsWith(prefix + '-')) {
           parts[index] = encode(to) + key.slice(prefix.length);

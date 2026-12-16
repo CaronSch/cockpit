@@ -22,13 +22,14 @@ import { listConversations } from '../sessions/running.js';
  *   cwd: string | null,
  *   start: (dir: string) => Promise<void>,
  *   failed?: string | null,
+ *   note?: string | null,
  * }} options `title` heads the form and `startLabel` is its button's; `recentLabel` names a
  * recent directory's button (`dir` as shown); `cwd` is the directory it offers, else the
  * daemon's default; `start` starts in the directory picked, its failure shown under the form,
- * where `failed` says why an earlier start failed.
+ * where `failed` says why an earlier start failed; `note`, under the title, says what else starting does.
  * @returns {HTMLFormElement}
  */
-export function directoryForm({ daemon, title, startLabel, recentLabel, cwd, start, failed = null }) {
+export function directoryForm({ daemon, title, startLabel, recentLabel, cwd, start, failed = null, note = null }) {
   const form = el('form', 'omp-setup');
   const label = el('label', 'omp-label', 'Directory');
   const input = el('input', 'omp-field');
@@ -133,7 +134,7 @@ export function directoryForm({ daemon, title, startLabel, recentLabel, cwd, sta
   field.append(input, suggestions.root);
   const row = el('div', 'omp-row');
   row.append(field, submit);
-  form.append(el('p', 'omp-setup-title', title), label, row, recent, error);
+  form.append(el('p', 'omp-setup-title', title), ...(note ? [el('p', 'omp-muted', note)] : []), label, row, recent, error);
   queueMicrotask(() => input.focus());
   return form;
 }

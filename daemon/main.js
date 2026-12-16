@@ -17,7 +17,7 @@
  * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), push.json (the phones' notification subscriptions and the daemon's key for them), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
- * their fork starts), scratchpads/, attachments/, workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
+ * their fork starts), scratchpads/, attachments/, memory/ (each project's memory, by key, while memory is Cockpit's own), workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), and archive/sessions/, the archived omp sessions), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
  * COCKPIT_IDLE_COMPACT_MIN_TOKENS (from what size idle compaction applies, see
@@ -46,7 +46,7 @@ import { createGithub } from './github.js';
 import { createHub } from './hub.js';
 import { withAdhdRules } from './adhd.js';
 import { browserEnv } from './browser.js';
-import { APPEND_SYSTEM_PROMPT, allHostTools } from './omp-session.js';
+import { APPEND_SYSTEM_PROMPT, MEMORY, allHostTools } from './omp-session.js';
 import { IDLE_COMPACT_AFTER_MS, IDLE_COMPACT_MIN_TOKENS, IDLE_COMPACT_TOKENS_FLOOR } from './idle-compaction.js';
 import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
@@ -108,6 +108,8 @@ const stores = trackStateFiles(stateDir, { annotations: isAnnotationsFile, aside
 await recover(roots);
 const version = await cockpitVersion(ROOT);
 
+// No token yet: no daemon ran here before, so this is a new install (settings.js `firstRun`).
+const firstRun = !(await Bun.file(join(stateDir, 'token')).exists());
 const token = await loadToken(stateDir);
 /** @param {unknown} err @returns {never} */
 const unreadable = (err) => {
@@ -119,7 +121,7 @@ const unread = await loadUnread({ file: join(stateDir, 'unread.json') }).catch(u
 const pins = await loadPins({ file: join(stateDir, 'pins.json') }).catch(unreadable);
 const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'), legacyDir: join(stateDir, 'workspaces') }).catch(unreadable);
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
-const settings = await loadSettings({ file: join(stateDir, 'settings.json') }).catch(unreadable);
+const settings = await loadSettings({ file: join(stateDir, 'settings.json'), firstRun }).catch(unreadable);
 const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
 const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');
@@ -186,16 +188,17 @@ const hub = createHub({
   },
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
   // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
-  // to every agent's system prompt; the browser choice, its environment. An agent's shell also
+  // to every agent's system prompt; memory, its extension package and store; the browser choice, its environment. An agent's shell also
   // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
   // prompts for its own conversation, report problems to its user and turn on a connector its
   // user agrees to, and while Telegram is connected read and send there; it loads the account
   // order and its project's connector choices. A new conversation starts with the model and effort last picked.
   launchWith: (cwd) => {
-    const { plans: planning, adhd, browser, thinkingLevel, model } = settings.all();
+    const { plans: planning, adhd, memory, browser, thinkingLevel, model } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
-      env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: stateDir },
+      // Memory's extension reads which store from its environment (memory/project-memory.js).
+      env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: roots.state, ...(memory === 'off' ? {} : { COCKPIT_MEMORY: memory }) },
       hostTools: allHostTools(
         scheduleTools(() => schedule),
         problemTools(problems),
@@ -203,6 +206,7 @@ const hub = createHub({
         ...(planning ? [planTools(() => plans)] : []),
         ...(telegram.connected() ? [telegramTools(telegram)] : []),
       ),
+      extensions: memory === 'off' ? [] : [MEMORY],
       overlays: [accountsOverlay(), connectorsOverlay(cwd)].filter((o) => o !== null),
       thinking: thinkingLevel,
       model,

@@ -53,3 +53,10 @@ export async function projectOf(dir) {
     return projectFrom(at, '');
   }
 }
+
+/**
+ * A project's folder name as Claude Code names it, which Cockpit's own memory store keeps too:
+ * its path with every character but letters and digits made `-`.
+ * @param {string} path
+ */
+export const claudeKey = (path) => path.replace(/[^a-zA-Z0-9]/g, '-');

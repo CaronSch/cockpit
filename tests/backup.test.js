@@ -133,6 +133,8 @@ test('replace only prunes selected categories and refuses a link at the destinat
     await Bun.write(join(notes, 'other.assets/image.png'), 'image');
     await Bun.write(join(notes, 'local.md'), 'earlier');
     await Bun.write(join(roots.claude, 'projects/-old/memory/topic.md'), 'memory');
+    await Bun.write(join(roots.state, 'memory/-old/topic.md'), 'cockpit memory');
+    await Bun.write(join(roots.state, 'memory/-old-sub/topic.md'), 'a project below the moved folder');
     const exported = await service.command('export', {browser,groups,passphrase});
     const job = await service.command('upload', {});
     assert.ok('id' in exported && 'id' in job);
@@ -152,6 +154,8 @@ test('replace only prunes selected categories and refuses a link at the destinat
     await Bun.write(join(roots.agent, 'memories/local.md'), 'retain');
     const plan = await service.command('preview', {id, browser, remap:{'/old':'/moved'}});
     assert.ok('changes' in plan && plan.changes?.some(c => c.path === 'claude/projects/-moved/memory/topic.md'));
+    assert.ok(plan.changes?.some(c => c.path === 'state/memory/-moved/topic.md'));
+    assert.ok(plan.changes?.some(c => c.path === 'state/memory/-moved-sub/topic.md'));
     assert.ok(!plan.changes?.some(c => c.path === 'state/last-export.json'));
     assert.ok('changes' in plan && plan.changes?.some(c => c.path === 'state/scratchpads/extra.md' && c.kind === 'remove'));
     const req = {id, browser, mode:'replace', groups:['notes','metadata'], choices:{'state/scratchpads/other.md':'both', 'state/scratchpads/local.md':'current'}};

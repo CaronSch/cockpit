@@ -1,7 +1,9 @@
 /**
  * Setup: what this machine needs before a first agent can start, and the choices worth making
  * first, in one window: omp installed, a model provider signed in (omp's own `omp login`, run by
- * the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, GitHub's
+ * the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, where they
+ * keep their memory (a new install starts fresh in Cockpit's own; Import existing memories opens
+ * an Agent window to bring in what other tools remember), GitHub's
  * CLI for pull request windows, the phone (optional: Phone access over Tailscale, offered once
  * Tailscale runs here) and the daemon's switches. An empty screen opens it until the checks
  * first pass (the daemon's `setupDone`); the palette opens it any time.
@@ -9,7 +11,7 @@
 import { button, el, setText } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { createLogin } from '../ui/login.js';
-import { DAEMON_SETTINGS, browserChoice, phoneAccess, switchRow } from '../ui/settings.js';
+import { DAEMON_SETTINGS, browserChoice, memoryChoice, phoneAccess, switchRow } from '../ui/settings.js';
 import { getDaemon } from '../daemon/client.js';
 import { backupAvailable } from './backup.js';
 /** @import { SetupCheck, SetupStatus } from '../../daemon/setup.js' */
@@ -82,11 +84,14 @@ export default {
     const browser = el('section', 'setup-step');
     browser.append(el('h3', 'setup-step-title', '3. Agents’ browser'));
 
-    const gh = step('4. GitHub (optional)', 'Pull request windows read and comment through GitHub’s CLI, signed in as you. Everything else works without it.');
+    const memoryStep = el('section', 'setup-step');
+    memoryStep.append(el('h3', 'setup-step-title', '4. Memory'));
+
+    const gh = step('5. GitHub (optional)', 'Pull request windows read and comment through GitHub’s CLI, signed in as you. Everything else works without it.');
     gh.todo.append(para('Install it from ', shell('https://cli.github.com'), ', then run ', shell('gh auth login'), ' in a terminal.'));
 
     const phoneStep = step(
-      '5. Your phone (optional)',
+      '6. Your phone (optional)',
       'Read and answer your agents from an Android phone, over Tailscale, while this Mac is awake and Cockpit runs. Only devices signed in to Tailscale as you get in. Everything else works without it.',
     );
     phoneStep.todo.append(para('Install Tailscale on this Mac from ', shell('https://tailscale.com/download'), ', sign in and connect, then Check again.'));
@@ -101,7 +106,7 @@ export default {
 
     const prefs = el('section', 'setup-step');
     prefs.append(
-      el('h3', 'setup-step-title', '6. Preferences'),
+      el('h3', 'setup-step-title', '7. Preferences'),
       el('p', 'setup-about', 'Kept by the daemon, for every browser; Config in the top bar changes them later, and turns on desktop notifications when an agent finishes or needs you.'),
     );
     const prefsList = el('div', 'setup-prefs');
@@ -111,7 +116,7 @@ export default {
     const start = button('btn btn-accent', 'Start an agent', () => ctx.openTab('omp', {}));
     const actions = el('div', 'setup-actions');
     actions.append(recheck, start);
-    root.append(omp.root, models.root, browser, gh.root, phoneStep.root, prefs, actions);
+    root.append(omp.root, models.root, browser, memoryStep, gh.root, phoneStep.root, prefs, actions);
     body.append(root);
 
     /** Phone access, once the daemon's settings are known. @type {ReturnType<typeof phoneAccess> | null} */
@@ -126,6 +131,8 @@ export default {
 
     /** @type {ReturnType<typeof browserChoice> | null} */
     let choice = null;
+    /** @type {ReturnType<typeof memoryChoice> | null} */
+    let memory = null;
     /** @type {Map<string, HTMLInputElement>} */
     const boxes = new Map();
     function drawSettings() {
@@ -134,6 +141,8 @@ export default {
       if (!choice) {
         choice = browserChoice(daemon, settings.browser);
         browser.append(choice.root);
+        memory = memoryChoice(daemon, settings.memory, (prompt) => ctx.openTab('omp', { cwd: '~', prompt }));
+        memoryStep.append(memory.root);
         phone = phoneAccess(daemon);
         phoneReady.append(phone.root);
         drawPhone();
@@ -149,6 +158,7 @@ export default {
         return;
       }
       choice.show(settings.browser);
+      memory?.show(settings.memory);
       drawPhone();
       for (const setting of DAEMON_SETTINGS) {
         const box = boxes.get(setting.key);
