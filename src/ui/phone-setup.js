@@ -181,7 +181,7 @@ function sendCertificate(daemon, print) {
 function forgetPasskeys(daemon, count, qr) {
   const root = el('div', 'phone-setup-passkeys');
   const chats = daemon.telegram()?.links.length ?? 0;
-  const unlinked = chats === 0 ? '' : chats === 1 ? ', and its linked Telegram chat is unlinked (relink it from its agent)' : `, and its ${chats} linked Telegram chats are unlinked (relink each from its agent)`;
+  const unlinked = chats === 0 ? '' : chats === 1 ? ', and Cockpit’s linked Telegram chat is unlinked (relink it from its agent)' : `, and Cockpit’s ${chats} linked Telegram chats are unlinked (relink each from its agent)`;
   const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, gets no notifications${unlinked}.`);
   root.append(line);
   if (count > 0) {

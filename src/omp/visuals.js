@@ -173,17 +173,14 @@ function localFile(uri) {
 /** Whether this page is the phone's (phone.html, served at `/phone`): its daemon gives it images, never data files (daemon/server.js). */
 const onPhone = () => location.pathname === '/phone';
 
-/** A chart not drawn on purpose: its message is the whole line shown in its place. */
-class Refused extends Error {}
-
 /**
- * Why a chart that reads `uri` is not drawn here: not on the phone, nor outside an agent's own
- * reply. Named by the file's base name: the source, shown above the line, has the rest.
+ * Why a chart that reads `uri` is not drawn here: not on the phone, nor in text an agent did not
+ * write. Named by the file's base name: the source, shown above the line, has the rest.
  * @param {string} uri
  */
 function refusal(uri) {
   const name = uri.split('/').pop() || uri;
-  return new Refused(onPhone() ? `Could not draw this chart on the phone: it reads a file on the Mac (${name})` : `Could not draw this chart: it reads a file (${name}), and only charts in an agent’s reply may.`);
+  return new Error(onPhone() ? `it reads a file on the Mac (${name}), which the phone cannot` : `it reads a file (${name}), and only charts an agent wrote may`);
 }
 
 /**
@@ -628,8 +625,7 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   /** @param {unknown} err */
   const failed = (err) => {
     const code = renderCode(source, lang);
-    const reason = err instanceof Refused ? err.message : `Could not draw this ${kind}: ${err instanceof Error ? err.message : String(err)}`;
-    card.replaceWith(code, el('p', 'md-visual-error', reason));
+    card.replaceWith(code, el('p', 'md-visual-error', `Could not draw this ${kind}: ${err instanceof Error ? err.message : String(err)}`));
     code.dispatchEvent(new Event('load'));
   };
   const at = drawingKey(lang, source, dataFiles);

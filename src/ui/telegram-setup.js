@@ -11,7 +11,7 @@
  * daemon's, so every page shows the same one. Connected, its heading says how the connection is
  * doing; one Telegram refuses offers the forms again, as the same bot or account keeps its links.
  * Below: how to link a chat (an agent gives the code), the links a bot's `/link` asked for, each
- * with the chat, who sent the code (name and @username), how long ago, whether from the account
+ * with the chat, who sent the code (name and @username), at what time, whether from the account
  * behind the user's other links, and the conversation it would reach, to Allow or Refuse (anyone
  * who can message a bot can send it a code), then each linked
  * chat, the conversation it reaches (a click shows it in an agent window, closing the popup), who
@@ -22,7 +22,7 @@
 import { button, el, setText } from './dom.js';
 import { errorMessage } from './format.js';
 import { showConversation } from '../sessions/running.js';
-import { ago } from '../timeline/time.js';
+import { timeOfDay } from '../timeline/time.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
@@ -253,10 +253,9 @@ export function openTelegramSetup(daemon, show) {
     const row = el('li', 'telegram-link telegram-request');
     const sender = `${request.senderName}${request.senderUsername ? ` (@${request.senderUsername})` : ''}`;
     const where = request.chatId < 0 ? 'in this group' : 'in a private chat with the bot';
-    const account = request.knownSender ? 'the account behind your other links' : 'an account none of your links has';
+    const account = request.knownSender ? ', from the account behind your other links' : links.length ? ', from an account none of your links has' : '';
     const replaced = links.find((l) => l.chatId === request.chatId);
-    const age = Date.now() - request.createdAt;
-    const about = el('p', 'setup-about', `${sender} sent the code ${age < 60_000 ? 'just now' : `${ago(age)} ago`} ${where}, from ${account}.`);
+    const about = el('p', 'setup-about', `${sender} sent the code at ${timeOfDay(request.createdAt)} ${where}${account}.`);
     const warning = el('p', 'setup-about', 'Allow only if you sent this code. Only their messages in this chat will prompt the agent, which can run commands on this Mac.');
     if (replaced) warning.append(` It replaces this chat’s link to ${replaced.conversation ? `“${replaced.conversation}”` : 'another conversation'}.`);
     const controls = el('div', 'setup-actions');
