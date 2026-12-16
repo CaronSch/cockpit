@@ -27,7 +27,7 @@ import { conversationOf } from './conversation.js';
 import { isContinueDirective } from '../src/omp/message.js';
 import { TITLE_REQUEST, contentText } from '../src/omp/transcript.js';
 import { createFrameDecoder } from './frame-decoder.js';
-/** @import { RpcResponse, SessionEvent, SessionMeta } from './wire.js' */
+/** @import { PromptBehavior, PromptResult, RpcResponse, SessionEvent, SessionMeta, StopResult } from './wire.js' */
 /** @import { ModelPick } from './settings.js' */
 
 /** A SessionEvent before the hub stamps it. @typedef {SessionEvent extends infer E ? E extends any ? Omit<E, 'seq' | 'at' | 'session'> : never : never} SessionEventBody */
@@ -120,8 +120,14 @@ export class SessionNotRunning extends Error {}
  * src/omp/shell-progress.js) is anybody's to take over: any other first cancels the guess omp is
  * answering, from whichever page or window it came, and a guess is not sent at all (null) while
  * another side question is on its way or being answered.
+ *
+ * `prompt` and `stop` are what every harness's session answers, and `respondUi`: the rest is
+ * omp's own. `prompt` answers once the agent took the message (`behavior`: steer the turn under
+ * way, or follow it), `stop` once it stopped the turn, with the queued messages it gave back.
  * @typedef {{
  *   meta(): SessionMeta,
+ *   prompt(message: string, behavior?: PromptBehavior | null): Promise<PromptResult>,
+ *   stop(): Promise<StopResult>,
  *   command(command: Record<string, unknown>): { id: string, response: Promise<RpcResponse> },
  *   sideQuestion(command: Record<string, unknown>): Promise<{ id: string, response: Promise<RpcResponse> } | null>,
  *   respondUi(response: Record<string, unknown>): void,
@@ -396,12 +402,25 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     if (!finished) update({ status: 'ready' });
   }
 
+  /** @param {Record<string, unknown>} command */
+  function command(command) {
+    if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
+    return send(command);
+  }
+
   return {
     meta: () => meta,
-    command(command) {
-      if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
-      return send(command);
+    async prompt(message, behavior = null) {
+      const res = await command({ type: 'prompt', message, ...(behavior ? { streamingBehavior: behavior } : {}) }).response;
+      return res.success ? { ok: true } : { ok: false, error: res.error ?? 'refused' };
     },
+    async stop() {
+      const res = await command({ type: 'abort_and_restore_queue' }).response;
+      /** @type {unknown[]} */
+      const restored = res.success ? [...(res.data?.steering ?? []), ...(res.data?.followUp ?? [])] : [];
+      return { stopped: res.success, restored: restored.flatMap((m) => (m && typeof m === 'object' && 'text' in m && typeof m.text === 'string' ? [m.text] : [])) };
+    },
+    command,
     async sideQuestion({ guess: guessing, ...command }) {
       if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
       if (guessing) {

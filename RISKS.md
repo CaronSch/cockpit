@@ -597,7 +597,10 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 - **The adapter is shaped around omp.** If omp's rpc vocabulary leaks into the
   UI, a second harness means rewriting widgets. *Response:* define the daemon's
   own event vocabulary from what omp and the new harness have in common; make
-  omp an adapter onto it. Do not abstract before the second harness exists.
+  omp an adapter onto it. Do not abstract before the second harness exists. In place: what
+  an event means for its user is read in one place (`signalOf`, `src/omp/activity.js`), and
+  sending and stopping are routes every session answers (`/prompt`, `/stop`); the transcript
+  reducer and every other command are still omp's.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 

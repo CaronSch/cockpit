@@ -842,7 +842,8 @@ describe('Phone access', () => {
       assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/seen', headers })).status, 401, 'what was seen needs no passkey');
       assert.notEqual((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_available_models' }, headers })).status, 401, 'reading omp’s models needs none');
       assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'get_messages' }, headers })).json.confirm, true, 'a read no window sends asks');
-      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/rpc', body: { type: 'prompt', message: 'hi' }, headers })).json.confirm, true, 'a prompt does');
+      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/prompt', body: { message: 'hi' }, headers })).json.confirm, true, 'a prompt does');
+      assert.equal((await call({ ...at, method: 'POST', path: '/api/sessions/none/stop', headers })).json.confirm, true, 'so does stopping a turn');
       const journal = join(cwd, 'omp-sessions', 'proj-phone-wake', 'phone-wake.jsonl');
       await mkdir(dirname(journal), { recursive: true });
       await writeFile(journal, `${JSON.stringify({ type: 'session', version: 3, id: 'phone-wake', timestamp: '2026-12-02T10:00:00.000Z', cwd })}\n`);
@@ -1058,7 +1059,7 @@ describe('recaps', () => {
     const ompId = hub.get(id)?.meta().ompId;
     assert.ok(ompId);
     const recapped = nextRecap(ompId);
-    await rpc(id, { type: 'prompt', message: 'Make the build faster' });
+    assert.deepEqual((await call({ method: 'POST', path: `/api/sessions/${id}/prompt`, body: { message: 'Make the build faster' } })).json, { ok: true });
     const state = await recapped;
     assert.equal(state.error, null);
     assert.deepEqual(state.recap && [state.recap.goal, state.recap.approach, state.recap.now], ['Make the build faster', 'echo it back.', 'done.']);

@@ -28,7 +28,7 @@
 import { homedir } from 'node:os';
 import { loadStateFile } from './state-file.js';
 import { daemonNow } from './clock.js';
-import { alertOf, alertText, awaitsUser } from '../src/omp/activity.js';
+import { alertOf, alertText, signalOf, waitsOnUser } from '../src/omp/activity.js';
 import { tildeHome } from '../src/ui/format.js';
 /** @import { Hub } from './hub.js' */
 /** @import { UnreadStore } from './unread.js' */
@@ -269,13 +269,14 @@ export async function loadPush({ file, hub, unread, settings }) {
   }
 
   hub.subscribe((event) => {
-    if (event.kind !== 'frame' || !awaitsUser(event) || state.get().subscriptions.length === 0) return;
+    const signal = signalOf(event);
+    if (!signal || !waitsOnUser(signal) || state.get().subscriptions.length === 0) return;
     const meta = hub.get(event.session)?.meta();
     if (!meta?.ompId) return;
     heard = {
       tag: meta.ompId,
       title: clip(hub.activity()[event.session]?.name ?? tildeHome(meta.cwd, home)),
-      body: clip(alertText(alertOf(event.frame))),
+      body: clip(alertText(alertOf(signal))),
       file: meta.sessionFile,
       cwd: meta.cwd,
       at: event.at,

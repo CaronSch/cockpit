@@ -47,9 +47,9 @@ import { IDLE_COMPACT, createIdleCompaction, followIdleCompaction, idleCompactio
 import { APPEND_SYSTEM_PROMPT, NO_HOST_TOOLS, launchOmp } from './omp-session.js';
 import { SLEEP_AFTER_MS, sleepsNow } from './sleep.js';
 import { OMP_ID } from './unread.js';
-import { awaitsUser } from '../src/omp/activity.js';
+import { awaitsUser, signalOf } from '../src/omp/activity.js';
 import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
-import { applyEvent, conversationName, createTranscript, handsTurnBack } from '../src/omp/transcript.js';
+import { applyEvent, conversationName, createTranscript } from '../src/omp/transcript.js';
 import { runningWork } from '../src/omp/running-work.js';
 import { quietTurn } from '../src/omp/scheduled-runs.js';
 /** @import { SessionActivity, SessionEvent, SessionMeta } from './wire.js' */
@@ -153,7 +153,8 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       // omp starts a turn before it adds the prompt that starts it; the prompts it takes while the
       // agent works (follow-ups) join the turn under way, and so does what a background job's
       // result has the agent do after a turn that waited on it.
-      if (event.kind === 'frame' && event.frame.type === 'agent_start' && !seen.transcript.streaming) {
+      const signal = signalOf(event);
+      if (signal?.kind === 'turnStart' && !seen.transcript.streaming) {
         if (!seen.resumes) seen.turnFrom = seen.transcript.items.length;
         seen.resumes = false;
       }
@@ -175,11 +176,11 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
           seen.rewoundId = null;
         }
       }
-      if (event.kind === 'frame' && event.frame.type === 'agent_end') {
-        if (handsTurnBack(event.frame)) {
+      if (signal?.kind === 'turnEnd') {
+        if (signal.handsBack) {
           const turn = seen.turnFrom === undefined ? [] : seen.transcript.items.slice(seen.turnFrom);
           quiet = quietTurn(turn);
-          seen.resumes = event.frame.awaitingAsyncWork === true;
+          seen.resumes = signal.resumes;
           onTurnEnded(seen.transcript, turn, quiet);
         }
         sleepIfOutdated(session);
