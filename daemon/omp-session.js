@@ -188,7 +188,7 @@ export const allHostTools = (...providers) => ({
 export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, extensions = [], overlays = [], thinking = null, model = null }) {
   const startedAt = now();
   /** @type {SessionMeta} */
-  let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null };
+  let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null, harness: 'omp' };
   /** @type {Map<string, PromiseWithResolvers<RpcResponse>>} */
   const pending = new Map();
   const decoder = createFrameDecoder();

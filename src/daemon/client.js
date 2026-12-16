@@ -42,7 +42,7 @@
  * on a new connection); the window then reads what is new over HTTP.
  */
 import { withoutSpent } from '../omp/event-log.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
@@ -164,11 +164,12 @@ export class DaemonError extends Error {
  *   renameAccount(key: string, name: string): Promise<void>,
  *   removeAccount(provider: string, credentialId: number): Promise<{ warning: string | null }>,
  *   onAccounts(fn: () => void): () => void,
- *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null }): Promise<SessionMeta>,
+ *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null, harness?: Harness }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
  *   prompt(session: string, message: string, behavior?: PromptBehavior | null): Promise<PromptResult>,
  *   stop(session: string): Promise<StopResult>,
+ *   setOption(session: string, configId: string, value: string): Promise<PromptResult>,
  *   rpc(session: string, command: Record<string, unknown>): Promise<RpcResponse>,
  *   respondUi(session: string, response: Record<string, unknown>): Promise<void>,
  *   listFiles(dir: string): Promise<DirListing>,
@@ -1193,8 +1194,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       accountListeners.add(fn);
       return () => accountListeners.delete(fn);
     },
-    async createSession({ cwd, resume, fork, prompt, workspace }) {
-      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace }) });
+    async createSession({ cwd, resume, fork, prompt, workspace, harness }) {
+      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness }) });
       // The stream may have told of the session already, and newer: its answer is the oldest news.
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
@@ -1210,6 +1211,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     prompt: (session, message, behavior = null) => request(`${sessionPath(session)}/prompt`, { method: 'POST', body: JSON.stringify({ message, behavior }) }),
     stop: (session) => request(`${sessionPath(session)}/stop`, { method: 'POST' }),
+    setOption: (session, configId, value) => request(`${sessionPath(session)}/option`, { method: 'POST', body: JSON.stringify({ configId, value }) }),
     async rpc(session, command) {
       const { id } = await request(`${sessionPath(session)}/rpc`, { method: 'POST', body: JSON.stringify(command) });
       return streamedResponse(session, id);

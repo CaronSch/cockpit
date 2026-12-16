@@ -138,6 +138,28 @@
   margin: 0;
 }
 
+/* Which agent a new conversation runs (omp, or Antigravity where installed): its label on a line
+   of its own, like the field's, then the choices in a row. */
+.omp-harness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.omp-harness > .omp-label {
+  flex-basis: 100%;
+}
+
+.omp-harness-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
 /* Recent directories under the field: "Recent" on a line of its own, like the field's label,
    then the directories, their text in line with it however they wrap (the buttons' padding hangs
    out to the left). The strip keeps its height while it waits for them (or has none), so the
@@ -801,6 +823,11 @@
 .omp-rewind-btn:hover {
   border-color: var(--color-line-focus);
   color: var(--color-text);
+}
+
+/* An Antigravity conversation has no rewind (omp's `branch`). */
+.omp-session.is-agy .omp-rewind-btn {
+  display: none;
 }
 
 .is-set-aside .omp-rewind-btn {
@@ -1569,6 +1596,13 @@
 .omp-dialog-message {
   margin: 0;
   white-space: pre-wrap;
+}
+
+/* What a permission would let the agent do (an edit's diff), scrolled when long. */
+.omp-dialog-detail {
+  max-height: 12em;
+  margin: 0;
+  overflow: auto;
 }
 
 /* Its foot: Submit or Yes and No, and how long it waits, when it has them. */

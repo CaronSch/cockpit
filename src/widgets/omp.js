@@ -87,7 +87,7 @@ import { openOnHover } from '../ui/hover-menu.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
-/** @import { RpcResponse, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
+/** @import { Harness, RpcResponse, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Item, SlashCommand } from '../omp/transcript.js' */
 /** @import { WorkItem } from '../omp/visibility.js' */
@@ -97,8 +97,35 @@ import { drawRecap } from '../ui/recap-card.js';
  * `fork` is a journal to fork into a new conversation as soon as the window is placed (set by
  * another pane's Send, dragged); it is cleared once the fork runs, so it is never taken twice.
  * `prompt` is the message the fork is sent once it is up (by the daemon), cleared with `fork`.
- * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null }} OmpParams
+ * `harness` is `agy` for a window started on Google's Antigravity CLI, so it starts that one
+ * again until its conversation is saved; a journal or a session says which harness from then on.
+ * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
  */
+
+/**
+ * Why a message stays in an Antigravity conversation's box while its agent works: ACP has no
+ * steering. Worded to stay true once the turn moves on (a note is never rewritten).
+ * @param {boolean} asking whether the agent waits on its user's answer
+ */
+const agyBusy = (asking) =>
+  asking
+    ? 'Antigravity was waiting for your answer to its question: this message stays in the box, so send it once the turn ends.'
+    : 'Antigravity takes one message at a time: this one stays in the box, so send it once the turn ends, or stop the turn.';
+
+/**
+ * Why a message cannot go to an Antigravity conversation as typed, or null when it can: the
+ * workbench's own commands but /new and /archive (forks, side questions, deep research, `!`
+ * shell runs) are omp's.
+ * @param {string} text what the message box holds
+ */
+function agyRefusal(text) {
+  if (forkPrompt(text) !== null) return 'an Antigravity conversation cannot be forked.';
+  if (btwQuestion(text) !== null) return 'side questions (/btw) are omp’s. Ask Antigravity in the conversation instead.';
+  if (researchPrompt(text) !== null) return 'deep research (/research) runs on omp.';
+  if (shellCommand(text) !== null) return '! commands run through omp. Ask Antigravity to run it, or use a Terminal window.';
+  return null;
+}
+
 /** @typedef {{ label: string, detail?: string, current?: boolean, pick: () => void, drag?: (event: PointerEvent, close: () => void) => void }} MenuEntry */
 /**
  * News the daemon broadcasts about some conversation (daemon/client.js), not always this window's.
@@ -160,7 +187,7 @@ export default {
   glyph: '✦',
   description: 'Chat with a coding agent in a directory',
   /** The + after its tabs: another agent window beside it, starting in the same directory. @param {LeafParams} params */
-  newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null }),
+  newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: params.harness === 'agy' ? 'agy' : null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {
@@ -203,6 +230,7 @@ function createPane(body, ctx, daemon) {
     name: str(ctx.params.name),
     fork: str(ctx.params.fork),
     prompt: str(ctx.params.prompt),
+    harness: ctx.params.harness === 'agy' ? 'agy' : null,
   });
 
   /** @type {string | null} */
@@ -446,7 +474,33 @@ function createPane(body, ctx, daemon) {
     return [box];
   }
 
+  /** Which agent a new conversation runs: omp, or Google's Antigravity CLI where it is installed. */
+  function harnessChoice() {
+    const group = el('div', 'omp-harness');
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', 'Agent');
+    group.hidden = true;
+    /** @param {'omp' | 'agy'} value @param {string} text */
+    const option = (value, text) => {
+      const label = el('label', 'omp-harness-option');
+      const input = el('input', '');
+      input.type = 'radio';
+      input.name = 'harness';
+      input.value = value;
+      input.checked = value === (params().harness ?? 'omp');
+      label.append(input, text);
+      return label;
+    };
+    group.append(el('span', 'omp-label', 'Agent'), option('omp', 'omp'), option('agy', 'Antigravity'));
+    daemon
+      .config()
+      .then((c) => (group.hidden = !c.agy))
+      .catch(() => {});
+    return group;
+  }
+
   function setupScreen() {
+    const agents = harnessChoice();
     return [
       directoryForm({
         daemon,
@@ -455,9 +509,11 @@ function createPane(body, ctx, daemon) {
         recentLabel: (dir) => `Start an agent in ${dir}`,
         cwd: params().cwd,
         note: params().prompt ? 'A message waits for this conversation: it goes in the message box once the agent starts, for you to read and send.' : null,
+        choice: agents,
         start: async (dir) => {
-          const meta = await daemon.createSession({ cwd: dir, workspace: ctx.workspace });
-          ctx.setParams({ session: meta.id, cwd: meta.cwd, sessionFile: null });
+          const agy = /** @type {HTMLInputElement | null} */ (agents.querySelector('input:checked'))?.value === 'agy';
+          const meta = await daemon.createSession({ cwd: dir, workspace: ctx.workspace, harness: agy ? 'agy' : 'omp' });
+          ctx.setParams({ session: meta.id, cwd: meta.cwd, sessionFile: null, harness: agy ? 'agy' : null });
           // The folder picked, the prompt comes next: its box takes the focus from the form.
           focusNext = true;
           schedule();
@@ -543,7 +599,7 @@ function createPane(body, ctx, daemon) {
     let session = null;
     /** The conversation's journal, as the window was given it or omp has reported it. */
     let file = started.sessionFile;
-    /** What the journal said of the conversation, while asleep. @type {{ id: string, cwd: string | null, archived: boolean } | null} */
+    /** What the journal said of the conversation, while asleep. @type {{ id: string, cwd: string | null, archived: boolean, harness: Harness } | null} */
     let asleep = null;
     /** Reading the journal (`load`): settles once what it says is known, or that it could not be read. @type {Promise<void>} */
     let loading = Promise.resolve();
@@ -975,7 +1031,8 @@ function createPane(body, ctx, daemon) {
         addNote(state, 'error', 'attach', text);
         schedule();
       },
-      shellDir: () => ({ label: tildeHome(cwd(), home), path: cwd() }),
+      // A `!` command runs where omp runs it; Antigravity runs none from here.
+      shellDir: () => (agy() ? null : { label: tildeHome(cwd(), home), path: cwd() }),
       // An attached image shows in the image viewer; any other file as a file window's tab.
       preview: (card) => {
         if (card.preview) showImage(card.preview, card.name);
@@ -1033,6 +1090,8 @@ function createPane(body, ctx, daemon) {
       },
       // Side questions go to omp's `btw`: answered from the session's context, never added to it.
       ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
+      // Antigravity has no side questions: Ask is omp's `btw`.
+      canAsk: () => !agy(),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
     node.append(toolbar, strip, loginStrip, banner, topWrap, transcript, jumpWrap, dialogs, running, scheduled, planLine, suggestions.root, composer.root);
@@ -1044,14 +1103,18 @@ function createPane(body, ctx, daemon) {
 
     const meta = () => (session ? daemon.meta(session) : null);
     const ready = () => meta()?.status === 'ready';
+    /** Whether the conversation is Google's Antigravity CLI's (agy-session.js), which has none of omp's own commands. */
+    const agy = () => (meta()?.harness ?? asleep?.harness ?? params().harness) === 'agy';
     /** The conversation's directory: where omp runs, and where `!` commands run. */
     const cwd = () => params().cwd ?? meta()?.cwd ?? asleep?.cwd ?? '';
     /**
-     * Whether omp has this conversation on disk, so it can be resumed or forked: read from its
-     * journal, or a journal the session started from, or omp wrote a new one's as the model replied.
+     * Whether the conversation is on disk, so it can be resumed or forked: read from its
+     * journal, or a journal the session started from, or omp wrote a new one's as the model
+     * replied, or (Antigravity's, which the daemon keeps) a prompt was sent.
      */
-    const saved = () => asleep !== null || Boolean(meta()?.resume || meta()?.fork) || state.items.some((i) => i.kind === 'assistant' && i.ended);
-    const forkable = () => Boolean(file) && saved();
+    const saved = () =>
+      asleep !== null || Boolean(meta()?.resume || meta()?.fork) || state.items.some((i) => (i.kind === 'assistant' && i.ended) || (i.kind === 'user' && agy()));
+    const forkable = () => Boolean(file) && saved() && !agy();
     /**
      * A new conversation nothing was said in yet: a session of its own (not a journal being read,
      * resumed or forked), with no prompt, reply or `!` run, and nothing sent or queued to send.
@@ -1062,8 +1125,8 @@ function createPane(body, ctx, daemon) {
       !meta()?.fork &&
       !state.items.some((i) => i.kind === 'user' || i.kind === 'assistant' || i.kind === 'bash') &&
       state.waiting.length + state.queue.steering.length + state.queue.followUp.length === 0;
-    /** The welcome card's tip (omp/welcome.js), one per window's view of a conversation. */
-    const tip = pickTip();
+    /** Where the welcome card's tip falls among those true of its harness (omp/welcome.js), one per window's view of a conversation. */
+    const tipRoll = Math.random();
 
     // ── awake or asleep ──
     /**
@@ -1121,7 +1184,7 @@ function createPane(body, ctx, daemon) {
         .conversation(want)
         .then((conversation) => {
           if (closed || session !== null || file !== want) return;
-          asleep = { id: conversation.id, cwd: conversation.cwd, archived: conversation.archived === true };
+          asleep = { id: conversation.id, cwd: conversation.cwd, archived: conversation.archived === true, harness: conversation.harness ?? 'omp' };
           seedConversation(state, conversation);
           schedule();
         })
@@ -1150,7 +1213,7 @@ function createPane(body, ctx, daemon) {
         await loading;
         const own = meta();
         const running = own && isRunning(own) ? own.id : holding(file);
-        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace })).id;
+        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp' })).id;
         if (id !== session) follow(id);
         await untilReady(daemon, id);
         return id;
@@ -1214,7 +1277,7 @@ function createPane(body, ctx, daemon) {
 
     /** @param {string} key */
     function startRewind(key) {
-      if (state.streaming) return;
+      if (state.streaming || agy()) return;
       const point = rewindPoint(state.items, key);
       if (!point) return;
       // Picking another prompt keeps the box as it was before the first.
@@ -1292,6 +1355,16 @@ function createPane(body, ctx, daemon) {
     }
 
     async function send() {
+      // An Antigravity conversation has none of the workbench's omp commands but /new and
+      // /archive, and takes one message at a time (ACP has no steering).
+      const refused = agy() && !afreshCommand(draft.value) ? (agyRefusal(draft.value) ?? (state.streaming ? agyBusy(state.dialogs.length > 0) : null)) : null;
+      if (refused) {
+        hideSuggestions();
+        followEnd();
+        const last = state.items.at(-1);
+        if (!(last?.kind === 'note' && last.text === refused)) addNote(state, 'warning', 'send', refused);
+        return schedule();
+      }
       // A bare `!` names no command: leave it in the box rather than run nothing.
       if (shellCommand(draft.value) === '') return;
       followEnd();
@@ -1339,13 +1412,20 @@ function createPane(body, ctx, daemon) {
       hideSuggestions();
       if (rewindTo && !(await applyRewind(rewindTo))) return taken.restore();
       const shell = shellCommand(text);
-      // A bare `.` goes as omp's continue directive, a steer like any message while a turn
+      // A bare `.` goes to omp as its continue directive, a steer like any message while a turn
       // runs: the agent carries on with what it was doing instead of answering a prompt.
-      const message = outgoingPrompt(text);
+      const message = agy() ? text : outgoingPrompt(text);
       const taking =
         shell !== null
           ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
-          : viaDaemon('prompt', (session) => daemon.prompt(session, message, state.streaming ? 'steer' : null)).then((res) => res?.ok === true);
+          : viaDaemon('prompt', (session) => daemon.prompt(session, message, state.streaming ? 'steer' : null)).then((res) => {
+              // omp says why on its stream; Antigravity's refusal comes only in the answer.
+              if (res && !res.ok && agy()) {
+                addNote(state, 'warning', 'send', res.error);
+                schedule();
+              }
+              return res?.ok === true;
+            });
       void taking.then((took) => {
         // Give it all back if the agent refused it and nothing new has been written since.
         if (!took && !leaving) taken.restore();
@@ -1425,9 +1505,9 @@ function createPane(body, ctx, daemon) {
       try {
         if (archive && file && saved()) await daemon.archivePastSession(file);
         else if (old && !saved()) await daemon.end(old);
-        const meta = await daemon.createSession({ cwd: cwd() || '~', workspace: ctx.workspace });
+        const meta = await daemon.createSession({ cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp' });
         focusNext = true;
-        ctx.setParams({ session: meta.id, cwd: meta.cwd, sessionFile: null, name: null });
+        ctx.setParams({ session: meta.id, cwd: meta.cwd, sessionFile: null, name: null, harness: meta.harness === 'agy' ? 'agy' : null });
       } catch (err) {
         taken.restore();
         addNote(state, 'error', archive ? 'archive' : 'new', `${archive ? 'Not archived' : 'No new conversation'}: ${errorMessage(err)}`);
@@ -1520,24 +1600,43 @@ function createPane(body, ctx, daemon) {
       return Array.isArray(list) ? list : [];
     }
 
+    /**
+     * An Antigravity setting's values (agy/transcript.js `ConfigOption`) as a menu's entries,
+     * picking one sets it; a setting it does not offer lists nothing.
+     * @param {string} category
+     */
+    function optionChoices(category) {
+      const option = state.options.find((o) => o.category === category);
+      if (!option) return [];
+      return option.options.map((v) => ({
+        label: v.name,
+        current: v.value === option.currentValue,
+        pick: () => void viaDaemon('option', (session) => daemon.setOption(session, option.id, v.value)),
+      }));
+    }
+
     attachMenu(
       modelBtn,
       async () =>
-        (await listFrom({ type: 'get_available_models' }, 'models')).map((m) => ({
-          label: String(m?.name ?? m?.id ?? '?'),
-          detail: `${m?.provider}/${m?.id}`,
-          current: m?.provider === state.session.model?.provider && m?.id === state.session.model?.id,
-          pick: () => void rpc({ type: 'set_model', provider: m?.provider, modelId: m?.id }),
-        })),
+        agy()
+          ? optionChoices('model')
+          : (await listFrom({ type: 'get_available_models' }, 'models')).map((m) => ({
+              label: String(m?.name ?? m?.id ?? '?'),
+              detail: `${m?.provider}/${m?.id}`,
+              current: m?.provider === state.session.model?.provider && m?.id === state.session.model?.id,
+              pick: () => void rpc({ type: 'set_model', provider: m?.provider, modelId: m?.id }),
+            })),
       { filter: true },
     );
 
     attachMenu(thinkingBtn, async () =>
-      (await listFrom({ type: 'get_available_thinking_levels' }, 'levels')).map((level) => ({
-        label: String(level),
-        current: level === state.session.thinkingLevel,
-        pick: () => void rpc({ type: 'set_thinking_level', level }),
-      })),
+      agy()
+        ? optionChoices('thought_level')
+        : (await listFrom({ type: 'get_available_thinking_levels' }, 'levels')).map((level) => ({
+            label: String(level),
+            current: level === state.session.thinkingLevel,
+            pick: () => void rpc({ type: 'set_thinking_level', level }),
+          })),
     );
 
     const loginProviders = async () =>
@@ -1676,7 +1775,8 @@ function createPane(body, ctx, daemon) {
       const starts = (/** @type {SlashCommand} */ c) => [c.name, ...c.aliases].some((n) => n.toLowerCase().startsWith(q));
       const contains = (/** @type {SlashCommand} */ c) => [c.name, ...c.aliases].some((n) => n.toLowerCase().includes(q));
       // `/fork`, `/btw`, `/new`, `/archive` and `/research` are the workbench's own (send()): omp's `/btw` is its terminal UI's only.
-      const all = [FORK_COMMAND, BTW_COMMAND, ...AFRESH_COMMANDS, RESEARCH_COMMAND, ...state.commands.filter((c) => !OWN_COMMANDS.has(c.name))];
+      // An Antigravity conversation has only `/new` and `/archive` of them, beside its own commands.
+      const all = agy() ? [...AFRESH_COMMANDS, ...state.commands] : [FORK_COMMAND, BTW_COMMAND, ...AFRESH_COMMANDS, RESEARCH_COMMAND, ...state.commands.filter((c) => !OWN_COMMANDS.has(c.name))];
       const commands = [...all.filter(starts), ...all.filter((c) => !starts(c) && contains(c))].slice(0, MAX_SUGGESTIONS);
       suggestions.show(
         commands.map((c) => {
@@ -1936,7 +2036,7 @@ function createPane(body, ctx, daemon) {
       /** @type {Entry[]} */
       const entries = [];
       // A new conversation, nothing said in it yet, opens on the welcome card, as omp's TUI does.
-      if (fresh()) entries.push({ key: 'welcome', rev: version ?? '', render: () => renderWelcome(tip, version) });
+      if (fresh()) entries.push({ key: 'welcome', rev: `${version ?? ''}:${agy()}`, render: () => renderWelcome(pickTip(tipRoll, !agy()), version) });
       const lineAt = lineFrom === null ? -1 : unreadLineAt(shown.items, lineFrom);
       lineKey = lineAt === -1 ? null : `unread:${lineFrom}`;
       shown.items.forEach((item, i) => {
@@ -2275,7 +2375,8 @@ function createPane(body, ctx, daemon) {
     function drawToolbar() {
       setText(cwdEl, shortCwd(cwd()));
       const s = state.session;
-      setText(modelBtn, s.model ? s.model.name || s.model.id : 'model…');
+      // Antigravity is named with its model, which shrinks with the toolbar.
+      setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? s.model.name || s.model.id : 'model…'}`);
       setText(thinkingBtn, s.thinkingLevel ? `think: ${s.thinkingLevel}` : 'think…');
       const progress = turnProgress(state);
       progressEl.hidden = !progress;
@@ -2294,8 +2395,14 @@ function createPane(body, ctx, daemon) {
       tickLast();
       errorBadge.hidden = !state.lastError;
       const live = ready();
-      // Only an awake session knows whether its model needs an account; the menus wake it.
-      signInBtn.hidden = !live || !needsLogin(state);
+      // Only an awake session knows whether its model needs an account; the menus wake it. Antigravity
+      // signs in with its own CLI, never through omp. Forks and rewinds are omp's (its `--fork` and `branch`).
+      signInBtn.hidden = !live || agy() || !needsLogin(state);
+      forksBtn.hidden = agy();
+      node.classList.toggle('is-agy', agy());
+      // Once the session or journal says which agent this is, "+" starts that one (newTab).
+      const known = meta()?.harness ?? asleep?.harness;
+      if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
       stopBtn.disabled = !live || !state.streaming;
       // Its forks counted; related windows on the screen coloured alike (app.js).
       const forks = forksNow();
@@ -2336,7 +2443,9 @@ function createPane(body, ctx, daemon) {
     function drawComposer() {
       // The message waits in the box while the conversation wakes; it goes once omp is up.
       composer.root.classList.toggle('is-waking', waking !== null);
-      draft.placeholder = state.streaming ? 'Steer the agent… (Esc stops)' : (offered() ?? 'Message the agent… (@ files, # pull requests, / commands, ! shell)');
+      // Antigravity takes one message at a time and has no `!` runs (omp's).
+      if (agy()) draft.placeholder = state.streaming ? 'Antigravity is working… (Esc stops)' : (offered() ?? 'Message Antigravity… (@ files, # pull requests, / commands)');
+      else draft.placeholder = state.streaming ? 'Steer the agent… (Esc stops)' : (offered() ?? 'Message the agent… (@ files, # pull requests, / commands, ! shell)');
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
@@ -2360,9 +2469,9 @@ function createPane(body, ctx, daemon) {
 
     /** Redraws the window when it is due to dim. @type {ReturnType<typeof setTimeout> | undefined} */
     let coldTimer;
-    /** Dims the window once its conversation is quiet past idle compaction's cutoff (omp/cold.js). */
+    /** Dims the window once its conversation is quiet past idle compaction's cutoff (omp/cold.js): an omp one's, as that cutoff is about its prompt cache. */
     function drawCold() {
-      const at = coldAfterMs === null ? null : coldAt(state, coldAfterMs);
+      const at = coldAfterMs === null || agy() ? null : coldAt(state, coldAfterMs);
       const wait = at === null ? null : at - Date.now();
       node.classList.toggle('is-cold', wait !== null && wait <= 0);
       clearTimeout(coldTimer);

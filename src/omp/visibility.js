@@ -88,7 +88,7 @@ export function promptsAndResponses(items, streaming) {
 }
 
 /** Notes that belong to the conversation, not to the work: see the module comment. */
-const NOTE_SOURCES = new Set(['files', 'prompt', 'command']);
+const NOTE_SOURCES = new Set(['files', 'prompt', 'command', 'send']);
 
 /**
  * Whether an assistant message is a response (see the module comment): the pane's

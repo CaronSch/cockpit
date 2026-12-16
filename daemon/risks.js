@@ -5,7 +5,7 @@
  * sessions on this machine start with. `bun run risks` prints them (scripts/risks.js); the daemon
  * measures them as it starts and every day, so the top bar shows a crossed one
  * (src/ui/risk-notice.js): omp passed its threshold unnoticed while only a script could tell.
- * RISKS.md's other thresholds are events (a telemetry feature, a second harness, wider access),
+ * RISKS.md's other thresholds are events (a telemetry feature, another harness, wider access),
  * which an agent recognises in its own change.
  *
  * The numbers come from RISKS.md's headings, so after checking Cockpit against a newer omp,
@@ -34,9 +34,9 @@ const SESSIONS_WITHIN_DAYS = 14;
 const JOURNAL_HEAD_BYTES = 256 * 1024;
 
 /**
- * Where omp, `gh` and Tailscale are, the state directory, and the directories holding session
+ * Where omp, `gh`, Tailscale and agy are, the state directory, and the directories holding session
  * journals: omp's own and the archive Cockpit moves them to.
- * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, stateDir: string, sessionRoots: string[] }} Places
+ * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, agyPath: string, stateDir: string, sessionRoots: string[] }} Places
  */
 
 /**
@@ -134,10 +134,11 @@ async function sessionsStart({ sessionRoots }) {
  * @type {Array<{ name: string, heading: RegExp, measure: (limit: string, places: Places) => Promise<Measure | null> }>}
  */
 const THRESHOLDS = [
-  // setup.js's `<path> --version`, which omp, `gh` and Tailscale all answer with their version first.
+  // setup.js's `<path> --version`, which omp, `gh`, Tailscale and agy all answer with their version first.
   { name: 'omp', heading: /^## (When omp is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit, p) => versionPast('omp', ompVersion(p.ompPath), limit) },
   { name: 'gh', heading: /^## (When `gh` is upgraded past (\d+(?:\.\d+)+).*)$/m, measure: (limit, p) => versionPast('gh', ompVersion(p.ghPath), limit) },
   { name: 'Tailscale', heading: /^## (When Tailscale is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit, p) => versionPast('Tailscale', ompVersion(p.tailscalePath), limit) },
+  { name: 'agy', heading: /^## (When agy is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit, p) => versionPast('agy', ompVersion(p.agyPath), limit) },
   {
     name: 'state directory',
     heading: /^## (When `~\/\.cockpit` passes (\d+) GB)$/m,

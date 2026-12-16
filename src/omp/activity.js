@@ -1,7 +1,8 @@
 /**
  * What an agent's events mean for its user (`signalOf`): a turn starting, a turn ending (handed
  * back to the user, or carried on), a question the agent stops to ask. The one place a harness's
- * events are read for that, so unread marks, notifications on the desktop and the phone, the
+ * events are read for that (omp's frames; Antigravity's ACP messages: a prompt sent, its answer,
+ * a permission request), so unread marks, notifications on the desktop and the phone, the
  * suggested reply and the daemon's turn bookkeeping (daemon/hub.js) agree.
  *
  * A session is "unread" (`waitsOnUser`) at the agent's final response, when it hands the turn
@@ -14,6 +15,7 @@
  * (sessions/notify.js) and the phone (daemon/push.js).
  */
 import { handsTurnBack } from './transcript.js';
+import { permissionQuestion } from '../agy/transcript.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
 
 /** Dialogs that hold the agent until the user answers (not `notify`, a passing toast); Stats counts each kind. */
@@ -34,6 +36,14 @@ const textOf = (value) => (typeof value === 'string' && value.trim() ? value.tri
 
 /** What `event` means for its user, or null for an event that means nothing of the kind. @param {SessionEvent} event @returns {Signal | null} */
 export function signalOf(event) {
+  if (event.kind === 'acp') {
+    const { dir, message } = event;
+    if (dir === 'out' && message.method === 'session/prompt') return TURN_START;
+    // ACP's turn is its prompt's: answered, the turn is the user's.
+    if (dir === 'in' && event.answers === 'session/prompt') return { kind: 'turnEnd', handsBack: true, resumes: false };
+    if (dir === 'in' && message.method === 'session/request_permission') return { kind: 'asks', question: permissionQuestion(message.params), form: null };
+    return null;
+  }
   if (event.kind !== 'frame') return null;
   const frame = /** @type {Record<string, any>} */ (event.frame);
   switch (frame.type) {

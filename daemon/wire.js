@@ -299,13 +299,16 @@
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
+/** The program running a conversation's agent: omp, or Google's Antigravity CLI (agy-session.js). @typedef {'omp' | 'agy'} Harness */
+
 /**
- * One omp process the daemon launched, started from the journal `resume` (continuing it) or
- * `fork` (a new session copied from it), or from nothing. `sessionFile` is the journal it
- * writes, learned from omp's `get_state` answers (the resumed file until then); it changes
- * on /new or /fork. `ompId` is omp's id for the conversation it holds (`get_state`'s
- * `sessionId`, its journal header's `id`: PastSession `id`), which names it in the unread
- * marks (`unread.js`); null until omp has said.
+ * One agent process the daemon launched (omp, or agy for `harness: 'agy'`), started from the
+ * journal `resume` (continuing it) or `fork` (a new session copied from it, omp only), or from
+ * nothing. `sessionFile` is the journal it writes, learned from omp's `get_state` answers (the
+ * resumed file until then; agy's as its conversation starts); it changes on /new or /fork.
+ * `ompId` is the harness's id for the conversation it holds (omp's `get_state` `sessionId`, its
+ * journal header's `id`: PastSession `id`; agy's session id), which names it in the unread marks
+ * (`unread.js`); null until the harness has said.
  * @typedef {{
  *   id: string,
  *   cwd: string,
@@ -318,6 +321,7 @@
  *   error: string | null,
  *   startedAt: number,
  *   ompId: string | null,
+ *   harness: Harness,
  * }} SessionMeta
  */
 
@@ -342,6 +346,8 @@
  * A conversation as its journal has it, for a window to show while no omp holds it (see
  * `conversation.js`), `archived` when its journal is in the archive: `messages` as omp's `get_messages` answers once it is resumed, `model`
  * (`provider/id`) and `thinkingLevel` as the journal last recorded them, `id` as PastSession's.
+ * An agy conversation (`harness: 'agy'`) is its ACP traffic (`entries`) instead, which its reader
+ * folds as its window does; its `messages` are empty.
  * @typedef {{
  *   file: string,
  *   id: string,
@@ -351,7 +357,15 @@
  *   thinkingLevel: string | null,
  *   messages: Record<string, any>[],
  *   archived?: boolean,
+ *   harness?: Harness,
+ *   entries?: AcpEntry[],
  * }} Conversation
+ */
+
+/**
+ * One ACP message as an agy conversation's journal keeps it (agy-session.js): when, which way
+ * (`in` from the agent, `out` to it), and for a reply the method of the request it answers.
+ * @typedef {{ type: 'acp', at: number, dir: 'in' | 'out', message: Record<string, any>, answers?: string }} AcpEntry
  */
 
 /**
@@ -384,13 +398,17 @@
  * frame exactly as omp sent it (after protocol-v2 chunk reassembly), responses included;
  * `sent` is a frame the daemon wrote to omp's stdin, its own setup commands included;
  * `garbled` is stdout the daemon could not decode (not JSON, or a broken chunk sequence),
- * kept verbatim (truncated to 64 KiB) rather than dropped.
+ * kept verbatim (truncated to 64 KiB) rather than dropped. `acp` is an ACP message to or from
+ * agy (`dir`, `answers` as AcpEntry says); `acp-history` is what a woken agy conversation's
+ * journal held, which the agent does not replay.
  * @typedef {(
  *   | { kind: 'session', meta: SessionMeta }
  *   | { kind: 'frame', frame: Record<string, any> }
  *   | { kind: 'sent', command: Record<string, any> }
  *   | { kind: 'stderr', line: string }
  *   | { kind: 'garbled', line: string, error: string }
+ *   | { kind: 'acp', dir: 'in' | 'out', message: Record<string, any>, answers?: string }
+ *   | { kind: 'acp-history', entries: AcpEntry[] }
  * ) & { seq: number, at: number, session: string }} SessionEvent
  */
 
@@ -516,7 +534,8 @@
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
  * (see `idle-compaction.js`); an agent window dims from then (src/omp/cold.js). `version`:
  * Cockpit's release from version.js (a new conversation's welcome card shows it: src/omp/welcome.js).
- * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string }} DaemonConfig
+ * `agy`: whether Google's Antigravity CLI is installed, so a new agent window offers it.
+ * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string, agy: boolean }} DaemonConfig
  */
 
 /**

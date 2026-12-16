@@ -30,7 +30,7 @@ let uid = 0;
 export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
   const node = el('section', `omp-dialog is-${dialog.method}`);
   node.setAttribute('role', 'group');
-  const kicker = dialog.method === 'confirm' ? 'Needs your approval' : 'Needs your answer';
+  const kicker = dialog.method === 'confirm' || dialog.approval === true ? 'Needs your approval' : 'Needs your answer';
   const title = typeof dialog.title === 'string' && dialog.title ? dialog.title : null;
   node.setAttribute('aria-label', title ?? kicker);
   const actions = el('div', 'omp-dialog-actions');
@@ -57,6 +57,8 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
     case 'select': {
       const options = Array.isArray(dialog.options) ? dialog.options : [];
       const details = Array.isArray(dialog.optionDetails) ? dialog.optionDetails : [];
+      // What answering lets the agent do, where the request shows it (an edit's diff).
+      if (typeof dialog.detail === 'string' && dialog.detail) node.append(el('pre', 'omp-pre omp-dialog-detail', dialog.detail));
       const list = el('div', 'omp-options');
       /** @type {HTMLButtonElement[]} */
       const rows = options.map((label, i) => {
