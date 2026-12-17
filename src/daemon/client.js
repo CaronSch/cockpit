@@ -28,8 +28,9 @@
  * It also tracks the UI files' version (see daemon/ui-files.js): the first one the daemon
  * reports is the code this page loaded, and `onUiChange` hears when the files served stop
  * being, or become again, those; whether Cockpit's checkout is behind the newest `main`
- * (`update`, daemon/updates.js); and which measured thresholds in RISKS.md are crossed (`risks`,
- * daemon/risks.js), as the daemon last said.
+ * (`update`, daemon/updates.js); which measured thresholds in RISKS.md are crossed (`risks`,
+ * daemon/risks.js); and the improvement hints to offer, with the catalog `/improve` reads
+ * (`improvements`, daemon/improvements.js), as the daemon last said.
  *
  * Terminals (daemon/terminals.js) come on the same stream: every page hears which are running,
  * and the output of those its windows watch. Watching one has the daemon send its scrollback
@@ -43,7 +44,7 @@
  */
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
@@ -189,6 +190,9 @@ export class DaemonError extends Error {
  *   risks(): readonly RiskNotice[],
  *   onRisks(fn: () => void): () => void,
  *   dismissRisks(): Promise<void>,
+ *   improvements(): ImprovementsView,
+ *   onImprovements(fn: () => void): () => void,
+ *   answerImprovement(id: string, action: 'taken' | 'later' | 'never'): Promise<void>,
  *   scheduleUpdate(on: boolean): Promise<void>,
  *   pulls(at: { repo: string } | { cwd: string }): Promise<PullList>,
  *   repos(cwd: string): Promise<RepoList>,
@@ -513,6 +517,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     risks = next;
     for (const fn of riskListeners) fn();
   };
+  /** The improvement hints and catalog. @type {ImprovementsView} */
+  let improvements = { hints: [], catalog: [] };
+  /** @type {Set<() => void>} */
+  const improvementListeners = new Set();
+  /** @param {ImprovementsView} next */
+  const setImprovements = (next) => {
+    improvements = next;
+    for (const fn of improvementListeners) fn();
+  };
   /** The terminals running, as the daemon last said. @type {readonly TerminalInfo[]} */
   let terminals = [];
   /** @type {Set<() => void>} */
@@ -614,6 +627,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setUpdate(hello.update ?? null);
     // Nor one from before risks.js: none crossed.
     setRisks(hello.risks ?? []);
+    // Nor one from before improvements.js: nothing to offer.
+    setImprovements(hello.improvements ?? { hints: [], catalog: [] });
     // Changes made while this page was away were not heard: ask again.
     decisions.clear();
     decisionsChanged();
@@ -661,6 +676,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
     if (event.kind === 'update') return setUpdate(event.update);
     if (event.kind === 'risks') return setRisks(event.risks);
+    if (event.kind === 'improvements') return setImprovements({ hints: event.hints, catalog: event.catalog });
     if (event.kind === 'terminals') return setTerminals(event.terminals);
     if (event.kind === 'terminal') {
       for (const fn of terminalViewers.get(event.id) ?? []) fn(event);
@@ -1163,6 +1179,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     /** Dismisses the risk notices shown, until what they measured moves on: the daemon says so with `risks`. */
     async dismissRisks() {
       await request('/api/risks/dismissed', { method: 'POST' });
+    },
+    improvements: () => improvements,
+    onImprovements(fn) {
+      improvementListeners.add(fn);
+      return () => improvementListeners.delete(fn);
+    },
+    /** What the user did with an improvement hint: the daemon says what is offered now with `improvements`. */
+    async answerImprovement(id, action) {
+      await request(`/api/improvements/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action }) });
     },
     /** Has the daemon count again what the checkout lacks: a `git pull` made by hand ends the offer. */
     async checkUpdate() {

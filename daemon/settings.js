@@ -23,7 +23,9 @@ const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
 /**
  * `idleCompaction`: compact long conversations left idle (idle-compaction.js); `decisionReview`:
- * after every turn, list the decisions the agent took without its user (decisions.js); `adhd`:
+ * after every turn, list the decisions the agent took without its user (decisions.js);
+ * `improvementHints`: once a day, suggest improvements fitted to how the user works, on a new
+ * conversation's welcome card (improvements.js); `adhd`:
  * agents shape their replies for a reader with ADHD (adhd.js); `plans`: agents keep a plan for a
  * large task, with the `plan` tool (plans.js); `memory`: where agents keep their memory of each
  * project (`MemoryStore`), `cockpit` only from a new install's first run (`loadSettings`), so an
@@ -34,7 +36,7 @@ const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
  * again (phone-lock.js; 0: it asks before every send); `riskNotice`: the top bar says when a
  * threshold in RISKS.md is crossed, for who develops Cockpit (risks.js); `thinkingLevel` and
  * `model`: the effort and model last picked in an Agent window, for new conversations only.
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null }} DaemonSettings
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null }} DaemonSettings
  */
 
 /**
@@ -46,7 +48,7 @@ const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null });
 
 /** The longest the phone's passkey may unlock sending for: a day. */
 const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
@@ -55,6 +57,7 @@ const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
 const VALID = Object.freeze({
   idleCompaction: (value) => typeof value === 'boolean',
   decisionReview: (value) => typeof value === 'boolean',
+  improvementHints: (value) => typeof value === 'boolean',
   adhd: (value) => typeof value === 'boolean',
   plans: (value) => typeof value === 'boolean',
   memory: (value) => MEMORY_STORES.includes(/** @type {MemoryStore} */ (value)),

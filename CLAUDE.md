@@ -158,9 +158,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
     (`src/omp/chart-spec.js`, `src/omp/visuals.js`).
   - A conversation's journal is held by at most one omp: waking one a session already holds
     gets that session.
-  - Slash commands `/fork`, `/btw`, `/new`, `/archive` and `/research` are the workbench's own
-    and never reach omp (`src/omp/message.js`): omp's `/btw` and `/new` exist only in its
-    terminal UI.
+  - Slash commands `/fork`, `/btw`, `/new`, `/archive`, `/research` and `/improve` are the
+    workbench's own and never reach omp (`src/omp/message.js`): omp's `/btw` and `/new` exist only
+    in its terminal UI.
   - The daemon keeps by omp's conversation id: `/btw` answers (`~/.cockpit/asides/`, as omp
     keeps them only while its session runs), comments and questions on reply text
     (`~/.cockpit/annotations/`), recaps (`~/.cockpit/recaps.json`) and decision reviews
@@ -178,7 +178,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
     (`daemon/omp-overlay.yml`); how many gatherers run, and the lead's own turns, only the
     skill bounds.
   - The daemon's switches (`daemon/settings.js`, the same for every browser): idle compaction,
-    decision reviews, plans, memory (new installs: Cockpit's own; or Claude Code's; Import runs an agent), *I have ADHD* (`daemon/adhd.js`), which browser agents drive
+    decision reviews, improvement hints, plans, memory (new installs: Cockpit's own; or Claude Code's; Import runs an agent), *I have ADHD* (`daemon/adhd.js`), which browser agents drive
     (`daemon/browser.js`), Phone access and Risk notices: a crossed RISKS.md threshold in the top
     bar, off by default, as only who develops Cockpit can act on it (`daemon/risks.js`). omp
     fixes its system prompt, environment and tools as it starts, so a change reaches a running
@@ -188,25 +188,25 @@ widget list below name the rest, and the modules' leading comments hold the deta
 - Backup & Restore is loopback only. Import only trusted archives: agent configuration can run
   code, so a restore writes a conversation's folder only with what omp writes there, refuses a
   journal whose directory is one a backup fills, and keeps the execute bit only for Agent setup.
-  Imported schedules stay paused until rescheduled. `~/.cockpit/last-export.json` records
-  the last archive created here, not a confirmed download; restores leave it alone. The Agent
-  welcome version comes from first-parent git history (`daemon/version.js`), not a package bump with every PR.
+  Imported schedules stay paused until rescheduled.
 - Features that spend model calls, each a one-shot `omp -p` with no session that wakes no
   session: on omp's `smol` role with thinking off and no tools, each reading a bounded slice,
   recaps after every turn and on request (`daemon/recaps.js`), suggested replies after a turn
   the window saw end (`daemon/reply-suggestion.js`), decision reviews of every turn while
   switched on (`daemon/decisions.js`), a fork's title from its first prompt
-  (`daemon/fork-title.js`) and Suggest settings on request, from a project's usage counts
-  (`daemon/connectors.js`); on `smol` with web search, unpriced models' prices
-  (`daemon/model-rates.js`); on the default model with read-only tools, for up to its timeout,
+  (`daemon/fork-title.js`), Suggest settings on request, from a project's usage counts
+  (`daemon/connectors.js`), daily improvement hints; on `smol` with web search, unpriced
+  models' prices (`daemon/model-rates.js`); on the default model with read-only tools, for up to
+  its timeout,
   Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
   session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
-  and Ask side questions, which read the conversation's own context, on a running shell
-  command's progress guesses, side questions too, asked every 15 s to 5 min while a Shell command
-  window shows it (`src/omp/shell-progress.js`), and on deep research's gatherers.
+  and Ask side questions, which read the conversation's own context, on a Shell command window's
+  progress guesses, side questions too (`src/omp/shell-progress.js`), and on deep research's gatherers.
 - Setup (the `setup` widget, `daemon/setup.js`): what a machine needs before a first agent,
   and the choices worth making first. Only omp and a signed-in provider hold it up; until
   they check out, an empty screen gets a Setup window (`src/app.js` `offerSetup`).
+- Improvement hints (`daemon/improvements.js`): a daily run fits each user's catalog to their
+  usage; a new conversation's welcome card offers one (`/improve <id>`).
 - Sessions (the `sessions` widget, `src/sessions/`, `daemon/history.js`): every omp
   conversation in one list, live from the daemon. Search is Spotlight's (`src/ui/spotlight.js`,
   ranked by `daemon/search.js`). Archive moves a journal into `~/.cockpit/archive/sessions/`;
@@ -246,11 +246,10 @@ widget list below name the rest, and the modules' leading comments hold the deta
   choice they go only while the Mac has had no input for five minutes, the desktop's own
   notifications covering the rest. Subscriptions and the daemon's VAPID key: `~/.cockpit/push.json`.
 - Stats (`src/ui/stats.js`, `daemon/stats.js`, `daemon/stats-journals.js`): how hooked the
-  user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. **Spend a day**
-  groups the same estimated spend by model or feature; historical helper calls without journals
-  cannot be backfilled. Spend is estimated when shown: omp's cost, else looked-up prices;
-  journals and omp's settings are unchanged. Stats is a modal dialog rather than a grid
-  widget by the owner's choice.
+  user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. Spend is
+  estimated when shown: omp's cost, else looked-up prices; historical helper calls without
+  journals cannot be backfilled. Stats is a modal dialog rather than a grid widget by the owner's
+  choice.
 - Connectors (`src/ui/connectors.js`, `daemon/connectors.js`): which MCP servers, skills and omp
   settings the agents Cockpit launches load, per project. Only those agents: omp's own config files
   and the user's repositories are never written, and a running agent keeps what it started with. A
@@ -663,6 +662,8 @@ each line of it is paid for in every session.
 - `daemon/history.js` — Past conversations, read from their journals
 - `daemon/hub.js` — The daemon's omp sessions and the single ordered event log the browser replays.
 - `daemon/idle-compaction.js` — Idle compaction, as Claude Code does it: a long conversation left idle is compacted shortly before its prompt cache expires, while the summary request can still read the conversation from the cache
+- `daemon/improvement-seed.js` — The improvements Cockpit ships to every user
+- `daemon/improvements.js` — Improvement hints: suggestions fitted to how each user works
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback
 - `daemon/memory/project-memory.js` — Memory: what agents learn about each project, for the next agent there.
 - `daemon/model-helper.js` — Runs Cockpit's one-shot omp helpers without a journal, collecting model usage but never keeping their prompts or replies.
@@ -742,6 +743,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/accounts.test.js`, `tests/agy-session.test.js`, `tests/agy-transcript.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/agy-session.test.js`, `tests/agy-transcript.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/improvements.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

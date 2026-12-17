@@ -90,6 +90,14 @@ export function serverUses(commands, servers) {
   return uses;
 }
 
+/** The uses of every row summed, by MCP tool command and by skill. @param {Iterable<Usage>} rows @returns {Usage} */
+export function sumUses(rows) {
+  /** @type {Usage} */
+  const sum = { mcp: {}, skill: {} };
+  for (const row of rows) for (const kind of /** @type {const} */ (['mcp', 'skill'])) for (const [name, n] of Object.entries(row[kind])) sum[kind][name] = (sum[kind][name] ?? 0) + n;
+  return sum;
+}
+
 /** A pattern finding `name` as a whole name: not inside a longer one. @param {string} name */
 const wholeName = (name) => new RegExp(`(?<![A-Za-z0-9_-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`);
 

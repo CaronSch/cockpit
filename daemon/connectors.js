@@ -43,7 +43,7 @@ import { tmpdir } from 'node:os';
 import { loadStateFile } from './state-file.js';
 import { projectOf, projectOfSync } from './projects.js';
 import { EVERYTHING_OVERLAY, mcpServers, ompSettings, ompSettingsSync, skills } from './omp-catalog.js';
-import { addedIn, serverUses } from './connector-usage.js';
+import { addedIn, serverUses, sumUses } from './connector-usage.js';
 import { defuseMentions, restoreMentions } from '../src/omp/defuse-mentions.js';
 /** @import { CatalogItem, OmpSettings } from './omp-catalog.js' */
 /** @import { Usage } from './connector-usage.js' */
@@ -325,12 +325,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     const dirs = [...new Set([...journals.projects, ...journals.uses].map((row) => row.cwd))];
     const mine = new Set((await Promise.all(dirs.map(async (dir) => ((await projectOf(dir)) === project ? [dir] : [])))).flat());
     const sessions = journals.projects.reduce((n, p) => (mine.has(p.cwd) ? n + p.conversations : n), 0);
-    /** @type {Usage} */
-    const usage = { mcp: {}, skill: {} };
-    for (const row of journals.uses) {
-      if (!mine.has(row.cwd)) continue;
-      for (const kind of /** @type {const} */ (['mcp', 'skill'])) for (const [name, n] of Object.entries(row[kind])) usage[kind][name] = (usage[kind][name] ?? 0) + n;
-    }
+    const usage = sumUses(journals.uses.filter((row) => mine.has(row.cwd)));
     return { sessions, usage };
   }
 
@@ -439,6 +434,8 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     view,
     change,
     watch: watchUserFiles,
+    /** The user-level skills omp finds, by name, as the last look saw them (`notice`). @returns {string[]} */
+    userSkills: () => [...new Set([...skillsOf.values()].flat().filter((s) => s.level === 'user').map((s) => s.name))].sort(),
     /**
      * The overlay an omp launched now in `cwd` takes after the workbench's own (written to its
      * file, one per directory, if it changed), or null when the project's choices change nothing.

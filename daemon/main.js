@@ -16,7 +16,7 @@
  * address at `--remote-port`, the daemon's port unless given.
  * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_AGY, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
- * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
+ * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), improvements.json (the user's improvement catalog and the hints offered), bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), push.json (the phones' notification subscriptions and the daemon's key for them), decisions/
  * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), model-rates.json (the token prices looked up for models omp records at no cost), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
  * their fork starts), scratchpads/, attachments/, memory/ (each project's memory, by key, while memory is Cockpit's own), workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), agy/sessions/ (the journals of Antigravity's conversations), archive/sessions/, the archived omp sessions, and archive/agy/, the archived Antigravity ones), COCKPIT_OMP_SESSIONS (omp's session journals; default
@@ -38,6 +38,7 @@ import { loadTelegram, telegramTools } from './telegram.js';
 import { connectBot } from './telegram-bot.js';
 import { resumeUser, startUserLogin } from './telegram-user.js';
 import { askReviewer, createDecisionReviews, isReviewsFile } from './decisions.js';
+import { loadImprovements } from './improvements.js';
 import { createPlans, isPlanFile, planTools, withPlans } from './plans.js';
 import { createAnnotations, isAnnotationsFile } from './annotations.js';
 import { createAsides, isAsidesFile } from './asides.js';
@@ -247,7 +248,8 @@ settings.subscribe(() => hub.launchChanged());
 connectors.subscribe(() => hub.launchChanged());
 accounts.subscribe(() => hub.launchChanged());
 const stopWatchingConnectors = connectors.watch();
-void connectors.notice(tmpdir()).catch((err) => console.error('[daemon] could not look at the connectors:', err));
+// The first look also tells improvement hints which skills the user has (improvements.js).
+const firstLook = connectors.notice(tmpdir()).catch((err) => console.error('[daemon] could not look at the connectors:', err));
 
 /**
  * The overlay of the connector choices for an omp launched in `cwd`; none, as before them, when
@@ -356,6 +358,19 @@ const risks = await loadRisks(
   { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, agyPath: agyPath ?? 'agy', stateDir, sessionRoots: [ompSessions, archivedSessions] },
   { file: join(stateDir, 'risks-seen.json') },
 ).catch(unreadable);
+// Improvement hints, once a day while switched on: a small model reads how the user works and
+// keeps their catalog of improvements fitted to it (improvements.js).
+const improvements = await loadImprovements({
+  file: join(stateDir, 'improvements.json'),
+  stats,
+  history,
+  settings,
+  runHelper,
+  // What the user has set up already, so it is not suggested again: omp's global instructions,
+  // Claude Code's (which install.sh has omp follow), and the user-level skills omp finds.
+  instructions: [join(ompAgentDir, 'AGENTS.md'), join(roots.claude, 'CLAUDE.md')],
+  skills: async () => (await firstLook, connectors.userSkills()),
+}).catch(unreadable);
 const backups = await createBackups({
   roots, version, validate: stores.validate,
   async quiesce() {
@@ -402,6 +417,7 @@ const daemon = createDaemon({
   restart,
   updates,
   risks,
+  improvements,
   stats,
   connectors,
   accounts,
@@ -439,6 +455,7 @@ void accountsChecked.then(() => wakeInterrupted(stateDir, delivery.deliver));
 // Every hour (and now): is there a newer Cockpit on GitHub?
 updates.start();
 risks.start();
+improvements.start();
 
 let stopping = false;
 /** Stop writers before replacing data, or on ordinary shutdown. A restore does both. */
@@ -459,6 +476,7 @@ async function shutdown(successor = false) {
   stopping = true;
   void server.stop(true);
   risks.stop();
+  improvements.stop();
   void remote.stop();
   if (!backups.restoring()) await stopWork();
   await backups.close();

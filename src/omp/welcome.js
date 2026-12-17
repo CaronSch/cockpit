@@ -1,12 +1,15 @@
 /**
  * What a new conversation's empty transcript shows, as omp's own TUI does in a new session: the
  * Cockpit mark and wordmark drawn in pixels, the version, and a tip picked at random, one per
- * window, about something the workbench does that is easy to miss.
+ * window, about something the workbench does that is easy to miss. While the daemon has an
+ * improvement hint to offer (daemon/improvements.js), the hint takes the tip's place: what it
+ * would change, why it fits, the `/improve` command that sets it up, and Set it up, Later and
+ * Never.
  *
  * The pixels are SVG rects in the theme's colours (styles/omp.css), so the card follows the
  * theme and stays crisp at any zoom. A tip's `backticks` show as code.
  */
-import { el, svg } from '../ui/dom.js';
+import { button, el, svg } from '../ui/dom.js';
 
 /** Tips about the workbench, true of it as it is, in a conversation with any agent: keep each to one sentence or two. */
 const TIPS = [
@@ -114,16 +117,43 @@ function tipText(tip) {
 }
 
 /**
- * The card: the mark beside the wordmark and `version` (none while unknown), then `tip`.
- * @param {string} tip @param {string | null} version
+ * An improvement hint, and what its buttons do.
+ * @typedef {{ id: string, title: string, goal: string, why: string, setUp: () => void, later: () => void, never: () => void }} WelcomeHint
  */
-export function renderWelcome(tip, version) {
+
+/**
+ * The hint in the tip's place: its title, what it changes, why it fits (fainter), what Set it up
+ * does and its command, then the three buttons in a row of their own, so they wrap together.
+ * @param {WelcomeHint} hint
+ */
+function renderHint(hint) {
+  const box = el('div', 'omp-welcome-hint');
+  const title = el('p', 'omp-welcome-tip');
+  title.append(el('span', 'omp-welcome-label', 'Suggested:'), ' ', el('strong', '', hint.title));
+  const how = el('p', 'omp-welcome-hint-text omp-welcome-hint-faint');
+  how.append('Set it up asks this agent to do it, showing its changes first: ', el('code', 'omp-welcome-code', `/improve ${hint.id}`));
+  const actions = el('div', 'omp-welcome-actions');
+  actions.append(button('btn btn-accent', 'Set it up', hint.setUp), button('btn', 'Next week', hint.later), button('btn', 'Never', hint.never));
+  box.append(title, el('p', 'omp-welcome-hint-text', hint.goal), el('p', 'omp-welcome-hint-text omp-welcome-hint-faint', hint.why), how, actions);
+  return box;
+}
+
+/**
+ * The card: the mark beside the wordmark and `version` (none while unknown), then `hint` if
+ * there is one, else `tip`.
+ * @param {string} tip @param {string | null} version @param {WelcomeHint | null} [hint]
+ */
+export function renderWelcome(tip, version, hint = null) {
   const card = el('div', 'omp-welcome');
   const head = el('div', 'omp-welcome-head');
   const name = el('div', 'omp-welcome-name');
   name.append(wordmark('cockpit'));
   if (version) name.append(el('span', 'omp-welcome-version', `v${version}`));
   head.append(mark(), name);
+  if (hint) {
+    card.append(head, renderHint(hint));
+    return card;
+  }
   const line = el('p', 'omp-welcome-tip');
   line.append(el('span', 'omp-welcome-label', 'Tip:'), ' ', ...tipText(tip));
   card.append(head, line);

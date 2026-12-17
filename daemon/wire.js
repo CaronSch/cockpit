@@ -151,6 +151,9 @@
  *                                      cancels that
  *   POST   /api/risks/dismissed        → 204: the risk notices shown stay away until what each measured
  *                                      moves on (a newer version, another model…; `risks.js`)
+ *   POST   /api/improvements/:id       { action: 'taken' | 'later' | 'never' } → 204: what the user did
+ *                                      with an improvement hint (`improvements.js`); 404 for an id the
+ *                                      catalog does not hold
  *   PATCH  /api/schedule/:id           { prompt?, dueAt?, notify? } → ScheduledTask: the user changed a
  *                                      scheduled prompt (its text, its time in epoch ms, whether its run
  *                                      notifies; it is no longer missed); 400 for an empty prompt or a
@@ -428,10 +431,11 @@
  * `omp login`, null if none ran since the daemon started (see `setup.js`). `activity` holds
  * how every awake session is doing, by session id; `remote` how Phone access is (`remote.js`);
  * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`); `risks` the
- * measured thresholds in RISKS.md that are crossed (`risks.js`).
+ * measured thresholds in RISKS.md that are crossed (`risks.js`); `improvements` the improvement
+ * hints to offer and the catalog `/improve` reads (`improvements.js`; none on the phone).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `modelRates` the token prices looked up for models omp records at no cost (`model-rates.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, stream: string }} HelloEvent
  */
 
 /**
@@ -480,6 +484,14 @@
  * @typedef {{ name: string, line: string, file: string, at: number }} RiskNotice
  */
 /** Sent to every page after the crossed thresholds changed. @typedef {{ kind: 'risks', risks: RiskNotice[] }} RisksEvent */
+
+/**
+ * Improvement hints (improvements.js): `hints`, best first, each an entry of the user's catalog
+ * and `why` it fits their usage, none while the switch is off; `catalog`, every entry not
+ * retired, with the brief `/improve <id>` gives the agent (`setup`).
+ * @typedef {{ hints: Array<{ id: string, title: string, goal: string, why: string }>, catalog: Array<{ id: string, title: string, goal: string, setup: string }> }} ImprovementsView
+ */
+/** Sent to every page after the hints or the catalog changed. @typedef {{ kind: 'improvements' } & ImprovementsView} ImprovementsEvent */
 
 /** A scratchpad's text; `rev` names this exact text (a hash of it). @typedef {{ text: string, rev: string }} Scratchpad */
 /** @typedef {{ id: string, title: string, modifiedAt: number, size: number }} ScratchpadSummary */
@@ -533,7 +545,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle

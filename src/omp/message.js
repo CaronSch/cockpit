@@ -2,8 +2,9 @@
  * Builds what the agent pane sends from what the user wrote: the prompt (comments on quoted
  * parts of earlier replies, the draft, then files), `!` shell commands, `/fork <prompt>` (a
  * prompt for a new fork of the conversation), `/new` and `/archive` (a new conversation in its
- * place), `/research <question>` (the prompt that starts deep research), and side questions:
- * about a quote, or on their own (`/btw <question>`).
+ * place), `/research <question>` (the prompt that starts deep research), `/improve <id>` (the
+ * brief that has the agent set up an improvement), and side questions: about a quote, or on
+ * their own (`/btw <question>`).
  *
  * A comment goes first as a Markdown quote of the text it is about, followed by the comment,
  * the way a reply quotes an email; the model and the transcript both read it naturally.
@@ -95,6 +96,34 @@ export function splitAttachments(message) {
 
 /** Commands (`/model`, `!ls`) go to omp as typed; comments and files wait for the next prompt. @param {string} draft */
 export const isCommand = (draft) => /^[/!]/.test(draft.trim());
+
+/**
+ * The improvement a `/improve <id>` draft names ('' for a bare `/improve`), or null when the
+ * draft is not one. The workbench's own command: it sends the agent the entry's brief
+ * (`improvePrompt`), from the user's catalog (daemon/improvements.js). Anything after the id
+ * makes it no id of the catalog's.
+ * @param {string} draft
+ */
+export function improveId(draft) {
+  const match = /^\/improve(?:\s+([\s\S]*))?$/.exec(draft.trim());
+  return match ? (match[1] ?? '').trim() : null;
+}
+
+/**
+ * The prompt that has the agent set up catalog entry `entry` for its user: the entry, why it was
+ * suggested (when it was), then how to fit it to them. The entry and why may be a model's (the
+ * catalog grows from usage), so their `@` mentions are defused, and nothing is written without
+ * asking: an improvement is the user's, wherever the conversation happens to run.
+ * @param {{ id: string, title: string, goal: string, setup: string }} entry @param {string | null} why
+ */
+export const improvePrompt = (entry, why) =>
+  [
+    `Set up this improvement from my Cockpit improvement catalog: ${defuseMentions(entry.title)} (\`${entry.id}\`).`,
+    `Goal: ${defuseMentions(entry.goal)}`,
+    ...(why ? [`Why it was suggested: ${defuseMentions(why)}`] : []),
+    `Brief:\n${defuseMentions(entry.setup)}`,
+    'Fit it to me rather than paste it: first read my current setup (global agent instructions such as ~/.omp/agent/AGENTS.md and ~/.claude/CLAUDE.md, hooks, skills, Cockpit settings) and how I work, and skip what I already have. Then show the exact changes and ask me before writing anything. Once set up, check that it works and tell me how to undo it.',
+  ].join('\n\n');
 
 /**
  * The prompt a `/fork <prompt>` draft gives a new fork of the conversation ('' for a bare
