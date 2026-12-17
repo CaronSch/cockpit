@@ -1,18 +1,9 @@
 /**
- * Spotlight: a floating search over every conversation, as macOS's. ⌘K (Ctrl+K) or the top
- * bar's Search opens it over whatever is on screen; typing finds conversations by what was
- * asked and answered in them (the daemon's search, daemon/search.js, which keeps those that
- * match well): those whose name matches first, then those matched in what was said, each with
- * the passage that matched and the most recently active first; with nothing typed it lists the
- * latest. Ask (or ⌘Enter, Ctrl+Enter elsewhere)
- * hands what is typed to an agent instead (daemon/ask.js), which reads the conversations and
- * answers in a few sentences, shown above the conversations it names. ↑/↓ pick one, Enter (or a
- * click) shows it in the agent window this screen used last, as a click in Sessions does, and
- * Esc (or a click outside) closes it.
- *
- * It is a modal <dialog>: the browser keeps the focus in it and gives it Esc.
+ * Spotlight: a floating search over every conversation, as macOS's, opened with ⌘K (Ctrl+K) or the top bar's Search.
+ * Typing searches (daemon/search.js), name matches first; Ask (⌘Enter) hands the text to an agent (daemon/ask.js) instead.
  */
 import { button, el } from './dom.js';
+import { searchIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
 import { displayTitle, relativeTime } from '../sessions/order.js';
 import { isRunning, showConversation } from '../sessions/running.js';
@@ -23,25 +14,21 @@ import { renderMarkdown } from '../omp/markdown-dom.js';
 /** @import { LeafParams } from '../layout/grid-model.js' */
 
 const SEARCH_DEBOUNCE_MS = 120;
-/** How many conversations it lists: the latest with nothing typed, else the latest of the best matches. */
 const RECENT = 8;
 const FOUND = 30;
 
-/**
- * @param {{ daemon: DaemonClient, show: (params: LeafParams) => void }} options
- * @returns {{ root: HTMLButtonElement }} the top bar's Search button
- */
+/** @param {{ daemon: DaemonClient, show: (params: LeafParams) => void }} options @returns {{ root: HTMLButtonElement }} the top bar's Search button */
 export function createSpotlight({ daemon, show }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const open = button('btn spotlight-open', undefined, () => toggle());
-  open.append(el('span', '', 'Search'), el('kbd', 'spotlight-key', mac ? '⌘K' : 'Ctrl+K'));
+  const open = button('topbar-search', undefined, () => toggle());
+  open.append(searchIcon(), el('span', 'topbar-search-text', 'Search conversations, or run a command'), el('kbd', 'topbar-search-key', mac ? '⌘K' : 'Ctrl+K'));
   open.setAttribute('aria-label', 'Search');
   open.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
 
-  const dialog = el('dialog', 'spotlight');
+  const dialog = el('dialog', 'dialog spotlight');
   dialog.setAttribute('aria-label', 'Search conversations');
   // Plain text, not a search field: in one, Esc clears the text before the dialog hears it.
-  const input = el('input', 'spotlight-input');
+  const input = el('input', 'field spotlight-input');
   input.type = 'text';
   input.autocomplete = 'off';
   input.spellcheck = false;
@@ -53,7 +40,6 @@ export function createSpotlight({ daemon, show }) {
   const askBtn = button('btn spotlight-ask', 'Ask', () => void ask());
   const bar = el('div', 'spotlight-bar');
   bar.append(input, askBtn);
-  // The agent's answer, above the conversations it names.
   const answer = el('div', 'spotlight-answer omp-md');
   answer.setAttribute('aria-live', 'polite');
   answer.hidden = true;
@@ -67,7 +53,7 @@ export function createSpotlight({ daemon, show }) {
 
   /** @type {PastSession[]} */
   let found = [];
-  /** How many of `found`, first, matched by their name, while they are a search's; null otherwise. @type {number | null} */
+  /** @type {number | null} */
   let named = null;
   let picked = 0;
   let seq = 0;
@@ -91,9 +77,6 @@ export function createSpotlight({ daemon, show }) {
     try {
       const sessions = await daemon.history(query);
       if (mine !== seq) return;
-      // The daemon lists a search best first (the weak matches left out), and everything else
-      // unordered: the best matches, or the latest conversations, most recently active first here,
-      // a search's matched by their name before those matched in what was said.
       const latestFirst = (/** @type {PastSession[]} */ list) => list.sort((a, b) => b.modifiedAt - a.modifiedAt);
       if (query) {
         const best = sessions.slice(0, FOUND);
@@ -115,7 +98,6 @@ export function createSpotlight({ daemon, show }) {
     draw();
   }
 
-  /** Hands what is typed to an agent, and shows its answer above the conversations it names. */
   async function ask() {
     const question = input.value.trim();
     if (!question) {
@@ -144,7 +126,7 @@ export function createSpotlight({ daemon, show }) {
     draw();
   }
 
-  /** A heading over one group of a search's conversations. @param {string} text */
+  /** @param {string} text */
   const groupHead = (text) => {
     const head = el('li', 'spotlight-group', text);
     head.setAttribute('role', 'presentation');
@@ -166,7 +148,6 @@ export function createSpotlight({ daemon, show }) {
       row.addEventListener('pointermove', () => pick(i));
       return row;
     });
-    // A search's conversations in two groups, each under its heading: by name, then by what was said.
     if (named !== null && found.length) {
       if (named < found.length) rows.splice(named, 0, groupHead('In the conversation'));
       if (named > 0) rows.unshift(groupHead('In the name'));
@@ -186,7 +167,7 @@ export function createSpotlight({ daemon, show }) {
     rows[picked]?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** Shows `s` where Sessions would (unread until its user comes into its window), and closes. @param {PastSession} s */
+  /** @param {PastSession} s */
   function choose(s) {
     const meta = daemon.sessions().find((m) => isRunning(m) && m.sessionFile === s.file) ?? null;
     show(showConversation({ file: s.file, meta, cwd: s.cwd, name: displayTitle(s) }));
@@ -210,7 +191,6 @@ export function createSpotlight({ daemon, show }) {
       choose(found[picked]);
     }
   });
-  // A click on the backdrop lands on the dialog itself, outside its box.
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close();
   });

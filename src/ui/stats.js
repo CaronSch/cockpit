@@ -1,17 +1,10 @@
 /**
  * Stats: how hooked the user is on their agents, in a window floating over the workbench, opened from the top bar.
- *
- * It sets what the daemon counted (daemon/stats.js, since it began counting: tiles marked ◦)
- * beside what omp's journals say (all time, read by the daemon's worker), grouped by who acts on
- * whom: you and your agents both ways, agents and their models, agents and their tools, you and
- * the workbench, you and your phone; then when and where it happens, and the records. Each group
- * says where its numbers come from. While open it asks again every 15 seconds (not while the page
- * is hidden), so today's numbers move; closed, it costs nothing.
- *
- * A modal <dialog>, as Spotlight is: Esc or a click outside closes it.
+ * It sets the daemon's counts (daemon/stats.js, tiles marked ◦) beside what omp's journals say, and refreshes every 15 s while open.
  */
-import { button, el } from './dom.js';
-import { crossIcon, statsIcon } from './icons.js';
+import { button, el, iconButton } from './dom.js';
+import { dialogFrame } from './dialog.js';
+import { statsIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
 import { WEEKDAYS, bars, calendar, card, columns, donut, gauge, punchcard } from '../stats/charts.js';
 import { addiction, amount, bytes, counted, dayKey, lastDays, money, percent, span, streaks, whole } from '../stats/derive.js';
@@ -37,14 +30,10 @@ const shortDate = (at) => {
 };
 /** @param {string} day `YYYY-MM-DD` */
 const dayLabel = (day) => new Date(`${day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-/** A model without its provider. @param {string | null} name */
+/** @param {string | null} name */
 const modelLabel = (name) => (name ?? '').replace(/^[^/]+\//, '');
 
-/**
- * A number and what it counts, a quieter note under it; `since` marks what Cockpit counted
- * itself, since it began to (◦).
- * @param {string} value @param {string} label @param {{ note?: string, since?: boolean }} [options]
- */
+/** @param {string} value @param {string} label @param {{ note?: string, since?: boolean }} [options] */
 function tile(value, label, { note, since = false } = {}) {
   const node = el('div', `stats-kpi${since ? ' is-since' : ''}`);
   node.append(el('span', 'stats-kpi-value', value), el('span', 'stats-kpi-label', label));
@@ -59,11 +48,7 @@ const tiles = (...tiles) => {
   return grid;
 };
 
-/**
- * One group: who acts on whom, what it is, where its numbers come from, then its tiles and charts.
- * `layout`: `wide` spans both columns, `pair` too with its charts two by two.
- * @param {string} relation @param {string} title @param {string} source @param {Array<Element | null | false>} content @param {'' | 'wide' | 'pair'} [layout]
- */
+/** @param {string} relation @param {string} title @param {string} source @param {Array<Element | null | false>} content @param {'' | 'wide' | 'pair'} [layout] */
 function group(relation, title, source, content, layout = '') {
   const section = el('section', `stats-group${layout ? ' is-wide' : ''}${layout === 'pair' ? ' is-pair' : ''}`);
   const head = el('header', 'stats-group-head');
@@ -72,28 +57,11 @@ function group(relation, title, source, content, layout = '') {
   return section;
 }
 
-/**
- * @param {{ daemon: DaemonClient, widgets: Readonly<Record<string, WidgetDef>> }} options
- * @returns {{ root: HTMLButtonElement }} the top bar's Stats button
- */
+/** @param {{ daemon: DaemonClient, widgets: Readonly<Record<string, WidgetDef>> }} options @returns {{ root: HTMLButtonElement }} the top bar's Stats button */
 export function createStats({ daemon, widgets }) {
-  const open = button('topbar-btn stats-open', undefined, () => toggle());
-  open.append(statsIcon());
-  open.setAttribute('aria-label', 'Stats');
-
-  const dialog = el('dialog', 'stats');
-  dialog.setAttribute('aria-label', 'Stats');
-  const titles = el('div', 'stats-titles');
-  titles.append(el('h2', 'stats-title', 'Stats'), el('span', 'stats-tagline', 'How hooked are you?'));
-  const status = el('span', 'stats-status');
-  status.setAttribute('aria-live', 'polite');
-  const close = button('stats-close', undefined, () => dialog.close());
-  close.append(crossIcon());
-  close.setAttribute('aria-label', 'Close');
-  const head = el('header', 'stats-head');
-  head.append(titles, status, close);
-  const body = el('div', 'stats-body');
-  dialog.append(head, body);
+  const open = iconButton(statsIcon(), 'Stats', () => toggle());
+  const { dialog, status, body } = dialogFrame('Stats', { className: 'stats', detail: 'How hooked are you?' });
+  status.classList.add('stats-status');
   document.body.append(dialog);
   const spend = createSpendChart();
 
@@ -132,7 +100,7 @@ export function createStats({ daemon, widgets }) {
   function render(report) {
     const { now, counts, journals: j } = report;
     const c = (/** @type {string} */ key) => counts[key] ?? 0;
-    /** The sum of every count whose key `test` keeps. @param {(key: string) => boolean} test */
+    /** @param {(key: string) => boolean} test */
     const sumOf = (test) => Object.entries(counts).reduce((n, [key, value]) => (test(key) && !key.startsWith('max:') ? n + value : n), 0);
     const since = { since: true };
     const byCockpit = `Cockpit · since ${shortDate(report.since)}`;
@@ -368,10 +336,6 @@ export function createStats({ daemon, widgets }) {
   }
 
   dialog.addEventListener('close', () => clearInterval(timer));
-  // A click on the backdrop lands on the dialog itself, outside its box.
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
-  });
 
   return { root: open };
 }

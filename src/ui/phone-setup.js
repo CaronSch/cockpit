@@ -1,34 +1,25 @@
 /**
- * Phone setup: a popup over the workbench (a modal <dialog>, as Spotlight is) that takes a phone
- * in while Phone access is on, in two steps. First this Mac's CA certificate, sent over Taildrop
- * to one of the owner's devices (a button each, as Tailscale lists them, and New certificate for a
- * phone that no longer trusts it), with its SHA-256
- * fingerprint to check once installed. Then the sign-in QR code (an image, never markup), which
- * also makes the phone's passkey (daemon/phone-lock.js), its address and whose devices get in,
- * and Forget passkeys, for a lost phone (it unlinks Telegram's chats too). Turning Phone access on (settings.js `phoneAccess`, in
- * Config and Setup) opens it, and so does Set up a phone while it is on. Done, Esc or a click
- * outside closes it, and so does Phone access going off. What it shows is asked of the daemon
- * each time Phone access comes on (the Mac's address may change).
+ * Phone setup: a popup over the workbench that takes a phone in while Phone access is on, in two steps.
+ * First this Mac's CA certificate, sent over Taildrop, with its SHA-256 fingerprint to check; then the
+ * sign-in QR code (an image, never markup), which also makes the phone's passkey (daemon/phone-lock.js),
+ * and Forget passkeys for a lost phone (it unlinks Telegram's chats too). It closes when Phone access goes off.
  */
 import { button, el } from './dom.js';
+import { dialogFrame } from './dialog.js';
 import { errorMessage } from './format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { RemoteState } from '../../daemon/wire.js' */
 
-/** How Phone access is doing: on, coming on, or why it is not. @param {RemoteState | null} remote */
+/** @param {RemoteState | null} remote */
 export const remoteText = (remote) => (remote?.state === 'on' ? 'On' : remote?.state === 'error' ? (remote.error ?? 'Phone access failed') : 'Starting…');
 
-/** The popup while it is open: asked again, it stays the one. @type {HTMLDialogElement | null} */
+/** @type {HTMLDialogElement | null} */
 let shown = null;
 
-/** Opens the phone setup, unless it is open already. @param {DaemonClient} daemon */
+/** @param {DaemonClient} daemon */
 export function openPhoneSetup(daemon) {
   if (shown) return;
-  const dialog = /** @type {HTMLDialogElement} */ (el('dialog', 'phone-setup'));
-  dialog.setAttribute('aria-label', 'Set up your phone');
-  const body = el('div', 'phone-setup-body');
-  const head = el('div', 'phone-setup-head');
-  head.append(el('h2', 'phone-setup-title', 'Set up your phone'), button('btn', 'Done', () => dialog.close()));
+  const { dialog, body } = dialogFrame('Set up your phone', { className: 'phone-setup' });
   const before = el(
     'p',
     'phone-setup-detail',
@@ -36,18 +27,10 @@ export function openPhoneSetup(daemon) {
   );
   const stateLine = el('p', 'phone-setup-state');
   const steps = el('div', 'phone-setup-steps');
-  body.append(head, before, stateLine, steps);
-  dialog.append(body);
-  // The dialog itself is hit only outside its body: on the backdrop.
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
-  });
+  body.append(before, stateLine, steps);
 
-  /** Whether Phone access was seen on: the switch opens this before the daemon says so. */
   let seenOn = false;
-  /** Whether the steps were asked for since Phone access last came on. */
   let asked = false;
-  /** Which asking is current: an answer to an older one is stale. */
   let asking = 0;
   function show() {
     const on = daemon.settings()?.remote ?? false;
@@ -101,7 +84,6 @@ export function openPhoneSetup(daemon) {
         );
       })
       .catch(() => {
-        // Asked again on the next change.
         if (mine === asking) asked = false;
       });
   }
@@ -117,20 +99,13 @@ export function openPhoneSetup(daemon) {
   document.body.append(dialog);
   shown = dialog;
   show();
-  // `show` may have closed it already: Phone access went off as it opened.
   if (shown === dialog) dialog.showModal();
 }
 
-/** The sign-in QR code (an SVG) as an image's source. @param {string} svg */
+/** @param {string} svg */
 const qrSource = (svg) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
-/**
- * A button per device of the owner's that Tailscale lists (an offline one disabled), sending it
- * this Mac's CA certificate over Taildrop, then New certificate, which makes another CA (for a
- * phone that went past a certificate warning, or lost it) and shows its fingerprint in `print`;
- * and a line saying how that went.
- * @param {DaemonClient} daemon @param {HTMLElement} print
- */
+/** @param {DaemonClient} daemon @param {HTMLElement} print */
 function sendCertificate(daemon, print) {
   const root = el('div', 'phone-setup-send');
   const row = el('div', 'phone-setup-devices');
@@ -170,14 +145,7 @@ function sendCertificate(daemon, print) {
   return root;
 }
 
-/**
- * How many passkeys can unlock the phone's page, and Forget them, for a lost phone: it opens
- * nothing any more, and a phone kept gets a new one from the QR code, drawn afresh in `qr` (the
- * one shown signs nobody in once forgotten: it is hidden at once). Every Telegram chat linked to a
- * conversation is unlinked with them, as Telegram on the phone prompts agents without a passkey;
- * the text says so, with how many, when there are any.
- * @param {DaemonClient} daemon @param {number} count @param {HTMLImageElement} qr
- */
+/** @param {DaemonClient} daemon @param {number} count @param {HTMLImageElement} qr */
 function forgetPasskeys(daemon, count, qr) {
   const root = el('div', 'phone-setup-passkeys');
   const chats = daemon.telegram()?.links.length ?? 0;
@@ -191,6 +159,7 @@ function forgetPasskeys(daemon, count, qr) {
         async () => {
           forget.remove();
           line.textContent = `${chats === 0 ? 'Forgotten' : `Forgotten, and Telegram ${chats === 1 ? 'chat' : 'chats'} unlinked`}: no phone opens Cockpit until one scans the QR code again.`;
+          // The code shown signs nobody in once its passkeys are forgotten.
           qr.hidden = true;
           try {
             const info = await daemon.remoteInfo();
