@@ -635,6 +635,8 @@ function createPane(body, ctx, daemon) {
     let reseedWaiters = [];
 
     transcript.addEventListener('click', (e) => {
+      // A fold builds its content as it first opens (its own handler ran first): highlight in it too.
+      if (/** @type {Element} */ (e.target).closest?.('.omp-fold-head')) drawMarks();
       const target = /** @type {Element} */ (e.target).closest?.('.omp-rewind-btn');
       const key = /** @type {HTMLElement | null} */ (target?.closest('.omp-user'))?.dataset.key;
       if (key) startRewind(key);
@@ -886,11 +888,9 @@ function createPane(body, ctx, daemon) {
               current: m?.provider === state.session.model?.provider && m?.id === state.session.model?.id,
               pick: () => void rpc({ type: 'set_model', provider: m?.provider, modelId: m?.id }),
             })),
-      { filter: true, end: true },
+      { filter: true },
     );
-    attachMenu(
-      thinkingBtn,
-      async () =>
+    attachMenu(thinkingBtn, async () =>
       agy()
         ? optionChoices('thought_level')
         : (await listFrom({ type: 'get_available_thinking_levels' }, 'levels')).map((level) => ({
@@ -898,7 +898,6 @@ function createPane(body, ctx, daemon) {
             current: level === state.session.thinkingLevel,
             pick: () => void rpc({ type: 'set_thinking_level', level }),
           })),
-      { end: true },
     );
     attachMenu(
       info.signIn,
@@ -979,7 +978,7 @@ function createPane(body, ctx, daemon) {
         };
         return [...(parent ? entry(parent, 'forked from') : []), ...children.flatMap((child) => entry(child, 'fork'))];
       },
-      { end: true, empty: NO_FORKS },
+      { empty: NO_FORKS },
     );
     // omp starts as the box is reached for, not once the message is sent.
     draft.addEventListener('focus', () => {
@@ -1160,7 +1159,7 @@ function createPane(body, ctx, daemon) {
     let heardUnread = null;
     /** @type {WindowActivity} */
     let heardActivity = null;
-    /** Stands in for a running turn's hidden work when only responses show. */
+    /** Says the agent is at work while its turn has nothing to show yet. */
     const workingEl = el('div', 'omp-working');
     workingEl.setAttribute('role', 'status');
 
@@ -1482,8 +1481,10 @@ function createPane(body, ctx, daemon) {
 
     function drawComposer() {
       composer.root.classList.toggle('is-waking', waking !== null);
-      if (agy()) draft.placeholder = state.streaming ? 'Antigravity is working… (Esc stops)' : (offered() ?? 'Ask anything. @ files, # pull requests, / commands');
-      else draft.placeholder = state.streaming ? 'Steer the agent… (Esc stops)' : (offered() ?? 'Ask anything. @ files, # pull requests, / commands, ! shell');
+      // A phone's box is too narrow for the hints (and it has no Esc).
+      const hints = coarse.matches ? '' : agy() ? '. @ files, # pull requests, / commands' : '. @ files, # pull requests, / commands, ! shell';
+      const busy = agy() ? 'Antigravity is working…' : 'Steer the agent…';
+      draft.placeholder = state.streaming ? `${busy}${coarse.matches ? '' : ' (Esc stops)'}` : (offered() ?? `Ask anything${hints}`);
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);

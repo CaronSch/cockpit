@@ -282,8 +282,19 @@ function createSessionsWindow(body, ctx, daemon) {
     return star;
   }
 
+  /** Each directory's project name: its last part, with its parent where another listed directory ends the same. @type {Map<string, string>} */
+  let projects = new Map();
+  /** @param {(string | null)[]} cwds */
+  function projectNames(cwds) {
+    const parts = [...new Set(cwds)].flatMap((cwd) => (cwd ? [/** @type {[string, string[]]} */ ([cwd, tildeHome(cwd, home).split('/').filter(Boolean)])] : []));
+    const last = (/** @type {string[]} */ p) => p.at(-1) ?? '~';
+    /** @type {Map<string, number>} */
+    const uses = new Map();
+    for (const [, p] of parts) uses.set(last(p), (uses.get(last(p)) ?? 0) + 1);
+    return new Map(parts.map(([cwd, p]) => [cwd, (uses.get(last(p)) ?? 0) > 1 ? p.slice(-2).join('/') : last(p)]));
+  }
   /** @param {string | null} cwd */
-  const project = (cwd) => (cwd ? (tildeHome(cwd, home).split('/').filter(Boolean).at(-1) ?? '~') : 'No project');
+  const project = (cwd) => (cwd ? (projects.get(cwd) ?? cwd) : 'No project');
 
   /** @param {Listed} c @param {number} now */
   function renderRow(c, now) {
@@ -419,6 +430,7 @@ function createSessionsWindow(body, ctx, daemon) {
     const groupOf = new Map(conversations.map((c) => [c.key, grouped() ? group(c) : 0]));
     conversations.sort((a, b) => (groupOf.get(a.key) ?? 0) - (groupOf.get(b.key) ?? 0));
     shown = new Map(conversations.map((c) => [c.key, c]));
+    projects = projectNames(conversations.map((c) => c.cwd));
     drawStatus(conversations.length);
     const live = new Set();
     const several = grouped() && new Set(groupOf.values()).size > 1;
@@ -435,7 +447,7 @@ function createSessionsWindow(body, ctx, daemon) {
       }
       if (several && isCollapsed(g)) return;
       live.add(c.key);
-      const signature = JSON.stringify([nameOf(c), c.firstPrompt, c.cwd, relativeTime(c.modifiedAt, now), home, showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file)]);
+      const signature = JSON.stringify([nameOf(c), c.firstPrompt, project(c.cwd), relativeTime(c.modifiedAt, now), showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file)]);
       let entry = rows.get(c.key);
       if (!entry || entry.signature !== signature) {
         const node = renderRow(c, now);

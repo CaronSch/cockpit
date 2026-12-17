@@ -306,6 +306,7 @@ body {
   position-area: none;
   inset: auto var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
   width: auto;
+  max-width: none;
   max-height: 70dvh;
   margin: 0;
   overflow: auto;
@@ -335,6 +336,7 @@ body {
 
 .context-menu-item {
   min-height: 50px;
+  white-space: normal;
   padding-inline: var(--space-3);
   font-size: var(--text-base);
 }

@@ -1,7 +1,7 @@
 /** Sorting and labels for the Sessions window, kept free of the DOM so they can be tested. */
 /** @import { PastSession } from '../../daemon/wire.js' */
 
-/** @typedef {'active' | 'created' | 'title' | 'directory' | 'prompts'} SortKey */
+/** @typedef {'active' | 'created' | 'title' | 'directory'} SortKey */
 /** @typedef {'asc' | 'desc'} SortDir */
 
 /** @type {ReadonlyArray<{ key: SortKey, label: string }>} */
@@ -10,7 +10,6 @@ export const SORT_KEYS = Object.freeze([
   { key: 'created', label: 'Created' },
   { key: 'title', label: 'Title' },
   { key: 'directory', label: 'Directory' },
-  { key: 'prompts', label: 'Prompts' },
 ]);
 
 /** @param {unknown} value @returns {value is SortKey} */
@@ -30,7 +29,6 @@ const ASCENDING = {
   created: (a, b) => (a.createdAt ?? a.modifiedAt) - (b.createdAt ?? b.modifiedAt),
   title: (a, b) => collator.compare(displayTitle(a), displayTitle(b)),
   directory: (a, b) => collator.compare(a.cwd ?? '', b.cwd ?? ''),
-  prompts: (a, b) => a.prompts - b.prompts,
 };
 
 /**

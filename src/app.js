@@ -151,6 +151,12 @@ export async function createApp(root) {
     const label = el('span', 'widget-label');
     crumb.hidden = sep.hidden = label.hidden = true;
     heading.append(type, ' ', crumb, sep, ' ', label);
+    // Only with a label, so the head never ends in "cockpit /".
+    const drawCrumb = () => {
+      const both = Boolean(crumb.textContent && label.textContent);
+      crumb.hidden = sep.hidden = !both;
+      type.hidden = both;
+    };
     const tabs = el('div', 'widget-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', 'Windows here');
@@ -214,13 +220,13 @@ export async function createApp(root) {
         label.textContent = text ?? '';
         label.hidden = !text;
         face.name = text || title;
+        drawCrumb();
         redrawTabs();
       },
       setCrumb(/** @type {string | null} */ text) {
         if (crumb.textContent === (text ?? '')) return;
         crumb.textContent = text ?? '';
-        crumb.hidden = sep.hidden = !text;
-        type.hidden = Boolean(text);
+        drawCrumb();
       },
       headActions: actions,
       screen: screenAtom,

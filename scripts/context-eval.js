@@ -28,8 +28,8 @@ const QUESTIONS = [
   {
     id: 'follow-reply',
     question: 'While an agent streams a long reply, how does its Agent window decide where to scroll to, and what makes it stop following?',
-    file: 'src/widgets/omp.js',
-    expect: [/widgets\/omp\.js\b/, /\b(pin|holdAt|locate)\b/],
+    file: 'src/omp/follow.js',
+    expect: [/omp\/follow\.js\b/, /\b(pin|holdAt|locate)\b/],
   },
   {
     id: 'btw-answers',
@@ -114,7 +114,8 @@ try {
     git('worktree', 'add', '--detach', '--quiet', checkouts[i], version.sha);
     // This script holds the answers.
     await rm(join(checkouts[i], 'scripts', 'context-eval.js'), { force: true });
-    for (const q of QUESTIONS) {
+    // Checked on the head only: a file may be new on the branch, and the base is just compared against.
+    for (const q of version.name === 'head' ? QUESTIONS : []) {
       const text = await Bun.file(join(checkouts[i], q.file)).text().catch(() => null);
       const gone = text === null ? 'is gone' : q.expect.filter((pattern) => !pattern.test(`${q.file}\n${text}`)).map((p) => `has nothing ${p} matches`)[0];
       if (gone) throw new Error(`question ${q.id}: ${q.file} ${gone} at ${version.sha.slice(0, 7)}; update QUESTIONS in scripts/context-eval.js`);

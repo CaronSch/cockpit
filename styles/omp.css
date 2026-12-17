@@ -363,13 +363,6 @@
 /* omp/menu.js: a context menu with details, a filter and a scrolling list. */
 .omp-menu:popover-open {
   gap: var(--space-1);
-  max-width: min(22rem, calc(100vw - 16px));
-  max-height: min(60vh, calc(100% - 8px));
-}
-
-.omp-menu.is-start:popover-open {
-  position-area: bottom span-right;
-  width: min(22rem, calc(100vw - 16px));
 }
 
 .omp-menu-list {
@@ -384,15 +377,16 @@
   gap: var(--space-3);
 }
 
-.omp-menu .context-menu-item > :first-child {
-  flex: none;
+/* In the shared menu's width, the detail gives way before the label. */
+.omp-menu .context-menu-item > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .omp-menu .context-menu-item > .omp-muted {
+  flex: 0 1000 auto;
   margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .omp-menu .context-menu-item.is-current {

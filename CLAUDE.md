@@ -407,13 +407,13 @@ for in every session.
 - `daemon/backup-paths.js` — Moving a backup to another home or checkout
 - `daemon/backup-restore.js` — Restores a verified backup snapshot: plans against current contents, then installs only the approved changes with a private rollback.
 - `daemon/backup.js` — The loopback Backup window's transfers.
-- `daemon/browser.js` — Which browser agents drive (settings.js `browser`, picked in Setup or Config)
+- `daemon/browser.js` — Which browser agents drive (settings.js `browser`, picked in Setup or Settings)
 - `daemon/bugbot.js` — Watching for the Bugbot reviews asked for from the pull request window
 - `daemon/clock.js` — The daemon's clock for event and unread-mark stamps
 - `daemon/connector-usage.js` — What omp's journals say of MCP servers and skills, for the Connectors window
 - `daemon/connectors.js` — Connectors: which MCP servers, skills and omp settings the agents Cockpit launches load, chosen per project
 - `daemon/conversation.js` — A conversation read from its journal, for a window to show while no omp process holds it
-- `daemon/decisions.js` — Decision reviews: once enabled in Config, a small model reads every turn an agent hands back and lists the decisions it took without its user.
+- `daemon/decisions.js` — Decision reviews: once enabled in Settings, a small model reads every turn an agent hands back and lists the decisions it took without its user.
 - `daemon/deliver.js` — Sends a message to a conversation from outside its agent window
 - `daemon/files.js` — The file window's text files (read and saved, capped) and folder listings for path suggestions.
 - `daemon/fork-title.js` — A fork's own title: omp copies the source conversation's title
@@ -506,6 +506,6 @@ for in every session.
 
 ### Test suites
 
-`tests/accounts.test.js`, `tests/agy-session.test.js`, `tests/agy-transcript.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/improvements.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/agy-session.test.js`, `tests/agy-transcript.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/history.test.js`, `tests/improvements.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/visibility.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

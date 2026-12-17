@@ -107,14 +107,14 @@ function actionRow(name, detail, ...controls) {
 /**
  * The Phone access switch and, while on, its state, how long the passkey unlocks sending
  * (`phoneUnlockMinutes`) and Set up a phone. Settings and Setup each show one; `show` follows the daemon.
- * @param {DaemonClient} daemon
+ * @param {DaemonClient} daemon @param {() => void} [setUp] opens the phone setup
  */
-export function phoneAccess(daemon) {
+export function phoneAccess(daemon, setUp = () => openPhoneSetup(daemon)) {
   const root = el('div', 'config-phone');
   const { row, box } = switchRow('Phone access', 'Use your agents from your phone, over Tailscale', false, (on, box) => {
     // The daemon tells every page, this one too; until then the switch shows the choice.
     daemon.changeSettings({ remote: on }).then(
-      () => on && openPhoneSetup(daemon),
+      () => on && setUp(),
       () => (box.checked = !on),
     );
   });
@@ -132,7 +132,7 @@ export function phoneAccess(daemon) {
     stateLine,
     unlockRow,
     el('p', 'config-detail', 'How long the phone sends without asking again; 0 asks before every send.'),
-    button('btn', 'Set up a phone', () => openPhoneSetup(daemon)),
+    button('btn', 'Set up a phone', setUp),
   );
   root.append(row, panel);
   function show() {
@@ -244,13 +244,19 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   const zoom = actionRow('Text size', `Also ${mod}+ and ${mod}− anywhere; ${mod}0 resets`, zoomControl()).row;
 
+  /** Settings closes first, so nothing it opens is covered or peeks out. @param {() => void} fn */
+  const leave = (fn) => () => {
+    dialog.close();
+    fn();
+  };
+
   /** @type {Map<DaemonSwitch, HTMLInputElement>} */
   const daemonBoxes = new Map();
   /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void } | null} */
   let live = null;
 
   function telegramRow() {
-    const manage = button('btn', '', () => openTelegramSetup(daemon, show));
+    const manage = button('btn', '', leave(() => openTelegramSetup(daemon, show)));
     const { row, detail } = actionRow('Telegram', '', manage);
     const draw = () => {
       const view = daemon.telegram();
@@ -287,16 +293,16 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
         dialog.close();
         openAgent({ cwd: '~', prompt });
       }),
-      phone: phoneAccess(daemon),
+      phone: phoneAccess(daemon, leave(() => openPhoneSetup(daemon))),
       telegram: telegram.draw,
     };
     body.replaceChildren(
       section('This browser', zoom, ...browserRows),
-      section('Agents & daemon', ...switches, actionRow('Accounts', 'Model providers, their accounts, and their order', button('btn', 'Manage', () => openAccounts(daemon))).row),
+      section('Agents & daemon', ...switches, actionRow('Accounts', 'Model providers, their accounts, and their order', button('btn', 'Manage', leave(() => openAccounts(daemon)))).row),
       section('Agents’ browser', live.browser.root),
       section('Memory', live.memory.root),
       section('Phone & Telegram', live.phone.root, telegram.row),
-      ...(openBackup ? [section('Backup & Restore', actionRow('Backups', 'Download an encrypted backup, or restore one on this Mac', button('btn', 'Open', () => (dialog.close(), openBackup()))).row)] : []),
+      ...(openBackup ? [section('Backup & Restore', actionRow('Backups', 'Download an encrypted backup, or restore one on this Mac', button('btn', 'Open', leave(openBackup))).row)] : []),
     );
   }
 

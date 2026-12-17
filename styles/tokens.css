@@ -51,7 +51,7 @@
   /* Type: `--font-ui` (Inter) sets chrome and conversation; `--font-code` (IBM Plex Mono) sets
      code, diffs, files, paths, notes and numbers that tick (spend). Hierarchy comes from size,
      weight and colour. `--text-sm` is reading text: the omp transcript, its message box and
-     scratchpads. Every size follows `--font-scale`, the text size the top bar sets (ui/zoom.js).
+     scratchpads. Every size follows `--font-scale`, the text size Settings and ⌘± set (ui/zoom.js).
      `--weight-regular` is body text's weight; Inter is variable, so it can sit between its
      named weights (IBM Plex Mono rounds to the nearest it has). */
   --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;

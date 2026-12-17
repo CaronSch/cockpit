@@ -106,8 +106,12 @@ installed tag.
 
 - **Sessions reads omp's private journal format.** `daemon/history.js` parses
   `~/.omp/agent/sessions/<project>/*.jsonl` (`title`, `session`, user messages, `attribution`);
-  omp has no RPC to list them. Sign: sessions without title or directory, or missing.
-  *Response:* compare a fresh journal with the fixtures in `tests/daemon.test.js`; update both.
+  omp has no RPC to list them. It reads each journal on from where it last stopped, so it assumes
+  journals only grow but for the fixed-width `title` slot omp rewrites in place on the first line,
+  and that each line starts `{"type":"…"` with a message's `"message":{"role":…` in its first
+  512 bytes. Sign: sessions without title or directory, or conversations silently missing from
+  Sessions. *Response:* compare a fresh journal with the fixtures in `tests/daemon.test.js` and
+  `tests/history.test.js`; update them and the reader.
 - **The session-start threshold reads every recent journal's head.** `daemon/risks.js` takes the
   start from the file name (`<ISO time, dashes>_<id>.jsonl`), skips forks and rewinds by
   `parentSession`, and sums the first assistant `usage` (`input`, `cacheRead`, `cacheWrite`) in

@@ -5,13 +5,13 @@ import { errorMessage } from '../ui/format.js';
 /** @typedef {{ label: string, detail?: string, current?: boolean, pick: () => void, drag?: (event: PointerEvent, close: () => void) => void }} MenuEntry */
 
 /**
- * Gives `anchor` a popover menu of what `load` lists; `filter` adds a search box, `end` opens it
- * toward the left (a top-bar control), `empty` says why nothing is listed.
+ * Gives `anchor` a popover menu of what `load` lists; `filter` adds a search box, `empty` says why
+ * nothing is listed.
  * @param {HTMLButtonElement} anchor @param {() => Promise<MenuEntry[]>} load
- * @param {{ filter?: boolean, end?: boolean, empty?: string }} [options]
+ * @param {{ filter?: boolean, empty?: string }} [options]
  */
-export function attachMenu(anchor, load, { filter = false, end = false, empty = 'Nothing to choose.' } = {}) {
-  const menu = el('div', `context-menu omp-menu${end ? '' : ' is-start'}`);
+export function attachMenu(anchor, load, { filter = false, empty = 'Nothing to choose.' } = {}) {
+  const menu = el('div', 'context-menu omp-menu');
   menu.popover = 'auto';
   anchor.popoverTargetElement = menu;
   const isOpen = () => menu.matches(':popover-open');

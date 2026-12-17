@@ -21,7 +21,7 @@ const FOUND = 30;
 export function createSpotlight({ daemon, show }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const open = button('topbar-search', undefined, () => toggle());
-  open.append(searchIcon(), el('span', 'topbar-search-text', 'Search conversations, or run a command'), el('kbd', 'topbar-search-key', mac ? '⌘K' : 'Ctrl+K'));
+  open.append(searchIcon(), el('span', 'topbar-search-text', 'Search conversations, or ask'), el('kbd', 'topbar-search-key', mac ? '⌘K' : 'Ctrl+K'));
   open.setAttribute('aria-label', 'Search');
   open.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
 

@@ -1,5 +1,5 @@
 /**
- * Decision reviews: once enabled in Config, a small model reads every turn an agent hands back and lists the decisions it took without its user.
+ * Decision reviews: once enabled in Settings, a small model reads every turn an agent hands back and lists the decisions it took without its user.
  * A review under way is kept in memory only: one a daemon restart cut short is not tried again.
  */
 /** @import { RunModelHelper } from './model-helper.js' */

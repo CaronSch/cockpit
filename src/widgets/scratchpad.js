@@ -378,9 +378,13 @@ function createScratchpadWindow(body, ctx, daemon) {
   };
 
   async function confirmDelete() {
+    const id = padId();
     const title = titleOf(store.state().text) || 'Untitled';
     if (!(await askConfirm(`Delete “${title}” and its files, for every window showing it?`, 'Delete'))) return;
-    daemon.deleteScratchpad(padId()).then(() => showPad(newPadId())).catch(failed('Could not delete'));
+    daemon
+      .deleteScratchpad(id)
+      .then(() => padId() === id && showPad(newPadId()))
+      .catch(failed('Could not delete'));
   }
 
   const resize = new ResizeObserver(sizeAll);

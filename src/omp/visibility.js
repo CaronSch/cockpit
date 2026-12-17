@@ -122,55 +122,72 @@ export function compactWork(items) {
 }
 
 /**
- * A finished turn's work and narration, before its response, as one line that opens to them
- * (items-view.js `renderTurn`). `ms` runs from its prompt to its last message; null without times.
+ * A stretch of work and narration before the response it led to, as one line that opens to them
+ * (items-view.js `renderTurn`). `ms` runs from the prompt or previous response to that response;
+ * null without times.
  * @typedef {{ kind: 'turn', key: string, rev: string, parts: Array<AssistantItem | WorkItem>, ms: number | null, steps: number }} TurnItem
  */
 
+/** @param {Item | WorkItem | RunsItem} item */
+const foldable = (item) => item.kind === 'work' || (item.kind === 'assistant' && isNarration(item));
+
+/** Tool calls in `parts`. @param {Array<AssistantItem | WorkItem>} parts */
+const stepsOf = (parts) =>
+  parts
+    .flatMap((p) => (p.kind === 'work' ? p.parts : []))
+    .reduce((n, q) => n + (q.kind === 'tool' ? 1 : q.kind === 'assistant' ? q.blocks.filter((b) => b.kind === 'toolCall').length : 0), 0);
+
 /**
- * `items` (compactWork's) with every finished turn's work folded into a TurnItem, placed where its
- * first part was; the turn still running while `streaming` shows its work as it goes.
+ * `items` (compactWork's) with each stretch of work folded into a TurnItem where it began, ending at
+ * the response it led to (a turn with an interim response folds twice); only the last stretch stays
+ * open while `streaming`.
  * @param {ReadonlyArray<Item | WorkItem | RunsItem>} items @param {boolean} streaming
  * @returns {Array<Item | WorkItem | RunsItem | TurnItem>}
  */
 export function foldTurns(items, streaming) {
   /** @type {Array<Item | WorkItem | RunsItem | TurnItem>} */
   const out = [];
-  /** @type {number | null} */
+  /** Items since the last prompt or response. @type {Array<Item | WorkItem | RunsItem>} */
+  let stretch = [];
+  /** When that prompt or response was. @type {number | null} */
   let since = null;
-  let start = 0;
-  const close = (/** @type {number} */ end, /** @type {boolean} */ live) => {
-    const turn = items.slice(start, end);
-    const response = turn.findLastIndex((i) => i.kind === 'assistant' && !isNarration(i));
-    const folds = (/** @type {Item | WorkItem | RunsItem} */ i, /** @type {number} */ at) =>
-      (response === -1 || at < response) && (i.kind === 'work' || (i.kind === 'assistant' && isNarration(i)));
-    const parts = /** @type {Array<AssistantItem | WorkItem>} */ (turn.filter(folds));
-    if (live || !parts.length) return void out.push(...turn);
-    const times = turn.flatMap((i) => (i.kind === 'assistant' && i.at !== null ? [i.at] : []));
-    const steps = parts
-      .flatMap((p) => (p.kind === 'work' ? p.parts : []))
-      .reduce((n, q) => n + (q.kind === 'tool' ? 1 : q.kind === 'assistant' ? q.blocks.filter((b) => b.kind === 'toolCall').length : 0), 0);
-    /** @type {TurnItem} */
-    const fold = {
-      kind: 'turn',
-      key: `turn:${parts[0].key}`,
-      rev: parts.map((p) => `${p.key}@${p.rev}`).join(','),
-      parts,
-      ms: since !== null && times.length ? Math.max(...times) - since : null,
-      steps,
-    };
-    turn.forEach((item, at) => {
-      if (item === parts[0]) out.push(fold);
-      else if (!folds(item, at)) out.push(item);
-    });
+  /** @param {number | null} end when the stretch ended */
+  const flush = (end) => {
+    const parts = /** @type {Array<AssistantItem | WorkItem>} */ (stretch.filter(foldable));
+    if (!parts.length) out.push(...stretch);
+    else {
+      /** @type {TurnItem} */
+      const fold = {
+        kind: 'turn',
+        key: `turn:${parts[0].key}`,
+        rev: parts.map((p) => `${p.key}@${p.rev}`).join(','),
+        parts,
+        ms: since !== null && end !== null ? end - since : null,
+        steps: stepsOf(parts),
+      };
+      for (const item of stretch) {
+        if (item === parts[0]) out.push(fold);
+        else if (!foldable(item)) out.push(item);
+      }
+    }
+    stretch = [];
   };
-  items.forEach((item, i) => {
-    if (!((item.kind === 'user' && !item.byAgent) || item.kind === 'runs')) return;
-    close(i, false);
+  /** The stretch's last message time, for one no response ended. */
+  const lastAt = () => stretch.reduce((/** @type {number | null} */ t, i) => (i.kind === 'assistant' && i.at !== null && (t === null || i.at > t) ? i.at : t), null);
+  for (const item of items) {
+    const prompt = (item.kind === 'user' && !item.byAgent) || item.kind === 'runs';
+    // A message still coming in may yet call tools: it ends nothing until it has ended.
+    const response = item.kind === 'assistant' && item.ended && !isNarration(item);
+    if (!prompt && !response) {
+      stretch.push(item);
+      continue;
+    }
+    const at = item.kind === 'runs' ? null : item.at;
+    flush(response ? at : lastAt());
     out.push(item);
-    since = item.kind === 'user' ? item.at : null;
-    start = i + 1;
-  });
-  close(items.length, streaming);
+    since = at;
+  }
+  if (streaming) out.push(...stretch);
+  else flush(lastAt());
   return out;
 }
