@@ -281,3 +281,15 @@ button.chip:hover:enabled {
   font-size: var(--text-sm);
   line-height: var(--leading-read);
 }
+
+/* A confirmation (dialog.js askConfirm): narrow, its buttons at the right. */
+.dialog-confirm {
+  inset-block-start: 20vh;
+  width: min(440px, calc(100vw - 32px));
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
