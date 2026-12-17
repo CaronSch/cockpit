@@ -1,0 +1,377 @@
+# Multi-harness Cockpit, Phase 2
+
+Status: proposed, 2026-12-17. It follows Phase 0 (CaronSch/cockpit#279: room for a second harness)
+and Phase 1 (CaronSch/cockpit#282: Google's Antigravity CLI in an Agent window, nothing added).
+
+## Goal
+
+Every harness Cockpit runs takes part in the whole workbench. It can be handed work by another
+agent and hand back its answer. It can work beside another agent as a peer. It can review another
+agent's work, take a conversation over from another, or answer the same prompt next to others to
+compare. Under the hood, the multi-harness machinery is complete; the owner may still talk mostly
+to omp.
+
+Not goals:
+- moving omp onto ACP;
+- normalising the wire into a vocabulary of Cockpit's own;
+- a shared browser for all harnesses;
+- an agent mesh where any agent starts any other.
+
+## Decision: omp leads, and Cockpit owns the collaboration
+
+There were two shapes for this phase.
+
+- **Parity:** every harness gets all of Cockpit's tools, through an MCP server, and is driven
+  directly.
+- **omp leadership:** omp is the hub. Cockpit's tools stay on omp, and the other harnesses run
+  as workers omp starts.
+
+The owner allowed either and does not need to drive Antigravity directly. The council (below)
+chose omp leadership, with the collaboration itself kept in the daemon:
+
+- **Cockpit's tools stay omp's** (omp's RPC host tools, `HostTools` in `daemon/omp-session.js`):
+  `schedule`, `plan`, `report_problem`, `telegram` and `connectors`. omp makes them essential
+  tools.
+  - Moved to MCP they would lose that: omp loads MCP tools through bash or eval, and Connectors'
+    `mcp.allowedServers` overlay would switch the server off (`RISKS.md`, omp's tools section).
+  - Parity would also need a new listener with a guard of its own, a secret kept out of the
+    journal, and descriptions rewritten. All of that would serve harnesses whose additions are
+    off by default.
+- **omp gains one more host tool, `agents`.** With it, omp starts, messages, reads and stops
+  conversations held by any harness.
+- **Those conversations are first-class.** They are listed in Sessions and shown in an Agent
+  window, and the user can answer them, take them over or archive them. They are not omp
+  subagents: omp's own `task` subagents and IRC stay as they are, read only in the Subagent
+  window. The tool's description tells agents to use their own subagents for work in their own
+  harness.
+- **The daemon owns the collaboration:** who is linked to whom, the delivery queue, where each
+  answer goes, and who may answer a permission request. omp only asks for it.
+- **Workers need no tools to talk back.** An ACP turn ends when its `session/prompt` is answered,
+  and the daemon has the final text then. It delivers that text to whoever sent the prompt.
+- **A Cockpit MCP server is a conditional last slice (4).** It comes only if the owner drives
+  non-omp harnesses directly.
+
+```mermaid
+flowchart LR
+  user["User"] --> omp["omp (lead)"]
+  omp -- "agents host tool" --> daemon["Daemon: links, queue, routing, approvals"]
+  daemon -- "ACP prompt" --> agy["Antigravity worker"]
+  daemon -- "ACP prompt" --> acp["Any ACP worker"]
+  agy -- "turn answer" --> daemon
+  acp -- "turn answer" --> daemon
+  daemon -- "deliver, labelled" --> omp
+  user -. "watch, answer, take over" .-> agy
+```
+
+## What exists, verified 2026-12-17
+
+**Handshakes** (ACP `initialize`, protocol 1):
+
+|                     | `omp --mode acp` (19.4.9)   | `agy acp` (1.5.32)                              |
+| ------------------- | --------------------------- | ----------------------------------------------- |
+| MCP servers         | http, sse (stdio by the spec) | http (stdio by the spec)                       |
+| Sessions            | load, list, fork, resume, close | load, list, fork, resume, close, additionalDirectories |
+| System prompt added | no                          | `_meta.antigravity.systemPrompt.append`         |
+| Other               | `_meta.steering`            | `_meta.antigravity` `tier`, `autoReview`, `turnUsage` |
+
+**Gaps this phase closes:**
+- **Deliveries to a busy Antigravity agent fail.** `daemon/deliver.js` sends with omp's
+  `followUp`, which agy refuses mid-turn. That breaks scheduled runs, Telegram and pull request
+  reviews sent into the conversation.
+- **The window has no capability flags.** It branches on `agy()` in about 20 places, and the
+  server checks `'command' in session`. `SessionMeta` has `harness` but no capabilities.
+- **The harness list is closed:** `'omp' | 'agy'` in `daemon/wire.js` and `daemon/server.js`.
+- **Antigravity journals are kept from several places.** Backups leave them out, Stats does not
+  read them, and every streamed piece of a reply stays in the log (`RISKS.md`, "When a third
+  harness is added").
+- **Settings changes never reach a running ACP conversation.** The launch key is omp's only
+  (`daemon/hub.js` `launchKey`, `sleepIfOutdated`).
+- **ACP `plan` updates become a note, not todos**, so the Plan window and `onTodo` never see them.
+- **Memory reaches omp only**, as an extension that writes into omp's system prompt
+  (`daemon/memory/project-memory.js`).
+- **The browser setting steers omp only** (`daemon/browser.js`).
+
+## Concepts
+
+- **Harness profile.** What it takes to run one ACP harness:
+  - the command as an argument array;
+  - its capabilities;
+  - how instructions reach its model (agy: `_meta.antigravity.systemPrompt.append`, sent on
+    every `session/new` and `session/resume`; otherwise none);
+  - its quirks (agy's `name`/`args` on tool calls, its `messageId`);
+  - where its journals go.
+
+  Profiles are built in (`agy`) or added by the user in Config: a name and an argument array.
+  A profile's command comes only from the user, never from a model; `agents.start` names a
+  profile the user has made.
+- **Capabilities.** `SessionMeta.capabilities`, a list of names: `queue`, `steer`, `rewind`,
+  `fork`, `btw`, `shell`, `models`, `thinking`, `compaction`, `todo`, `cost`, `forms`.
+  - A conversation asleep takes them from its profile; once awake, `initialize` can narrow them.
+  - The window shows what a session can do, and the server refuses the rest. The `agy()` checks
+    go, and the harness name stays for labels.
+- **Link.** A conversation started by or tied to another, kept in `<state>/agents.json`, as
+  `daemon/forks.js` keeps forks:
+  - `{ child, parent, group, role: 'worker' | 'peer' | 'handoff' | 'compare', startedBy: 'agent' | 'user', at }`;
+  - a group names conversations working together (a compare, a review, a set of peers).
+  - Sessions shows a child under its parent; Timeline shows children at work. The agent window's
+    Running line gets a chip per live child (`src/ui/window-link.js`).
+- **Envelope.** One message queued for a conversation:
+  `{ id, to, from: 'user' | 'schedule' | 'telegram' | 'review' | <conversation id>, replyTo, hops, text, attachments, state: 'queued' | 'sent' | 'failed' | 'cancelled' }`.
+  - Envelopes from outside the window are written to disk before being acknowledged, and one
+    whose sending was interrupted is never resent blindly.
+  - Stop hands the user's own queued messages back to the draft, as omp's queue does, and never
+    a scheduled or Telegram one.
+- **`cockpit` event.** One event kind (journaled as `{ type: 'cockpit' }`) for what the daemon
+  itself does in an ACP conversation: an envelope taken from the queue, a `!` line's output, the
+  label on a prompt another agent sent, an answer routed elsewhere, a permission answered by an
+  agent. Raw omp frames and raw ACP stay on the wire as they are.
+
+## Slice 1: ACP foundation
+
+Shippable alone; changes nothing for omp.
+
+1. **`daemon/acp-session.js` with profiles.** `daemon/agy-session.js` becomes the generic ACP
+   session plus an `agy` profile. The agy-specific fields in `src/agy/transcript.js` move behind
+   the profile, and the reducer becomes `src/acp/transcript.js`.
+2. **"Any ACP command".**
+   - Config's harness list holds the built-in profiles and the user's own (a name and an argument
+     array). The Agent window's start screen lists those installed.
+   - A user profile's conversation id is `<profile>-<sessionId>`, so it matches `OMP_ID` in
+     `daemon/unread.js`. Antigravity's raw ids stay as they are.
+3. **The queue.** A FIFO of envelopes in the ACP session.
+   - It fixes `deliver.js` for every harness, and the window's Send while busy becomes a queued
+     message rather than a refusal.
+   - When an answer is followed by a queued prompt, the turn is not handed back: no unread mark,
+     no phone notification. omp's own queue is unchanged.
+4. **Capabilities** on `SessionMeta` and in the window (above). The harness union becomes the
+   profile registry.
+5. **Safekeeping:**
+   - backups carry `<state>/agy/` and `<state>/archive/agy/`, and every profile's journals;
+   - a reply is emitted and journaled whole as each step ends, and `src/omp/event-log.js` gets a
+     rule that the whole step drops its chunks;
+   - journal readers flag a `version` they do not know.
+6. **Plans as todos.** An ACP `plan` update becomes `transcript.todo`, so the Plan window and
+   `onTodo` follow it.
+7. **Launch keys for ACP.** A settings change reaches an ACP conversation by putting it to sleep
+   once idle, as for omp.
+8. **One get-or-create.** Waking a conversation for a delivery checks for a writer and creates a
+   session in one step, before producers multiply (`deliver.js` `holder`).
+
+## Slice 2: agents
+
+**The `agents` host tool (omp only).** It is offered only while Config's *Agents* switch is on,
+off by default. Its actions:
+
+| Action   | Arguments                                         | Returns |
+| -------- | ------------------------------------------------- | ------- |
+| `start`  | `harness` (a profile), `prompt`, `cwd?`, `model?`, `title?`, `role?`, `group?` | the new conversation's id, at once |
+| `send`   | `to`, `message`, `replyTo?` (default: the sender) | the envelope's id |
+| `read`   | `id`, `from?`                                     | the conversation's text since `from`, bounded |
+| `list`   | none                                              | linked conversations, their state, pending requests |
+| `stop`   | `id`                                              | stops the turn and drops envelopes it sent |
+| `answer` | `request`, `option` (`allow` or `deny`)           | done, or why not |
+
+**Routing.**
+- When a turn the daemon prompted ends, its final text goes to the envelope's `replyTo`, through
+  `deliver`, labelled: `[Cockpit · answer from ‹title› (‹harness›, ‹id›)]`.
+- A prompt one agent sends another is labelled the same way, as scheduled runs are, so a
+  transcript never says the user wrote it.
+- **Peers talk through routing alone.** `send { to: A, message, replyTo: B }` delivers A's answer
+  to B, as from A. B's answer goes back to A, and so on.
+  - Each hop raises `hops`. At the cap (default 8), the last answer goes to the coordinator, the
+    conversation that started the exchange.
+  - omp peers can each hold `agents`. A worker needs no tool.
+- There is no blocking `wait`. omp is woken by the delivered answer, which avoids deadlocks
+  between a parent and the children it waits on.
+
+**Limits** (Config, with these defaults):
+- **Depth 1:** conversations `agents` starts never get `agents` themselves.
+- **At most 3 live children per parent, 6 in all.** A `start` past either limit is refused with
+  the reason.
+- **A child's `cwd`** lies inside the parent's project and defaults to the parent's directory.
+- **Stopping or putting a parent to sleep leaves its children alone**, as with forks. `stop`
+  stops one child.
+- **Telegram, schedules and memory writes are not inherited.** A worker holds none of Cockpit's
+  tools.
+
+**Permission requests from a child.** The owner chose that the parent answers. Bounded:
+1. The dialog shows in the child's window from the start, and the first answer wins
+   (`answer()` already answers a request once).
+2. The parent is asked only when its omp would act unasked itself. The daemon reads
+   `omp config get tools.approvalMode` in the parent's directory:
+   - `yolo`: any request;
+   - `write`: read-only kinds only;
+   - `always-ask…`, or a mode it cannot read: none. Those requests go to the user.
+3. The parent answers only requests whose ACP `toolCall.locations` all lie inside the child's
+   `cwd`. A request with no locations, or one reaching outside, goes to the user.
+4. The parent gets the raw call (`kind`, `rawInput`, `locations`), not only the child's title,
+   which the child writes.
+5. The parent may allow or reject once only. `allow_always` would outlive the parent in the
+   child harness's own settings.
+6. The parent's request arrives as a delivered message, which wakes it if it sleeps. Unanswered
+   after 5 minutes, the request goes to the user: unread, with a notification.
+7. The transcript shows who answered: "answered by agent ‹parent›" or "answered by you".
+
+**The per-harness switch** (Config, one per profile, off by default). It adds Cockpit's worker
+instructions and the project memory index through the profile's instruction channel:
+- the instructions say the final answer returns to whoever asked;
+- memory is built from `daemon/memory/project-memory.js`'s `memoryDir` and `block`, moved to a
+  shared module;
+- a profile with no channel offers no switch until slice 4.
+
+## Slice 3: workflows and parity
+
+- **Cross-review.** A skill shipped beside deep research (`daemon/research/` holds its kind),
+  `cockpit-cross-review`: omp starts a worker of another harness on a diff, a plan or a pull
+  request, with what to check, and acts on the answer. The Pull request window's *Send to agent*
+  gains a target harness.
+- **Handoff.** *Continue in…* in the agent window's menu starts a linked conversation (`role:
+  'handoff'`) in the chosen harness. It starts from the conversation's recap (`daemon/recaps.js`),
+  the journal's path, and the last exchange, in a labelled first prompt. The source is left as
+  it was. A user action, never an agent's.
+- **Compare.** The message box's send menu gains *Compare in…*: the draft goes to N chosen
+  harnesses or models as N linked conversations in one group (`role: 'compare'`), shown in N
+  windows split beside the source. Ordinary Agent windows, nothing new to render.
+- **`!` lines for ACP.**
+  - The daemon runs the user's own command (never an agent's) in the conversation's directory,
+    with a bounded output (64 KiB), stoppable.
+  - It journals the output as a `cockpit` event and sends it with the next prompt as an embedded
+    resource; `!!` keeps it out.
+  - Provenance `os`: the daemon ran it, not the agent.
+- **`/btw` and selection-Ask for ACP** are answered by the omp helper reading the journal, as
+  recaps are, and labelled with the model that answered. `session/fork` waits until a probe shows
+  a fork leaves its source untouched.
+- **Stats for ACP journals.**
+  - An ACP reader in the same worker and cache (`daemon/stats-journals.js`), keyed by harness.
+  - Each fact carries its harness and provider: prompts, turns from prompt to answer, tool calls,
+    and tokens where the harness reports them (agy's `turnUsage`).
+  - Context size is not usage. A cost with no rate is shown as unpriced, never $0. Spend a day
+    can group by harness.
+- **Browser.** Each harness uses its own. Config's browser choice is labelled "omp only". agy's
+  browser is probed (does it drive the user's own Chrome?) and the answer written in `RISKS.md`
+  before the docs claim anything.
+- **Telegram and the phone.** Inbound Telegram messages reach ACP conversations once the queue
+  exists. The `telegram` tool stays omp's until slice 4. The phone page mounts the same Agent
+  widget, so a worker is watched and answered there, and its notifications follow the same
+  turn-end signal.
+
+## Slice 4 (only if harnesses are driven directly): Cockpit MCP
+
+- **Endpoint.** `/mcp` on the loopback listener, hand-written Streamable HTTP with JSON answers,
+  no SDK, never on the phone listener. A guard of its own:
+  - `Host` in the loopback list;
+  - any `Origin`, or a `Sec-Fetch-Site` other than `none`, refused;
+  - a per-launch bearer secret compared in constant time;
+  - no cookie, no CORS.
+  - Each check has a test in `tests/daemon.test.js`.
+- **The secret stays out of the record.** It is redacted from the `acp` event and the journal
+  before either is written: `record()` puts every outgoing ACP message on the wire and in the
+  journal.
+- **Tools.** One neutral definition per tool (`name`, `description`, `inputSchema`), with omp's
+  adapter and MCP's. The server is named `cockpit`, tool names bare. Descriptions say nothing
+  omp-only.
+- **Order:**
+  - first a narrow `message` tool, so a worker can address a peer itself;
+  - then `ask` (the window's existing form renderer; one question id, the first answer wins),
+    `schedule`, `plan`, `report_problem`, `telegram`;
+  - `connectors` stays omp's: it writes omp overlays.
+- **The MCP server's `instructions`** carry the switch's text for harnesses without a channel of
+  their own.
+
+## What each harness gets
+
+| Feature | omp | ACP, driven directly | ACP worker |
+| --- | --- | --- | --- |
+| Prompt, stop, approvals, attachments | ✓ | ✓ | ✓ (parent or user) |
+| Queue while busy, deliveries | ✓ | slice 1 | slice 1 |
+| Plans and todos | ✓ | slice 1 (ACP plan) | slice 1 |
+| Backups, Stats | ✓ | slices 1 and 3 | slices 1 and 3 |
+| Start and message other agents | slice 2 | slice 4 (`message`) | no (depth 1) |
+| Instructions and memory | ✓ | slice 2 switch | slice 2 switch |
+| `!` lines, `/btw`, selection-Ask | ✓ | slice 3 | slice 3 |
+| `schedule`, `plan`, `report_problem`, `telegram`, `ask` tools | ✓ | slice 4 | no |
+| Rewind, `/research`, `connectors` | ✓ | never | never |
+| Browser | omp's, steered | its own | its own |
+| Phone, Telegram inbound | ✓ | slice 1 | slice 1 |
+
+## Backwards compatibility
+
+- **omp's path does not change:** rpc-ui, its host tools, its journals, its events.
+- **Journals in Phase 1's format** (`version: 1`) are read as they are. A newer version is
+  flagged, never misread; an entry of an unknown kind is shown as unrecognised.
+- **Antigravity conversations keep their ids**, and unread marks, pins, recaps and annotations
+  keep their keys.
+- **Wire:** no version. The UI and the daemon ship together, and `daemon/ui-files.js` offers a
+  reload when they differ.
+- **Tool and action names are stable once shipped.** An action is added, never renamed.
+- **Settings are new keys, defaulting to today's behaviour:** *Agents* off, every per-harness
+  switch off.
+
+## Adding a harness
+
+A new harness is ready when it has:
+1. a profile, and detection in Setup (installed, signed in, version);
+2. a fake for tests, like `tests/fixtures/fake-agy.js`, built from a recording never committed;
+3. conformance tests against the fake:
+   - new and resumed conversations, and replay from the journal;
+   - permission allow, deny and stop;
+   - attachments; the queue; unknown messages shown;
+   - capabilities narrowed by `initialize`;
+   - no secret in the journal;
+4. a `RISKS.md` section, "When ‹harness› is upgraded past ‹version›", with a threshold in
+   `daemon/risks.js`;
+5. a line in `CLAUDE.md`.
+
+## Security and provenance
+
+- **Slice 2 adds no listener and no secret:** `agents` travels on omp's RPC. Slice 4 brings
+  `/mcp` with the guard above.
+- **None of this is a sandbox.** Agents run as the user and can read `~/.cockpit/token`
+  (`RISKS.md`). The bounds on parent approvals are policy, and the transcript says who answered.
+- **Spend and provider crossing.** Workers spend on other providers' accounts, and a
+  conversation's text moves between providers: to a worker, back to omp, and through the
+  helpers. Config says so when *Agents* or a harness switch is turned on.
+- **A profile's command is the user's**, set in Config. No tool call can name a command.
+- **Every fact keeps its source:** `harness` for what the harness said, `os` for the daemon's
+  `!` runs, and "agent ‹id›" for what one agent sent or answered for another.
+
+## `RISKS.md` changes with this phase
+
+- Rewrite "When a third harness is added, or Antigravity is used for real work": remove what
+  slice 1 fixes, and keep the event vocabulary decision (raw on the wire, shared Transcript
+  items).
+- **New entries:**
+  - "When Agents is turned on": spend amplification, the parent's approvals being policy, and
+    loops (the hop cap);
+  - "When a user ACP profile is added": unknown agents, unknown journals.
+- Widen the memory entry: an instruction planted in memory reaches every harness with its switch
+  on.
+
+## Open questions for the owner
+
+1. **Cross-provider helpers on other harnesses.** Recaps, decision reviews, suggested replies,
+   `/btw` and Spotlight's Ask read non-omp conversations on omp's models today. Keep them on, or
+   turn them on per harness?
+2. **Memory written by unattended agents.** Can workers and scheduled runs write the project
+   memory, or only propose an entry for the user to accept?
+3. **The default limits:** 3 live children per parent, 6 in all, a hop cap of 8, and a 5-minute
+   approval timeout.
+4. **omp stays required.** Under omp leadership, Setup still needs omp and a signed-in provider.
+   Confirm.
+
+## Council record
+
+- **Delegates:** Claude Opus 5.5 and GPT Astra. No Gemini reviewer was available in omp.
+- **Round 1** answered the decisions D1–D10. Both chose:
+  - a daemon-hosted MCP over a shim or plugins;
+  - one ACP session with profiles;
+  - omp kept on rpc-ui, and raw events on the wire;
+  - the queue first;
+  - an ACP reader for Stats.
+
+  Both corrected the brief: `SessionMeta` had no capabilities.
+- **The follow-up** put the owner's answers and his note on omp leadership to them:
+  - both chose omp-led orchestration with the collaboration owned by Cockpit;
+  - Astra wanted a narrow MCP messaging tool for peers, while Opus showed that reply-to routing
+    covers them. Routing was chosen, the tool kept for slice 4;
+  - both accepted the owner's parent-approval choice in the bounded form above.
