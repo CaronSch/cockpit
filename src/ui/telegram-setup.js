@@ -23,7 +23,7 @@
  * outside closes it. Secrets go to the daemon in a request body and are cleared from the page
  * once connected.
  */
-import { button, el, setText } from './dom.js';
+import { button, el, setText, switchRow } from './dom.js';
 import { errorMessage } from './format.js';
 import { showConversation } from '../sessions/running.js';
 import { whenLabel } from '../timeline/time.js';
@@ -72,6 +72,12 @@ function field(label, { type = 'text', placeholder = '', inputMode = '' } = {}) 
   return { root, input };
 }
 
+/** The account's switches that are on, as the Config row names them. @param {{ readOnly: boolean, readAll: boolean }} account */
+const switches = (account) => {
+  const on = [account.readOnly && 'read only', account.readAll && 'reads all private chats'].filter(Boolean);
+  return on.length ? ` (${on.join(', ')})` : '';
+};
+
 /** Whether anyone but who linked a chat could write in it: not in a bot's private chat. @param {TelegramView['links'][number]} link */
 const shared = (link) => link.via === 'account' || link.chatId < 0;
 
@@ -83,7 +89,7 @@ export function telegramText(view) {
   const parts = [];
   if (view?.bot) parts.push(`@${view.bot.me.username ?? view.bot.me.name} ${STATE_WORDS[view.bot.state]}`);
   if (view?.login) parts.push('your account signing in…');
-  else if (view?.account) parts.push(`${view.account.me.name}${view.account.readOnly ? ' (read only)' : ''}${view.account.readAll ? ' (reads all private chats)' : ''} ${STATE_WORDS[view.account.state]}`);
+  else if (view?.account) parts.push(`${view.account.me.name}${switches(view.account)} ${STATE_WORDS[view.account.state]}`);
   if (!view || !parts.length) return 'Not connected';
   const links = view.links.length === 1 ? '1 linked chat' : `${view.links.length} linked chats`;
   const waiting = view.pending.length === 1 ? '; 1 link to allow' : view.pending.length ? `; ${view.pending.length} links to allow` : '';
@@ -191,18 +197,14 @@ export function openTelegramSetup(daemon, show) {
    * @param {string} label @param {string} detail @param {(on: boolean) => Promise<void>} set @param {string} [warning]
    */
   const accountSwitch = (label, detail, set, warning) => {
-    const row = el('label', 'config-setting telegram-switch');
-    const box = el('input');
-    box.type = 'checkbox';
-    box.addEventListener('change', () => {
-      const want = box.checked;
+    const made = switchRow(label, detail, false, (want, box) => {
       // It shows what the daemon keeps until the daemon says otherwise.
       box.checked = !want;
       if (want && warning && !window.confirm(warning)) return;
       void act(accountFailure, () => set(want));
     });
-    row.append(box, el('span', '', label), el('span', 'config-detail', detail));
-    return { row, box };
+    made.row.classList.add('telegram-switch');
+    return made;
   };
   const readOnly = accountSwitch('Read only', 'Agents’ Telegram tool reads through your account, and its chats prompt them, but the tool never sends as you.', (on) => daemon.setTelegramReadOnly(on));
   const readAll = accountSwitch(
@@ -391,7 +393,7 @@ export function openTelegramSetup(daemon, show) {
       account.trouble.textContent = a.error ?? '';
       account.trouble.dataset.refused = String(accountRefused);
       account.howTo.hidden = accountRefused;
-      account.howTo.textContent = `To link a chat, ask an agent to link its conversation to Telegram through your account: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent’s Telegram tool reads${a.readOnly ? '' : ' and replies as you'} only in the chats linked to its conversation, and Saved Messages.`;
+      account.howTo.textContent = `To link a chat, ask an agent to link its conversation to Telegram through your account: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent’s Telegram tool reads${a.readOnly ? '' : ' and replies as you'} only in the chats linked to its conversation, and Saved Messages${a.readAll ? ', and reads your other one-to-one chats with people' : ''}.`;
       readOnly.box.checked = a.readOnly;
       readAll.box.checked = a.readAll;
     }

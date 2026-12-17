@@ -781,8 +781,9 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   (`/api/sessions/:id/ui`), run commands in any session, or open a shell. Under omp's default
   (`yolo`, every call approved) that adds nothing. *Response:* say so where approval modes are
   offered; a token agents cannot read would need the daemon to run as another user.
-- **A read-only Telegram account binds the tool, not the agent.** The same token lets an agent
-  switch read only off (`PATCH /api/telegram/account`), and the account's session file in
+- **The Telegram account's switches bind the tool, not the agent.** The same token lets an agent
+  switch read only off, or reading all private chats on without the warning its user is asked
+  (`PATCH /api/telegram/account`), and the account's session file in
   `~/.cockpit/telegram/` is readable as the owner. *Response:* the setup says only the tool is
   bound; a real boundary needs the token and session out of agents' reach, as above.
 - **`connectors enable` takes the agent's word that its user agreed.** One call turns a server or
