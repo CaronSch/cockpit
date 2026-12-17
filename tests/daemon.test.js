@@ -33,6 +33,7 @@ import { createPlans } from '../daemon/plans.js';
 import { createAnnotations } from '../daemon/annotations.js';
 import { createAsides } from '../daemon/asides.js';
 import { askRecap, loadRecaps } from '../daemon/recaps.js';
+import { loadModelRates } from '../daemon/model-rates.js';
 import { askAgent } from '../daemon/ask.js';
 import { suggestReply } from '../daemon/reply-suggestion.js';
 import { createSetup } from '../daemon/setup.js';
@@ -40,6 +41,7 @@ import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
 import { createUpdates } from '../daemon/updates.js';
 import { loadRisks } from '../daemon/risks.js';
+import { loadImprovements } from '../daemon/improvements.js';
 import { loadStats } from '../daemon/stats.js';
 import { createModelHelper } from '../daemon/model-helper.js';
 import { loadConnectors } from '../daemon/connectors.js';
@@ -225,10 +227,6 @@ async function rpc(id, command) {
   return /** @type {RpcResponse} */ (answer.kind === 'frame' && answer.frame);
 }
 
-/** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
-const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'problems' && e.kind !== 'telegram' && e.kind !== 'connectors' && e.kind !== 'accounts' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'risks' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
-
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
   unread = await loadUnread({ file: join(cwd, 'state', 'unread.json') });
@@ -301,6 +299,7 @@ beforeAll(async () => {
     annotations: createAnnotations({ dir: join(cwd, 'state', 'annotations') }),
     asides: createAsides({ dir: join(cwd, 'state', 'asides') }),
     recaps,
+    modelRates: await loadModelRates({ file: join(cwd, 'state', 'model-rates.json'), runHelper }),
     settings,
     history,
     github,
@@ -324,6 +323,8 @@ beforeAll(async () => {
       { risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', agyPath: 'agy', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] },
       { file: join(cwd, 'state', 'risks-seen.json') },
     ),
+    // Never started: no run, so the shipped catalog and no hints.
+    improvements: await loadImprovements({ file: join(cwd, 'state', 'improvements.json'), stats, history, settings, runHelper, instructions: [], skills: async () => [] }),
     stats,
     connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats, runHelper }),
     accounts: await loadAccounts({ file: join(cwd, 'state', 'accounts.json'), dir: join(cwd, 'state', 'accounts'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent') }),

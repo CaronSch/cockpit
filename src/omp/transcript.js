@@ -15,7 +15,8 @@
 import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
 import { btwAsked, isContinueDirective } from './message.js';
-import { messageCost } from './spend.js';
+import { addToTally, emptyTally } from './spend.js';
+/** @import { Tally } from './spend.js' */
 import { applyAcp } from '../agy/transcript.js';
 /** @import { AcpEntry, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { ConfigOption } from '../agy/transcript.js' */
@@ -171,7 +172,7 @@ import { applyAcp } from '../agy/transcript.js';
  *   title: string | null,
  *   todo: TodoList | null,
  *   lastError: string | null,
- *   cost: number,
+ *   cost: Tally,
  *   editorText: { seq: number, text: string } | null,
  *   titleAsked: boolean,
  *   openUrl: { url: string, launchUrl: string | null, instructions: string | null } | null,
@@ -236,7 +237,7 @@ export function createTranscript() {
     title: null,
     todo: null,
     lastError: null,
-    cost: 0,
+    cost: emptyTally(),
     editorText: null,
     titleAsked: false,
     openUrl: null,
@@ -892,7 +893,7 @@ function applyMessage(state, message, key, final, at = null) {
         item.errorMessage = typeof message.errorMessage === 'string' ? message.errorMessage : null;
         if (!state.counted.has(item.key)) {
           state.counted.add(item.key);
-          state.cost += messageCost(message);
+          addToTally(state.cost, message);
         }
       }
       registerToolCalls(state, item);
@@ -1098,6 +1099,8 @@ function reseed(state, messages) {
   state.items = [];
   state.index.clear();
   state.toolOwner.clear();
+  // Replayed replies were counted as they came: counted again here, then dropped.
+  state.cost = emptyTally();
   messages.forEach((message, i) => applyMessage(state, message, `rewind${state.rewinds}:${i}`, true));
   state.cost = cost;
 }

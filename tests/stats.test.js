@@ -11,6 +11,7 @@ import { askRecap } from '../daemon/recaps.js';
 import { scheduledText } from '../src/omp/scheduled-runs.js';
 import { dayKey } from '../src/stats/derive.js';
 import { CONTINUE_DIRECTIVE, researchPrompt } from '../src/omp/message.js';
+import { onUnpricedModel, setModelRates } from '../src/omp/spend.js';
 
 const T0 = Date.UTC(2026, 11, 1, 9);
 let seq = 0;
@@ -134,11 +135,14 @@ test('daily spend keeps scheduled and research turns separate from sessions and 
   }
 });
 
-test('Codex proxy spend reprices cached journal requests and recorded helpers', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ac-stats-proxy-'));
+test('spend omp recorded at nothing is priced at looked-up rates, once known, across cached journals; recorded costs stay', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ac-stats-rates-'));
   const root = join(dir, 'sessions');
   const project = join(root, '-work-app');
   const options = { roots: [root], stateDir: join(dir, 'state') };
+  /** @type {string[]} */
+  const unpriced = [];
+  onUnpricedModel((model) => unpriced.push(model));
   try {
     await mkdir(project, { recursive: true });
     const tokens = { input: 1_000_000, output: 1_000_000, cacheRead: 5_000_000, cacheWrite: 1_000_000 };
@@ -152,19 +156,23 @@ test('Codex proxy spend reprices cached journal requests and recorded helpers', 
       } }),
     ].join(''));
     const reader = createJournalStats(options);
-    assert.equal((await reader.scan()).totals.cost, 59);
+    assert.equal((await reader.scan()).totals.cost, 0);
+    assert.deepEqual(unpriced, ['openai-codex/gpt-6.3-astra']);
     await reader.save();
+    setModelRates({ 'openai-codex/gpt-6.3-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 } });
     const stats = await createJournalStats(options).scan({
       [dayKey(T0)]: { recaps: { 'openai-codex/gpt-6.2-sol': { requests: 1, ...tokens, cost: 15 } } },
     });
     assert.equal(stats.scan.read, 0);
-    assert.equal(stats.totals.cost, 89);
-    assert.equal(stats.conversations[0]?.cost, 59);
+    assert.equal(stats.totals.cost, 75);
+    assert.equal(stats.conversations[0]?.cost, 60);
     assert.deepEqual(stats.days[0]?.features, {
-      sessions: { cost: 59, tokens: 8_000_000 },
-      recaps: { cost: 30, tokens: 8_000_000 },
+      sessions: { cost: 60, tokens: 8_000_000 },
+      recaps: { cost: 15, tokens: 8_000_000 },
     });
   } finally {
+    setModelRates({});
+    onUnpricedModel(() => {});
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -355,7 +355,7 @@ export function createStats({ daemon, widgets }) {
       el(
         'p',
         'stats-foot-line',
-        `${scan ? `Read ${whole(scan.journals)} journals (${bytes(scan.bytes)}) in ${whole(scan.ms)} ms${scan.read ? `, ${bytes(scan.read)} of it new` : ''} · ` : ''}◦ counted by Cockpit since ${shortDate(report.since)} · nothing here leaves this Mac.`,
+        `${scan ? `Read ${whole(scan.journals)} journals (${bytes(scan.bytes)}) in ${whole(scan.ms)} ms${scan.read ? `, ${bytes(scan.read)} of it new` : ''} · ` : ''}◦ counted by Cockpit since ${shortDate(report.since)} · nothing here leaves this Mac but the names of models priced at nothing, searched for their token prices.`,
       ),
     );
     const every = el('details', 'stats-every');

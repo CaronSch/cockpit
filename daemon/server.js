@@ -37,13 +37,14 @@ import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
 import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
 import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
-/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
+/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, ImprovementsView, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
 /** @import { PhoneLock } from './phone-lock.js' */
 /** @import { PushStore } from './push.js' */
 /** @import { Updates } from './updates.js' */
 /** @import { Risks } from './risks.js' */
+/** @import { Improvements } from './improvements.js' */
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
 /** Asks an agent a question about the conversations (ask.js `askAgent`). @typedef {(question: string) => Promise<{ answer: string, sessions: PastSession[] }>} Ask */
 /** Suggests the message the user may send next (reply-suggestion.js `suggestReply`). @typedef {(prompts: string[], reply: string) => Promise<string | null>} SuggestReply */
@@ -68,6 +69,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Annotation, Annotations } from './annotations.js' */
 /** @import { Aside, Asides } from './asides.js' */
 /** @import { RecapState, RecapsStore } from './recaps.js' */
+/** @import { ModelRateBook, ModelRates } from './model-rates.js' */
 /** @import { LoginState, Setup } from './setup.js' */
 /** @import { Terminals } from './terminals.js' */
 /** @import { Stats } from './stats.js' */
@@ -100,6 +102,8 @@ const HEARTBEAT_MS = 15_000;
  * of it only with the stream's next writes (its heartbeats), 30 s later.
  */
 const STREAM_EVENT_MAX_CHARS = 64 * 1024;
+/** The phone has no welcome card to offer improvements on, nor the route that answers them. @type {ImprovementsView} */
+const NO_IMPROVEMENTS = Object.freeze({ hints: [], catalog: [] });
 /** JSON answers this large or larger are gzipped for a client that accepts it. */
 const GZIP_FROM_BYTES = 64 * 1024;
 /** How much of a body is handed to the compressor at a time, so a large one never holds up the daemon. */
@@ -400,14 +404,14 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -455,7 +459,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -465,7 +469,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const unsubscribe = hub.subscribe((event) => {
           if (wanted(event)) send(event);
         });
-        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, telegram, connectors, accounts, login, activity, remote, update, risks and terminal events are not part of the replayable log (see wire.js).
+        // No id: scratchpad, history, unread, pins, workspaces, origins, forks, decisions, plan, annotations, asides, recap, settings, bugbot, schedule, problems, telegram, connectors, accounts, login, activity, remote, update, risks, improvements and terminal events are not part of the replayable log (see wire.js).
         const nothing = () => {};
         const offScratchpad = phone
           ? nothing
@@ -480,6 +484,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           write(`data: ${JSON.stringify({ kind: 'decisions', ompId, reviews })}\n\n`),
         );
         const offRecaps = recaps.subscribe((/** @type {string} */ ompId, /** @type {RecapState} */ state) => write(`data: ${JSON.stringify({ kind: 'recap', ompId, state })}\n\n`));
+        const offModelRates = modelRates.subscribe((/** @type {ModelRateBook} */ rates) => write(`data: ${JSON.stringify({ kind: 'model-rates', rates })}\n\n`));
         const offAsides = asides.subscribe((/** @type {string} */ ompId, /** @type {Aside[]} */ all) => write(`data: ${JSON.stringify({ kind: 'asides', ompId, asides: all })}\n\n`));
         const offPlans = plans.subscribe((/** @type {string} */ ompId, /** @type {Plan | null} */ plan) => write(`data: ${JSON.stringify({ kind: 'plan', ompId, plan })}\n\n`));
         const offAnnotations = annotations.subscribe((/** @type {string} */ ompId, /** @type {Annotation[]} */ all) =>
@@ -499,6 +504,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const offRemote = remote.subscribe((/** @type {RemoteState} */ state) => write(`data: ${JSON.stringify({ kind: 'remote', ...state })}\n\n`));
         const offUpdate = updates.subscribe((/** @type {UpdateState | null} */ update) => write(`data: ${JSON.stringify({ kind: 'update', update })}\n\n`));
         const offRisks = risks.subscribe((/** @type {RiskNotice[]} */ crossed) => write(`data: ${JSON.stringify({ kind: 'risks', risks: crossed })}\n\n`));
+        const offImprovements = phone ? nothing : improvements.subscribe((/** @type {ImprovementsView} */ view) => write(`data: ${JSON.stringify({ kind: 'improvements', ...view })}\n\n`));
         const offTerminals = phone ? nothing : terminals.subscribe((/** @type {TerminalInfo[]} */ all) => write(`data: ${JSON.stringify({ kind: 'terminals', terminals: all })}\n\n`));
         /** @type {Map<string, () => void>} */
         const watches = new Map();
@@ -518,6 +524,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offDecisions();
           offAsides();
           offRecaps();
+          offModelRates();
           offPlans();
           offAnnotations();
           offSettings();
@@ -532,6 +539,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offRemote();
           offUpdate();
           offRisks();
+          offImprovements();
           offTerminals();
           streams.delete(streamId);
           release();
@@ -1233,6 +1241,15 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/risks/dismissed': api({
           POST: async () => {
             await risks.dismiss();
+            return noContent();
+          },
+        }),
+        // What the user did with an improvement hint: set it up, later, or never (improvements.js).
+        '/api/improvements/:id': api({
+          POST: async (req) => {
+            const action = (await readJson(req))?.action;
+            if (action !== 'taken' && action !== 'later' && action !== 'never') throw new HttpError(400, "expected { action: 'taken' | 'later' | 'never' }");
+            if (!(await improvements.act(req.params.id, action))) throw new HttpError(404, 'no such improvement');
             return noContent();
           },
         }),
