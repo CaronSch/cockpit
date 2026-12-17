@@ -17,7 +17,7 @@ Not goals:
 - a shared browser for all harnesses;
 - an agent mesh where any agent starts any other.
 
-## Decision: omp leads, and Cockpit owns the collaboration
+## Decision: omp leads by default, an ACP session may lead, and Cockpit owns the collaboration
 
 There were two shapes for this phase.
 
@@ -48,13 +48,16 @@ chose omp leadership, with the collaboration itself kept in the daemon:
   answer goes, and who may answer a permission request. omp only asks for it.
 - **Workers need no tools to talk back.** An ACP turn ends when its `session/prompt` is answered,
   and the daemon has the final text then. It delivers that text to whoever sent the prompt.
-- **A Cockpit MCP server is a conditional last slice (4).** It comes only if the owner drives
-  non-omp harnesses directly.
+- **An ACP session may lead too (slice 4).** The owner leads with Gemini 4 Neon, which he reaches
+  only through Antigravity, run by a wrapper around `agy` that points it at an API-key proxy. So
+  a conversation of a profile whose *May lead* switch is on gets the same `agents` actions, and
+  Cockpit's other tools, through a Cockpit MCP server. omp stays the default lead: it keeps its
+  tools as essential host tools, and the collaboration underneath is the same daemon code.
 
 ```mermaid
 flowchart LR
-  user["User"] --> omp["omp (lead)"]
-  omp -- "agents host tool" --> daemon["Daemon: links, queue, routing, approvals"]
+  user["User"] --> omp["omp or an ACP lead"]
+  omp -- "agents (host tool or MCP)" --> daemon["Daemon: links, queue, routing, approvals"]
   daemon -- "ACP prompt" --> agy["Antigravity worker"]
   daemon -- "ACP prompt" --> acp["Any ACP worker"]
   agy -- "turn answer" --> daemon
@@ -161,12 +164,12 @@ Shippable alone; changes nothing for omp.
 
 ## Slice 2: agents
 
-**The `agents` host tool (omp only).** It is offered only while Config's *Agents* switch is on,
-off by default. Its actions:
+**The `agents` tool.** omp holds it as a host tool; an ACP lead gets the same actions over MCP in
+slice 4. It is offered only while Config's *Agents* switch is on, off by default. Its actions:
 
 | Action   | Arguments                                         | Returns |
 | -------- | ------------------------------------------------- | ------- |
-| `start`  | `harness` (a profile), `prompt`, `cwd?`, `model?`, `title?`, `role?`, `group?` | the new conversation's id, at once |
+| `start`  | `harness` (a profile, or `omp`), `prompt`, `cwd?`, `model?`, `title?`, `role?`, `group?` | the new conversation's id, at once |
 | `send`   | `to`, `message`, `replyTo?` (default: the sender) | the envelope's id |
 | `read`   | `id`, `from?`                                     | the conversation's text since `from`, bounded |
 | `list`   | none                                              | linked conversations, their state, pending requests |
@@ -196,8 +199,10 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
   to A, and so on.
   - Only such an exchange alternates. Each hop raises `hops`. At the cap (default 8), the last
     answer goes to the coordinator.
-  - A worker needs no tool. Only an omp conversation the user started holds `agents`.
-- There is no blocking `wait`. omp is woken by the delivered answer, which avoids deadlocks
+  - A worker needs no tool. Only a conversation the user started holds `agents`: omp, or an ACP
+    lead (slice 4). An omp worker gets none of Cockpit's tools: the daemon launches it without
+    them.
+- There is no blocking `wait`. The lead is woken by the delivered answer, which avoids deadlocks
   between a parent and the children it waits on.
 
 **Limits** (Config, with these defaults):
@@ -222,6 +227,10 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
    - `yolo`: the parent answers file requests (`read`, `search`, `edit`) and shell requests
      (`execute`). A yolo parent could run the same command itself, so answering it adds nothing
      it lacks. Any other kind goes to the user.
+   - **An ACP lead** (slice 4): its policy is its ACP mode when the request comes. A profile maps
+     its modes onto these rules; agy's `auto` counts as `yolo`, `accept-edits` answers `read`,
+     `search` and `edit`, and `default`, `plan`, or a mode with no mapping send the request to
+     the user.
 3. A file request goes to the parent only when all its ACP `toolCall.locations` lie inside the
    child's `cwd`, after symlinks are resolved. A path that does not exist yet is judged by its
    nearest existing parent. A file request with no locations, or one reaching outside, goes to
@@ -274,7 +283,9 @@ instructions and the project memory index through the profile's instruction chan
   stays omp's until slice 4: a chat links only by the code the `telegram` tool gives, and answers
   only through it.
 
-## Slice 4 (only if harnesses are driven directly): Cockpit MCP
+## Slice 4: Cockpit MCP, and leads other than omp
+
+Independent of slice 3, and may ship before it: the owner's Neon lead needs it.
 
 - **Endpoint.** `/mcp` on the loopback listener, hand-written Streamable HTTP with JSON answers,
   no SDK, never on the phone listener. A guard of its own:
@@ -288,12 +299,20 @@ instructions and the project memory index through the profile's instruction chan
   journal.
 - **Tools.** One neutral definition per tool (`name`, `description`, `inputSchema`), with omp's
   adapter and MCP's. The server is named `cockpit`, tool names bare. Descriptions say nothing
-  omp-only.
+  omp-only. The daemon knows the caller from the bearer secret, as it knows omp's from its
+  session.
+- **Who gets it.** A conversation of a profile with *May lead* on (Config, per profile, off by
+  default), started by the user, gets all of it. A worker started by `agents` never does.
+- **A user profile names a base.** A wrapper around `agy` runs with the `agy` profile's quirks
+  and instruction channel (`_meta.antigravity.systemPrompt.append`) and its mode mapping; a
+  profile with base `generic` has none of them.
 - **Order:**
-  - first a narrow `message` tool, so a worker can address a peer itself;
-  - then `ask` (the window's existing form renderer; one question id, the first answer wins),
-    `schedule`, `plan`, `report_problem`, `telegram`;
-  - `connectors` stays omp's: it writes omp overlays.
+  - first `agents` (all of slice 2's actions) and `ask` (the window's existing form renderer;
+    one question id, the first answer wins), which a lead needs;
+  - then `schedule`, `plan`, `report_problem`, `telegram`;
+  - `connectors` stays omp's: it writes omp overlays;
+  - last, a narrow `message` tool for workers, only if peers need to address each other
+    themselves rather than through routing.
 - **The MCP server's `instructions`** carry the switch's text for harnesses without a channel of
   their own.
 
@@ -304,16 +323,16 @@ instructions and the project memory index through the profile's instruction chan
 | Prompt, stop, approvals, attachments | ✓ | ✓ | ✓ (parent or user) |
 | Queue while busy, deliveries | ✓ | slice 1 | slice 1 |
 | Todo progress | ✓ | slice 1 (ACP plan) | slice 1 |
-| Plan window | ✓ | slice 4 | no |
+| Plan window | ✓ | slice 4, with *May lead* | no |
 | Backups, Stats | ✓ | slices 1 and 3 | slices 1 and 3 |
-| Start and message other agents | slice 2 | slice 4 (`message`) | no (depth 1) |
+| Start and message other agents | slice 2 | slice 4, with *May lead* | no (depth 1) |
 | Instructions and memory | ✓ | slice 2 switch | slice 2 switch |
 | `!` lines, `/btw`, selection-Ask | ✓ | slice 3 | slice 3 |
-| `schedule`, `plan`, `report_problem`, `telegram`, `ask` tools | ✓ | slice 4 | no |
+| `schedule`, `plan`, `report_problem`, `telegram`, `ask` tools | ✓ | slice 4, with *May lead* | no |
 | Rewind, `/research`, `connectors` | ✓ | never | never |
 | Browser | omp's, steered | its own | its own |
 | Phone | ✓ | ✓ today | slice 2 (the phone's Agent widget) |
-| Telegram | ✓ | slice 4 | no |
+| Telegram | ✓ | slice 4, with *May lead* | no |
 
 ## Backwards compatibility
 
@@ -347,15 +366,16 @@ it has:
 ## Security and provenance
 
 - **Slice 2 adds no listener and no secret:** `agents` travels on omp's RPC. Slice 4 brings
-  `/mcp` with the guard above.
+  `/mcp` with the guard above, and an ACP lead's calls there are bound to its conversation by
+  its secret.
 - **None of this is a sandbox.** Agents run as the user and can read `~/.cockpit/token`
   (`RISKS.md`). The bounds on parent approvals are policy, and the transcript says who answered.
 - **Spend and provider crossing.** Workers spend on other providers' accounts, and a
   conversation's text moves between providers: to a worker, back to omp, and through the
   helpers. Config says so when *Agents* or a harness switch is turned on.
 - **A profile's command is the user's**, set in Config. No tool call can name a command.
-- **Every fact keeps its source:** `harness` for what the harness said, `os` for the daemon's
-  `!` runs, and "agent ‹id›" for what one agent sent or answered for another.
+- **Every fact keeps its source:** `harness` for what the harness said, `cockpit` for the
+  daemon's `!` runs, and "agent ‹id›" for what one agent sent or answered for another.
 
 ## `RISKS.md` changes with this phase
 
@@ -380,6 +400,9 @@ Taken on 2026-12-17, after the council:
 3. **Default limits:** 3 live children per parent, 6 in all, a hop cap of 8, and a 5-minute
    approval timeout, all editable in Config.
 4. **omp stays required.** Setup still needs omp and a signed-in provider before a first agent.
+5. **Neon leads through Antigravity.** The owner's lead model is Gemini 4 Neon, reached only
+   through a wrapper around `agy`, never as an omp model. So an ACP session may lead (slice 4,
+   no longer conditional), with the same `agents` actions and Cockpit's tools over MCP.
 
 ## Council record
 
@@ -416,3 +439,5 @@ Taken on 2026-12-17, after the council:
   - workers reach the phone in slice 2.
 - **After the council**, the owner let workers write memory (owner decision 2), which lifts the
   read-only index rounds 2 and 3 had put on them.
+- **After the council (2)**, owner decision 5 made slice 4 unconditional and let an ACP session
+  lead.
