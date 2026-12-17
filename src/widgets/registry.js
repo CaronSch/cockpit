@@ -36,6 +36,9 @@ import runs from './runs.js';
  * - `setUnread` lights the border and tab dot; `setActivity` the glyph; `setLabel` names what it
  *   shows; `setCrumb` puts a quiet prefix before it in the head (the project), in the type's place.
  * - `headActions` holds the window's own controls in its head (they never drag it).
+ * - `setHoverCard(fill)` gives the window a card that opens under its title (or tab) while the
+ *   pointer rests there or the keyboard focuses it; `fill(card)` draws it just before each showing,
+ *   and setting a fill while it shows redraws it. null takes the card away.
  * - `outline(ids)` outlines those windows; `setFamily` colours related windows' heads alike.
  * - `workspace` is the workspace shown (null on the phone or signed out); `shown` is false while
  *   stacked behind another tab, and `shownChanged()` follows its flips, so hidden work can wait.
@@ -53,6 +56,7 @@ import runs from './runs.js';
  *   setCrumb(text: string | null): void,
  *   readonly headActions: HTMLElement,
  *   readonly screen: Pick<Atom<ScreenWindows>, 'get' | 'subscribe'>,
+ *   setHoverCard(fill: ((card: HTMLElement) => void) | null): void,
  *   outline(ids: readonly string[]): void,
  *   setFamily(family: string | null): void,
  *   readonly workspace: string | null,
@@ -60,9 +64,11 @@ import runs from './runs.js';
  * }} WidgetContext
  */
 /**
- * `newParams` gives a new window its starting settings; `newTab` puts a + in its head that opens
- * another of its type as a tab beside it, with settings drawn from this one's.
- * @typedef {{ type: string, title: string, glyph: string, description: string,
+ * `description` (a few words) puts the window in the + Window palette: only windows a person opens
+ * on their own have one, not those opened from an agent's chips. `newParams` gives a new window its
+ * starting settings; `newTab` puts a + in its head that opens another of its type as a tab beside
+ * it, with settings drawn from this one's.
+ * @typedef {{ type: string, title: string, glyph: string, description?: string,
  *   newParams?: () => LeafParams,
  *   newTab?: (params: LeafParams) => LeafParams,
  *   mount(body: HTMLElement, ctx: WidgetContext): WidgetInstance }} WidgetDef

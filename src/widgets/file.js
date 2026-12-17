@@ -16,7 +16,7 @@ export default {
   type: 'file',
   title: 'File',
   glyph: '¶',
-  description: 'Read and edit a text file (Markdown, CSV, JSON, text, code); a path in an agent’s reply opens one with a click',
+  description: 'Read and edit a text file',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {

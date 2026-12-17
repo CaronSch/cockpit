@@ -117,14 +117,14 @@
   align-items: center;
   gap: var(--space-2);
   padding: 4px 4px 4px 12px;
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid transparent;
   border-radius: var(--radius-m);
   background: var(--color-field);
   transition: border-color var(--duration-fast);
 }
 
 .omp-setup-box:focus-within {
-  border-color: var(--color-line-focus);
+  border-color: var(--color-line-strong);
 }
 
 .omp-setup-input {
@@ -240,11 +240,17 @@
   flex: none;
 }
 
+/* The window's head names the project, its hover card the whole path; only the phone, with no
+   such head, shows the directory here (phone.css). */
 .omp-info > .omp-cwd {
-  flex: 0 1000 auto;
-  min-width: 3em;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none;
+}
+
+/* Readings, not controls: plain faint text, no fill. */
+.omp-info > .chip:not(.omp-badge-error) {
+  padding-inline: 6px;
+  background: transparent;
+  color: var(--color-text-faint);
 }
 
 .omp-info > .chip:empty {
@@ -340,51 +346,54 @@
   display: none;
 }
 
-.omp-recap.is-pending {
-  color: var(--color-accent);
+/* An agent window's hover card (recap-card.js): the conversation's directory under its name, and
+   its fork relatives, a click opening one. */
+.recap-path {
+  margin: calc(-1 * var(--space-2) + 2px) 0 var(--space-2);
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.omp-recap-card:popover-open {
-  position-area: bottom span-left;
-  position-try-fallbacks: bottom span-right;
-  margin: 4px 0 0;
-}
-
-.omp-menu:popover-open {
-  gap: var(--space-1);
-}
-
-.omp-menu-list {
-  min-height: 0;
-  overflow: auto;
+.recap-relatives {
   display: flex;
   flex-direction: column;
+  margin: 0 calc(-1 * var(--space-2)) var(--space-2);
 }
 
-.omp-menu .context-menu-item {
+.recap-relative {
   display: flex;
-  gap: var(--space-3);
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 3px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-sm) / 1.45 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
 }
 
-.omp-menu .context-menu-item > * {
+.recap-relative:is(:hover, :focus-visible) {
+  background: var(--color-hover);
+}
+
+.recap-relation {
+  flex: none;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.recap-relative-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.omp-menu .context-menu-item > .omp-muted {
-  flex: 0 1000 auto;
-  margin-left: auto;
-}
-
-.omp-menu .context-menu-item.is-current {
-  color: var(--color-accent);
-}
-
-.omp-menu-note {
-  max-width: 32ch;
-  padding: 5px 8px;
-  font-size: var(--text-xs);
+  white-space: nowrap;
 }
 
 .omp-working {
@@ -705,19 +714,18 @@
   background: var(--color-accent);
 }
 
+/* What the user sent: a band across the pane, edged in the accent, so a scroll through a long
+   reply still catches it. */
 .omp-user {
   position: relative;
-  align-self: flex-end;
-  max-width: 75%;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-l);
+  margin-inline: calc(-1 * var(--space-4));
+  padding: var(--space-1) var(--space-4);
+  border-inline-start: 2px solid var(--color-accent);
   background: var(--color-surface-raised);
 }
 
 .omp-user.is-agent {
-  align-self: stretch;
-  max-width: none;
-  padding: 0;
+  border-inline-start-color: transparent;
   background: transparent;
 }
 
@@ -728,7 +736,7 @@
   top: 3px;
   right: 3px;
   padding: 0 6px;
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-s);
   background: var(--color-surface-raised);
   color: var(--color-text-dim);
@@ -739,9 +747,7 @@
 }
 
 .omp-rewind-btn {
-  top: 50%;
-  right: calc(100% + var(--space-2));
-  translate: 0 -50%;
+  right: var(--space-2);
   pointer-events: none;
 }
 
@@ -758,7 +764,7 @@
 }
 
 :is(.omp-rewind-btn, .md-table-copy, .md-code-copy):hover {
-  border-color: var(--color-line-focus);
+  background: color-mix(in oklch, var(--color-surface-raised), white 6%);
   color: var(--color-text);
 }
 
@@ -1710,31 +1716,31 @@ img.omp-form-image,
   background: color-mix(in oklch, var(--color-danger) 18%, transparent);
 }
 
+/* A message omp holds for later (items-view.js renderPending): the band dashed and its text
+   dimmed, with what it waits for and what can be done with it under it. */
 .omp-user.is-pending {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  opacity: 0.62;
-  outline: 1px dashed var(--color-line-strong);
-  outline-offset: -1px;
+  flex-direction: column;
+  gap: 2px;
+  border-inline-start-style: dashed;
+  background: transparent;
 }
 
-.omp-user.is-pending:is(:hover, :focus-within) {
-  opacity: 0.85;
+.omp-user.is-pending > :not(.omp-pending-side) {
+  opacity: 0.6;
 }
 
 .omp-pending-side {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: var(--space-1);
-  order: 1;
+  gap: 2px;
+  min-height: 22px;
 }
 
 .omp-pending-label {
-  color: var(--color-text-dim);
-  font-size: var(--text-2xs);
-  font-weight: 500;
+  margin-inline-end: var(--space-2);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
 }
 
 .omp-user.is-sent .omp-pending-label {
@@ -1747,26 +1753,83 @@ img.omp-form-image,
   }
 }
 
+.omp-pending-btn {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--color-text-dim);
+  font: 500 var(--text-xs) / 1 var(--font-ui);
+  cursor: pointer;
+}
+
+.omp-pending-btn:is(:hover, :focus-visible) {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.omp-pending-remove {
+  width: 22px;
+  padding: 0;
+}
+
+.omp-pending-remove .stroke-icon {
+  width: 9px;
+  height: 9px;
+}
+
+/* The lines at the foot of an agent window (foot-lines.js): what runs now, what is scheduled, the
+   plan. Quiet pills on a soft fill. */
 .omp-line {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-2) var(--space-3) 0;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3) 0;
+}
+
+.omp-line > .omp-label {
+  margin-inline: 2px;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }
 
 .omp-line .chip {
   max-width: min(100%, 48ch);
+  min-height: 24px;
+  padding: 0 10px;
+  background: var(--color-field);
 }
 
-.chip.is-running {
-  position: relative;
-}
-
-.omp-chip-kind {
+/* What runs now, by the glyph of the window it opens in, breathing in the accent while at work. */
+.omp-chip-glyph {
   flex: none;
   color: var(--color-accent);
+  font: 500 var(--text-xs) / 1 var(--font-code);
+  animation: omp-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes omp-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omp-chip-glyph {
+    animation: none;
+  }
+}
+
+.omp-chip-kind,
+.omp-chip-step,
+.omp-chip-time {
+  flex: none;
+  color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1778,10 +1841,8 @@ img.omp-form-image,
   white-space: nowrap;
 }
 
-.omp-chip-step,
-.omp-chip-time {
-  color: var(--color-text-faint);
-  font-variant-numeric: tabular-nums;
+.omp-chip-step {
+  flex: 0 1 auto;
 }
 
 .omp-chip-step::before {
@@ -1801,17 +1862,22 @@ img.omp-form-image,
   color: var(--color-ok);
 }
 
-.omp-scheduled-chip {
-  padding-right: 3px;
+.omp-line .omp-scheduled-chip {
+  padding-right: 4px;
 }
 
-.omp-scheduled-chip.is-missed,
-.chip.is-unseen {
-  border-color: var(--color-accent);
+.omp-line :is(.omp-scheduled-chip.is-missed, .chip.is-unseen) {
+  background: var(--color-accent-glow);
+  color: var(--color-accent);
 }
 
-.omp-scheduled-chip.is-failed {
-  border-color: var(--color-danger);
+.omp-line .omp-scheduled-chip.is-failed {
+  background: color-mix(in oklch, var(--color-danger) 14%, transparent);
+  color: var(--color-danger);
+}
+
+.omp-line :is(.is-missed, .is-unseen, .is-failed) .omp-chip-kind {
+  color: inherit;
 }
 
 .omp-chip-open {
@@ -1819,7 +1885,7 @@ img.omp-form-image,
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 6px;
   padding: 0;
   border: 0;
   outline: none;
@@ -1839,8 +1905,8 @@ img.omp-form-image,
   flex: none;
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1854,7 +1920,7 @@ img.omp-form-image,
   color: var(--color-text);
 }
 
-.omp-chip-remove .stroke-icon {
+.omp-line .chip .omp-chip-remove .stroke-icon {
   width: 8px;
   height: 8px;
 }
@@ -1865,16 +1931,12 @@ img.omp-form-image,
   height: 11px;
 }
 
-.omp-chip-open > .stroke-icon {
-  color: var(--color-accent);
-}
-
 .omp-runs-switch {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-inline-start: auto;
-  color: var(--color-text-dim);
+  color: var(--color-text-faint);
   font-size: var(--text-xs);
   cursor: pointer;
 }
@@ -1888,10 +1950,10 @@ img.omp-form-image,
   gap: 1px;
   margin: 0 var(--space-2);
   padding: var(--space-1);
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-l);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
 }
 
 .omp-suggestion {
@@ -1969,11 +2031,14 @@ img.omp-form-image,
   opacity: 0.6;
 }
 
+/* One line: the draft, then model, effort and Send beside it. The draft grows upward as it
+   wraps, the controls staying on its last line; in a narrow window they drop below it. */
 .omp-compose-row {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: var(--space-1);
-  padding: var(--space-2);
+  padding: 5px 5px 5px var(--space-3);
   transition: border-color var(--duration-fast);
 }
 
@@ -1981,30 +2046,45 @@ img.omp-form-image,
   border-color: var(--color-line-strong);
 }
 
+.omp-compose-row > :is(.omp-cards, .omp-card-editor) {
+  flex-basis: 100%;
+}
+
 .omp-compose-foot {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
 
 .omp-compose-tools {
-  flex: 1;
   min-width: 0;
   display: flex;
-  justify-content: flex-end;
   gap: 2px;
 }
 
 .omp-compose-tools > .btn {
-  min-height: 26px;
+  min-height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--color-text-faint);
   font-size: var(--text-xs);
+}
+
+.omp-compose-tools > .btn:hover:enabled {
+  background: var(--color-hover);
+  color: var(--color-text);
 }
 
 .omp-model {
   display: block;
   min-width: 0;
+  max-width: 22ch;
   overflow: hidden;
-  line-height: 24px;
+  line-height: 28px;
   text-overflow: ellipsis;
 }
 
@@ -2026,9 +2106,10 @@ img.omp-form-image,
 }
 
 .omp-draft {
-  width: 100%;
+  flex: 1 1 8em;
+  min-width: 0;
   resize: none;
-  padding: 4px 6px;
+  padding: 5px 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -2096,10 +2177,10 @@ img.omp-form-image,
   display: flex;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
 }
 
 ::highlight(omp-annotation-comment) {

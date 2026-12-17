@@ -7,19 +7,36 @@
 
 .spotlight-bar {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: 0 var(--space-2) 0 var(--space-4);
   border-bottom: 1px solid var(--color-line);
 }
 
 .spotlight-input {
   flex: 1;
-  height: 36px;
-  font-size: var(--text-base);
+  min-width: 0;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-lg) / 1.2 var(--font-ui);
+  outline: none;
+}
+
+.spotlight-input::placeholder {
+  color: var(--color-text-faint);
 }
 
 .spotlight-ask {
-  min-height: 36px;
+  flex: none;
+}
+
+.spotlight-ask-key {
+  color: var(--color-text-faint);
+  font: 500 var(--text-2xs) / 1 var(--font-ui);
+  letter-spacing: 0.04em;
 }
 
 .spotlight-asked {
@@ -110,7 +127,7 @@
 
 .spotlight-title {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

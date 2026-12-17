@@ -1,13 +1,13 @@
-/** Connectors. */
+/** Connectors: which MCP servers, skills and omp switches agents load, for all projects or one. */
 import { button, el, iconButton } from './dom.js';
 import { dialogFrame } from './dialog.js';
-import { plugIcon } from './icons.js';
+import { chevronIcon, plugIcon } from './icons.js';
+import { openPicker } from './picker.js';
 import { errorMessage, tildeHome } from './format.js';
 import { counted } from '../stats/derive.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ConnectorItem, ConnectorKind, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
-
-const ALL_PROJECTS = '';
+/** @import { PickerItem } from './picker.js' */
 
 /** @param {number} at */
 const shortDate = (at) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -24,12 +24,12 @@ function origin(item) {
 export function createConnectors({ daemon }) {
   const open = iconButton(plugIcon(), 'Connectors', () => toggle());
   const { dialog, status, body } = dialogFrame('Connectors', { className: 'connectors', detail: 'What your agents load, per project' });
-  const picker = el('select', 'field connectors-project');
-  picker.setAttribute('aria-label', 'Project');
-  picker.addEventListener('change', () => {
-    suggestion = null;
-    void load();
-  });
+  /** The project shown, or null for all of them. @type {string | null} */
+  let chosen = null;
+  const projectLabel = el('span', 'connectors-project-label', 'All projects');
+  const picker = button('btn connectors-project', '', () => openPicker(picker, projectItems(), { placeholder: 'Search projects' }));
+  picker.setAttribute('aria-haspopup', 'listbox');
+  picker.append(projectLabel, chevronIcon());
   const filter = el('input', 'field connectors-filter');
   filter.type = 'search';
   filter.placeholder = 'Filter';
@@ -51,7 +51,6 @@ export function createConnectors({ daemon }) {
   let settingsOpen = false;
   let seq = 0;
 
-  const shown = () => (picker.value === ALL_PROJECTS ? null : picker.value);
   daemon.onConnectors(() => dialog.open && void load());
 
   function toggle() {
@@ -62,7 +61,7 @@ export function createConnectors({ daemon }) {
 
   async function load() {
     const mine = ++seq;
-    const project = shown();
+    const project = chosen;
     status.textContent = project ? 'Reading this project’s history…' : 'Reading…';
     try {
       home ??= (await daemon.config()).home;
@@ -71,15 +70,34 @@ export function createConnectors({ daemon }) {
       show(next);
       status.textContent = '';
     } catch (err) {
-      if (mine === seq) status.textContent = `Could not read the connectors: ${errorMessage(err)}`;
+      if (mine !== seq) return;
+      status.textContent = '';
+      const problem = `Could not read the connectors: ${errorMessage(err)}`;
+      if (view) status.textContent = problem;
+      else body.replaceChildren(el('p', 'connectors-quiet', problem), button('btn', 'Try again', () => void load()));
     }
+  }
+
+  /** @returns {PickerItem[]} */
+  function projectItems() {
+    return [null, ...(view?.projects ?? [])].map((root) => ({
+      label: root ? tildeHome(root, home) : 'All projects',
+      current: root === chosen,
+      pick() {
+        if (root === chosen) return;
+        chosen = root;
+        projectLabel.textContent = root ? tildeHome(root, home) : 'All projects';
+        suggestion = null;
+        void load();
+      },
+    }));
   }
 
   /** @param {ConnectorsView} next */
   function show(next) {
     view = next;
-    picker.replaceChildren(new Option('All projects', ALL_PROJECTS), ...next.projects.map((root) => new Option(tildeHome(root, home), root)));
-    picker.value = next.project ?? ALL_PROJECTS;
+    chosen = next.project;
+    projectLabel.textContent = chosen ? tildeHome(chosen, home) : 'All projects';
     suggest.disabled = next.project === null;
     render(next);
   }
@@ -99,7 +117,7 @@ export function createConnectors({ daemon }) {
   }
 
   async function suggestFor() {
-    const project = shown();
+    const project = chosen;
     if (!project) return;
     suggestion = { project, proposals: null, error: null };
     suggest.disabled = true;
@@ -110,7 +128,7 @@ export function createConnectors({ daemon }) {
     } catch (err) {
       if (suggestion?.project === project) suggestion = { project, proposals: null, error: errorMessage(err) };
     }
-    suggest.disabled = shown() === null;
+    suggest.disabled = chosen === null;
     if (view) render(view);
   }
 

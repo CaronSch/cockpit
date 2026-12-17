@@ -15,6 +15,7 @@ import { getScratchpad } from '../scratchpad/store.js';
 import { IMAGE_TYPES, DEFAULT_PAD, PAD_ID, assetUrl, insertAsset, parseBlocks, serializeBlocks, titleOf, withGaps } from '../scratchpad/blocks.js';
 import { listEnter, markLines } from '../scratchpad/markdown.js';
 import { opensInViewer } from '../ui/image-viewer.js';
+import { relativeTime } from '../sessions/order.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ScratchpadStore } from '../scratchpad/store.js' */
@@ -32,7 +33,7 @@ export default {
   type: 'scratchpad',
   title: 'Notes',
   glyph: '✎',
-  description: 'Notes with screenshots and files; each new window starts a fresh page',
+  description: 'A page for screenshots and files',
   newParams: () => ({ pad: newPadId() }),
   newTab: () => ({ pad: newPadId() }),
 
@@ -110,8 +111,7 @@ function createScratchpadWindow(body, ctx, daemon) {
   const footer = el('div', 'scratchpad-footer');
   const status = el('span', 'scratchpad-status');
   status.setAttribute('aria-live', 'polite');
-  const where = el('span', 'scratchpad-file');
-  footer.append(status, where);
+  footer.append(status);
   root.append(conflict, doc, footer);
   body.append(root);
 
@@ -131,7 +131,6 @@ function createScratchpadWindow(body, ctx, daemon) {
     .config()
     .then(({ scratchpadDir, home }) => {
       paths = { dir: scratchpadDir, home };
-      draw();
     })
     .catch(() => {});
 
@@ -223,11 +222,13 @@ function createScratchpadWindow(body, ctx, daemon) {
         error: `Not saved: ${s.error}. Retrying when the daemon is back.`,
         conflict: 'Not saved: choose a version above',
       }[s.phase];
-    if (paths) {
-      const file = `${paths.dir}/${padId()}.md`;
-      where.textContent = tildeHome(file, paths.home);
-    }
   }
+
+  ctx.setHoverCard((card) => {
+    const title = titleOf(store.state().text) || 'Untitled';
+    card.replaceChildren(el('p', 'scratchpad-card-title', title));
+    if (paths) card.append(el('p', 'scratchpad-card-path', tildeHome(`${paths.dir}/${padId()}.md`, paths.home)));
+  });
 
   /** @param {string} id */
   function showPad(id) {
@@ -360,7 +361,7 @@ function createScratchpadWindow(body, ctx, daemon) {
         const all = listed ? pads : [{ id: current, title: titleOf(store.state().text), modifiedAt: null }, ...pads];
         /** @type {MenuItem[]} */
         const items = all.map((pad) => ({
-          label: `${pad.title || 'Untitled'} · ${pad.modifiedAt === null ? 'not saved yet' : new Date(pad.modifiedAt).toLocaleString()}`,
+          label: `${pad.title || 'Untitled'} · ${pad.modifiedAt === null ? 'not saved yet' : relativeTime(pad.modifiedAt, Date.now())}`,
           checked: pad.id === current,
           run: () => showPad(pad.id),
         }));
@@ -398,6 +399,7 @@ function createScratchpadWindow(body, ctx, daemon) {
       resize.disconnect();
       offZoom();
       ctx.headActions.replaceChildren();
+      ctx.setHoverCard(null);
       root.remove();
     },
   };

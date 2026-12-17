@@ -20,7 +20,7 @@ export default {
   type: 'runs',
   title: 'Scheduled runs',
   glyph: '◷',
-  description: 'What scheduled prompts answered, the newest first, and the prompts still to come: of one conversation, or of all of them',
+  description: 'What scheduled prompts answered',
   newParams: () => ({ sessionFile: null, name: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

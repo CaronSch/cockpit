@@ -3,11 +3,17 @@ import { button, el } from './dom.js';
 import { relativeTime } from '../sessions/order.js';
 /** @import { RecapState } from '../../daemon/recaps.js' */
 
-/** @param {HTMLElement} card @param {{ name: string | null, state: RecapState | null, now: number, failed: string | null, onRecap: (() => void) | null, hint?: string | null }} options */
-export function drawRecap(card, { name, state, now, failed, onRecap, hint = null }) {
+/** A conversation related by a fork, opened with a click. @typedef {{ relation: string, label: string, open: () => void }} RecapRelative */
+
+/**
+ * @param {HTMLElement} card
+ * @param {{ name: string | null, path?: string | null, state: RecapState | null, now: number, failed: string | null, onRecap: (() => void) | null, hint?: string | null, relatives?: RecapRelative[] }} options
+ */
+export function drawRecap(card, { name, path = null, state, now, failed, onRecap, hint = null, relatives = [] }) {
   /** @type {HTMLElement[]} */
   const parts = [];
   if (name) parts.push(el('p', 'recap-name', name));
+  if (path) parts.push(el('p', 'recap-path', path));
   const recap = state?.recap ?? null;
   if (recap) {
     const lines = el('dl', 'recap-lines');
@@ -18,6 +24,15 @@ export function drawRecap(card, { name, state, now, failed, onRecap, hint = null
     ])
       lines.append(el('dt', '', label), el('dd', '', text));
     parts.push(lines);
+  }
+  if (relatives.length) {
+    const list = el('div', 'recap-relatives');
+    for (const { relation, label, open } of relatives) {
+      const link = button('recap-relative', '', open);
+      link.append(el('span', 'recap-relation', relation), el('span', 'recap-relative-name', label));
+      list.append(link);
+    }
+    parts.push(list);
   }
   const foot = el('div', 'recap-foot');
   const said = state?.pending ? 'Recapping…' : recap ? `Recapped ${relativeTime(recap.at, now)}` : 'No recap yet.';

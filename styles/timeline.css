@@ -10,7 +10,7 @@
   --timeline-row-gap: 4px;
   --timeline-rows: 1;
   --timeline-working-rows: 1;
-  --timeline-top: 4px;
+  --timeline-top: 8px;
   --timeline-block: calc(var(--timeline-rows) * (var(--timeline-chip-h) + var(--timeline-row-gap)) - var(--timeline-row-gap));
   position: relative;
   display: flex;
@@ -108,6 +108,7 @@
   display: none;
 }
 
+/* A conversation's subagents hang under it as quiet lines, not chips of their own. */
 .timeline-subagent {
   position: relative;
   display: flex;
@@ -117,9 +118,6 @@
   max-width: 24ch;
   height: var(--timeline-chip-h);
   padding: 0 8px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
-  corner-shape: round;
   color: var(--color-text-dim);
   font-size: var(--text-2xs);
   white-space: nowrap;
@@ -130,8 +128,14 @@
 }
 
 .timeline-subagent.is-more {
-  border-color: transparent;
   color: var(--color-text-faint);
+}
+
+.timeline-subagent .timeline-dot {
+  width: 4px;
+  height: 4px;
+  background: var(--color-accent);
+  animation: timeline-pulse 2s ease-in-out infinite;
 }
 
 .timeline-subagent-name {
@@ -210,20 +214,24 @@
   box-sizing: border-box;
   height: var(--timeline-chip-h);
   padding: 0 8px;
-  border: 1px solid var(--color-line);
+  border: 1px solid transparent;
   border-radius: var(--radius-s);
   corner-shape: round;
-  background: var(--color-surface);
+  background: var(--color-surface-raised);
   color: var(--color-text-dim);
   cursor: grab;
   user-select: none;
   white-space: nowrap;
 }
 
-.timeline-chip:hover,
+.timeline-chip:hover {
+  background: color-mix(in oklch, var(--color-surface-raised), white 6%);
+  color: var(--color-text);
+}
+
 .timeline-chip:focus-visible {
-  outline: none;
-  border-color: var(--color-line-focus);
+  outline: 1px solid var(--color-line-focus);
+  outline-offset: 1px;
   color: var(--color-text);
 }
 
@@ -266,15 +274,11 @@
 }
 
 .timeline-chip.is-conversation.is-unread {
-  border-color: var(--color-accent);
-  box-shadow:
-    inset 0 0 0 1px var(--color-accent),
-    inset 0 0 8px color-mix(in oklch, var(--color-accent) 35%, transparent);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-accent) 14%);
 }
 
 .timeline-chip.is-conversation.is-asking {
-  border-color: var(--color-warn);
-  box-shadow: inset 0 0 8px color-mix(in oklch, var(--color-warn) 25%, transparent);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-warn) 12%);
   color: var(--color-text);
 }
 
@@ -292,6 +296,7 @@
 
 .timeline-chip:is(.is-starting, .is-working) .timeline-dot {
   background: var(--color-accent);
+  animation: timeline-pulse 2s ease-in-out infinite;
 }
 
 .timeline-chip.is-unread .timeline-dot {
@@ -355,7 +360,7 @@
 }
 
 .timeline-chip.is-missed {
-  border-color: var(--color-accent);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-accent) 14%);
 }
 
 .timeline-chip.is-missed .timeline-note {
@@ -363,7 +368,7 @@
 }
 
 .timeline-chip:is(.is-failed, .is-report) {
-  border-color: var(--color-danger);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-danger) 14%);
 }
 
 .timeline-status {
@@ -401,10 +406,10 @@
   gap: var(--space-2);
   width: min(360px, calc(100vw - 16px));
   padding: var(--space-2);
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }
 

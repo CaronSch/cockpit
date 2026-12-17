@@ -16,7 +16,7 @@ export default {
   type: 'terminal',
   title: 'Terminal',
   glyph: '❯',
-  description: 'A shell in a directory; closing its window ends it',
+  description: 'A shell in a directory',
   /** @param {LeafParams} params */
   newTab: (params) => ({ startIn: typeof params.cwd === 'string' ? params.cwd : null }),
 

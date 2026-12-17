@@ -97,7 +97,7 @@ function applyAnswer(state, message, answers) {
       state.lastError = error;
       addNote(state, 'error', 'prompt', error);
     } else if (stopReason === 'cancelled') {
-      addNote(state, 'muted', 'prompt', 'Aborted');
+      addNote(state, 'muted', 'stopped', '');
     } else if (stopReason !== 'end_turn') {
       addNote(state, 'warning', 'prompt', `Antigravity ended the turn: ${stopReason ?? 'no reason given'}`);
     }

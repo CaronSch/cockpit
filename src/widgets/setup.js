@@ -67,7 +67,7 @@ export default {
   type: 'setup',
   title: 'Setup',
   glyph: '✓',
-  description: 'What Cockpit needs on this machine (omp, a model sign-in, GitHub) and which browser agents use',
+  description: 'What Cockpit needs here',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {

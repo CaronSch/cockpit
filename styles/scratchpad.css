@@ -69,7 +69,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
-  padding: 28px max(24px, calc((100% - 46rem) / 2)) 48px;
+  padding: 20px max(24px, calc((100% - 44rem) / 2)) 40px;
   overflow: auto;
   cursor: text;
 }
@@ -83,7 +83,7 @@
 
 .pad-text,
 .pad-marks {
-  font: var(--weight-regular) var(--text-base) / 1.7 var(--font-code);
+  font: var(--weight-regular) var(--text-sm) / 1.65 var(--font-code);
   font-synthesis: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -260,7 +260,7 @@
   max-width: 100%;
   max-height: 480px;
   border-radius: var(--radius-m);
-  box-shadow: 0 0 0 1px var(--color-line);
+  box-shadow: 0 0 0 1px var(--color-hairline);
 }
 
 .pad-file .chip {
@@ -286,9 +286,6 @@
 }
 
 .scratchpad-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
   padding: 6px var(--space-4);
   color: var(--color-text-faint);
   font: var(--weight-regular) var(--text-2xs) / 1.4 var(--font-ui);
@@ -299,8 +296,14 @@
   color: var(--color-danger);
 }
 
-.scratchpad-file {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The title's hover card: the pad's name and the file it is kept in. */
+.scratchpad-card-title {
+  margin: 0;
+  font-weight: 500;
+}
+
+.scratchpad-card-path {
+  margin: 2px 0 0;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-code);
 }

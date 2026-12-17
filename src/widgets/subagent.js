@@ -27,7 +27,6 @@ export default {
   type: 'subagent',
   title: 'Subagent',
   glyph: '↳',
-  description: 'A subagent at work, live: what it was asked, each step it takes and what it answers. Opened from its chip in an agent window',
   newParams: () => ({ file: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

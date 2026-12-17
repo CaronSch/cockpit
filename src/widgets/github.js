@@ -26,7 +26,7 @@ export default {
   type: 'github',
   title: 'Pull request',
   glyph: '⇄',
-  description: 'Review a GitHub pull request beside its agent: comment, ask, and send it all back',
+  description: 'Review a GitHub pull request',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {

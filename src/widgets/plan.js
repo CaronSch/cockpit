@@ -20,7 +20,6 @@ export default {
   type: 'plan',
   title: 'Plan',
   glyph: '☰',
-  description: 'An agent’s plan for a large task, live: its steps as they finish, and the decisions it took along the way and why',
   newParams: () => ({ ompId: null, name: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
