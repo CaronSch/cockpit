@@ -510,3 +510,4 @@ Taken on 2026-12-17, after the council:
 - **Round 9** confirmed them: Claude Opus 9/10, GPT Astra 9/10. Fixed after it: a folded answer
   has a label of its own, sharing scheduled runs' folding but never counted as one; a failed
   lead turn always shows.
+- **Round 10** confirmed it: Claude Opus 10/10, GPT Astra 10/10.
