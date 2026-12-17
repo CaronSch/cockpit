@@ -756,9 +756,9 @@ function applyPromptResult(state, frame) {
   if (frame.status === 'error') {
     const message = String(frame.error?.message ?? 'prompt failed');
     state.lastError = message;
-    markTurnOutcome(state, { failed: true });
-    // A prompt that failed before reaching the agent already got an error response.
+    // A prompt that failed before reaching the agent already got an error response: no turn of its own failed.
     if (id && state.failedRequests.has(id)) return;
+    if (frame.agentInvoked !== false) markTurnOutcome(state, { failed: true });
     const where = [frame.error?.provider, frame.error?.model].filter(Boolean).join('/');
     return note(state, 'error', 'prompt', where ? `${message} (${where})` : message);
   }
@@ -1437,5 +1437,5 @@ function unrecognised(state, label, frame) {
 
 /** @template T @template {PropertyKey} K @typedef {T extends unknown ? Omit<T, K> : never} DistributiveOmit */
 
-// For agy/transcript.js, which makes the same items from Antigravity's messages.
-export { push as pushItem, touch as touchItem, unrecognised as addUnrecognised, upsertNote, ensureTool, touchTool };
+// For acp/transcript.js, which makes the same items from ACP messages.
+export { push as pushItem, touch as touchItem, unrecognised as addUnrecognised, ensureTool, touchTool };

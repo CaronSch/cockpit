@@ -5,10 +5,13 @@
  * `high` on new/resume), model (unless FAKE_ACP_NO_MODELS=1), and modes `default`/`auto` (reset to
  * `default` on new/resume, as agy does). A prompt holding `ask` asks a permission first and says
  * which option it got; one holding `plan` emits a `plan` update; any other is echoed back in two
- * chunks (to exercise whole-step journaling), with the kinds of any attached blocks.
+ * chunks (to exercise whole-step journaling), with the kinds of any attached blocks. With
+ * `--load-only` it offers `session/load` and not `session/resume`, and a load replays a piece of
+ * the conversation first, as such agents do.
  */
 const noModels = process.argv.includes('--no-models') || process.env.FAKE_ACP_NO_MODELS === '1';
 const noTodo = process.argv.includes('--no-todo') || process.env.FAKE_ACP_NO_TODO === '1';
+const loadOnly = process.argv.includes('--load-only');
 
 const settings = () => [
   ...(noModels
@@ -49,14 +52,16 @@ async function handle(message) {
         id,
         result: {
           protocolVersion: 1,
-          agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} }, ...(noTodo ? { plan: false } : {}) },
+          agentCapabilities: { loadSession: true, ...(loadOnly ? {} : { sessionCapabilities: { resume: {} } }), ...(noTodo ? { plan: false } : {}) },
         },
       });
     case 'session/new':
       level = 'high';
       mode = 'default';
       return send({ id, result: { sessionId: crypto.randomUUID(), configOptions: settings(), modes: modesState() } });
+    case 'session/load':
     case 'session/resume':
+      if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'replayed' } });
       level = 'high';
       mode = 'default';
       lastResumeId = String(params?.sessionId ?? '');

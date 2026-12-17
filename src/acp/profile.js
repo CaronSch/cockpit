@@ -9,18 +9,17 @@
  */
 
 /**
- * Base for an ACP harness profile: `agy` carries Antigravity's quirks, instruction channel and
- * provider; `generic` speaks plain ACP with none of them.
+ * Base for an ACP harness profile: `agy` carries Antigravity's quirks and provider; `generic`
+ * speaks plain ACP with none of them.
  * @typedef {'agy' | 'generic'} AcpBase
  */
 
 /**
- * Harness-specific quirks and channels driven by an ACP profile's base.
+ * Harness-specific quirks driven by an ACP profile's base.
  * @typedef {{
  *   toolNameField: boolean,
  *   toolArgsField: boolean,
  *   messageId: boolean,
- *   instructionChannel: 'antigravity-system-prompt-append' | null,
  * }} AcpQuirks
  */
 
@@ -55,13 +54,11 @@ const QUIRKS = Object.freeze({
     toolNameField: true,
     toolArgsField: true,
     messageId: true,
-    instructionChannel: 'antigravity-system-prompt-append',
   }),
   generic: Object.freeze({
     toolNameField: false,
     toolArgsField: false,
     messageId: false,
-    instructionChannel: null,
   }),
 });
 
@@ -78,7 +75,8 @@ export function acpHint(harness, base = null, provider = null) {
 /**
  * Narrows a profile's capabilities from what ACP `initialize` and `session/new` / `session/resume`
  * actually report: never adds capabilities outside `baseCaps`, only removes ones the harness says
- * it does not offer.
+ * it does not offer. Model and thinking pickers need config options of those categories: an
+ * agent that sends none has neither.
  * @param {readonly Capability[]} baseCaps
  * @param {Record<string, any> | null} [initResult]
  * @param {Record<string, any> | null} [sessionResult]
@@ -93,8 +91,9 @@ export function narrowCapabilities(baseCaps, initResult = null, sessionResult = 
     }
     if (agentCaps.plan === false) caps.delete('todo');
   }
-  if (sessionResult && Array.isArray(sessionResult.configOptions)) {
-    const categories = new Set(sessionResult.configOptions.map((/** @type {any} */ o) => o?.category).filter((/** @type {unknown} */ c) => typeof c === 'string'));
+  if (sessionResult) {
+    const options = Array.isArray(sessionResult.configOptions) ? sessionResult.configOptions : [];
+    const categories = new Set(options.map((/** @type {any} */ o) => o?.category).filter((/** @type {unknown} */ c) => typeof c === 'string'));
     if (!categories.has('model')) caps.delete('models');
     if (!categories.has('thought_level')) caps.delete('thinking');
   }

@@ -44,19 +44,23 @@ function fakeProfile(root, overrides = {}) {
   };
 }
 
+let launched = 0;
+
 /** A session on the fake ACP agent, and its stamped events. @param {string} root @param {string | null} [resume] @param {Partial<AcpProfile>} [overrides] */
 async function start(root, resume = null, overrides = {}) {
   /** @type {SessionEvent[]} */
   const events = [];
   const profile = fakeProfile(root, overrides);
+  // Each launch a session of its own, as the hub names them.
+  const id = `s${++launched}`;
   const session = launchAcp({
-    id: 's',
+    id,
     cwd: root,
     resume,
     profile,
     emit: (/** @type {SessionEventBody} */ e) => {
       const at = events.length + 1;
-      events.push(/** @type {SessionEvent} */ ({ ...e, seq: at, at, session: 's' }));
+      events.push(/** @type {SessionEvent} */ ({ ...e, seq: at, at, session: id }));
       return at;
     },
   });
@@ -77,7 +81,7 @@ test('an ACP conversation journals whole steps (never raw chunks), and woken res
     assert.deepEqual(await first.session.prompt('hello plan'), { ok: true });
     await until(() => turnsEnded(first.events) === 1);
     assert.deepEqual(await first.session.setOption('thought_level', 'low'), { ok: true });
-    assert.deepEqual(await first.session.setMode('auto', { user: true }), { ok: true });
+    assert.deepEqual(await first.session.setMode('auto'), { ok: true });
     await first.session.close();
 
     // Live events carry chunks, then the assembled step spends them in event-log.js.
@@ -120,6 +124,13 @@ test('an ACP conversation journals whole steps (never raw chunks), and woken res
     assert.equal(second.session.meta().ompId, first.session.meta().ompId);
     assert.ok(second.events.some((e) => e.kind === 'acp' && e.dir === 'out' && e.message.method === 'session/set_config_option' && e.message.params.value === 'low'));
     assert.ok(second.events.some((e) => e.kind === 'acp' && e.dir === 'out' && e.message.method === 'session/set_mode' && e.message.params.modeId === 'auto'));
+
+    // Its next reply is a step of its own after the one its journal holds, never in that one's place.
+    assert.deepEqual(await second.session.prompt('again'), { ok: true });
+    await until(() => turnsEnded(second.events) === 1);
+    const woken = createTranscript();
+    for (const e of second.events) applyEvent(woken, e);
+    assert.deepEqual(woken.items.filter((i) => i.kind === 'assistant').map((i) => i.kind === 'assistant' && i.blocks[0]), [{ kind: 'text', text: 'echo: hello plan' }, { kind: 'text', text: 'echo: again' }]);
     await second.session.close();
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -148,6 +159,24 @@ test('a user profile gets a Cockpit UUID, keeps the harness session id in the he
     const step = second.events.find((e) => e.kind === 'cockpit' && e.event === 'step');
     assert.ok(step?.kind === 'cockpit' && step.event === 'step' && step.blocks[0]?.text.includes(`(resumed:${header.acpSessionId})`));
     await second.session.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('an agent without session/resume continues with session/load, its replay neither shown nor kept again', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'acp-load-'));
+  try {
+    const loadOnly = { command: [FAKE_AGY, '--load-only'] };
+    const first = await start(root, null, loadOnly);
+    const file = /** @type {string} */ (first.session.meta().sessionFile);
+    await first.session.close();
+    const second = await start(root, file, loadOnly);
+    assert.equal(second.session.meta().status, 'ready', second.session.meta().error ?? 'not ready');
+    assert.ok(second.events.some((e) => e.kind === 'acp' && e.dir === 'out' && e.message.method === 'session/load'));
+    assert.equal(second.events.some((e) => e.kind === 'acp' && e.message.params?.update?.content?.text === 'replayed'), false);
+    await second.session.close();
+    assert.equal((await readFile(file, 'utf8')).includes('replayed'), false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

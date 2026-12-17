@@ -75,7 +75,7 @@ import { quietTurn } from '../src/omp/scheduled-runs.js';
  * @typedef {{
  *   bootId: string,
  *   create(options: { cwd: string, resume: string | null, fork: string | null, harness?: Harness }): SessionMeta,
- *   wake(options: { cwd: string, resume: string, harness?: Harness }): { session: SessionMeta, created: boolean },
+ *   wake(options: { cwd: string, resume: string }): { session: SessionMeta, created: boolean },
  *   get(id: string): Session | null,
  *   harnessOf(file: string): Harness,
  *   list(): SessionMeta[],
@@ -123,14 +123,14 @@ const sameActivity = (a, b) =>
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript, turn: Item[], quiet: boolean) => void,
  *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string) => LaunchWith, onLaunch?: (cwd: string) => void,
- *   harnesses?: Harnesses | null,
+ *   harnesses: Harnesses,
  * }} options `idleCompaction`: compacts while `on()` (the user's setting); none when null.
  *   `onTurnEnded` hears each time a session's agent hands its turn back, with the session as its events tell it,
  *   the items of that turn (empty if the hub did not see it start) and whether it was quiet scheduled runs alone.
  *   `launchWith` is how an omp launched now runs. `harnesses` is the ACP profile registry.
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, harnesses = null }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, harnesses }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
@@ -223,7 +223,6 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   const idleNow = (session, transcript) => sleepsNow({ meta: session.meta(), transcript, usedAt: 0 }, 0, 0);
   /** Which harness a journal belongs to, from its root and (for user ACP profiles) its header. @param {string} file @returns {Harness} */
   function harnessOf(file) {
-    if (!harnesses) return 'omp';
     const abs = resolve(file);
     if (abs.startsWith(resolve(harnesses.agyRoot) + sep)) return 'agy';
     if (abs.startsWith(resolve(harnesses.acpRoot) + sep)) {
@@ -252,7 +251,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     const seen = activity.get(id);
     if (!session || !seen || !launchedWith.has(id) || !idleNow(session, seen.transcript)) return;
     const meta = session.meta();
-    const current = meta.harness === 'omp' ? launchKey(launchWith(meta.cwd)) : acpLaunchKey(harnesses?.acp(meta.harness) ?? null);
+    const current = meta.harness === 'omp' ? launchKey(launchWith(meta.cwd)) : acpLaunchKey(harnesses.acp(meta.harness));
     if (launchedWith.get(id) !== current) void session.close();
   }
   const sweep = setInterval(() => {
@@ -279,7 +278,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     /** @type {AcpProfile | null} */
     let profile = null;
     if (targetHarness !== 'omp') {
-      profile = harnesses?.acp(targetHarness) ?? null;
+      profile = harnesses.acp(targetHarness);
       if (!profile) throw new SessionNotRunning(`Harness profile "${targetHarness}" was removed; add it back in Config to continue this conversation`);
       if (!profile.installed) throw new SessionNotRunning(`${profile.name} is not installed (${profile.command[0] || targetHarness})`);
     }
@@ -309,10 +308,10 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     bootId,
     create,
     /** Checks for an existing writer on `resume` and launches a session in one synchronous step. */
-    wake({ cwd, resume, harness = 'omp' }) {
+    wake({ cwd, resume }) {
       const existing = writing(resume);
       if (existing) return { session: existing, created: false };
-      return { session: create({ cwd, resume, fork: null, harness }), created: true };
+      return { session: create({ cwd, resume, fork: null }), created: true };
     },
     harnessOf,
     get: (id) => sessions.get(id) ?? null,

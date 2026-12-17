@@ -68,7 +68,7 @@
  *                                      changed (see `settings.js`); 400 for anything but known keys
  *                                      with values they may take
  *   GET    /api/harnesses              → { harnesses: HarnessInfo[] }: built-in and user ACP profiles
- *   POST   /api/harnesses              { name, command, base, id? } → 201 { harness: HarnessInfo }
+ *   POST   /api/harnesses              { name, command, base } → 201 { harness: HarnessInfo }
  *   PUT    /api/harnesses/:id          { name, command, base } → { harness: HarnessInfo }
  *   DELETE /api/harnesses/:id          → 204: removes a user ACP profile (its conversations stay readable)
  *   GET    /api/setup                  → SetupStatus: whether omp runs, has a model provider signed
@@ -393,14 +393,15 @@
  * @typedef {{ type: 'acp', at: number, dir: 'in' | 'out', message: Record<string, any>, answers?: string, more?: true, step?: string }} AcpEntry
  */
 
+/** One block of a reply step as the daemon journals it whole: its text, or its thinking. @typedef {{ kind: 'text', text: string } | { kind: 'thinking', text: string, redacted: boolean }} StepBlock */
+
 /**
  * One event emitted by the daemon itself in a conversation: an assembled reply step (`step`),
- * live queue state (`queue`), a mode change (`mode`), or a daemon note (`note`).
+ * live queue state (`queue`), or a mode change (`mode`).
  * @typedef {(
- *   | { event: 'step', step: string, messageId: string | null, blocks: Array<{ kind: 'text', text: string } | { kind: 'thinking', text: string, redacted: boolean }> }
+ *   | { event: 'step', step: string, messageId: string | null, blocks: StepBlock[] }
  *   | { event: 'queue', queue: Array<{ id: string, from: string, text: string }> }
  *   | { event: 'mode', modeId: string, userSet: boolean }
- *   | { event: 'note', level: 'info' | 'warning' | 'error' | 'muted', source: string, text: string }
  * )} CockpitEventBody
  */
 
@@ -585,8 +586,7 @@
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle
  * (see `idle-compaction.js`); an agent window dims from then (src/omp/cold.js). `version`:
  * Cockpit's release from version.js (a new conversation's welcome card shows it: src/omp/welcome.js).
- * `agy`: whether Google's Antigravity CLI is installed, so a new agent window offers it.
- * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string, agy: boolean }} DaemonConfig
+ * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string }} DaemonConfig
  */
 
 /**

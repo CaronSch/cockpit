@@ -23,20 +23,19 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { narrowCapabilities } from '../src/acp/profile.js';
+import { appendChunk } from '../src/acp/transcript.js';
 import { splitAttachments } from '../src/omp/message.js';
 import { IMAGE_TYPES } from '../src/scratchpad/blocks.js';
-import { journalEntries } from './conversation.js';
+import { ACP_JOURNAL_VERSION, journalEntries, unreadableAcpJournal } from './conversation.js';
 import { resolvePath } from './files.js';
 import { createFrameDecoder } from './frame-decoder.js';
 import { SessionNotRunning } from './omp-session.js';
-/** @import { AcpEntry, AcpJournalEntry, CockpitEntry, CockpitEventBody, PromptBehavior, PromptResult, SessionMeta, StopResult } from './wire.js' */
+/** @import { AcpEntry, AcpJournalEntry, CockpitEntry, CockpitEventBody, PromptBehavior, PromptResult, SessionMeta, StepBlock, StopResult } from './wire.js' */
 /** @import { SessionEventBody } from './omp-session.js' */
 /** @import { AcpProfile } from './harnesses.js' */
 
 /** The ACP version Cockpit speaks. */
 const PROTOCOL_VERSION = 1;
-/** The ACP journal format version Cockpit writes and reads. */
-export const ACP_JOURNAL_VERSION = 1;
 /** What Cockpit offers the agent of its own: nothing, so the agent uses its own tools. */
 const CLIENT_CAPABILITIES = Object.freeze({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
 /** ACP's code for a request the agent made that the client does not answer. */
@@ -69,9 +68,6 @@ async function promptBlocks(message, cwd) {
 /** ACP config options as their values, by id. @param {Record<string, any>[]} options @returns {Map<string, string>} */
 const settingsOf = (options) => new Map(options.flatMap((o) => (typeof o?.id === 'string' && typeof o.currentValue === 'string' ? [[o.id, o.currentValue]] : [])));
 
-/** Text of one ACP content block. @param {any} content */
-const chunkText = (content) => (content?.type === 'text' && typeof content.text === 'string' ? content.text : '');
-
 /**
  * Where an ACP conversation's journal goes: `<root>/<project>/<time>_<id>.jsonl`, the project
  * folder named after its directory, as omp names its own (history.js lists both alike).
@@ -88,14 +84,13 @@ export const acpJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
  *   stop(): Promise<StopResult>,
  *   respondUi(response: Record<string, unknown>): void,
  *   setOption(configId: string, value: string): Promise<PromptResult>,
- *   setMode(modeId: string, options?: { user?: boolean }): Promise<PromptResult>,
+ *   setMode(modeId: string): Promise<PromptResult>,
  *   close(): Promise<void>,
  * }} AcpSession
  */
 
 /** @typedef {{ jsonrpc: '2.0', id?: number | string, method?: string, params?: any, result?: any, error?: { code?: number, message?: string } }} AcpMessage */
 /** @typedef {{ id: string, from: string, message: string, blocks: Record<string, unknown>[] }} QueuedEnvelope */
-/** @typedef {{ kind: 'text', text: string } | { kind: 'thinking', text: string, redacted: boolean }} StepBlock */
 
 /**
  * Launches one ACP profile process in `cwd`. `resume` continues the conversation in that journal;
@@ -144,8 +139,10 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
   const queue = [];
   /** The currently streaming reply step, flushed whole on step/turn end, tool call, abort or exit. @type {{ step: string, messageId: string | null, blocks: StepBlock[] } | null} */
   let openStep = null;
-  /** Available modes reported by `session/new` or `session/resume`. @type {Array<{ id: string, name: string, description?: string }>} */
-  let availableModes = [];
+  /** The ids of the modes the agent offers (`session/new`, `session/resume`), for checking a pick or a restore. @type {Set<string>} */
+  let modeIds = new Set();
+  /** While `session/load` replays the conversation the journal already holds: its updates are neither shown nor kept again. */
+  let replaying = false;
   /** Current mode id reported by the harness or set by Cockpit. @type {string | null} */
   let currentModeId = null;
   /** The journal, once there is one; what happened before goes in it as it opens. @type {import('node:fs').WriteStream | null} */
@@ -173,7 +170,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
     try {
       const entries = journalEntries(readFileSync(resume, 'utf8'));
       const header = entries.find((e) => e.type === 'session');
-      if (header && header.version !== undefined && header.version !== ACP_JOURNAL_VERSION) {
+      if (header && unreadableAcpJournal(header)) {
         preflightError = `Unsupported journal version ${header.version}; update Cockpit to resume this conversation`;
       } else {
         conversationId = typeof header?.id === 'string' ? header.id : null;
@@ -212,7 +209,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
     finish(null, `${profile.name} is not installed`);
   } else {
     try {
-      child = Bun.spawn(profile.command, { cwd, env: { ...process.env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+      child = Bun.spawn(profile.command, { cwd, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
       update({ pid: child.pid });
     } catch (err) {
       finish(null, `could not run ${profile.command[0]}: ${err instanceof Error ? err.message : err}`);
@@ -261,26 +258,12 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
 
   /**
    * Reports an ACP message and keeps it in the journal.
-   * @param {'in' | 'out'} dir @param {AcpMessage} message @param {string} [answers] @param {{ more?: true }} [extra]
+   * @param {'in' | 'out'} dir @param {AcpMessage} message @param {string} [answers] @param {boolean} [more] another queued prompt follows this `session/prompt` answer
    */
-  function record(dir, message, answers, extra) {
-    const body = /** @type {Extract<SessionEventBody, { kind: 'acp' }>} */ ({
-      kind: 'acp',
-      dir,
-      message,
-      ...(answers ? { answers } : {}),
-      ...(extra?.more ? { more: true } : {}),
-    });
-    const at = emit(body);
-    const entry = /** @type {AcpEntry} */ ({
-      type: 'acp',
-      at,
-      dir,
-      message,
-      ...(answers ? { answers } : {}),
-      ...(extra?.more ? { more: true } : {}),
-    });
-    writeJournal(entry);
+  function record(dir, message, answers, more = false) {
+    const fields = { dir, message, ...(answers ? { answers } : {}), ...(more ? { more: /** @type {const} */ (true) } : {}) };
+    const at = emit({ kind: 'acp', ...fields });
+    writeJournal(/** @type {AcpEntry} */ ({ type: 'acp', at, ...fields }));
   }
 
   /** @param {AcpMessage} message @param {string} [answers] */
@@ -310,17 +293,10 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
     });
   }
 
-  /** Records available/current modes from `session/new` or `session/resume`. @param {any} modes */
+  /** Records the modes `session/new` or `session/resume` reported. @param {any} modes */
   function readModes(modes) {
-    if (!modes || typeof modes !== 'object') return;
-    if (Array.isArray(modes.availableModes)) {
-      availableModes = modes.availableModes.flatMap((/** @type {any} */ m) =>
-        typeof m?.id === 'string'
-          ? [{ id: m.id, name: typeof m.name === 'string' && m.name ? m.name : m.id, ...(typeof m.description === 'string' ? { description: m.description } : {}) }]
-          : [],
-      );
-    }
-    if (typeof modes.currentModeId === 'string') currentModeId = modes.currentModeId;
+    if (Array.isArray(modes?.availableModes)) modeIds = new Set(modes.availableModes.flatMap((/** @type {any} */ m) => (typeof m?.id === 'string' ? [m.id] : [])));
+    if (typeof modes?.currentModeId === 'string') currentModeId = modes.currentModeId;
   }
 
   /** @param {import('./frame-decoder.js').Decoded} decoded */
@@ -333,7 +309,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       if (request?.method === 'session/prompt') {
         flushStep();
         const next = !finished && queue.length > 0 ? /** @type {QueuedEnvelope} */ (queue.shift()) : null;
-        record('in', message, request.method, next ? { more: true } : undefined);
+        record('in', message, request.method, next !== null);
         turn = null;
         request.done.resolve(message);
         if (next) {
@@ -349,16 +325,14 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
 
     // Streamed reply/thought chunks: emitted live tagged with `step`, journaled whole when the step ends.
     const updateBody = message.method === 'session/update' ? message.params?.update : null;
+    if (replaying && updateBody) return;
     if (updateBody?.sessionUpdate === 'agent_message_chunk' || updateBody?.sessionUpdate === 'agent_thought_chunk') {
       const msgId = profile.quirks.messageId && typeof updateBody.messageId === 'string' ? updateBody.messageId : null;
       if (openStep && msgId && openStep.messageId && msgId !== openStep.messageId) flushStep();
-      if (!openStep) openStep = { step: `s${++stepCounter}`, messageId: msgId, blocks: [] };
+      // Named by the session too: a conversation woken again counts its steps afresh, after those its journal holds.
+      if (!openStep) openStep = { step: `${id}:s${++stepCounter}`, messageId: msgId, blocks: [] };
       else if (msgId && !openStep.messageId) openStep.messageId = msgId;
-      const kind = updateBody.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking';
-      const text = chunkText(updateBody.content);
-      const last = openStep.blocks.at(-1);
-      if (last?.kind === kind) last.text += text;
-      else openStep.blocks.push(kind === 'text' ? { kind, text } : { kind, text, redacted: false });
+      appendChunk(openStep.blocks, updateBody);
       emit({ kind: 'acp', dir: 'in', message, step: openStep.step });
       return;
     }
@@ -408,18 +382,24 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
   async function setup() {
     const init = await send('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: CLIENT_CAPABILITIES, clientInfo: { name: 'cockpit', title: 'Cockpit', version: '1' } });
     if (init.error) return stopWith(refusal(`${profile.name} did not start`, init));
-    const afterInit = narrowCapabilities(profile.capabilities, init.result);
     if (resume) {
-      const resumed = await send('session/resume', { sessionId: acpSessionId, cwd, mcpServers: [] });
+      // An agent continues a conversation with `session/resume` where it offers it, else with
+      // `session/load`, which first replays the conversation the journal already holds.
+      const agent = init.result?.agentCapabilities;
+      const method = agent?.sessionCapabilities?.resume ? 'session/resume' : agent?.loadSession ? 'session/load' : null;
+      if (!method) return stopWith(`${profile.name} cannot continue a conversation`);
+      replaying = method === 'session/load';
+      const resumed = await send(method, { sessionId: acpSessionId, cwd, mcpServers: [] });
+      replaying = false;
       if (resumed.error) return stopWith(refusal(`${profile.name} did not resume the conversation`, resumed));
       readModes(resumed.result?.modes);
-      update({ capabilities: narrowCapabilities(afterInit, init.result, resumed.result) });
+      update({ capabilities: narrowCapabilities(profile.capabilities, init.result, resumed.result) });
       // Harnesses such as agy reset config options and mode on `session/resume`: restore what was set.
       const nowOptions = settingsOf(Array.isArray(resumed.result?.configOptions) ? resumed.result.configOptions : []);
       for (const [configId, value] of kept) {
         if (nowOptions.has(configId) && nowOptions.get(configId) !== value) await send('session/set_config_option', { sessionId: acpSessionId, configId, value });
       }
-      if (keptMode && keptMode.modeId !== currentModeId && availableModes.some((m) => m.id === keptMode?.modeId)) {
+      if (keptMode && keptMode.modeId !== currentModeId && modeIds.has(keptMode.modeId)) {
         const set = await send('session/set_mode', { sessionId: acpSessionId, modeId: keptMode.modeId });
         if (!set.error) {
           currentModeId = keptMode.modeId;
@@ -447,7 +427,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       };
       journal.write(`${JSON.stringify(header)}\n`);
       for (const entry of early) journal.write(`${JSON.stringify(entry)}\n`);
-      update({ sessionFile: file, ompId: conversationId, capabilities: narrowCapabilities(afterInit, init.result, created.result) });
+      update({ sessionFile: file, ompId: conversationId, capabilities: narrowCapabilities(profile.capabilities, init.result, created.result) });
     }
     early = [];
     if (!finished) update({ status: 'ready' });
@@ -533,15 +513,13 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       const res = await send('session/set_config_option', { sessionId: acpSessionId, configId, value });
       return res.error ? { ok: false, error: res.error.message ?? 'refused' } : { ok: true };
     },
-    async setMode(modeId, options = {}) {
+    async setMode(modeId) {
       ready();
-      if (availableModes.length > 0 && !availableModes.some((m) => m.id === modeId)) {
-        return { ok: false, error: `unknown mode: ${modeId}` };
-      }
+      if (modeIds.size > 0 && !modeIds.has(modeId)) return { ok: false, error: `unknown mode: ${modeId}` };
       const res = await send('session/set_mode', { sessionId: acpSessionId, modeId });
       if (res.error) return { ok: false, error: res.error.message ?? 'refused' };
       currentModeId = modeId;
-      emitCockpit({ event: 'mode', modeId, userSet: options.user !== false }, true);
+      emitCockpit({ event: 'mode', modeId, userSet: true }, true);
       return { ok: true };
     },
     async close() {

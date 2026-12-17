@@ -434,7 +434,6 @@ const daemon = createDaemon({
     scratchpadDir,
     idleCompactAfterMs,
     version,
-    agy: agyPath !== null,
   },
 });
 /** @type {ReturnType<typeof serveLoopback>} */

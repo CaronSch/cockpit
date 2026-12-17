@@ -71,6 +71,17 @@ function merge(current, incoming) {
   return result;
 }
 
+/** The backup path of the same journal moved into or out of Cockpit's archive: omp's
+ * `sessions/…` is archived as `state/archive/sessions/…`, an ACP harness's `state/<harness>/sessions/…`
+ * as `state/archive/<harness>/…`. @param {string} path */
+function otherPlace(path) {
+  const active = /^state\/(agy|acp)\/sessions\//.exec(path);
+  if (active) return `state/archive/${active[1]}/${path.slice(active[0].length)}`;
+  const archived = /^state\/archive\/(agy|acp)\//.exec(path);
+  if (archived) return `state/${archived[1]}/sessions/${path.slice(archived[0].length)}`;
+  return path.startsWith('sessions/') ? `state/archive/${path}` : path.replace(/^state\/archive\//, '');
+}
+
 /** A pad owns its assets. A journal owns its subagents and spills, even when it moved into
  * or out of Cockpit's archive. Each gets one conflict choice, never a mix of two versions.
  * @param {Map<string,Item>} items */
@@ -86,7 +97,7 @@ function groupFiles(items) {
   }
   for (const [path, item] of items) {
     if (item.change.kind !== 'new' || !path.endsWith('.jsonl')) continue;
-    const other = path.startsWith('sessions/') ? `state/archive/${path}` : path.replace(/^state\/archive\//, '');
+    const other = otherPlace(path);
     const kept = items.get(other);
     if (kept?.change.kind !== 'remove') continue;
     item.change.kind = 'conflict';

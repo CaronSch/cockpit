@@ -2,8 +2,8 @@
  * Harness profiles: built-in (`omp`, `agy`) and user-defined ACP profiles in `harnesses.json`.
  *
  * A user profile names an ACP command (an argument array) and a base (`agy` or `generic`), never
- * credentials or shell strings: a profile with base `agy` gets Antigravity's reducer quirks,
- * instruction channel and provider; `generic` speaks plain ACP. Built-in `agy` keeps its own
+ * credentials or shell strings: a profile with base `agy` gets Antigravity's reducer quirks and
+ * provider; `generic` speaks plain ACP. Built-in `agy` keeps its own
  * journal directory (`<state>/agy/sessions`); user profiles share `<state>/acp/sessions` with
  * their profile id in each journal's header. A removed profile's conversations stay listed and
  * readable, but cannot wake.
@@ -19,7 +19,6 @@ const VERSION = 1;
 const PROFILE_ID = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const BUILTIN_IDS = new Set(['omp', 'agy']);
 const MAX_NAME = 60;
-const MAX_ARGS = 32;
 
 /** Why a harness profile change was refused, as an HTTP status. */
 export class HarnessRefused extends Error {
@@ -77,7 +76,6 @@ const isValidBase = (v) => v === 'agy' || v === 'generic';
 const isValidCommand = (v) =>
   Array.isArray(v) &&
   v.length > 0 &&
-  v.length <= MAX_ARGS &&
   typeof v[0] === 'string' &&
   v[0].trim().length > 0 &&
   v.every((arg) => typeof arg === 'string' && !arg.includes('\0'));
@@ -108,7 +106,7 @@ function readHarnessesFile(data) {
 }
 
 /** Resolves `bin` to an executable path when installed, or null if not found. @param {string} bin @returns {string | null} */
-export function resolveBinary(bin) {
+function resolveBinary(bin) {
   const trimmed = bin.trim();
   if (!trimmed) return null;
   if (trimmed.includes('/') || trimmed.startsWith('~')) {
@@ -120,13 +118,6 @@ export function resolveBinary(bin) {
     }
   }
   return Bun.which(trimmed);
-}
-
-/** Resolves the executable of `command` so it does not depend on each session's cwd. @param {readonly string[]} command */
-function resolvedCommand(command) {
-  if (!command.length) return [];
-  const head = resolveBinary(command[0]);
-  return [head ?? command[0], ...command.slice(1)];
 }
 
 /** Builds a unique profile slug from `name`. @param {string} name @param {ReadonlySet<string>} taken */
@@ -180,7 +171,8 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
       builtin: false,
       base: p.base,
       provider: hint.provider,
-      command: resolvedCommand(p.command),
+      // Resolved once, so a session does not depend on its cwd to find it.
+      command: [bin ?? p.command[0], ...p.command.slice(1)],
       installed: bin !== null,
       capabilities: ACP_BASE_CAPABILITIES,
       quirks: quirksFor(p.base),
@@ -189,15 +181,15 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
     };
   };
 
-  /** @param {AcpProfile} p @returns {HarnessInfo} */
-  const toInfo = (p) => ({
+  /** A profile as the UI shows it: a user profile with its command as typed, not as resolved. @param {AcpProfile} p @param {string[]} [command] @returns {HarnessInfo} */
+  const toInfo = (p, command = p.command) => ({
     id: p.id,
     name: p.name,
     builtin: p.builtin,
     kind: 'acp',
     base: p.base,
     provider: p.provider,
-    command: [...p.command],
+    command,
     installed: p.installed,
     capabilities: p.capabilities,
   });
@@ -216,13 +208,7 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
       installed: true,
       capabilities: OMP_CAPABILITIES,
     };
-    const agy = toInfo(agyProfile());
-    const user = store.get().map((p) => {
-      const resolved = toAcpProfile(p);
-      // Show the user's configured command as typed (not the resolved PATH binary) so editing shows what they entered.
-      return { ...toInfo(resolved), command: [...p.command] };
-    });
-    return [omp, agy, ...user];
+    return [omp, toInfo(agyProfile()), ...store.get().map((p) => toInfo(toAcpProfile(p), p.command))];
   }
 
   /** ACP profile for `id`, or null if `id` is `omp` or unknown. @param {string} id @returns {AcpProfile | null} */
@@ -236,13 +222,6 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
   function capabilitiesOf(id) {
     if (id === 'omp') return OMP_CAPABILITIES;
     return acp(id)?.capabilities ?? ACP_BASE_CAPABILITIES;
-  }
-
-  /** Reducer hint for an ACP harness (or a removed one's journal). @param {string} id @param {AcpBase | null} [journalBase] @returns {AcpProfileHint} */
-  function hintOf(id, journalBase = null) {
-    const found = acp(id);
-    if (found) return { base: found.base, provider: found.provider };
-    return acpHint(id, journalBase);
   }
 
   /** Validates untrusted input for a user profile. @param {any} input */
@@ -269,25 +248,15 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
     list,
     acp,
     capabilitiesOf,
-    hintOf,
     /** Whether `id` is a known harness (`omp`, `agy`, or a configured user profile). @param {string} id */
     has: (id) => id === 'omp' || id === 'agy' || store.get().some((p) => p.id === id),
     /** Adds a user ACP profile and returns its info. @param {any} input @returns {Promise<HarnessInfo>} */
     async add(input) {
       const { name, command, base } = parseInput(input);
       const current = store.get();
-      const taken = new Set(current.map((p) => p.id));
-      let id;
-      if (input.id !== undefined) {
-        if (typeof input.id !== 'string' || !PROFILE_ID.test(input.id)) throw new HarnessRefused(400, 'id must be lowercase letters, digits, ., _ or -');
-        if (BUILTIN_IDS.has(input.id) || taken.has(input.id)) throw new HarnessRefused(409, `harness "${input.id}" already exists`);
-        id = input.id;
-      } else {
-        id = slugFor(name, taken);
-      }
-      const next = { id, name, command, base };
+      const next = { id: slugFor(name, new Set(current.map((p) => p.id))), name, command, base };
       await store.set([...current, next]);
-      return { ...toInfo(toAcpProfile(next)), command: [...next.command] };
+      return toInfo(toAcpProfile(next), next.command);
     },
     /** Updates an existing user ACP profile. @param {string} id @param {any} input @returns {Promise<HarnessInfo>} */
     async update(id, input) {
@@ -300,7 +269,7 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
       const updated = current.slice();
       updated[index] = next;
       await store.set(updated);
-      return { ...toInfo(toAcpProfile(next)), command: [...next.command] };
+      return toInfo(toAcpProfile(next), next.command);
     },
     /** Removes a user ACP profile; its existing journals stay listed and readable. @param {string} id */
     async remove(id) {

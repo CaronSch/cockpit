@@ -17,12 +17,22 @@
  *
  * An ACP conversation's journal (acp-session.js: a `session` header with `harness` other than
  * `'omp'`, then `acp` and `cockpit` entries) is no tree: it is its entries as they came, which
- * a reader folds as the agent window does (src/acp/transcript.js). A journal format version
- * newer than `1` is flagged (`unsupportedVersion`) and never misread.
+ * a reader folds as the agent window does (src/acp/transcript.js). A journal in a format newer
+ * than this Cockpit reads (`unreadableAcpJournal`) is flagged (`unsupportedVersion`), never misread.
  */
 import { ACP_BASE_CAPABILITIES, acpHint } from '../src/acp/profile.js';
 import { slimMessage } from '../src/omp/event-log.js';
 /** @import { AcpJournalEntry, Conversation } from './wire.js' */
+
+/** The ACP journal format Cockpit writes (acp-session.js). A journal without a version is Phase 1's, the same format. */
+export const ACP_JOURNAL_VERSION = 1;
+
+/**
+ * Whether a journal header is an ACP journal's in a format this Cockpit does not read: every
+ * reader (listing, showing, waking) flags it alike, and none misreads it. omp's own journals are omp's.
+ * @param {Record<string, any>} header
+ */
+export const unreadableAcpJournal = (header) => typeof header.harness === 'string' && header.harness !== 'omp' && header.version !== undefined && header.version !== ACP_JOURNAL_VERSION;
 
 /** @param {unknown} timestamp ISO time, as journals write it @returns {number} */
 const epoch = (timestamp) => {
@@ -87,24 +97,7 @@ export function conversationOfEntries(file, entries) {
   const header = entries.find((e) => e.type === 'session');
   if (typeof header?.id !== 'string') return null;
   if (typeof header.harness === 'string' && header.harness !== 'omp') {
-    const acp = acpHint(header.harness, header.base);
-    if (header.version !== undefined && header.version !== 1) {
-      return {
-        file,
-        id: header.id,
-        cwd: typeof header.cwd === 'string' ? header.cwd : null,
-        title: null,
-        model: null,
-        thinkingLevel: null,
-        messages: [],
-        harness: header.harness,
-        capabilities: ACP_BASE_CAPABILITIES,
-        acp,
-        entries: [],
-        unsupportedVersion: Number(header.version),
-      };
-    }
-    const rest = /** @type {AcpJournalEntry[]} */ (entries.filter((e) => e.type !== 'session'));
+    const unsupported = unreadableAcpJournal(header);
     return {
       file,
       id: header.id,
@@ -115,8 +108,9 @@ export function conversationOfEntries(file, entries) {
       messages: [],
       harness: header.harness,
       capabilities: ACP_BASE_CAPABILITIES,
-      acp,
-      entries: rest,
+      acp: acpHint(header.harness, header.base),
+      entries: unsupported ? [] : /** @type {AcpJournalEntry[]} */ (entries.filter((e) => e.type !== 'session')),
+      ...(unsupported ? { unsupportedVersion: Number(header.version) } : {}),
     };
   }
   const title = entries.find((e) => e.type === 'title' && typeof e.title === 'string')?.title;

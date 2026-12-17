@@ -57,11 +57,10 @@ export function readScheduled(text) {
 const startsRun = (item) => item.kind === 'user' && !item.byAgent;
 
 /**
- * Notes raised inside an agent's own turn: a retry, a background job's result, a reminder
- * (read back from a journal, omp's reminders are its `developer` messages), or how a prompt
- * ended (`prompt`: an ACP prompt error or abort).
+ * Notes omp raises inside its agent's own turn: a retry, a background job's result, a reminder
+ * (read back from a journal, omp's reminders are its `developer` messages).
  */
-const RUN_NOTES = new Set(['retry', 'async-result', 'todo', 'rules', 'developer', 'prompt']);
+const RUN_NOTES = new Set(['retry', 'async-result', 'todo', 'rules', 'developer']);
 
 /**
  * Whether `item` is its agent's own work on a run: what it says, the tools it runs, and the notes

@@ -11,10 +11,10 @@
  * as tool output is, being most of a journal and little of what a conversation was about). Summaries are
  * cached by path, size and mtime, so a refresh only re-reads journals that changed.
  *
- * Conversations Google's Antigravity CLI held (agy-session.js) have journals of Cockpit's own in
- * the same layout, under a sessions directory of their own: a `session` header with
- * `harness: 'agy'`, then ACP messages, of which the prompts sent (`session/prompt`), the agent's
- * text (`agent_message_chunk`) and its titles (`session_info_update`) are what a summary reads.
+ * Conversations an ACP harness held (acp-session.js) have journals of Cockpit's own in the same
+ * layout, under a sessions directory of their own: a `session` header with `harness`, then ACP
+ * messages and Cockpit's own events, of which the prompts sent (`session/prompt`), the agent's text
+ * (`agent_message_chunk`, or the whole `step`) and its titles (`session_info_update`) are what a summary reads.
  *
  * Archiving moves a journal and its folder out of its sessions directory into that directory's
  * archive at the same relative path, where a resume no longer finds it, and restoring moves them
@@ -29,7 +29,7 @@ import { createReadStream, mkdirSync, watch } from 'node:fs';
 import { link, lstat, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { conversationOf } from './conversation.js';
+import { conversationOf, unreadableAcpJournal } from './conversation.js';
 import { indexText, rank } from './search.js';
 import { isContinueDirective } from '../src/omp/message.js';
 /** @import { Conversation, PastSession } from './wire.js' */
@@ -96,8 +96,10 @@ async function summarise(file, info) {
     if (entry?.type === 'title' && typeof entry.title === 'string') title = entry.title.replace(/\p{Co}/gu, '').trim() || null;
     else if (entry?.type === 'session' && header === null) {
       header = entry;
-      // An ACP journal with a format version we do not understand is flagged, never misread.
-      if (typeof entry.harness === 'string' && entry.harness !== 'omp' && entry.version !== undefined && entry.version !== 1) {
+      // An ACP journal in a format this Cockpit does not read is flagged, never misread.
+      if (unreadableAcpJournal(entry)) {
+        title = `Unsupported journal version ${entry.version}`;
+        prompts.push(title);
         lines.close();
         break;
       }
@@ -135,22 +137,6 @@ async function summarise(file, info) {
     }
   }
   if (!header || typeof header.id !== 'string') return null;
-  if (typeof header.harness === 'string' && header.harness !== 'omp' && header.version !== undefined && header.version !== 1) {
-    const created = Date.parse(header.timestamp);
-    const label = `Unsupported journal version ${header.version}`;
-    return {
-      file,
-      id: header.id,
-      title: title ?? label,
-      cwd: typeof header.cwd === 'string' ? header.cwd : null,
-      createdAt: Number.isFinite(created) ? created : null,
-      modifiedAt: info.mtimeMs,
-      prompts: 1,
-      firstPrompt: label,
-      index: indexText({ title: title ?? label, names: [typeof header.cwd === 'string' ? header.cwd : '', header.id], texts: [label] }),
-    };
-  }
-
   const created = Date.parse(header.timestamp);
   const index = indexText({ title: title ?? '', names: [typeof header.cwd === 'string' ? header.cwd : '', header.id], texts: [...prompts, ...replies] });
   return {

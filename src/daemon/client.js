@@ -128,7 +128,7 @@ export class DaemonError extends Error {
  *   changeSettings(patch: Partial<DaemonSettings>): Promise<void>,
  *   harnesses(): readonly HarnessInfo[],
  *   onHarnesses(fn: () => void): () => void,
- *   addHarness(input: { name: string, command: string[], base: AcpBase, id?: string }): Promise<HarnessInfo>,
+ *   addHarness(input: { name: string, command: string[], base: AcpBase }): Promise<HarnessInfo>,
  *   updateHarness(id: string, input: { name: string, command: string[], base: AcpBase }): Promise<HarnessInfo>,
  *   removeHarness(id: string): Promise<void>,
  *   history(query?: string, options?: { archived?: boolean }): Promise<PastSession[]>,

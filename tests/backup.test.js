@@ -215,6 +215,32 @@ test('an active backup of a now-archived journal cannot silently wake it or spli
   }
 }, 20000);
 
+test('an active backup of a now-archived ACP journal is the same conversation, not a second copy', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cockpit-acp-archive-'));
+  const roots = places(dir);
+  const groups = ['archive', 'sessions'];
+  const passphrase = 'throwaway acp archive test';
+  const service = await createBackups({ roots, version:'0.2.0', validate() {}, async quiesce() {}, restart() {} });
+  const active = join(roots.state, 'agy/sessions/-a/job.jsonl');
+  const archived = join(roots.state, 'archive/agy/-a/job.jsonl');
+  try {
+    await Bun.write(active, JSON.stringify({type:'session', harness:'agy', version:1, id:'job', cwd:'/project'}) + '\n');
+    const exported = await service.command('export', {groups,passphrase,browser:{}});
+    const job = await service.command('upload', {});
+    assert.ok('id' in exported && 'id' in job);
+    await service.upload(job.id, 0, await service.download(exported.id).file.bytes());
+    await rm(active);
+    await Bun.write(archived, 'kept');
+    await service.command('inspect', {id:job.id,browser:{},passphrase});
+    await service.command('restore', {id:job.id,browser:{},groups,mode:'merge'});
+    assert.equal(await Bun.file(active).exists(), false);
+    assert.equal(await Bun.file(archived).text(), 'kept');
+  } finally {
+    await service.close();
+    await rm(dir, {recursive:true,force:true});
+  }
+}, 20000);
+
 /** A backup as a sender of their choosing would make it: any manifest, any members.
  * @param {string} dir @param {ReturnType<typeof places>} roots @param {{path:string, group:string, data:string, size?:number}[]} files @param {string} passphrase */
 async function craft(dir, roots, files, passphrase) {

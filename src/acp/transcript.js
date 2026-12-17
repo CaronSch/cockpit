@@ -35,7 +35,7 @@ import { quirksFor } from './profile.js';
  */
 
 /** Requests Cockpit sends whose answers show nothing of their own. */
-const QUIET_REQUESTS = new Set(['initialize', 'session/new', 'session/resume', 'session/set_config_option', 'session/set_mode']);
+const QUIET_REQUESTS = new Set(['initialize', 'session/new', 'session/resume', 'session/load', 'session/set_config_option', 'session/set_mode']);
 
 /** How an ACP tool call's status reads on a tool card. @type {Record<string, ToolRun['status']>} */
 const STATUS = { pending: 'pending', in_progress: 'running', completed: 'ok', failed: 'error' };
@@ -59,6 +59,20 @@ export function permissionQuestion(params) {
 
 /** The text of ACP content blocks. @param {unknown} blocks */
 const textOf = (blocks) => (Array.isArray(blocks) ? blocks.map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '');
+
+/**
+ * Adds one streamed piece of a reply (`agent_message_chunk`, `agent_thought_chunk`) to a step's
+ * blocks, so the step the daemon journals whole (daemon/acp-session.js) reads as the window
+ * showed it live.
+ * @param {Array<import('../omp/transcript.js').Block>} blocks @param {Record<string, any>} update
+ */
+export function appendChunk(blocks, update) {
+  const kind = update.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking';
+  const text = textOf([update.content]);
+  const last = blocks.at(-1);
+  if (last?.kind === kind) last.text += text;
+  else blocks.push(kind === 'text' ? { kind, text } : { kind, text, redacted: false });
+}
 
 /**
  * A prompt as its window shows it: its text, then each file it carried (an image or a link,
@@ -145,11 +159,6 @@ export function applyCockpit(state, event, at) {
       }
       return;
     }
-    case 'note': {
-      const level = event.level === 'warning' || event.level === 'error' || event.level === 'muted' ? event.level : 'info';
-      addNote(state, level, String(event.source ?? 'cockpit'), String(event.text ?? ''));
-      return;
-    }
     default:
       addUnrecognised(state, `cockpit ${String(event.event ?? '?')}`, event);
   }
@@ -225,11 +234,7 @@ function applyUpdate(state, update, at, step) {
     case 'agent_thought_chunk': {
       const messageId = quirksOf(state).messageId ? update.messageId : null;
       const item = replyItem(state, step, messageId, at);
-      const kind = update.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking';
-      const text = textOf([update.content]);
-      const last = item.blocks.at(-1);
-      if (last?.kind === kind) last.text += text;
-      else item.blocks.push(kind === 'text' ? { kind, text } : { kind, text, redacted: false });
+      appendChunk(item.blocks, update);
       return touchItem(item);
     }
     case 'tool_call':
