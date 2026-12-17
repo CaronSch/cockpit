@@ -214,9 +214,16 @@ slice 4. It is offered only while Config's *Agents* switch is on, off by default
 worker do unasked). It is checked against the lead's policy (rule 2 below): a mode the lead could
 not act in unasked itself is refused, and so is a mode whose meaning no probe has verified. With
 `start`, the worker starts in it. With `send`, it is set just before that envelope's prompt and
-stays. Without one, a worker starts in its profile's verified asking mode. A yolo omp can so
+stays, unless the user set the worker's mode in its window: the user's mode stands, and `send`
+says so. The daemon confirms the mode took before it sends the prompt. If the harness refuses
+it, or reports another mode, `start` fails, or the envelope settles `failed` without its prompt
+being sent. Without one, a worker starts in its profile's verified asking mode. A yolo omp can so
 start Neon in agy's `auto` (once verified), and Neon then runs without a round trip to omp for
 every request. omp workers take no `mode`: their policy is omp's own, as launched.
+
+Rules 1 to 7 below govern the requests a harness actually sends. A mode that asks nothing sends
+none, so Cockpit cannot check the file locations of actions it never sees. An approved mode is
+not a sandbox: it is the lead's own freedom, lent to the worker.
 
 `start` waits for the conversation to start (omp's `get_state`, ACP's `session/new`), never for
 its turn. The `id` it returns lasts across sleep, restarts and a rewind (the registry answers to
@@ -318,8 +325,11 @@ schedules are restored paused.
     `current_mode_update` and on resume. A mode above its lead's policy that the user did not
     set in the worker's window (the harness switched itself, say) is set back by the daemon,
     server-side, and the user is told. A mode the user sets in the window is the user's call,
-    and the window shows it. A mode the lead set with `mode` is within its policy by the check
-    above, and is restored on resume like any other.
+    and the window shows it. A mode the lead set is checked again against the lead's policy as
+    it is now: before each envelope is sent, before it is restored on resume, and whenever the
+    lead's own mode or launch policy changes. Above it, the daemon sets the worker back to its
+    verified asking mode and tells the user. If the profile has no such mode, the worker's queue
+    is held until the user decides.
 - **At most 3 live children per parent, 6 in all.** A `start` past either limit is refused with
   the reason.
 - **A child's `cwd`** lies, after symlinks are resolved, inside the parent's directory or a
@@ -329,8 +339,9 @@ schedules are restored paused.
   stops one child.
 - **Telegram and schedules are not inherited.** A worker holds none of Cockpit's tools. By
   default, a worker gets the project memory read only (its index and topic files, with no
-  instructions to change memories; omp workers too): it reports durable findings back and the lead
-  persists them. An opt-in Config switch (off by default) lets workers write memory.
+  instructions to change memories; omp workers too, through their worker launch, which tells the
+  memory extension to stay read only): it reports durable findings back and the lead persists
+  them. An opt-in Config switch (off by default) lets workers write memory.
 
 **Permission requests from a child.** The owner chose that the parent answers. Bounded:
 1. The dialog shows in the child's window from the start, and the first answer wins
@@ -421,7 +432,24 @@ instructions and the project memory index through the profile's instruction chan
 
 ## Slice 4: Cockpit MCP, and leads other than omp
 
-Independent of slice 3, and may ship before it: the owner's Neon lead needs it.
+Independent of slice 3, and may ship before it: the owner's Neon lead needs it. Its model-menu
+entries use slice 3's handoff; if slice 4 ships first, it brings handoff with it.
+
+- **Harness models in the model menu.** The Agent window's model menu, which is Cockpit's own,
+  lists below omp's models one entry per model of each profile with *May lead* on, named
+  "‹model› via ‹profile›": "Gemini 4 Neon via Antigravity", say. The models come from what the
+  profile's last `session/new` listed, kept per profile.
+  - **In a new, empty window**, picking one starts a conversation of that profile on that model.
+  - **In a conversation with history**, picking one is a handoff (slice 3's *Continue in…*). A
+    conversation linked to this one as a handoff continues the work, its first prompt labelled,
+    from the recap, the journal's path and the last exchange. The window follows it, and the
+    source stays as it was.
+  - **Switching back.** Picking an omp model in the Neon conversation hands back to the omp
+    conversation it came from, not to a new one. That conversation gets a labelled message with
+    a recap of what happened since it last held the floor. Switching again goes back to the same
+    Neon conversation in the same way, so a back-and-forth stays two journals, never more.
+  - **What a switch carries** is a summary, never the whole context, and the menu says so.
+    While Neon leads, rewind, `/research` and omp's own subagents are not offered.
 
 - **Endpoint.** `/mcp` on the loopback listener, hand-written Streamable HTTP with JSON answers,
   no SDK, never on the phone listener. A guard of its own:
@@ -573,6 +601,10 @@ Taken on 2026-12-17, after the council:
 6. **Workers choose how loud their answers are.** Whether a worker's finished turn notifies the
    user, and whether the lead's turn on its answer is folded, is the worker's call, made per
    answer from the work it did.
+7. **Neon in the model menu.** "Gemini 4 Neon via Antigravity" is picked like a model. Under the
+   hood it is a handoff to a Neon lead, chosen over a model relaying in omp or the daemon
+   stitching two conversations into one window: nothing sits in between, and no new rendering
+   is needed.
 
 ## Council record
 
@@ -659,3 +691,10 @@ Taken on 2026-12-17, after the council:
 - **After round 13**, the owner revised decision 2: workers are read only for project memory by
   default (the lead persists durable findings), with an opt-in Config switch to allow worker
   writes.
+- **Round 14**, on a lead setting its worker's mode: Claude Opus 8/10, GPT Astra 8/10. Fixed
+  after it:
+  - a lead-set mode is checked again whenever the lead's policy changes, before each envelope
+    and on resume;
+  - a mode switch that did not take fails instead of running in the old mode;
+  - a user's mode outranks the lead's;
+  - a mode that asks nothing is named as no sandbox.
