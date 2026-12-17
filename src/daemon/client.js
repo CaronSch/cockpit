@@ -1,7 +1,4 @@
-/**
- * Browser side of the daemon connection: one event stream per page, shared by every widget.
- * A scoped client (the phone's) hears only subscribed sessions, reopening the stream with `?follow=<id>:<seq>,…` so nothing is delivered twice.
- */
+/** Browser side of the daemon connection: one event stream per page, shared by every widget. */
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
 /** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
@@ -222,11 +219,7 @@ export class DaemonError extends Error {
 
 /** Injectable for tests. @typedef {{ fetch: (path: string, init?: RequestInit) => Promise<Response>, EventSource: typeof EventSource, setTimeout: typeof setTimeout }} ClientEnv */
 
-/**
- * @param {Partial<ClientEnv>} [env]
- * @param {{ scoped?: boolean }} [options]
- * @returns {DaemonClient}
- */
+/** @param {Partial<ClientEnv>} [env] @param {{ scoped?: boolean }} [options] @returns {DaemonClient} */
 function createDaemonClient(env = {}, { scoped = false } = {}) {
   const { fetch: doFetch, EventSource: Source, setTimeout: later } = {
     fetch: globalThis.fetch.bind(globalThis),
@@ -239,7 +232,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let status = 'connecting';
   /** @type {string | null} */
   let bootId = null;
-  /** Events up to this seq are a replay. */
   let replayedTo = 0;
   let replayLeft = 0;
   let connections = 0;
@@ -259,10 +251,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const metas = new Map();
   /** @type {Map<string, Set<(event: SessionEvent) => void>>} */
   const subscribers = new Map();
-  /**
-   * Scoped: followed sessions with last seq received; never shrinks before a reload.
-   * @type {Map<string, number>}
-   */
+  /** @type {Map<string, number>} */
   const cursors = new Map();
   /** @type {EventSource | null} */
   let source = null;
@@ -334,7 +323,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     recaps = next;
     for (const fn of recapsListeners) fn();
   };
-  /** The latest question Spotlight asked an agent (daemon/ask.js). @type {AskState | null} */
+  /** @type {AskState | null} */
   let asked = null;
   /** @type {Set<() => void>} */
   const askListeners = new Set();
@@ -426,7 +415,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const asidesChanged = () => {
     for (const fn of asidesListeners) fn();
   };
-  /** null: none. @type {Map<string, Plan | null>} */
+  /** @type {Map<string, Plan | null>} */
   const plans = new Map();
   /** @type {Set<string>} */
   const askingPlans = new Set();
@@ -446,7 +435,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   };
   /** @type {Set<(outdated: boolean) => void>} */
   const uiListeners = new Set();
-  /** The UI version this page loaded: the first one heard. @type {string | null} */
+  /** @type {string | null} */
   let loadedUi = null;
   /** @type {string | null} */
   let servedUi = null;
@@ -504,7 +493,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     terminals = next;
     for (const fn of terminalsListeners) fn();
   };
-  /** The open stream's id (`hello`'s `stream`). @type {string | null} */
+  /** @type {string | null} */
   let streamId = null;
   /** @type {Map<string, Set<(event: TerminalEvent) => void>>} */
   const terminalViewers = new Map();
@@ -520,10 +509,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   }
   /** @param {string} id */
   function watchOn(id) {
-    // An ended terminal 404s: the list tells its windows so.
     if (streamId) request(`${terminalPath(id)}/watchers/${streamId}`, { method: 'PUT' }).catch(() => {});
   }
-  /** One request at a time, so input arrives in order. @param {string} id @param {Array<{ data: string, binary: boolean }>} queue */
+  /** @param {string} id @param {Array<{ data: string, binary: boolean }>} queue */
   async function sendTyping(id, queue) {
     for (let next = queue[0]; next; next = queue[0]) {
       await request(`${terminalPath(id)}/input`, { method: 'POST', body: JSON.stringify(next) }).catch(() => {});
@@ -558,13 +546,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       behind.clear();
       metas.clear();
       config = null;
-      // The new daemon's seqs start over.
       for (const id of cursors.keys()) cursors.set(id, 0);
       for (const fn of resetListeners) fn();
     }
     bootId = hello.bootId;
     replayedTo = hello.seq;
-    // Older daemons omit `replay` (and the fields defaulted below).
     replayLeft = hello.replay > 0 ? hello.replay : 0;
     if (replayLeft === 0) replayDone();
     for (const meta of hello.sessions) metas.set(meta.id, meta);
@@ -593,7 +579,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setUpdate(hello.update ?? null);
     setRisks(hello.risks ?? []);
     setImprovements(hello.improvements ?? { hints: [], catalog: [] });
-    // Changes made while away were not heard: ask again.
     decisions.clear();
     decisionsChanged();
     asides.clear();
@@ -602,7 +587,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     plansChanged();
     annotations.clear();
     annotationsChanged();
-    // Watches are per connection: re-watch on the new one.
     for (const id of terminalViewers.keys()) watchOn(id);
     for (const file of subagentViewers.keys()) watchSubagentOn(file);
   }
@@ -676,10 +660,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     deliver(event);
   }
 
-  /**
-   * Per session, the chain of events waiting behind a `large` stub being read over HTTP, kept in order.
-   * @type {Map<string, Promise<void>>}
-   */
+  /** @type {Map<string, Promise<void>>} */
   const behind = new Map();
 
   /** @param {LargeEvent | SessionEvent} event */
@@ -687,12 +668,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     const { session } = event;
     const boot = bootId;
     const connection = connections;
-    // Gone from the log (session ended): nothing to deliver.
     /** @type {Promise<SessionEvent | null>} */
     const read = event.kind === 'large' ? request(`/api/events/${event.seq}`).catch(() => null) : Promise.resolve(event);
     const done = (behind.get(session) ?? Promise.resolve()).then(async () => {
       const got = await read;
-      // Only the connection whose replay it was in counts it.
       if (connections === connection) replayArrived();
       if (got && bootId === boot) deliver(got);
     });
@@ -705,7 +684,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   /** @param {SessionEvent} event */
   function deliver(event) {
     const cursor = cursors.get(event.session);
-    // Scoped, a reopened stream may repeat what the last one delivered.
     if (cursor !== undefined) {
       if (event.seq <= cursor) return;
       cursors.set(event.session, event.seq);
@@ -714,7 +692,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       metas.set(event.session, event.meta);
       sessionsChanged();
     }
-    // Scoped: unfollowed sessions' events come for their status alone.
     if (scoped && cursor === undefined) return;
     let buffer = buffers.get(event.session);
     if (!buffer) buffers.set(event.session, (buffer = []));
@@ -736,12 +713,12 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
         setStatus('down');
         later(connect, RECONNECT_MS);
       } else {
-        setStatus('down'); // the browser reconnects by itself, resuming after the last event id
+        setStatus('down');
       }
     };
   }
 
-  /** Reopens the stream once per task for all sessions subscribed in it. @param {string} session */
+  /** @param {string} session */
   function addFollowed(session) {
     if (cursors.has(session)) return;
     cursors.set(session, 0);
@@ -749,7 +726,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     reopening = true;
     queueMicrotask(() => {
       reopening = false;
-      // No stream yet: the next one opens with every session followed.
       if (!source) return;
       source.close();
       open();
@@ -757,7 +733,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   }
 
   async function connect() {
-    // EventSource cannot report an HTTP status, so probe authentication first.
     try {
       const res = await doFetch('/api/config');
       if (res.status === 401 || res.status === 403) return setStatus('unauthorized');
@@ -799,8 +774,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   }
 
   /**
-   * PUTs JSON; `{ conflict }` on 409 (saved from an older version).
-   * @param {string} path @param {unknown} payload @param {boolean} keepalive
+   * @param {string} path
+   * @param {unknown} payload
+   * @param {boolean} keepalive
    * @returns {Promise<{ answer: any } | { conflict: any }>}
    */
   async function save(path, payload, keepalive) {
@@ -809,7 +785,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body,
-      // Browsers refuse keepalive bodies over 64 KiB outright; a plain request may still land.
       keepalive: keepalive && new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES,
     });
     const answer = await readJson(res);
@@ -835,10 +810,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     return () => set.delete(fn);
   }
 
-  /**
-   * omp's answer to command `id`, arriving on the stream (possibly already).
-   * @param {string} session @param {string} id @returns {Promise<RpcResponse>}
-   */
+  /** @param {string} session @param {string} id @returns {Promise<RpcResponse>} */
   function streamedResponse(session, id) {
     return new Promise((resolve, reject) => {
       let done = false;
@@ -860,7 +832,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
           finish(() => reject(new DaemonError(409, 'the agent exited before answering')));
         }
       });
-      if (done) stop(); // settled during the synchronous replay, before `stop` was assigned
+      if (done) stop();
     });
   }
 
@@ -936,7 +908,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       if (known || askingDecisions.has(ompId) || status !== 'open') return known ?? null;
       askingDecisions.add(ompId);
       request(`/api/decisions/${encodeURIComponent(ompId)}`)
-        // News heard meanwhile is newer than this answer. A failure is not retried until a reconnect.
         .then((body) => !decisions.has(ompId) && decisions.set(ompId, body.reviews))
         .catch(() => !decisions.has(ompId) && decisions.set(ompId, {}))
         .finally(() => {
@@ -1117,7 +1088,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       uiListeners.add(fn);
       return () => uiListeners.delete(fn);
     },
-    /** Files can change under a running daemon. */
     async checkUi() {
       const body = await request('/api/ui').catch(() => null);
       noteUi(body?.version);
@@ -1143,12 +1113,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async answerImprovement(id, action) {
       await request(`/api/improvements/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action }) });
     },
-    /** A manual `git pull` ends the offer. */
     async checkUpdate() {
       const body = await request('/api/update').catch(() => null);
       if (body && 'update' in body) setUpdate(body.update);
     },
-    /** The daemon fast-forwards and restarts (`onReset` follows). */
     async applyUpdate() {
       await request('/api/update', { method: 'POST' });
     },
@@ -1158,7 +1126,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       if (body && 'update' in body) setUpdate(body.update);
     },
     config() {
-      // Fixed for the daemon's lifetime: asked once, again after a failure or restart.
       config ??= request('/api/config').catch((err) => {
         config = null;
         throw err;
@@ -1194,7 +1161,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async createSession({ cwd, resume, fork, prompt, workspace, harness }) {
       const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness }) });
-      // The stream may already have newer news of the session than this answer.
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
         sessionsChanged();
@@ -1217,7 +1183,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async respondUi(session, response) {
       await request(`${sessionPath(session)}/ui`, { method: 'POST', body: JSON.stringify(response) });
     },
-    // Relative to home.
     listFiles: (dir) => request(`/api/files?dir=${encodeURIComponent(dir)}`),
     textFile: (path) => request(`/api/text?path=${encodeURIComponent(path)}`),
     wikiTarget: (target, from) => request(`/api/wiki?${new URLSearchParams({ target, from })}`),
@@ -1311,7 +1276,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       loginListeners.add(fn);
       return () => loginListeners.delete(fn);
     },
-    // The login's output and end arrive on the stream, for every page.
     async startLogin(provider) {
       await request('/api/setup/login', { method: 'POST', body: JSON.stringify(provider ? { provider } : {}) });
     },
@@ -1331,7 +1295,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       remoteListeners.add(fn);
       return () => remoteListeners.delete(fn);
     },
-    // Loopback-only (as the three below): it carries the sign-in QR code.
     remoteInfo: () => request('/api/remote'),
     phoneDevices: async () => (await request('/api/remote/devices')).devices,
     async sendCertificate(to) {
@@ -1361,7 +1324,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async endTerminal(id) {
       await request(terminalPath(id), { method: 'DELETE' });
     },
-    /** Scrollback first (`replay`), then live output; again after a reconnect. */
     watchTerminal(id, fn) {
       let viewers = terminalViewers.get(id);
       if (!viewers) terminalViewers.set(id, (viewers = new Set()));
@@ -1377,7 +1339,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     typeInto(id, data, binary = false) {
       let queue = typing.get(id);
       if (!queue) typing.set(id, (queue = []));
-      // The first piece is in flight: what is typed meanwhile joins the next one.
       const last = queue.length > 1 ? queue[queue.length - 1] : undefined;
       if (last && last.binary === binary) last.data += data;
       else queue.push({ data, binary });
@@ -1394,10 +1355,7 @@ let shared = null;
 
 export const getDaemon = () => (shared ??= createDaemonClient());
 
-/**
- * Makes the page's connection scoped, requests through `env` (the phone lock); call before `getDaemon`.
- * @param {Partial<ClientEnv>} env
- */
+/** @param {Partial<ClientEnv>} env */
 export function useScopedDaemon(env) {
   if (shared) throw new Error('the page’s daemon connection is already open');
   shared = createDaemonClient(env, { scoped: true });

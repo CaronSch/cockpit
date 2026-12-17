@@ -33,7 +33,9 @@ const ASCENDING = {
 
 /**
  * @template {PastSession} T
- * @param {readonly T[]} sessions @param {SortKey} key @param {SortDir} dir
+ * @param {readonly T[]} sessions
+ * @param {SortKey} key
+ * @param {SortDir} dir
  * @returns {T[]}
  */
 export function sortSessions(sessions, key, dir) {
@@ -42,7 +44,8 @@ export function sortSessions(sessions, key, dir) {
 }
 
 /**
- * @param {readonly PastSession[]} sessions @param {string | null} selected
+ * @param {readonly PastSession[]} sessions
+ * @param {string | null} selected
  * @returns {Array<{ cwd: string, count: number }>}
  */
 export function directoryCounts(sessions, selected) {

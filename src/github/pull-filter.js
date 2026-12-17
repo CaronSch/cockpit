@@ -1,4 +1,4 @@
-/** Narrowing the pull request window's list of a repository's pull requests: each one's status (a draft is its own, not an open one), the statuses and authors it can be narrowed to, and which pull requests a choice of them keeps, kept free of the DOM so they can be tested. */
+/** Narrowing the pull request window's list of a repository's pull requests. */
 /** @import { PullSummary } from '../../daemon/wire.js' */
 
 /** @typedef {'draft' | 'open' | 'merged' | 'closed'} PullStatus */

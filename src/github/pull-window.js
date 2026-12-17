@@ -1,4 +1,4 @@
-/** Opening a pull request window (widgets/github.js) from another window: the params that name the pull request and the conversation it is reviewed for, and dragging one out of text, where a pull request is linked or referred to as `owner/name#123` or `#123` (marked by omp/markdown-dom.js): dropped on the grid it opens a pull request window there, dropped on a pull request window it shows there. */
+/** Opening a pull request window (widgets/github.js) from another window. */
 /** @import { ConversationTarget } from '../../daemon/wire.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { WidgetContext } from '../widgets/registry.js' */
@@ -6,7 +6,9 @@
 /** @typedef {{ repo: string | null, cwd: string | null }} PullPlace */
 
 /**
- * @param {PullPlace} at @param {{ number: number, title?: string | null }} pull @param {ConversationTarget | null} parent
+ * @param {PullPlace} at
+ * @param {{ number: number, title?: string | null }} pull
+ * @param {ConversationTarget | null} parent
  * @returns {LeafParams}
  */
 export const pullParams = (at, pull, parent) => ({
@@ -20,7 +22,7 @@ export const pullParams = (at, pull, parent) => ({
   parentCwd: parent?.cwd ?? null,
 });
 
-/** @param {string} repo `owner/name` @param {number} number */
+/** @param {string} repo @param {number} number */
 const pullUrl = (repo, number) => `https://github.com/${repo}/pull/${number}`;
 
 /**

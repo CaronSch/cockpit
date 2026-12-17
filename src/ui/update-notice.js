@@ -1,11 +1,4 @@
-/**
- * The top bar's update notice: Update while Cockpit's checkout is behind the newest `main` on
- * GitHub (daemon/updates.js), else Reload while the daemon serves newer UI files than this page.
- *
- * Update restarts the daemon, cutting agents short, so while one works it reads "Schedule update"
- * (taken once none is; pressed again, it cancels). A checkout that cannot update itself shows
- * "Manual update required". The page never reloads by itself: that would drop an unsent draft.
- */
+/** The top bar's update notice. */
 import { button, el } from './dom.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 
@@ -22,11 +15,9 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
   root.append(updateBtn, infoBtn, reloadBtn);
 
   let outdated = false;
-  /** Asked to update, until the daemon restarts (then the page reloads) or refuses. */
   let updating = false;
-  /** Why the last Update, schedule or cancel failed, as the daemon said. @type {string | null} */
+  /** @type {string | null} */
   let failed = null;
-  /** A schedule or cancel on its way to the daemon. */
   let asking = false;
 
   function render() {
@@ -35,7 +26,6 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
     const blocked = behind > 0 ? (state?.blocked ?? null) : null;
     updateBtn.hidden = behind === 0 || blocked !== null;
     infoBtn.hidden = blocked === null;
-    // Update reloads the page too: Reload stays only beside the static notice.
     reloadBtn.hidden = !outdated || !updateBtn.hidden;
     const taking = updating || Boolean(state?.updating);
     const scheduled = Boolean(state?.scheduled);
@@ -53,7 +43,6 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
     infoBtn.title = blocked ? `${commits(behind)}, not taken from here: ${blocked}` : '';
   }
 
-  /** What the button says it does: cancel the scheduled update, schedule one, or update now. */
   function press() {
     const state = daemon.update();
     if (state?.scheduled || state?.busy) void schedule(!state.scheduled);
@@ -92,11 +81,9 @@ export function createUpdateNotice({ daemon, reload = () => location.reload() })
     render();
   });
   const offUpdate = daemon.onUpdate(render);
-  // The daemon that took the update is gone, and its successor runs the new code: so must the page.
   const offReset = daemon.onReset(() => {
     if (updating) reload();
   });
-  // A `git pull` under a running daemon changes files silently: ask again when the user comes back.
   const check = () => {
     if (document.visibilityState !== 'visible' || daemon.status() !== 'open') return;
     void daemon.checkUi();

@@ -3,51 +3,32 @@ import { linkWindow } from '../ui/window-link.js';
 import { contentText } from './transcript.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
 
-/** What omp calls the main agent to its subagents. */
-export const MAIN_AGENT = 'Main';
+const MAIN_AGENT = 'Main';
 
-/**
- * The journal of subagent `id` of the agent whose journal is `parent`.
- * @param {string} parent @param {string} id
- */
+/** @param {string} parent @param {string} id */
 export const subagentJournal = (parent, id) => `${parent.replace(/\.jsonl$/, '')}/${id}.jsonl`;
 
-/** A subagent's id: its journal's name. @param {string} file */
+/** @param {string} file */
 export const subagentId = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\.jsonl$/, '');
 
-/** Who gave subagent `id` its work: the subagent whose id it extends, else the main agent. @param {string} id */
+/** @param {string} id */
 export function parentOf(id) {
   const dot = id.lastIndexOf('.');
   return dot > 0 ? id.slice(0, dot) : MAIN_AGENT;
 }
 
-/**
- * The id of a subagent agent `self` started (null: the main agent), from what its job or task
- * call named it: a job names it in full, a task call by the name the agent gave it.
- * @param {string | null} self @param {string} name
- */
+/** @param {string | null} self @param {string} name */
 export const childId = (self, name) => (self === null || name.startsWith(`${self}.`) ? name : `${self}.${name}`);
 
-/**
- * Has `chip` show subagent journal `file` in a Subagent window (ui/window-link.js): a click shows
- * it as a tab, a drag places it.
- * @param {HTMLElement} chip @param {WidgetContext} ctx @param {string} file
- */
+/** @param {HTMLElement} chip @param {WidgetContext} ctx @param {string} file */
 export function linkSubagent(chip, ctx, file) {
   linkWindow(chip, ctx, { type: 'subagent', params: () => ({ file }), same: (shown) => shown.file === file, label: () => subagentId(file) });
   chip.setAttribute('aria-label', `Subagent ${subagentId(file)}: follow its work`);
 }
 
-/** An IRC message omp put into a prompt (as one interrupts a `wait`): who sent it, and what it says. */
 const IRC_IN_PROMPT = /<irc\b[^>]*\bagent="([^"]+)"[^>]*>\n?([\s\S]*?)\n?<\/irc>/;
 
-/**
- * A journal's message as the window shows it, and which agent sent it when one did (else null):
- * what an agent wrote to the subagent (`irc:incoming`, or a prompt carrying an IRC message)
- * shows as that agent's prompt, without omp's wrapping; omp's own nudges as omp's; any other
- * prompt an agent sent came from its parent.
- * @param {any} message @param {string} parent @returns {{ message: any, from: string | null }}
- */
+/** @param {any} message @param {string} parent @returns {{ message: any, from: string | null }} */
 export function asSent(message, parent) {
   if (message?.role === 'custom' && message.customType === 'irc:incoming' && typeof message.details?.message === 'string') {
     const from = typeof message.details.from === 'string' ? message.details.from : null;

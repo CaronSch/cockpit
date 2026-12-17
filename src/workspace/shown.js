@@ -1,12 +1,4 @@
-/**
- * The workspace this browser window shows: picked as the page opens (the address's
- * `?workspace=`, else this browser's last, else the first), switched, saved back as its layout
- * changes, and kept in step with other browser windows showing the same one.
- *
- * Saves go one at a time after a short pause, each naming the rev it was made from; one the daemon
- * refuses (another window changed it first) gives way to that window's layout. Signed out, the
- * layout lives in memory only and `problem` says why.
- */
+/** The workspace this browser window shows. */
 import { DaemonError } from '../daemon/client.js';
 import { errorMessage } from '../ui/format.js';
 import { keepUnchanged, workspaceFrom } from './model.js';
@@ -14,10 +6,7 @@ import { keepUnchanged, workspaceFrom } from './model.js';
 /** @import { Workspace } from '../../daemon/wire.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 
-/**
- * A switch (`step` places along the list, for the slide), or another window's save.
- * @typedef {{ how: 'switch', step: number } | { how: 'elsewhere' }} TreeChange
- */
+/** @typedef {{ how: 'switch', step: number } | { how: 'elsewhere' }} TreeChange */
 /**
  * @typedef {{
  *   id(): string,
@@ -38,7 +27,6 @@ import { keepUnchanged, workspaceFrom } from './model.js';
 
 const SAVE_DELAY_MS = 250;
 const RETRY_MS = 2000;
-/** Where this browser notes the workspace it showed last. */
 const LAST_KEY = 'cockpit.workspace';
 const SIGNED_OUT =
   'This browser is not signed in, so this layout lasts only until the page closes. Open the URL printed by `bun start` to sign in.';
@@ -61,13 +49,11 @@ export async function openWorkspace({ daemon }) {
 /** @param {DaemonClient} daemon @param {Workspace} first @returns {ShownWorkspace} */
 function showWorkspace(daemon, first) {
   let id = first.id;
-  /** The rev the layout shown was made from. */
   let rev = first.rev;
-  /** The layout shown. @type {Tree} */
+  /** @type {Tree} */
   let latest = first.tree;
-  /** Whether `latest` has changes not yet sent. */
   let dirty = false;
-  /** The save on its way, if any. @type {Promise<void> | null} */
+  /** @type {Promise<void> | null} */
   let inflight = null;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -83,7 +69,6 @@ function showWorkspace(daemon, first) {
 
   const list = () => daemon.workspaces() ?? [first];
 
-  /** Notes `id` as the one shown: in the address, and for this browser's next new tab. */
   function remember() {
     const url = new URL(location.href);
     url.searchParams.set('workspace', id);
@@ -98,12 +83,10 @@ function showWorkspace(daemon, first) {
     for (const fn of treeListeners) fn(tree, change);
   }
 
-  /** Takes up the daemon's copy of the workspace shown, if another window saved it since. */
   function follow() {
     if (dirty || inflight) return;
     const stored = list().find((w) => w.id === id);
     if (!stored) {
-      // Deleted elsewhere: its neighbour, as deleting it here would show.
       const next = list()[0];
       if (next) void switchTo(next.id);
       return;
@@ -118,7 +101,6 @@ function showWorkspace(daemon, first) {
     timer = setTimeout(() => void flush(), SAVE_DELAY_MS);
   }
 
-  /** Sends the layout's unsent changes, one save at a time; resolves once none are waiting. */
   async function flush() {
     clearTimeout(timer);
     if (inflight) {
@@ -135,7 +117,6 @@ function showWorkspace(daemon, first) {
         const result = await daemon.saveWorkspace(id, tree, rev);
         if (result.ok) rev = result.rev;
         else if (result.current) {
-          // Another window changed it first: its layout stands, and this window shows it.
           rev = result.current.rev;
           show(keepUnchanged(latest, result.current.tree), { how: 'elsewhere' });
         }
@@ -150,7 +131,7 @@ function showWorkspace(daemon, first) {
     inflight = null;
     if (before !== saveError) changed();
     if (retry) timer = setTimeout(() => void flush(), RETRY_MS);
-    else if (dirty) return flush(); // changed while the save was on its way
+    else if (dirty) return flush();
     else follow();
   }
 
@@ -188,7 +169,7 @@ function showWorkspace(daemon, first) {
     list,
     saveError: () => saveError,
     update(tree) {
-      if (tree === latest) return; // what this module showed, not a change
+      if (tree === latest) return;
       latest = tree;
       dirty = true;
       saveSoon();

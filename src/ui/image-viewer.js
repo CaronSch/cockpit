@@ -1,7 +1,4 @@
-/**
- * An image viewer over the workbench: a click on an image, diagram or chart shows it as large as the window allows, in the shared dialog frame.
- * A ⌘-click (Ctrl-click elsewhere) on an image still opens it in a new tab.
- */
+/** An image viewer over the workbench. */
 import { el } from './dom.js';
 import { dialogFrame } from './dialog.js';
 

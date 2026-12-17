@@ -1,4 +1,4 @@
-/** The row of quiet chips under an agent window's head: its directory, todo progress, context, spend, and how long ago its latest message was. */
+/** The row of quiet chips under an agent window's head. */
 import { button, el, setText } from '../ui/dom.js';
 import { clockIcon } from '../ui/icons.js';
 import { agoPrecise } from '../timeline/time.js';
@@ -8,7 +8,7 @@ import { agoPrecise } from '../timeline/time.js';
  *   context: number | null, cost: number, lastAt: number | null, error: boolean, signIn: boolean }} Info
  */
 
-/** @param {() => boolean} shown whether the window shows, so the clock ticks only then */
+/** @param {() => boolean} shown */
 export function createInfoBar(shown) {
   const root = el('div', 'omp-info');
   const cwd = el('span', 'chip omp-cwd');
@@ -23,7 +23,6 @@ export function createInfoBar(shown) {
   const last = el('span', 'chip omp-meter');
   last.append(clockIcon(), lastText);
   const error = el('span', 'chip omp-badge-error', 'error');
-  // Shown only while the session's model has no account signed in to talk to it with.
   const signIn = button('btn btn-quiet omp-sign-in', 'Sign in');
   root.append(cwd, progress, context, cost, last, error, signIn);
 

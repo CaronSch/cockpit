@@ -1,4 +1,4 @@
-/** A GitHub pull request to review beside the agent that works on it: its description and conversation, and its changes with the comments on their lines. */
+/** A GitHub pull request to review beside the agent that works on it. */
 import { button, el, iconButton, setText } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
@@ -13,7 +13,9 @@ import { attachPullDrag, pullParams } from '../github/pull-window.js';
 import { STATUS_FILTERS, authorsOf, filterPulls, pullStatus, statusFilter } from '../github/pull-filter.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { BugbotWatch, ConversationTarget, Pull, PullSummary, ReviewComment } from '../../daemon/wire.js' */
+/**
+ * @import { BugbotWatch, ConversationTarget, Pull, PullSummary, ReviewComment } from '../../daemon/wire.js'
+ */
 /** @import { DiffFile } from '../github/diff.js' */
 /** @import { Review, ReviewNote } from '../github/review.js' */
 
@@ -47,7 +49,7 @@ const excerpt = (text) => {
   return line.length > EXCERPT_CHARS ? `${line.slice(0, EXCERPT_CHARS - 1)}…` : line;
 };
 
-/** @param {string} url @returns {string | null} the repository a pull request's URL is in */
+/** @param {string} url @returns {string | null} */
 const repoOfUrl = (url) => pullOfUrl(url)?.repo ?? null;
 
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
@@ -346,7 +348,6 @@ function createPullPane(body, ctx, daemon) {
       return /** @type {HTMLElement | null} */ (start?.closest('[data-cite]') ?? null)?.dataset.cite ?? null;
     }
 
-    // ── Bugbot ──
     const watches = () => (pull ? daemon.bugbot().filter((w) => w.url === pull?.url) : []);
 
     async function askBugbot() {
@@ -406,7 +407,13 @@ function createPullPane(body, ctx, daemon) {
       head.append(link, meta);
     }
 
-    /** @param {string} author @param {string} at @param {string} text @param {string} cite @param {string} [badge] */
+    /**
+     * @param {string} author
+     * @param {string} at
+     * @param {string} text
+     * @param {string} cite
+     * @param {string} [badge]
+     */
     function entry(author, at, text, cite, badge) {
       const item = el('article', 'gh-item');
       item.dataset.cite = cite;
@@ -438,7 +445,7 @@ function createPullPane(body, ctx, daemon) {
       return box;
     }
 
-    /** @param {DiffFile} file @param {Map<string, ReviewComment[]>} threads keyed by path and line */
+    /** @param {DiffFile} file @param {Map<string, ReviewComment[]>} threads */
     function drawFile(file, threads) {
       const section = el('section', 'gh-file');
       section.dataset.path = file.path;
@@ -468,7 +475,7 @@ function createPullPane(body, ctx, daemon) {
             const on = threads.get(`${file.path}\0${key}`);
             if (on) {
               section.append(thread(on));
-              threads.delete(`${file.path}\0${key}`); // an unchanged line answers to both sides: once
+              threads.delete(`${file.path}\0${key}`);
             }
           }
         }

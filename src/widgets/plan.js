@@ -1,4 +1,4 @@
-/** An agent's plan for a large task, live beside the conversation it is for (daemon/plans.js): the goal and approach the agent wrote, its steps (its todo list) ticked off as they finish, and the decisions it took along the way and why, the newest first. */
+/** An agent's plan for a large task, live beside the conversation it is for (daemon/plans.js). */
 import { button, el, setText } from '../ui/dom.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
@@ -155,7 +155,7 @@ function createPlanWindow(body, ctx, daemon) {
 
     const approach = el('section', 'plan-section');
     const md = el('div', 'omp-md plan-body');
-    md.append(renderMarkdown(plan.body, { dataFiles: true })); // the agent's own text: its charts may read files (omp/visuals.js)
+    md.append(renderMarkdown(plan.body, { dataFiles: true }));
     approach.append(el('h3', 'plan-section-title', 'Plan'), md);
 
     const steps = el('section', 'plan-section');

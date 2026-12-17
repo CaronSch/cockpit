@@ -1,9 +1,11 @@
-/** A review written in the pull request window, for its agent: comments and questions on highlighted parts of the pull request, and a note of the reviewer's own, sent to the agent's conversation as one message. */
+/** A review written in the pull request window, for its agent. */
 import { asQuote } from '../omp/message.js';
 import { defuseMentions } from '../omp/defuse-mentions.js';
 import { readPref, writePref } from '../ui/prefs.js';
 
-/** @typedef {{ kind: 'comment' | 'question', quote: string, cite: string | null, text: string }} ReviewNote */
+/**
+ * @typedef {{ kind: 'comment' | 'question', quote: string, cite: string | null, text: string }} ReviewNote
+ */
 /** @typedef {{ notes: ReviewNote[], text: string }} Review */
 
 const PREFIX = 'cockpit.pr-review:';

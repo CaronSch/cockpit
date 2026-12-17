@@ -1,11 +1,6 @@
-/**
- * What a new conversation's empty transcript shows, as omp's own TUI does in a new session: the
- * Cockpit mark and wordmark drawn in pixels, the version, and a tip picked at random, one per window,
- * about something the workbench does that is easy to miss.
- */
+/** What a new conversation's empty transcript shows, as omp's own TUI does in a new session. */
 import { button, el, svg } from '../ui/dom.js';
 
-/** Tips about the workbench, true of it as it is, in a conversation with any agent: keep each to one sentence or two. */
 const TIPS = [
   '`/new` starts a fresh conversation in this window and leaves this one in Sessions; `/archive` archives this one first',
   '⌘↑ and ⌘↓ (Ctrl elsewhere) jump between the agent’s responses in a long conversation',
@@ -22,7 +17,6 @@ const TIPS = [
   'Tab indents in the message box, as in a code editor; Esc then Tab leaves it',
 ];
 
-/** Tips true only of a conversation with omp: its own features, and what Cockpit gives the agents it runs. */
 const OMP_TIPS = [
   '`/fork <prompt>` opens a fork of the conversation as a new tab, or drag Send onto the grid to place one where you drop it',
   '`/research <question>` runs deep research: subagents search the web, every quote is checked against its page, and you get a sourced report',
@@ -34,24 +28,15 @@ const OMP_TIPS = [
   'A window dims once its conversation has been quiet 54 minutes: its prompt cache is about to expire',
 ];
 
-/**
- * The tip `roll` (0 to 1, drawn once per window) falls on among those true of the conversation:
- * with omp, or with another agent (Antigravity).
- * @param {number} roll @param {boolean} omp
- */
+/** @param {number} roll @param {boolean} omp */
 export function pickTip(roll, omp) {
   const tips = omp ? [...TIPS, ...OMP_TIPS] : TIPS;
   return tips[Math.floor(roll * tips.length)];
 }
 
-/**
- * The mark: the top bar's rounded square (styles/app.css `.brand-mark`) in pixels, its corners
- * cut and its colour stepping from the accent to its deeper fill along the diagonal, as the
- * gradient does there.
- */
 const MARK = ['.######.', '########', '########', '########', '########', '########', '########', '.######.'];
 
-/** The wordmark's letters on a nine-row grid: rows 0–1 ascenders, 2–6 the x-height, 7–8 the descender. @type {Record<string, string[]>} */
+/** @type {Record<string, string[]>} */
 const FONT = {
   c: ['....', '....', '.###', '#...', '#...', '#...', '.###', '....', '....'],
   o: ['....', '....', '.##.', '#..#', '#..#', '#..#', '.##.', '....', '....'],
@@ -61,19 +46,20 @@ const FONT = {
   t: ['.#.', '.#.', '###', '.#.', '.#.', '.#.', '..#', '...', '...'],
 };
 
-/** @param {string[]} rows @param {number} x0 @param {number} size @param {(x: number, y: number) => Record<string, string>} attrs */
+/**
+ * @param {string[]} rows
+ * @param {number} x0
+ * @param {number} size
+ * @param {(x: number, y: number) => Record<string, string>} attrs
+ */
 function pixels(rows, x0, size, attrs) {
   return rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '#' ? [svg('rect', { x: String(x0 + x * size), y: String(y * size), width: String(size), height: String(size), ...attrs(x, y) })] : [])));
 }
 
 function mark() {
   const size = 8;
-  /** Diagonal bands two pixels wide, few enough that each step shows, as pixel art: 0 to `last`. */
   const last = MARK.length - 1;
   const icon = svg('svg', { class: 'omp-welcome-mark', viewBox: `0 0 ${MARK[0].length * size} ${MARK.length * size}`, 'shape-rendering': 'crispEdges', 'aria-hidden': 'true' });
-  // Light and violet at the top left, deep and blue at the bottom right, a band at a time: the
-  // accent's chroma, its lightness stepped from 10 points over it to 16 under and its hue from 25° on
-  // one side of it to 25° on the other.
   /** @param {number} band */
   const shade = (band) => {
     const t = band / last;
@@ -101,21 +87,16 @@ function wordmark(word) {
   return icon;
 }
 
-/** A tip's text, its `backticks` as code. @param {string} tip */
+/** @param {string} tip */
 function tipText(tip) {
   return tip.split(/`([^`]+)`/).map((part, i) => (i % 2 ? el('code', 'omp-welcome-code', part) : document.createTextNode(part)));
 }
 
 /**
- * An improvement hint, and what its buttons do.
  * @typedef {{ id: string, title: string, goal: string, why: string, setUp: () => void, later: () => void, never: () => void }} WelcomeHint
  */
 
-/**
- * The hint in the tip's place: its title, what it changes, why it fits (fainter), what Set it up
- * does and its command, then the three buttons in a row of their own, so they wrap together.
- * @param {WelcomeHint} hint
- */
+/** @param {WelcomeHint} hint */
 function renderHint(hint) {
   const box = el('div', 'omp-welcome-hint');
   const title = el('p', 'omp-welcome-tip');
@@ -128,11 +109,7 @@ function renderHint(hint) {
   return box;
 }
 
-/**
- * The card: the mark beside the wordmark and `version` (none while unknown), then `hint` if
- * there is one, else `tip`.
- * @param {string} tip @param {string | null} version @param {WelcomeHint | null} [hint]
- */
+/** @param {string} tip @param {string | null} version @param {WelcomeHint | null} [hint] */
 export function renderWelcome(tip, version, hint = null) {
   const card = el('div', 'omp-welcome');
   const head = el('div', 'omp-welcome-head');

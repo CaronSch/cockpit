@@ -1,4 +1,4 @@
-/** A timeline of the agents, split by a line at now. Left of it, the conversations that want looking at: those with news their user has not read from the last week (older news is left to the Sessions window), the least recently active first, each saying how long ago its news came; then, beside now, those whose agents are busy (starting, working, or running work in the background after their turn), the one woken first first, with the light going round them and their running subagents listed under them, as in their agent window; then the problems agents reported (daemon/problems.js), the oldest first, each with its conversation's name, the start of the report and how long ago it was made; nearest now, those asking their user something. */
+/** A timeline of the agents, split by a line at now. */
 import { button, el, iconButton } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
 import { swallowReleaseClick } from '../interaction/drag-controller.js';
@@ -170,7 +170,11 @@ function createTimeline(body, ctx, daemon) {
   };
 
   /**
-   * @param {HTMLElement} chip @param {Listed} c @param {string} classes @param {string} note @param {string} [said]
+   * @param {HTMLElement} chip
+   * @param {Listed} c
+   * @param {string} classes
+   * @param {string} note
+   * @param {string} [said]
    */
   function paint(chip, c, classes, note, said = '') {
     const state = stateOf(c);
@@ -374,7 +378,7 @@ function createTimeline(body, ctx, daemon) {
     const reported = drawReports(conversations, at);
     activeList.classList.toggle('is-empty', working + asking + unread + reported === 0);
     const { scheduled, busiestDay } = drawFuture(conversations, at);
-    drawOutline(); // the label pointed at may be gone
+    drawOutline();
     layout(Math.max(unread, asking, reported, busiestDay));
     if (followNow) active.scrollLeft = active.scrollWidth;
     status.textContent = actionError ?? error ?? '';
@@ -422,7 +426,7 @@ function createTimeline(body, ctx, daemon) {
     drawOutline();
   });
   root.addEventListener('focusout', (event) => {
-    if (root.contains(/** @type {Node | null} */ (event.relatedTarget))) return; // focusin follows
+    if (root.contains(/** @type {Node | null} */ (event.relatedTarget))) return;
     pointing.focused = null;
     drawOutline();
   });
@@ -715,7 +719,7 @@ function createTimeline(body, ctx, daemon) {
 
   return {
     destroy() {
-      requestSeq++; // drop any answer still on its way
+      requestSeq++;
       offSchedule();
       offProblems();
       offSessions();

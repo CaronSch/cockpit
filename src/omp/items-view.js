@@ -1,9 +1,4 @@
-/**
- * DOM for one transcript item of the agent pane (messages, tool cards, shell runs, notes,
- * compactions, unrecognised frames), a stretch of folded work (visibility.js `compactWork`), quiet
- * scheduled runs folded into a line (scheduled-runs.js `foldQuietRuns`), and a turn's decision
- * review, built from text nodes only.
- */
+/** DOM for one transcript item of the agent pane, built from text nodes only. */
 import { button, el } from '../ui/dom.js';
 import { clockIcon } from '../ui/icons.js';
 import { json, shortCount } from '../ui/format.js';
@@ -20,14 +15,11 @@ import { elapsed } from './running-work.js';
 /** @import { RunsItem } from './scheduled-runs.js' */
 
 /**
- * `open` remembers which collapsible parts the user expanded, so redrawing an item while it streams
- * keeps them as they were.
  * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string>, sender?: (item: Extract<Item, { kind: 'user' }>) => string }} ItemContext
  */
 
-/** One turn of a spinner, in ms (styles/omp.css `.omp-spin`). */
 const SPIN_MS = 1400;
-/** A run still going shows a small spinner before it; how one ended shows in its colour. @param {string} status */
+/** @param {string} status */
 function spinnerIf(status) {
   if (status !== 'running') return [];
   const spin = el('span', 'omp-spin');
@@ -42,14 +34,10 @@ export function renderItem(item, ctx) {
     case 'user': {
       const node = el('div', `omp-msg omp-user${item.byAgent ? ' is-agent' : ''}`);
       node.dataset.key = item.key;
-      // The user's own prompts need no label (the band and its edge say it); another agent's do.
       if (item.byAgent) node.append(el('div', 'omp-role', ctx.sender?.(item) ?? 'another agent →'));
-      // A scheduled prompt shows as its line, folded: the prompt itself, without the opening the
-      // daemon sent it with, is a click away.
       const scheduled = item.byAgent ? null : readScheduled(item.text);
       if (scheduled) node.append(collapsible(ctx, item.key, 'omp-scheduled-prompt', scheduledLine(scheduled), () => [promptBody(scheduled.prompt, item.images)]));
       else node.append(promptBody(item.text, item.images));
-      // The pane acts on it (omp/rewind.js); the user's own prompts can be reworded, not an agent's.
       if (!item.byAgent) {
         const rewind = button('omp-rewind-btn', 'Rewind');
         node.append(rewind);
@@ -57,11 +45,8 @@ export function renderItem(item, ctx) {
       return node;
     }
     case 'assistant': {
-      // What the agent said on its way shows softer than its response (visibility.js).
       const node = el('div', `omp-msg omp-assistant${isNarration(item) ? ' is-narration' : ''}`);
-      // Names the message for the annotations on its text (annotation-marks.js); every piece of it carries it.
       if (item.at !== null) node.dataset.at = String(item.at);
-      // And for the paths in its text, which name the files its agent worked on nearest it (omp/tool-files.js).
       node.dataset.key = item.key;
       item.blocks.forEach((block, i) => node.append(renderBlock(block, `${item.key}:${i}`, ctx)));
       if (!item.ended && item.blocks.length === 0) node.append(statusLine('muted', '…'));
@@ -87,13 +72,10 @@ export function renderItem(item, ctx) {
       return node;
     }
     case 'note': {
-      // A slash command's multi-line output is the answer to what was asked: show it open.
       if (item.source === 'command' && item.detail) return el('pre', 'omp-pre omp-command-output', item.detail);
       const cls = `omp-note is-${item.level}${item.hidden ? ' is-hidden' : ''}`;
       const label = [item.source, item.text].filter(Boolean).join(': ');
       const [firstLine, ...moreLines] = label.split('\n');
-      // A multi-line or very long note (omp's startup notice lists every tool) shows its
-      // first line; the rest is one click away.
       const long = moreLines.length > 0 || firstLine.length > NOTE_INLINE_CHARS;
       if (!item.detail && !long) return el('div', cls, label);
       const detail = [long ? label : '', item.detail ?? ''].filter(Boolean).join('\n\n');
@@ -102,7 +84,6 @@ export function renderItem(item, ctx) {
     case 'unrecognised':
       return collapsible(ctx, item.key, 'omp-unrecognised', [`unrecognised: ${item.label}`], () => [el('pre', 'omp-pre', item.raw)]);
     case 'side': {
-      // A `/btw` question and its answer, apart from the conversation, which neither joins.
       const node = el('div', `omp-side is-${item.status}`);
       const head = el('div', 'omp-side-head');
       head.append(...spinnerIf(item.status), el('span', 'omp-side-label', 'btw'), el('span', 'omp-side-question', item.question));
@@ -121,15 +102,10 @@ export function renderItem(item, ctx) {
   }
 }
 
-/** What the daemon's idle compaction (daemon/idle-compaction.js) says while it runs, and once it did. */
-export const IDLE_COMPACTING = 'Compacting while idle, before the prompt cache expires…';
-export const IDLE_COMPACTED = 'Compacted while idle, before the prompt cache expired · turn off in Settings';
+const IDLE_COMPACTING = 'Compacting while idle, before the prompt cache expires…';
+const IDLE_COMPACTED = 'Compacted while idle, before the prompt cache expired · turn off in Settings';
 
-/**
- * What a compaction's line says while it runs and once it compacted, by why it ran; one read
- * from history (no cause) says what one near the limit does.
- * @type {Record<NonNullable<CompactionCause>, [string, string]>}
- */
+/** @type {Record<NonNullable<CompactionCause>, [string, string]>} */
 const COMPACTION_SAYS = {
   limit: ['Compacting context…', 'Context compacted'],
   overflow: ['Context overflowed · compacting…', 'Context compacted'],
@@ -138,7 +114,7 @@ const COMPACTION_SAYS = {
   idle: [IDLE_COMPACTING, IDLE_COMPACTED],
 };
 
-/** How long something ran, to the second: `42s`, `1m 20s`, `1h 5m`. @param {number} ms */
+/** @param {number} ms */
 function took(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s}s`;
@@ -146,10 +122,7 @@ function took(ms) {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/**
- * A compaction: a line across the transcript, what happened in its middle.
- * @param {CompactionItem} item @param {ItemContext} ctx @returns {HTMLElement}
- */
+/** @param {CompactionItem} item @param {ItemContext} ctx @returns {HTMLElement} */
 function renderCompaction(item, ctx) {
   const [running, compacted] = COMPACTION_SAYS[item.cause ?? 'limit'];
   const cls = `omp-compaction is-${item.status}`;
@@ -197,15 +170,12 @@ function renderCompaction(item, ctx) {
   }
 }
 
-/**
- * Says again how long each compaction running under `root` has run.
- * @param {ParentNode} root
- */
+/** @param {ParentNode} root */
 export function tickCompactions(root) {
   for (const time of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('.omp-compaction-time'))) time.textContent = took(Date.now() - Number(time.dataset.since));
 }
 
-/** A prompt's text, the files it was sent with as themselves (images as thumbnails), not as their paths. @param {string} message @param {number} [images] */
+/** @param {string} message @param {number} [images] */
 function promptBody(message, images = 0) {
   const body = el('div', 'omp-md');
   const { text, files } = splitAttachments(message);
@@ -219,7 +189,6 @@ function promptBody(message, images = 0) {
   return body;
 }
 
-/** What a prompt not yet in the conversation says of when it goes. */
 const PENDING_SAYS = {
   steering: 'Pending · next step',
   followUp: 'Pending · after this turn',
@@ -228,12 +197,9 @@ const PENDING_SAYS = {
 };
 
 /**
- * A prompt not yet in the conversation, at the end of the transcript, as the prompt it will be,
- * dimmed, with when it goes beside it: one omp holds to send later (a steer reaches the agent at its
- * next step, a follow-up once the turn ends; Send now stops the step under way and sends it, Cancel
- * takes it back), or one sent that omp has yet to start on (`sending`, `compacting`: omp compacts the
- * conversation first).
- * @param {string} text @param {keyof typeof PENDING_SAYS} which @param {boolean} continues
+ * @param {string} text
+ * @param {keyof typeof PENDING_SAYS} which
+ * @param {boolean} continues
  * @param {{ sendNow: () => void, cancel: () => void } | null} actions
  */
 export function renderPending(text, which, continues, actions) {
@@ -246,7 +212,6 @@ export function renderPending(text, which, continues, actions) {
   let body;
   if (continues) body = el('div', 'omp-md', '. (continue)');
   else if (scheduled) {
-    // Not a fold of the transcript's (nothing remembers it open): the prompt opens in place, for a look before Send now or Cancel.
     const line = el('summary', 'omp-scheduled-line');
     line.append(...scheduledLine(scheduled));
     body = el('details', 'omp-scheduled-prompt');
@@ -256,15 +221,10 @@ export function renderPending(text, which, continues, actions) {
   return node;
 }
 
-/** A scheduled prompt as one line: a clock, `Scheduled` (and `quiet`), then its title. @param {{ quiet: boolean, title: string }} scheduled */
+/** @param {{ quiet: boolean, title: string }} scheduled */
 const scheduledLine = ({ quiet, title }) => [clockIcon(), el('span', 'omp-scheduled-kind', quiet ? 'Scheduled · quiet' : 'Scheduled'), el('span', 'omp-scheduled-title', title)];
 
-/**
- * A stretch of the agent's work as one line: how it went (still going, how many failed), how many tool
- * calls and which (`edit ×2`), opening to the thinking and tool calls themselves, and the notes omp
- * sent meanwhile but does not display.
- * @param {WorkItem} work @param {ItemContext} ctx @param {boolean} [live] @returns {HTMLElement}
- */
+/** @param {WorkItem} work @param {ItemContext} ctx @param {boolean} [live] @returns {HTMLElement} */
 export function renderWork(work, ctx, live = false) {
   /** @type {Array<{ name: string, status: ToolRun['status'] }>} */
   const calls = [];
@@ -289,7 +249,6 @@ export function renderWork(work, ctx, live = false) {
   const onlyNotes = notes.length > 0 && work.parts.every((p) => p.kind === 'note');
   const failed = calls.filter((c) => c.status === 'error').length;
   const going = !onlyNotes && (live || calls.some((c) => c.status === 'running') || work.parts.some((p) => p.kind === 'assistant' && !p.ended));
-  /** Each run of one tool once, counted: `read, edit ×2, bash`. */
   const names = calls.reduce((/** @type {Array<{ name: string, n: number }>} */ acc, c) => {
     const last = acc.at(-1);
     if (last?.name === c.name) last.n++;
@@ -313,19 +272,14 @@ export function renderWork(work, ctx, live = false) {
   return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
 }
 
-/** A finished turn's work, folded: "Worked for 36s · 5 steps ›", opening in place. @param {TurnItem} turn @param {ItemContext} ctx */
+/** @param {TurnItem} turn @param {ItemContext} ctx */
 export function renderTurn(turn, ctx) {
   const label = [turn.ms === null || turn.ms < 1000 ? 'Worked' : `Worked for ${elapsed(turn.ms)}`, turn.steps ? `${turn.steps} step${turn.steps === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
   const head = [el('span', 'omp-work-summary', label), el('span', 'omp-turn-chevron', '›')];
   return collapsible(ctx, turn.key, 'omp-turn', head, () => turn.parts.map((p) => (p.kind === 'work' ? renderWork(p, ctx) : renderItem(p, ctx))));
 }
 
-/**
- * Quiet scheduled runs in a row (scheduled-runs.js `foldQuietRuns`) as one line, as quiet as a stretch
- * of work: a clock, how many checks ran and between which times, and the first line of the last one's
- * answer, or a spinner while it is still going.
- * @param {RunsItem} item @param {(open: boolean) => void} onToggle @returns {HTMLElement}
- */
+/** @param {RunsItem} item @param {(open: boolean) => void} onToggle @returns {HTMLElement} */
 export function renderRuns(item, onToggle) {
   const { runs } = item;
   const last = runs[runs.length - 1];
@@ -335,7 +289,6 @@ export function renderRuns(item, onToggle) {
   const answer = el('span', 'omp-runs-answer');
   const head = button('omp-fold-head');
   head.append(clockIcon(), el('span', 'omp-runs-summary', label), ...spinnerIf(last.going ? 'running' : ''), answer);
-  // Its line looks as a fold's does (`collapsible`), its runs following it rather than inside it.
   const node = el('div', 'omp-fold omp-runs');
   node.append(head);
   /** @param {boolean} open */
@@ -353,11 +306,7 @@ export function renderRuns(item, onToggle) {
   return node;
 }
 
-/**
- * A turn's decision review (omp/decisions.js), where the turn ends: the decisions the agent
- * took without its user, a sentence each, or that the review is under way or failed.
- * @param {Review} review @returns {HTMLElement}
- */
+/** @param {Review} review @returns {HTMLElement} */
 export function renderReview(review) {
   const node = el('section', `omp-decisions is-${review.status}`);
   if (review.status === 'pending') node.append(el('div', 'omp-decisions-head', 'Reviewing decisions…'));
@@ -377,8 +326,6 @@ function renderBlock(block, id, ctx) {
   switch (block.kind) {
     case 'text': {
       const node = el('div', 'omp-md');
-      // The agent's own reply, alone here, may draw charts from the files it names (visuals.js):
-      // a prompt may hold text from elsewhere.
       node.append(renderMarkdown(block.text, { reply: id, files: true, dataFiles: true }));
       return node;
     }
@@ -394,8 +341,10 @@ function renderBlock(block, id, ctx) {
 }
 
 /**
- * @param {string} id @param {Extract<Block, { kind: 'toolCall' }> | null} block
- * @param {ToolRun | undefined} run @param {ItemContext} ctx
+ * @param {string} id
+ * @param {Extract<Block, { kind: 'toolCall' }> | null} block
+ * @param {ToolRun | undefined} run
+ * @param {ItemContext} ctx
  */
 function toolCard(id, block, run, ctx) {
   const status = run?.status ?? (block?.id ? 'pending' : 'running');
@@ -420,20 +369,17 @@ function toolCard(id, block, run, ctx) {
   });
 }
 
-/**
- * A status line inside an item (how a reply ended, an exit code, an error), styled as a
- * transcript note.
- * @param {'muted' | 'error'} level @param {string} text @param {'div' | 'span'} [tag]
- */
+/** @param {'muted' | 'error'} level @param {string} text @param {'div' | 'span'} [tag] */
 const statusLine = (level, text, tag = 'div') => el(tag, `omp-note is-${level}`, text);
 
-/** Folds made so far, numbering their bodies' ids (`aria-controls`). */
 let folds = 0;
 
 /**
- * A fold: a head that opens and closes it, and a body built only once it is first opened.
- * @param {ItemContext} ctx @param {string} id @param {string} className
- * @param {Array<string | Node>} summary @param {() => Node[]} body
+ * @param {ItemContext} ctx
+ * @param {string} id
+ * @param {string} className
+ * @param {Array<string | Node>} summary
+ * @param {() => Node[]} body
  */
 function collapsible(ctx, id, className, summary, body) {
   const fold = el('div', `omp-fold ${className}`);
@@ -466,11 +412,11 @@ function collapsible(ctx, id, className, summary, body) {
 
 const SUMMARY_KEYS = ['command', 'path', 'file_path', 'pattern', 'query', 'url', 'paths'];
 
-/** One-line summary of a tool's arguments. @param {unknown} args @returns {string | null} */
+/** @param {unknown} args @returns {string | null} */
 function argsSummary(args) {
   if (!args || typeof args !== 'object') return null;
   const record = /** @type {Record<string, unknown>} */ (args);
-  if (typeof record.i === 'string') return record.i; // omp's per-call intent field
+  if (typeof record.i === 'string') return record.i;
   for (const key of SUMMARY_KEYS) {
     const value = record[key];
     if (typeof value === 'string') return clip(value);
@@ -480,7 +426,7 @@ function argsSummary(args) {
   return typeof first === 'string' ? clip(first) : null;
 }
 
-/** What an `ask` call asks: its form's first question, not the start of its HTML. @param {unknown} args */
+/** @param {unknown} args */
 function askSummary(args) {
   const html = args && typeof args === 'object' ? /** @type {Record<string, unknown>} */ (args).html : null;
   const question = typeof html === 'string' ? formQuestion(html) : null;
@@ -490,16 +436,11 @@ function askSummary(args) {
 /** @param {string} text */
 const clip = (text) => (text.length > 120 ? `${text.slice(0, 119)}…` : text).replace(/\s+/g, ' ');
 
-/**
- * Where a response starts after the agent's work (visibility.js `responseStarts`): a quiet label and a
- * hairline across the transcript, so the answer stands apart from what led to it.
- * @param {boolean} [coming]
- */
+/** @param {boolean} [coming] */
 export function renderResponseMark(coming = false) {
   return el('div', coming ? 'omp-response-mark is-coming' : 'omp-response-mark', 'Response');
 }
 
-/** Where the part of the conversation its user has not read starts (unread-line.js): the unread accent across the transcript, as Slack marks it. */
 export function renderUnreadLine() {
   const line = el('div', 'omp-unread-line', 'New');
   line.setAttribute('role', 'separator');

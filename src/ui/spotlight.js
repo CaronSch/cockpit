@@ -1,8 +1,4 @@
-/**
- * Spotlight: a floating search over every conversation, as macOS's, opened with ⌘K (Ctrl+K) or the top bar's Search.
- * Typing searches (daemon/search.js), name matches first; Ask (⌘Enter) hands the text to an agent (daemon/ask.js), which works on with
- * Spotlight closed: the top bar's button says so, and says when the answer is ready.
- */
+/** Spotlight: a floating search over every conversation, as macOS's, opened with ⌘K (Ctrl+K) or the top bar's Search. */
 import { button, el, iconButton } from './dom.js';
 import { crossIcon, searchIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
@@ -19,16 +15,15 @@ const SEARCH_DEBOUNCE_MS = 120;
 const RECENT = 8;
 const FOUND = 30;
 
-/** Minutes and seconds since `from`. @param {number} from @param {number} to */
+/** @param {number} from @param {number} to */
 const clock = (from, to) => {
   const s = Math.max(0, Math.round((to - from) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
 /**
- * @param {{ daemon: DaemonClient, show: (params: LeafParams) => void, notifications: () => boolean }} options `notifications` says whether
- * desktop notifications are on (sessions/notify.js)
- * @returns {{ root: HTMLButtonElement }} the top bar's Search button
+ * @param {{ daemon: DaemonClient, show: (params: LeafParams) => void, notifications: () => boolean }} options
+ * @returns {{ root: HTMLButtonElement }}
  */
 export function createSpotlight({ daemon, show, notifications }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -39,7 +34,6 @@ export function createSpotlight({ daemon, show, notifications }) {
 
   const dialog = el('dialog', 'dialog spotlight');
   dialog.setAttribute('aria-label', 'Search conversations');
-  // Plain text, not a search field: in one, Esc clears the text before the dialog hears it.
   const input = el('input', 'field spotlight-input');
   input.type = 'text';
   input.autocomplete = 'off';
@@ -64,7 +58,7 @@ export function createSpotlight({ daemon, show, notifications }) {
 
   /** @type {PastSession[]} */
   let found = [];
-  /** The heading over the list and where name matches end, or null for none. @type {{ head: string, named: number | null } | null} */
+  /** @type {{ head: string, named: number | null } | null} */
   let groups = null;
   let picked = 0;
   let seq = 0;
@@ -74,7 +68,7 @@ export function createSpotlight({ daemon, show, notifications }) {
   let ticking;
   /** @type {string | null} */
   let home = null;
-  /** The ask this page last drew, so an answer is told once, when it lands. @type {{ id: number, ended: boolean } | null} */
+  /** @type {{ id: number, ended: boolean } | null} */
   let drawn = null;
 
   function toggle() {
@@ -90,7 +84,6 @@ export function createSpotlight({ daemon, show, notifications }) {
     const query = input.value.trim();
     const mine = ++seq;
     const asked = daemon.ask();
-    // A question asked: no recent conversations under it, only those its answer names.
     if (!query && asked) {
       found = asked.sessions;
       groups = found.length ? { head: 'Named in the answer', named: null } : null;
@@ -142,7 +135,6 @@ export function createSpotlight({ daemon, show, notifications }) {
     }
   }
 
-  /** The asked question, its steps while it is asked, then its answer or why it failed. */
   function drawAsk() {
     const asked = daemon.ask();
     card.hidden = !asked;
@@ -174,7 +166,6 @@ export function createSpotlight({ daemon, show, notifications }) {
     if (!asking && !asked.seen && dialog.open && document.visibilityState === 'visible') void daemon.askSeen().catch(() => {});
   }
 
-  /** The top bar's button: Search, or what the ask is doing while it has news. */
   function drawButton() {
     const asked = daemon.ask();
     const asking = asked !== null && asked.endedAt === null;
@@ -186,7 +177,7 @@ export function createSpotlight({ daemon, show, notifications }) {
     open.setAttribute('aria-label', asking ? 'Search: an agent is answering your question' : ready ? 'Search: the answer to your question is ready' : 'Search');
   }
 
-  /** Tells the answer once it lands, unless Spotlight shows it. @param {AskState | null} asked */
+  /** @param {AskState | null} asked */
   function tell(asked) {
     const landed = asked !== null && asked.endedAt !== null && drawn?.id === asked.id && !drawn.ended;
     drawn = asked && { id: asked.id, ended: asked.endedAt !== null };

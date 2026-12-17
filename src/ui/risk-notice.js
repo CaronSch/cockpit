@@ -1,8 +1,4 @@
-/**
- * The top bar's risk notice: while a threshold in RISKS.md the daemon measures is crossed, a
- * button names it and opens RISKS.md there; its cross dismisses it until that moves on. Only with
- * Settings' *Risk notices* on, as only who develops Cockpit acts on it.
- */
+/** The top bar's risk notice. */
 import { button, el } from './dom.js';
 import { crossIcon } from './icons.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -10,7 +6,6 @@ import { crossIcon } from './icons.js';
 /** @param {{ daemon: DaemonClient, open: (path: string, line: number) => void }} options */
 export function createRiskNotice({ daemon, open }) {
   const root = el('span', 'risk-notice');
-  // Shown only while a threshold is crossed (render), so there is a first one to open.
   const show = button('btn risk-notice-open', '', () => {
     const [first] = daemon.risks();
     open(first.file, first.at);

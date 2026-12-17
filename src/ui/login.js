@@ -1,7 +1,4 @@
-/**
- * Signing omp in to a model provider, or another account, without a conversation: `omp login`, run by the daemon (daemon/setup.js) and shown as it goes.
- * omp's numbered provider list becomes a list to search; what is typed is never shown back.
- */
+/** Signing omp in to a model provider, or another account, without a conversation. */
 import { button, el, setText } from './dom.js';
 import { errorMessage } from './format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -111,7 +108,7 @@ function afterPick(output) {
   return answered ? output.slice(/** @type {number} */ (answered.index) + answered[0].length) : output;
 }
 
-/** @param {DaemonClient} daemon @param {{ onEnded?: () => void, label?: string }} [options] `onEnded`: a login just ended, which may have signed in; `label`: the button's */
+/** @param {DaemonClient} daemon @param {{ onEnded?: () => void, label?: string }} [options] */
 export function createLogin(daemon, { onEnded = () => {}, label = 'Sign in…' } = {}) {
   const status = el('p', 'login-status');
   status.setAttribute('aria-live', 'polite');

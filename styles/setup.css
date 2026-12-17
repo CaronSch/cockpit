@@ -58,7 +58,6 @@
   padding: 10px var(--space-3);
 }
 
-/* A round mark: ✓ found, ✕ missing, a ring while it is checked. */
 .setup-mark {
   flex: none;
   display: grid;
@@ -141,7 +140,6 @@
   margin-top: var(--space-2);
 }
 
-/* A choice: its name and current answer on one line, its options under it once opened. */
 .setup-choice summary {
   display: flex;
   align-items: baseline;

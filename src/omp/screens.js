@@ -1,4 +1,4 @@
-/** What an agent window shows without a conversation: the daemon's connection status, the start form, and a fork on its way. */
+/** What an agent window shows without a conversation. */
 import { button, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { directoryForm } from '../ui/directory-form.js';
@@ -21,7 +21,6 @@ export function statusScreen(status) {
 }
 
 /**
- * The start form, with a choice of omp or Antigravity where Antigravity is installed.
  * @param {{ daemon: DaemonClient, ctx: WidgetContext, cwd: string | null, harness: 'agy' | null, waiting: boolean, started: () => void }} o
  *   `waiting`: a message waits for the conversation (a fork that failed); `started` follows a start
  */
@@ -61,8 +60,6 @@ export function setupScreen({ daemon, ctx, cwd, harness, waiting, started }) {
 }
 
 /**
- * Forks `fork` at once, the daemon sending `prompt` once it is up (daemon/forks.js); on failure
- * offers to retry or start fresh.
  * @param {{ daemon: DaemonClient, ctx: WidgetContext, fork: string, cwd: string | null, prompt: () => string | null, done: () => void }} o
  */
 export function forkScreen({ daemon, ctx, fork, cwd, prompt, done }) {

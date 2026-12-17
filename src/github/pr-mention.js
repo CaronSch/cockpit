@@ -1,4 +1,4 @@
-/** `#` pull request mentions typed in the agent pane's message box: the one the caret ends, the pull requests and repositories that match what is typed, and the text that completes it, kept free of the DOM so they can be tested. */
+/** `#` pull request mentions typed in the agent pane's message box. */
 /** @import { PullSummary, RepoSummary } from '../../daemon/wire.js' */
 
 const TYPED_REPO = /^[A-Za-z0-9][\w.-]*(?:\/[\w.-]+)?$/;
@@ -34,7 +34,10 @@ export function matchPulls(prs, query) {
 const nameOf = (repo) => repo.slice(repo.indexOf('/') + 1);
 
 /**
- * @param {readonly RepoSummary[]} repos @param {string} query @param {string | null} own @returns {RepoSummary[]}
+ * @param {readonly RepoSummary[]} repos
+ * @param {string} query
+ * @param {string | null} own
+ * @returns {RepoSummary[]}
  */
 export function matchRepos(repos, query, own) {
   const q = query.trim().toLowerCase();

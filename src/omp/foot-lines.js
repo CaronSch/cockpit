@@ -1,4 +1,4 @@
-/** The lines of chips at the foot of an agent window: the shells and subagents running now, the prompts scheduled for the conversation and the runs they sent, and its plan. */
+/** The lines of chips at the foot of an agent window. */
 import { button, el } from '../ui/dom.js';
 import { bellIcon, clockIcon, crossIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
@@ -37,7 +37,6 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
   let timer;
   const tick = () => ctx.shown && tickChips(running);
 
-  /** The prompts scheduled for this conversation, soonest first, as the line shows them. */
   function scheduledNow() {
     const at = Date.now();
     const f = file();
@@ -57,7 +56,6 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
     return { tasks, shown, runs, unseen, mainChat, key: JSON.stringify([tasks.map((t) => [t.id, t.title, t.notify]), shown, runs, unseen, mainChat, f]) };
   }
 
-  /** The plan as the line shows it; none while plans are switched off (Settings). */
   function planNow() {
     const kept = daemon.settings()?.plans === false ? null : daemon.plan(ompId());
     const progress = kept ? todoProgress(kept.todo) : null;
@@ -70,7 +68,7 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
     scheduledChanged: () => scheduledNow().key !== scheduledKey,
     planChanged: () => planNow().key !== planKey,
 
-    /** A chip for each shell and subagent running now, with how long it has run. @param {Transcript} state */
+    /** @param {Transcript} state */
     drawRunning(state) {
       const work = runningWork(state);
       const f = file();
@@ -89,10 +87,6 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
       timer = work.length ? setInterval(tick, 1000) : undefined;
     },
 
-    /**
-     * Each scheduled prompt (a click opens it, × removes it), then the runs they sent (the quiet
-     * ones unseen counted) and the Runs in chat switch.
-     */
     drawScheduled() {
       const { tasks, shown, runs, unseen, mainChat, key } = scheduledNow();
       if (key === scheduledKey) return;
@@ -147,7 +141,6 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
       scheduled.hidden = tasks.length === 0 && runs === 0;
     },
 
-    /** The plan's title, how far its steps are, and the one under way. */
     drawPlan() {
       const { shown, key } = planNow();
       if (key === planKey) return;

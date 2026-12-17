@@ -1,4 +1,4 @@
-/** The slash commands an agent window offers: the workbench's own (`/fork`, `/btw`, `/new`, `/archive`, `/research`, `/improve`, which omp has only in its terminal UI or not at all) beside the harness's. */
+/** The slash commands an agent window offers. */
 import { btwQuestion, forkPrompt, improveId, researchPrompt, shellCommand } from './message.js';
 /** @import { SlashCommand } from './transcript.js' */
 
@@ -16,17 +16,12 @@ const OMP_ONLY = [
   command('research', '<question>', 'Deep research: subagents search the web, every quote is checked against its page, then a sourced report'),
   command('improve', '<id>', 'Have this agent set up an improvement from your catalog, fitted to you'),
 ];
-/** omp's commands left out: those the workbench has its own of, and the skill `/research` starts. */
 const SHADOWED = new Set(['fork', 'new', 'archive', 'btw', 'research', 'improve', 'skill:cockpit-research']);
 
-/** Every command the box suggests. @param {boolean} agy @param {SlashCommand[]} own the harness's */
+/** @param {boolean} agy @param {SlashCommand[]} own */
 export const commandsFor = (agy, own) => (agy ? [...AFRESH, ...own] : [...OMP_ONLY, ...own.filter((c) => !SHADOWED.has(c.name))]);
 
-/**
- * Why a message cannot go to an Antigravity conversation as typed, or null: the workbench's
- * commands but /new and /archive are omp's, and ACP has no steering.
- * @param {string} text @param {boolean} streaming @param {boolean} asking
- */
+/** @param {string} text @param {boolean} streaming @param {boolean} asking */
 export function agyRefusal(text, streaming, asking) {
   if (forkPrompt(text) !== null) return 'an Antigravity conversation cannot be forked.';
   if (btwQuestion(text) !== null) return 'side questions (/btw) are omp’s. Ask Antigravity in the conversation instead.';

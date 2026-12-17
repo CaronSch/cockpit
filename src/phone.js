@@ -1,7 +1,4 @@
-/**
- * The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen, then
- * Back, for a phone reaching the daemon over its owner's tailnet (daemon/remote.js).
- */
+/** The phone page (`/phone`, phone.html). */
 import { getDaemon, useScopedDaemon } from './daemon/client.js';
 import { unlockPhone } from './phone-lock.js';
 import { el } from './ui/dom.js';
@@ -16,7 +13,6 @@ import { WIDGETS } from './widgets/registry.js';
 /** @import { ConnectionStatus } from './daemon/client.js' */
 /** @import { Tapped } from './sessions/phone-notify.js' */
 
-// Nothing is asked of the daemon until the phone's passkey unlocks the page.
 useScopedDaemon(await unlockPhone(/** @type {HTMLElement} */ (document.querySelector('.phone-view'))));
 const daemon = getDaemon();
 
@@ -36,46 +32,42 @@ const actionsEl = query('.phone-actions');
 const statusEl = query('.phone-status');
 const viewEl = query('.phone-view');
 
-/** A screen with no windows: the phone shows one widget, never beside another. @type {ScreenWindows} */
+/** @type {ScreenWindows} */
 const EMPTY = Object.freeze({ windows: [], used: {}, pointed: null });
 const SCREEN = { get: () => EMPTY, subscribe: () => () => {} };
 const noop = () => {};
 
-/** The phone's notifications, where this browser can be sent them. */
 const notify = pushSupported() ? createPhoneNotify({ daemon, onOpen: (tapped) => showTapped(tapped), onChange: () => drawNotify() }) : null;
 notifyBtn.append(bellIcon());
 
-/** What the top bar says while the page cannot use the daemon. @type {Partial<Record<ConnectionStatus, string>>} */
+/** @type {Partial<Record<ConnectionStatus, string>>} */
 const STATUS_TEXT = {
   down: 'Can’t reach the Mac',
   unauthorized: 'Scan the QR code in Settings → Phone access on the Mac',
 };
 
-/** The list's own settings (sort, directory, grouping), kept for as long as the page is open. @type {LeafParams} */
+/** @type {LeafParams} */
 let listParams = { grouped: true };
 
-/** A conversation's own top-bar controls the ⋯ menu holds, kept out of the bar by the phone's CSS. */
 const IN_MENU = '.omp-nav-btn, .omp-recap';
 
-/** @typedef {{ type: string, params: LeafParams, instance: { destroy(): void, paramsChanged?(): void } }} View */
-/** The widget shown. @type {View | null} */
+/**
+ * @typedef {{ type: string, params: LeafParams, instance: { destroy(): void, paramsChanged?(): void } }} View
+ */
+/** @type {View | null} */
 let shown = null;
 
-/** The conversation the page's history entry shows, if any. @returns {LeafParams | null} */
+/** @returns {LeafParams | null} */
 const conversationParams = () => /** @type {{ params?: LeafParams } | null} */ (history.state)?.params ?? null;
 
-/** Shows a conversation full screen, a step the Back button undoes. @param {string} widget @param {LeafParams} params */
+/** @param {string} widget @param {LeafParams} params */
 function show(widget, params) {
   if (widget !== 'omp') return;
   history.pushState({ params }, '');
   slide('forward');
 }
 
-/**
- * Draws what the history entry names as an app moves between its screens: `forward` slides the new one
- * in over what was shown, `back` slides what was shown away.
- * @param {'forward' | 'back'} way @param {boolean} [animated]
- */
+/** @param {'forward' | 'back'} way @param {boolean} [animated] */
 function slide(way, animated = false) {
   if (animated || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return render();
   sliding = true;
@@ -83,17 +75,10 @@ function slide(way, animated = false) {
   document.startViewTransition(render);
 }
 
-/**
- * Whether a slide waits to draw the screen the history entry names: until it does, the one
- * leaving is still mounted, and must not write its settings into that entry.
- */
+// Whether a slide waits to draw the screen the history entry names.
 let sliding = false;
 
-/**
- * Mounts `type` with `params` in place of what was shown, which is destroyed (that never ends
- * a session: it is the daemon's).
- * @param {'sessions' | 'omp'} type @param {LeafParams} params
- */
+/** @param {'sessions' | 'omp'} type @param {LeafParams} params */
 function mount(type, params) {
   shown?.instance.destroy();
   actionsEl.replaceChildren();
@@ -104,7 +89,6 @@ function mount(type, params) {
   phoneEl.dataset.view = type;
   /** @type {View} */
   const view = { type, params, instance: { destroy: noop } };
-  // A conversation is named by its own name alone; until it has one, by the widget's, or as new.
   const untitled = () => (type !== 'omp' ? '' : view.params.session || view.params.sessionFile ? def.title : 'New conversation');
   label.textContent = untitled();
   /** @type {WidgetContext} */
@@ -114,19 +98,17 @@ function mount(type, params) {
     },
     setParams(patch) {
       view.params = { ...view.params, ...patch };
-      if (shown !== view || sliding) return; // gone, or going: its history entry is another's now
+      if (shown !== view || sliding) return;
       if (type === 'sessions') listParams = view.params;
       else history.replaceState({ params: view.params }, '');
       view.instance.paramsChanged?.();
     },
     addWidget: noop,
     showWidget: show,
-    // One conversation at a time here: a new tab is the conversation shown (a fork, say).
     showInTab: (widget, p) => show(widget, p),
     openTab: show,
     dragWidget: noop,
     setUnread: noop,
-    // No glyph here: the transcript's own Working line says it.
     setActivity: noop,
     setLabel(text) {
       label.textContent = text ?? untitled();
@@ -148,7 +130,6 @@ function mount(type, params) {
   notifyBtn.hidden = !notify || type !== 'sessions';
 }
 
-/** Shows what the page's history entry names: a conversation, else the list. */
 function render() {
   sliding = false;
   const params = conversationParams();
@@ -156,7 +137,6 @@ function render() {
   else mount('sessions', listParams);
 }
 
-/** The ⋯ menu: the conversation's own controls it holds (IN_MENU) that can act now. */
 function openMore() {
   const own = /** @type {HTMLButtonElement[]} */ ([...actionsEl.querySelectorAll(IN_MENU)]).filter((b) => !b.hidden && !b.disabled);
   /** @type {MenuItem[]} */
@@ -175,7 +155,7 @@ function drawNotify() {
   drawStatus();
 }
 
-/** Shows the conversation a tapped notification names; its window reads it as its user comes in. @param {Tapped} tapped */
+/** @param {Tapped} tapped */
 function showTapped({ file, cwd }) {
   if (conversationParams()?.sessionFile !== file) show('omp', showConversation({ file, meta: null, cwd, name: null }));
 }
@@ -190,13 +170,10 @@ notifyBtn.addEventListener('click', async () => {
   notifyBtn.disabled = false;
 });
 window.addEventListener('popstate', (event) => slide('back', event.hasUAVisualTransition));
-// iOS lays its keyboard over the page instead of shrinking it (it ignores the viewport's
-// interactive-widget), and scrolls the page to the box being typed in: the page takes the height the
-// keyboard leaves and stays at the top, so the message box sits on the keyboard, under the bar.
 const viewport = window.visualViewport;
 if (viewport) {
   const fit = () => {
-    if (viewport.scale > 1) return; // pinched in: the page keeps its size
+    if (viewport.scale > 1) return;
     phoneEl.style.height = `${viewport.height}px`;
     phoneEl.classList.toggle('has-keyboard', innerHeight - viewport.height > 100);
     scrollTo(0, 0);

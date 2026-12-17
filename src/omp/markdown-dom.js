@@ -11,11 +11,6 @@ import { opensInViewer } from '../ui/image-viewer.js';
 /** @import { Block, Inline, TableBlock } from './markdown.js' */
 
 /**
- * How a reply is rendered: `reply` names the reply (its item and block), so the images it shows are
- * its own (see renderImage); `files` marks the text files it names; `dataFiles` lets its charts read
- * the files on this machine they name (visuals.js): only what an agent wrote (its replies, plans,
- * scheduled answers), never text from elsewhere (a prompt, which may come from Telegram or a pull
- * request, a pull request's text, a Markdown file).
  * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null } }} RenderOptions
  */
 
@@ -27,11 +22,7 @@ export function renderMarkdown(source, options = {}) {
   return fragment;
 }
 
-/**
- * A table, with its Copy control (as Markdown, CSV or an image); also the file window's view of
- * a CSV file (files/csv.js).
- * @param {TableBlock} block @param {RenderOptions} [options] @returns {HTMLElement}
- */
+/** @param {TableBlock} block @param {RenderOptions} [options] @returns {HTMLElement} */
 export function renderTable(block, options = {}) {
   const table = el('table', 'md-table');
   /** @param {'th' | 'td'} tag @param {Inline[][]} cells */
@@ -50,8 +41,6 @@ export function renderTable(block, options = {}) {
   const body = el('tbody');
   for (const cells of block.rows) body.append(row('td', cells));
   table.append(head, body);
-  // Wide tables scroll sideways inside the transcript instead of squeezing their columns;
-  // the Copy control sits outside that scroller so it stays in the corner.
   const wrap = el('div', 'md-table-wrap');
   wrap.append(table);
   const tableBlock = el('div', 'md-table-block');
@@ -92,7 +81,13 @@ function renderBlock(block, options) {
   }
 }
 
-/** @template {HTMLElement} E @param {E} parent @param {Inline[]} children @param {RenderOptions} options @returns {E} */
+/**
+ * @template {HTMLElement} E
+ * @param {E} parent
+ * @param {Inline[]} children
+ * @param {RenderOptions} options
+ * @returns {E}
+ */
 function withInline(parent, children, options) {
   for (const child of children) parent.append(renderInline(child, options));
   return parent;
@@ -143,7 +138,7 @@ function renderInline(node, options) {
   }
 }
 
-/** Plain text, its `#123` references (and text file paths) marked. @param {string} text @param {RenderOptions} options @returns {Node} */
+/** @param {string} text @param {RenderOptions} options @returns {Node} */
 function renderText(text, options) {
   const fragment = document.createDocumentFragment();
   for (const part of splitRefs(text)) {
@@ -167,7 +162,12 @@ function renderText(text, options) {
   return fragment;
 }
 
-/** @template {HTMLElement} E @param {E} node @param {{ path: string, line: number | null }} file @returns {E} */
+/**
+ * @template {HTMLElement} E
+ * @param {E} node
+ * @param {{ path: string, line: number | null }} file
+ * @returns {E}
+ */
 function markFile(node, file) {
   node.classList.add('md-file-ref');
   node.dataset.path = file.path;
@@ -175,11 +175,7 @@ function markFile(node, file) {
   return node;
 }
 
-/**
- * An image file on this machine, served by the daemon (`/api/file`): a click shows it in the image
- * viewer (ui/image-viewer.js).
- * @param {string} path @param {string} alt @param {RenderOptions} [options] @returns {HTMLElement}
- */
+/** @param {string} path @param {string} alt @param {RenderOptions} [options] @returns {HTMLElement} */
 export function renderImage(path, alt, options = {}) {
   const src = `/api/file?path=${encodeURIComponent(path)}${options.reply ? `&in=${encodeURIComponent(options.reply)}` : ''}`;
   const a = el('a', 'md-image');
@@ -195,7 +191,7 @@ export function renderImage(path, alt, options = {}) {
   return a;
 }
 
-/** A file a prompt was sent with (message.js `splitAttachments`): an image as a thumbnail, anything else as its name. @param {string} path @returns {HTMLElement} */
+/** @param {string} path @returns {HTMLElement} */
 export function renderAttachment(path) {
   const name = path.split('/').pop() ?? path;
   if (/\.(png|jpe?g|gif|webp|avif)$/i.test(path)) return renderImage(path, name, {});
@@ -203,10 +199,7 @@ export function renderAttachment(path) {
   return chip;
 }
 
-/**
- * Display math is a block of its own, scrolling sideways when wide, as a table does.
- * @param {string} tex @param {boolean} display @returns {HTMLElement}
- */
+/** @param {string} tex @param {boolean} display @returns {HTMLElement} */
 function renderMath(tex, display) {
   const box = el('span', display ? 'md-math is-display' : 'md-math');
   /** @param {string} source */
@@ -215,8 +208,7 @@ function renderMath(tex, display) {
     try {
       render(tex);
     } catch (err) {
-      // Models often write a bare `&` in text (`\text{P&L}`), which TeX reads as a column separator
-      // and rejects; escaped, it reads as meant.
+      // Models often write a bare `&` in text (`\text{P&L}`), which TeX reads as a column separator and rejects.
       const escaped = tex.replace(/(?<!\\)&/g, '\\&');
       if (escaped === tex) throw err;
       render(escaped);

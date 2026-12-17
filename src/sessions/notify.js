@@ -1,4 +1,4 @@
-/** Desktop notifications when an agent is done or needs its user, so a session can be left running while the user is elsewhere: the moments that mark a conversation unread (omp/activity.js), as they happen. */
+/** Desktop notifications when an agent is done or needs its user. */
 import { readPref, writePref } from '../ui/prefs.js';
 import { tildeHome } from '../ui/format.js';
 import { alertOf, alertText, signalOf, waitsOnUser } from '../omp/activity.js';
@@ -38,7 +38,9 @@ export function createNotifier({ daemon, shown, show }) {
     .then((c) => (home = c.home))
     .catch(() => {});
 
-  /** @type {Map<string, { followed: Followed, off: () => void, timer: ReturnType<typeof setTimeout> | null }>} */
+  /**
+   * @type {Map<string, { followed: Followed, off: () => void, timer: ReturnType<typeof setTimeout> | null }>}
+   */
   const sessions = new Map();
   /** @type {Map<string, Notification>} */
   const notes = new Map();

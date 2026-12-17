@@ -1,8 +1,4 @@
-/**
- * App-wide settings, in the Settings dialog the top bar's gear opens: this browser's (kept in
- * localStorage) and, while the daemon answers, the daemon's (daemon/settings.js), the same for every
- * browser. The Setup window (widgets/setup.js) builds some of the same rows.
- */
+/** App-wide settings, in the Settings dialog the top bar's gear opens. */
 import { button, el, iconButton, switchRow } from './dom.js';
 import { gearIcon, crossIcon } from './icons.js';
 import { openPhoneSetup, remoteText } from './phone-setup.js';
@@ -30,7 +26,7 @@ const SETTINGS = [
 /** @typedef {{ key: DaemonSwitch, label: string, detail: string }} DaemonSetting */
 
 /** @type {readonly DaemonSetting[]} */
-export const DAEMON_SETTINGS = [
+const DAEMON_SETTINGS = [
   { key: 'idleCompaction', label: 'Compact idle conversations', detail: 'Compact long idle conversations before their prompt cache expires' },
   { key: 'decisionReview', label: 'Review decisions', detail: 'List the decisions an agent took without you, under each reply' },
   {
@@ -63,13 +59,13 @@ export const MEMORY_OPTIONS = [
   { value: 'off', label: 'Off', detail: 'Cockpit gives agents no project memory to load or save' },
 ];
 
-/** The cockpit-memory-import skill's request (daemon/memory/). @param {boolean} conversations */
+/** @param {boolean} conversations */
 const importRequest = (conversations) =>
   `Import what my other coding tools remember into my agents' memory, following the cockpit-memory-import skill: their memory stores${conversations ? ', and my past conversations too' : '. Leave past conversations out'}.`;
 
 /** @typedef {Record<SettingKey, boolean>} Settings */
 
-/** The switches this browser chose; anything else stored is ignored. @param {string | null} value @returns {Partial<Settings>} */
+/** @param {string | null} value @returns {Partial<Settings>} */
 function parseChosen(value) {
   /** @type {Record<string, unknown>} */
   let saved = {};
@@ -89,12 +85,12 @@ function parseSettings(value) {
 export const settings = createAtom(parseSettings(readPref(SETTINGS_KEY)));
 
 /** @param {SettingKey} key @param {boolean} on */
-export function setSetting(key, on) {
+function setSetting(key, on) {
   settings.set({ ...settings.get(), [key]: on });
   writePref(SETTINGS_KEY, JSON.stringify({ ...parseChosen(readPref(SETTINGS_KEY)), [key]: on }));
 }
 
-/** A row of the dialog with a control at its end (a button, the text size). @param {string} name @param {string} detail @param {...Node} controls */
+/** @param {string} name @param {string} detail @param {...Node} controls */
 function actionRow(name, detail, ...controls) {
   const row = el('div', 'settings-row');
   const text = el('div', 'settings-row-text');
@@ -104,15 +100,10 @@ function actionRow(name, detail, ...controls) {
   return { row, detail: detailEl };
 }
 
-/**
- * The Phone access switch and, while on, its state, how long the passkey unlocks sending
- * (`phoneUnlockMinutes`) and Set up a phone. Settings and Setup each show one; `show` follows the daemon.
- * @param {DaemonClient} daemon @param {() => void} [setUp] opens the phone setup
- */
+/** @param {DaemonClient} daemon @param {() => void} [setUp] */
 export function phoneAccess(daemon, setUp = () => openPhoneSetup(daemon)) {
   const root = el('div', 'config-phone');
   const { row, box } = switchRow('Phone access', 'Use your agents from your phone, over Tailscale', false, (on, box) => {
-    // The daemon tells every page, this one too; until then the switch shows the choice.
     daemon.changeSettings({ remote: on }).then(
       () => on && setUp(),
       () => (box.checked = !on),
@@ -124,7 +115,6 @@ export function phoneAccess(daemon, setUp = () => openPhoneSetup(daemon)) {
   minutes.type = 'number';
   minutes.min = '0';
   minutes.step = '1';
-  // Refused (not a whole number of minutes, or too long): it goes back to the daemon's.
   minutes.addEventListener('change', () => daemon.changeSettings({ phoneUnlockMinutes: Number(minutes.value) }).catch(show));
   const unlockRow = el('label', 'config-phone-unlock');
   unlockRow.append(el('span', '', 'Fingerprint or face lasts'), minutes, el('span', '', 'minutes'));
@@ -149,10 +139,13 @@ export function phoneAccess(daemon, setUp = () => openPhoneSetup(daemon)) {
 }
 
 /**
- * One radio per option, each changing daemon setting `key`; `show` follows a change made elsewhere.
  * @template {'browser' | 'memory'} K
- * @param {DaemonClient} daemon @param {K} key @param {string} legend @param {string} about
- * @param {readonly ChoiceOption<DaemonSettings[K]>[]} options @param {DaemonSettings[K]} choice
+ * @param {DaemonClient} daemon
+ * @param {K} key
+ * @param {string} legend
+ * @param {string} about
+ * @param {readonly ChoiceOption<DaemonSettings[K]>[]} options
+ * @param {DaemonSettings[K]} choice
  */
 function choiceGroup(daemon, key, legend, about, options, choice) {
   const root = el('fieldset', 'config-group');
@@ -182,11 +175,7 @@ function choiceGroup(daemon, key, legend, about, options, choice) {
 /** @param {DaemonClient} daemon @param {BrowserChoice} choice */
 export const browserChoice = (daemon, choice) => choiceGroup(daemon, 'browser', 'Agents’ browser', 'Where agents open web pages', BROWSER_OPTIONS, choice);
 
-/**
- * The memory choice and, while memory is on, Import existing memories: `openAgent` opens an
- * Agent window with the request waiting in its box.
- * @param {DaemonClient} daemon @param {MemoryStore} choice @param {(request: string) => void} openAgent
- */
+/** @param {DaemonClient} daemon @param {MemoryStore} choice @param {(request: string) => void} openAgent */
 export function memoryChoice(daemon, choice, openAgent) {
   const group = choiceGroup(daemon, 'memory', 'Memory', 'What agents remember about each project between conversations', MEMORY_OPTIONS, choice);
   const panel = el('div', 'config-memory-import');
@@ -224,8 +213,6 @@ function section(title, ...rows) {
 }
 
 /**
- * The top bar's gear and the Settings dialog it opens. `show` shows a conversation in an agent
- * window; `openAgent` opens a new one.
  * @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null, show: (params: LeafParams) => void, openAgent: (params: LeafParams) => void }} options
  */
 export function createSettings({ daemon, notifier, openBackup, show, openAgent }) {
@@ -244,7 +231,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   const zoom = actionRow('Text size', `Also ${mod}+ and ${mod}− anywhere; ${mod}0 resets`, zoomControl()).row;
 
-  /** Settings closes first, so nothing it opens is covered or peeks out. @param {() => void} fn */
+  /** @param {() => void} fn */
   const leave = (fn) => () => {
     dialog.close();
     fn();
@@ -280,7 +267,6 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     }
     const switches = DAEMON_SETTINGS.map((setting) => {
       const { row, box } = switchRow(setting.label, setting.detail, atDaemon[setting.key], (on, box) => {
-        // The daemon tells every page, this one too; until then the switch shows the choice.
         daemon.changeSettings({ [setting.key]: on }).catch(() => (box.checked = !on));
       });
       daemonBoxes.set(setting.key, box);
@@ -306,7 +292,6 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     );
   }
 
-  // Another page may change them while the dialog is open here.
   daemon.onSettings(() => {
     const atDaemon = daemon.settings();
     if (!atDaemon || !dialog.open) return;

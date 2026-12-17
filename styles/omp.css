@@ -18,7 +18,6 @@
   font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-ui);
 }
 
-/* Circles and the message box's curves stay round where the page's corners are squircles. */
 .omp-status::before,
 .omp-dialog-kicker::before,
 .omp-spin,
@@ -89,7 +88,6 @@
   gap: var(--space-2);
 }
 
-/* ── Start form (ui/directory-form.js) ── */
 .omp-setup {
   display: flex;
   flex-direction: column;
@@ -114,7 +112,6 @@
   position: relative;
 }
 
-/* One field with Start inside it. */
 .omp-setup-box {
   display: flex;
   align-items: center;
@@ -162,7 +159,6 @@
   cursor: pointer;
 }
 
-/* The latest conversations' folders: name over path. Its height is kept while they arrive. */
 .omp-recent {
   display: flex;
   flex-direction: column;
@@ -214,7 +210,6 @@
   white-space: nowrap;
 }
 
-/* ── Session ── */
 .omp-session {
   position: relative;
   flex: 1;
@@ -224,7 +219,6 @@
   transition: opacity var(--duration-fast);
 }
 
-/* Quiet past idle compaction's cutoff (omp/cold.js), until used again. */
 .omp-session.is-cold:not(:focus-within) {
   opacity: 0.55;
 }
@@ -234,7 +228,6 @@
   outline-offset: -4px;
 }
 
-/* The info row (omp/info-bar.js): chips on one line, the directory giving way first. */
 .omp-info {
   flex: none;
   display: flex;
@@ -282,7 +275,6 @@
   height: 4px;
 }
 
-/* Every bar in an agent window or its kin: todo progress, a shell's guess. */
 .omp progress {
   border: 0;
   border-radius: 3px;
@@ -303,7 +295,6 @@
   background: var(--color-accent);
 }
 
-/* How a subagent or a shell command stands (widgets/subagent.js, widgets/shell.js). */
 .omp-status {
   display: inline-flex;
   align-items: center;
@@ -345,7 +336,6 @@
   display: none;
 }
 
-/* The desktop stops a turn with Esc and steps through responses with ⌘↑ / ⌘↓; the phone keeps the buttons. */
 .widget-actions :is(.omp-stop, .omp-nav-btn) {
   display: none;
 }
@@ -360,7 +350,6 @@
   margin: 4px 0 0;
 }
 
-/* omp/menu.js: a context menu with details, a filter and a scrolling list. */
 .omp-menu:popover-open {
   gap: var(--space-1);
 }
@@ -377,7 +366,6 @@
   gap: var(--space-3);
 }
 
-/* In the shared menu's width, the detail gives way before the label. */
 .omp-menu .context-menu-item > * {
   min-width: 0;
   overflow: hidden;
@@ -404,7 +392,6 @@
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }
 
-/* Working: the spinner a working row in Sessions has. */
 .omp-working::before,
 .omp-spin {
   content: '';
@@ -430,7 +417,6 @@
   }
 }
 
-/* What omp's extensions show (title, statuses, widgets), sign-in links, and the banner. */
 .omp-strip {
   flex: none;
   display: flex;
@@ -467,7 +453,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ── Transcript: no cards round messages; hierarchy from colour and weight ── */
 .omp-transcript {
   flex: 1;
   min-height: 0;
@@ -478,12 +463,10 @@
   padding: var(--space-3) var(--space-4);
 }
 
-/* Items keep their height; without this a scrolling <pre> is squeezed to nothing. */
 .omp-transcript > * {
   flex-shrink: 0;
 }
 
-/* omp/welcome.js: a new conversation's mark, version and tip, centred. */
 .omp-welcome {
   margin-block: auto;
   align-self: center;
@@ -560,8 +543,6 @@
   margin-top: var(--space-2);
 }
 
-/* omp/follow.js's arrows: a round button over the transcript's foot (or head), its ring's arc
-   spinning while the agent works, turned by `transform` so the compositor runs it. */
 .omp-jump-wrap {
   position: relative;
   z-index: 3;
@@ -641,7 +622,6 @@
   }
 }
 
-/* omp/drag-highlight.js: the selection drawn as a box per line; the browser's is hidden. */
 .omp-transcript.has-highlight ::selection {
   background: transparent;
 }
@@ -687,8 +667,6 @@
   color: var(--color-text-dim);
 }
 
-/* Where a response starts after the agent's work, and where the unread part starts: a label
-   and a rule. A response still coming in keeps the mark's room, hidden. */
 .omp-response-mark,
 .omp-unread-line {
   display: flex;
@@ -727,7 +705,6 @@
   background: var(--color-accent);
 }
 
-/* What the user sent: a rounded bubble at the right; another agent's prompt stays plain. */
 .omp-user {
   position: relative;
   align-self: flex-end;
@@ -744,9 +721,6 @@
   background: transparent;
 }
 
-/* Rewind, Copy and Save: quiet corner buttons shown while their block is pointed at or focused.
-   At rest Rewind cannot be pressed, and only a shown one depends on `is-streaming`: flipping it
-   every turn then restyles no button (hundreds of them took tens of ms). */
 .omp-rewind-btn,
 .md-table-copy,
 .md-code-copy {
@@ -793,7 +767,6 @@
   display: none;
 }
 
-/* A pending rewind: a line where the conversation would be cut, and what follows dimmed. */
 .omp-rewind-bar {
   display: flex;
   gap: var(--space-2);
@@ -818,7 +791,6 @@
   font-size: var(--text-xs);
 }
 
-/* A scheduled prompt as a line: a clock, `Scheduled`, its title. Pending, a <summary> without a marker. */
 .omp-scheduled-line {
   display: flex;
   align-items: center;
@@ -839,7 +811,6 @@
   font-size: var(--text-xs);
 }
 
-/* ── Markdown: blocks a blank line apart, as in a terminal; nothing spaced inside a list item ── */
 .omp-md {
   overflow-wrap: anywhere;
 }
@@ -908,7 +879,6 @@
   font-size: var(--text-xs);
 }
 
-/* A diff: a row per line as wide as the widest, so each tint spans the block as it scrolls. */
 .md-code.is-diff {
   padding-inline: 0;
 }
@@ -994,7 +964,6 @@
   vertical-align: top;
 }
 
-/* Columns take their natural width (the wrapper scrolls); a long cell wraps at a reading measure. */
 .md-table td {
   max-width: 60ch;
 }
@@ -1015,7 +984,6 @@
   border-top: 1px solid var(--color-line);
 }
 
-/* A drawn diagram or chart, in a quiet card as wide as its drawing. */
 .md-visual-block {
   position: relative;
   width: fit-content;
@@ -1064,10 +1032,9 @@
   max-width: 100%;
   max-height: 70vh;
   border-radius: var(--radius-m);
-  background: white; /* a chart on a transparent background stays readable */
+  background: white;
 }
 
-/* A prompt's files: images as thumbnails, at their own pixels when small (an odd shrink blurs text). */
 .omp-attachments {
   display: flex;
   flex-wrap: wrap;
@@ -1095,7 +1062,6 @@
   font: var(--text-xs) / 1.5 var(--font-code);
 }
 
-/* A collapsed row (items-view.js `collapsible`): opens on a click on its words; opened, its body hangs off a rule. */
 .omp-fold-head {
   display: flex;
   align-items: center;
@@ -1220,8 +1186,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Compaction: a rule with what happened in its middle; while it runs a light sweeps in along it,
-   and once done it opens to the summary. */
 .omp-compaction-head,
 .omp-compaction > .omp-fold-head {
   display: flex;
@@ -1316,7 +1280,6 @@
   white-space: pre-wrap;
 }
 
-/* A `/btw` side question and its answer, set apart by a rule in the questions' colour. */
 .omp-side {
   display: flex;
   flex-direction: column;
@@ -1367,7 +1330,6 @@
   opacity: 0.7;
 }
 
-/* A turn's decision review: a compact list, edged so it is not read as the agent's words. */
 .omp-decisions {
   padding-inline-start: var(--space-2);
   border-inline-start: 2px solid var(--color-line-strong);
@@ -1397,7 +1359,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ── What the agent waits for (dialogs-view.js, form-view.js): cards over the message box ── */
 .omp-dialogs {
   flex: none;
   max-height: 55%;
@@ -1442,7 +1403,6 @@
   min-width: 0;
 }
 
-/* In the warm "needs you" of the Sessions list, after a dot of it. */
 .omp-dialog-kicker {
   display: inline-flex;
   align-items: center;
@@ -1494,7 +1454,6 @@
   margin: -4px -4px 0 0;
 }
 
-/* A key that does it: Esc, or an option's number. */
 .omp-dialog-key,
 .omp-option-key {
   display: inline-grid;
@@ -1515,7 +1474,6 @@
   opacity: 0.8;
 }
 
-/* A choice's options and a question's choices: rows as a menu's, filled when pointed at. */
 .omp-options {
   display: flex;
   flex-direction: column;
@@ -1637,7 +1595,6 @@
   margin-top: var(--space-1);
 }
 
-/* An agent's form, drawn whole; a long one scrolls between head and foot, its bar at the card's edge. */
 .omp-form {
   display: flex;
   flex-direction: column;
@@ -1704,7 +1661,6 @@
   flex: 1;
 }
 
-/* A rule the answer breaks: said, never enforced. */
 .omp-form-error {
   margin: 2px 0 0;
   color: var(--color-warn);
@@ -1754,7 +1710,6 @@ img.omp-form-image,
   background: color-mix(in oklch, var(--color-danger) 18%, transparent);
 }
 
-/* A prompt omp holds to send later: dimmed, with when it goes beside it. */
 .omp-user.is-pending {
   display: flex;
   align-items: baseline;
@@ -1782,7 +1737,6 @@ img.omp-form-image,
   font-weight: 500;
 }
 
-/* Sent, not yet started on: its label shows only once the wait is felt. */
 .omp-user.is-sent .omp-pending-label {
   animation: omp-pending-late 0.3s 0.8s both;
 }
@@ -1793,7 +1747,6 @@ img.omp-form-image,
   }
 }
 
-/* ── The lines of chips at the foot (omp/foot-lines.js) ── */
 .omp-line {
   flex: none;
   display: flex;
@@ -1807,7 +1760,6 @@ img.omp-form-image,
   max-width: min(100%, 48ch);
 }
 
-/* A running shell or subagent: a light goes round its outline (ui/orbit.js), so it is positioned. */
 .chip.is-running {
   position: relative;
 }
@@ -1927,7 +1879,6 @@ img.omp-form-image,
   cursor: pointer;
 }
 
-/* ── Suggestions over the message box: what is typed in is monospace, what describes it is not ── */
 .omp-suggest {
   flex: none;
   max-height: 16em;
@@ -2006,7 +1957,6 @@ img.omp-form-image,
   color: var(--color-text-faint);
 }
 
-/* ── Composer (omp/composer.js) ── */
 .omp-composer {
   flex: none;
   display: flex;
@@ -2031,7 +1981,6 @@ img.omp-form-image,
   border-color: var(--color-line-strong);
 }
 
-/* Under the draft: the model and thinking menus, then Send, a round accent button. */
 .omp-compose-foot {
   display: flex;
   align-items: center;
@@ -2059,7 +2008,6 @@ img.omp-form-image,
   text-overflow: ellipsis;
 }
 
-/* `btn-icon` clears a button's fill: Send keeps the accent's. */
 .omp-send,
 .omp-send:hover:enabled {
   border-radius: 50%;
@@ -2077,7 +2025,6 @@ img.omp-form-image,
   stroke-linejoin: round;
 }
 
-/* One line high, growing with its text (composer.js sets the height). */
 .omp-draft {
   width: 100%;
   resize: none;
@@ -2088,7 +2035,6 @@ img.omp-form-image,
   color: var(--color-text);
 }
 
-/* A wrapped placeholder would make the empty box taller than one line. */
 .omp-draft::placeholder {
   overflow: hidden;
   white-space: nowrap;
@@ -2100,7 +2046,6 @@ img.omp-form-image,
   opacity: 0.6;
 }
 
-/* Shell mode (a `!` draft): it reads as a terminal line. */
 .omp-composer.is-shell .omp-compose-row {
   border-color: color-mix(in oklch, var(--color-accent) 60%, transparent);
   background: color-mix(in oklch, var(--color-accent) 7%, var(--color-surface-raised));
@@ -2145,7 +2090,6 @@ img.omp-form-image,
   color: var(--color-text-faint);
 }
 
-/* ── Comments and questions on selected text (omp/selection-popup.js) ── */
 .omp-quote-pop {
   position: absolute;
   z-index: 6;
@@ -2158,7 +2102,6 @@ img.omp-form-image,
   box-shadow: var(--shadow-lift);
 }
 
-/* Highlighted annotations: a tint and an underline, so the reply still reads as written. */
 ::highlight(omp-annotation-comment) {
   background-color: color-mix(in oklch, var(--color-accent) 18%, transparent);
   text-decoration: underline 1.5px color-mix(in oklch, var(--color-accent) 75%, transparent);
@@ -2186,7 +2129,6 @@ img.omp-form-image,
   border-color: var(--color-line-strong);
 }
 
-/* A window whose transcript is redrawn as it grows keeps the box at its foot instead. */
 .omp-quote-dock {
   flex: none;
   padding: 0 var(--space-2);
@@ -2223,7 +2165,6 @@ img.omp-form-image,
   margin-inline-end: auto;
 }
 
-/* A reopened question's Remove sits beside Close, Ask alone at the right. */
 .omp-quote-actions:has(> .omp-quote-remove) > .btn:first-child {
   margin-inline-end: 0;
 }
@@ -2290,7 +2231,6 @@ img.omp-form-image,
   border-left-color: var(--color-ask);
 }
 
-/* ── Cards that go with the next message: a comment, or a file ── */
 .omp-cards {
   display: flex;
   flex-wrap: wrap;
@@ -2304,7 +2244,6 @@ img.omp-form-image,
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }
 
-/* A command goes without them: they wait. */
 .omp-cards.is-held .omp-card {
   border-style: dashed;
   opacity: 0.55;
@@ -2355,7 +2294,6 @@ img.omp-form-image,
   padding: 4px 10px 4px 4px;
 }
 
-/* A comment's quote: faint, after a short accent bar. */
 .omp-card.is-comment .omp-card-quote,
 .gh-note-card .gh-note-quote {
   position: relative;
@@ -2400,7 +2338,6 @@ img.omp-form-image,
   border-radius: var(--radius-s);
 }
 
-/* Its × on its top-right corner, while it is pointed at or focused. */
 .omp-card-remove {
   position: absolute;
   top: -6px;

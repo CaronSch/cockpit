@@ -3,7 +3,7 @@
 /** @import { Rect } from './compute-layout.js' */
 /** @typedef {'left' | 'right' | 'up' | 'down'} Side */
 
-/** Arrow key → move direction; any other key is absent. @type {Readonly<Partial<Record<string, Side>>>} */
+/** @type {Readonly<Partial<Record<string, Side>>>} */
 export const DIRECTION_KEYS = Object.freeze({
   ArrowLeft: 'left',
   ArrowRight: 'right',
@@ -43,11 +43,7 @@ function score(from, r, dir) {
   return Math.max(0, along) + Math.abs(fromCenter - candidateCenter) * 0.5;
 }
 
-/**
- * Returns the id of the closest leaf in `dir`, or null. `rects` is Map<id, rect>.
- * @param {ReadonlyMap<string, Rect>} rects @param {string} id @param {Side} dir
- * @returns {string | null}
- */
+/** @param {ReadonlyMap<string, Rect>} rects @param {string} id @param {Side} dir @returns {string | null} */
 export function findNeighbor(rects, id, dir) {
   const from = rects.get(id);
   if (!from) return null;

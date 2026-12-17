@@ -41,9 +41,7 @@ async function register() {
   return registration;
 }
 
-/**
- * @param {{ daemon: DaemonClient, onOpen: (conversation: Tapped) => void, onChange: () => void }} options `onChange` hears that `on()` or `problem()` changed
- */
+/** @param {{ daemon: DaemonClient, onOpen: (conversation: Tapped) => void, onChange: () => void }} options */
 export function createPhoneNotify({ daemon, onOpen, onChange }) {
   let on = false;
   /** @type {string | null} */

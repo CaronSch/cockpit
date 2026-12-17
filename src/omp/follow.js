@@ -1,22 +1,16 @@
-/**
- * How an agent window's transcript scrolls: it follows new output, but holds a response the
- * agent is writing (or the unread line) at its top; arrows go to the latest and back to where
- * the response or the unread part starts, and ⌘↑ / ⌘↓ step through responses.
- */
+/** How an agent window's transcript scrolls. */
 import { button, el, svg } from '../ui/dom.js';
 import * as frame from '../ui/frame.js';
 import { responseTarget } from './response-nav.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
 
 const BOTTOM_SLACK_PX = 24;
-/** Room left above a message's start where the transcript holds it. */
 const TOP_SLACK_PX = 12;
 const HOLD_SLACK_PX = 4;
 const JUMP_MS = 150;
-/** ⌘ on Apple's keyboards, Ctrl elsewhere. */
 export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** A ring (whose arc spins while the agent works) round an arrow. @param {'down' | 'up'} direction */
+/** @param {'down' | 'up'} direction */
 function jumpIcon(direction) {
   const icon = svg('svg', { viewBox: '0 0 28 28', 'aria-hidden': 'true' });
   icon.append(
@@ -33,12 +27,12 @@ function jumpIcon(direction) {
  */
 export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread, markRead, complete }) {
   let following = true;
-  /** The agent's message the transcript ends with (not narration), held at its start. @type {string | null} */
+  /** @type {string | null} */
   let ending = null;
-  /** The ending message the reader went on from, to the bottom. @type {string | null} */
+  /** @type {string | null} */
   let released = null;
   let atBottom = true;
-  /** The unread line's key, the one following let go of, and the one weighed as it first showed. @type {string | null} */
+  /** @type {string | null} */
   let lineKey = null;
   /** @type {string | null} */
   let lineReleased = null;
@@ -48,9 +42,8 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
   let responses = [];
   /** @type {string | null} */
   let lastResponse = null;
-  /** The agent was drawn at work since its last response: the next one ended here. */
   let sawWork = false;
-  /** The start the top arrow is offered for, and the one whose arrow was taken away. @type {string | null} */
+  /** @type {string | null} */
   let topOffered = null;
   /** @type {string | null} */
   let topTaken = null;
@@ -67,7 +60,6 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     const at = lineKey !== null && lineKey !== lineReleased ? nodeOf(lineKey) : null;
     return at?.isConnected ? at : null;
   }
-  /** A line just drawn holds only if it showed where the transcript was going, or right above the response held. */
   function weighLine() {
     const at = lineKey !== null && lineKey !== lineWeighed ? nodeOf(lineKey) : null;
     if (!at?.isConnected) return;
@@ -76,10 +68,6 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     const target = !following ? transcript.scrollTop : end?.isConnected ? topAt(end) : bottom();
     if (at.nextElementSibling !== end && topAt(at) < target - HOLD_SLACK_PX) lineReleased = lineKey;
   }
-  /**
-   * Reads what to do next from where the transcript is, not from who moved it, so the browser's
-   * own scroll anchoring changes nothing.
-   */
   function locate() {
     const top = transcript.scrollTop;
     atBottom = bottom() - top < BOTTOM_SLACK_PX;
@@ -99,7 +87,7 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     else if (atHold && !atBottom) released = null;
   }
 
-  /** A quick glide to `target()`, re-aimed each frame: the browser's smooth scroll takes longer the further it goes. @param {() => number} target @param {() => void} done */
+  /** @param {() => number} target @param {() => void} done */
   function glide(target, done) {
     const from = transcript.scrollTop;
     const start = performance.now();
@@ -133,7 +121,6 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
   const topBtn = button('omp-jump omp-jump-top', '', toTop);
   topBtn.setAttribute('aria-label', 'Start of the response');
   topBtn.append(jumpIcon('up'));
-  // Pressing it is not coming into the window (which would read it, and hide it, first), and keeps the focus.
   topBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -143,7 +130,7 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
   topWrap.append(topBtn);
   const toLine = () => topOffered !== null && topOffered === lineKey;
   const topTarget = () => (toLine() ? nodeOf(/** @type {string} */ (lineKey)) : lastResponse ? startOf(lastResponse) : null);
-  /** Offers the top arrow (the unread line's while there is news unread, else the latest response's) and places it once laid out. @param {boolean} pin */
+  /** @param {boolean} pin */
   function drawTop(pin) {
     if (streaming()) sawWork = true;
     if (lineKey !== null && unread()) {
@@ -166,7 +153,6 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
       topBtn.setAttribute('aria-label', label);
     };
   }
-  /** The user reads on their own (typing, scrolling): the arrow goes for good. */
   function takeTop() {
     if (!topOffered || (topOffered !== lastResponse && !toLine())) return;
     topTaken = topOffered;
@@ -189,7 +175,6 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     );
   }
 
-  /** Follows new output: to the bottom, or to the unread line or the ending message's start. */
   function pin() {
     if (!following || !ctx.shown) return;
     const line = lineHold();
@@ -197,7 +182,6 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     transcript.scrollTop = hold ?? transcript.scrollHeight;
     atBottom = hold === null || bottom() - hold < BOTTOM_SLACK_PX;
   }
-  /** After every window drew (ui/frame.js): pinned, then the arrows placed. */
   function settle() {
     if (!ctx.shown) return;
     weighLine();
@@ -209,8 +193,6 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
       drawJump();
     };
   }
-  // Heights change after a draw (dialogs, composer, streaming, images, diagrams): only the
-  // transcript's box and its last item are watched, as watching thousands costs every frame.
   const resizes = new ResizeObserver(() => {
     pin();
     if (jumpWrap.hidden !== atBottom) drawJump();
@@ -220,7 +202,7 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
   /** @type {Element | null} */
   let watched = null;
 
-  /** Scrolls so the previous or next response starts at the top (omp/response-nav.js). @param {'previous' | 'next'} direction */
+  /** @param {'previous' | 'next'} direction */
   function toResponse(direction) {
     const oldest = transcript.firstElementChild;
     const was = oldest?.getBoundingClientRect().top ?? 0;
@@ -236,7 +218,7 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     transcript.scrollTop = target >= max ? transcript.scrollHeight : target;
     locate();
   }
-  /** ⌘↑ / ⌘↓ (Ctrl elsewhere), the message box too; an open suggestion list keeps its arrows. @param {KeyboardEvent} e */
+  /** @param {KeyboardEvent} e */
   const onNavKey = (e) => {
     if (e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
     if (MAC ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return;
@@ -264,14 +246,13 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     mark(m) {
       ({ responses, lastResponse, ending, lineKey } = m);
     },
-    /** The last item drawn, whose growth re-pins. @param {Element | null} last */
+    /** @param {Element | null} last */
     watch(last) {
       if (last === watched) return;
       if (watched) resizes.unobserve(watched);
       if (last) resizes.observe(last);
       watched = last;
     },
-    /** What the user sends shows as it lands: follow the end again, past the line and any hold. */
     followEnd() {
       following = true;
       released = ending;

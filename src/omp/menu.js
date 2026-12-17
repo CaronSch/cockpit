@@ -5,9 +5,8 @@ import { errorMessage } from '../ui/format.js';
 /** @typedef {{ label: string, detail?: string, current?: boolean, pick: () => void, drag?: (event: PointerEvent, close: () => void) => void }} MenuEntry */
 
 /**
- * Gives `anchor` a popover menu of what `load` lists; `filter` adds a search box, `empty` says why
- * nothing is listed.
- * @param {HTMLButtonElement} anchor @param {() => Promise<MenuEntry[]>} load
+ * @param {HTMLButtonElement} anchor
+ * @param {() => Promise<MenuEntry[]>} load
  * @param {{ filter?: boolean, empty?: string }} [options]
  */
 export function attachMenu(anchor, load, { filter = false, empty = 'Nothing to choose.' } = {}) {
@@ -34,7 +33,6 @@ export function attachMenu(anchor, load, { filter = false, empty = 'Nothing to c
           box.type = 'search';
           box.placeholder = 'Filter';
           box.addEventListener('input', fill);
-          // Esc closes the menu at once, where a search field would first clear itself.
           box.addEventListener('keydown', (e) => e.key === 'Escape' && menu.hidePopover());
           menu.append(box);
           box.focus();

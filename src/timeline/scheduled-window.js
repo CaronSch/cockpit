@@ -1,4 +1,4 @@
-/** The Scheduled prompt window (widgets/scheduled.js) and the Scheduled runs window (widgets/runs.js) as other windows open them: the settings for one, and the controls that show a prompt, or a conversation's runs, in one (the agent window's Scheduled line). */
+/** The Scheduled prompt window (widgets/scheduled.js) and the Scheduled runs window (widgets/runs.js) as other windows open them. */
 import { linkWindow } from '../ui/window-link.js';
 import { duration } from './time.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
@@ -14,7 +14,9 @@ export function linkScheduled(control, ctx, task) {
 }
 
 /**
- * @param {HTMLElement} control @param {WidgetContext} ctx @param {() => { sessionFile: string | null, name: string | null } | null} runs
+ * @param {HTMLElement} control
+ * @param {WidgetContext} ctx
+ * @param {() => { sessionFile: string | null, name: string | null } | null} runs
  */
 export function linkRuns(control, ctx, runs) {
   linkWindow(control, ctx, {

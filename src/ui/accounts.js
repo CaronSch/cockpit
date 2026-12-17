@@ -1,7 +1,4 @@
-/**
- * Accounts: each provider's accounts, balanced or in fallback order, in a window opened from Settings (daemon/accounts.js).
- * Re-read every minute and on any change; a name being typed, a drag or moves not yet saved hold the redraw, and focus survives it.
- */
+/** Accounts: each provider's accounts, balanced or in fallback order, in a window opened from Settings (daemon/accounts.js). */
 import { button, el, iconButton } from './dom.js';
 import { dialogFrame } from './dialog.js';
 import { binIcon, gripIcon, pencilIcon } from './icons.js';
@@ -216,7 +213,12 @@ export function openAccounts(daemon) {
     return node;
   }
 
-  /** @param {ProviderAccounts} provider @param {AccountView} account @param {number} place @param {HTMLElement} line */
+  /**
+   * @param {ProviderAccounts} provider
+   * @param {AccountView} account
+   * @param {number} place
+   * @param {HTMLElement} line
+   */
   function grip(provider, account, place, line) {
     const handle = button('accounts-grip', undefined, () => {});
     handle.dataset.focus = `${account.key}:grip`;
@@ -355,7 +357,7 @@ export function openAccounts(daemon) {
     return end;
   }
 
-  /** @param {ProviderAccounts} provider @param {AccountView} account @param {number} place its place among those ordered, -1 when not */
+  /** @param {ProviderAccounts} provider @param {AccountView} account @param {number} place */
   function row(provider, account, place) {
     const line = el('div', `accounts-row${account.next ? ' is-next' : ''}`);
     line.dataset.key = account.key;

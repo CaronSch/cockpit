@@ -14,11 +14,8 @@ import shell from './shell.js';
 import scheduled from './scheduled.js';
 import runs from './runs.js';
 
-/**
- * Widgets the palette can add, keyed by type. A window owns nothing but its settings (`ctx.params`,
- * saved with the layout): closing it ends nothing, but `closed()` runs when its user closes it (a
- * terminal ends its shell there), while `destroy()` runs whenever it goes.
- */
+/** Widgets the palette can add, keyed by type. */
+// A window owns nothing but its settings: closing it ends nothing, but `closed()` runs when its user closes it, `destroy()` whenever it goes.
 /** @import { Leaf, LeafParams } from '../layout/grid-model.js' */
 /** @import { DragEndResult } from '../interaction/drag-controller.js' */
 /** @import { Atom } from '../state/atom.js' */

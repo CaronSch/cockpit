@@ -1,8 +1,4 @@
-/**
- * The "+ Window" palette: drag a kind of window onto the grid, or click it (or press Enter) to add
- * one. It opens while the pointer rests on its button (ui/hover-menu.js; a click pins it) and
- * fades out during a drag so it never hides a drop target.
- */
+/** The "+ Window" palette. */
 import { newWidgetLeaf } from '../widgets/registry.js';
 import { button, el } from './dom.js';
 import { plusIcon } from './icons.js';
@@ -38,7 +34,6 @@ export function createPalette({ panel, toggle, widgets, drag, onAdd }) {
   let suppressClick = false;
   const hover = openOnHover({ toggle, menu: panel });
   panel.addEventListener('toggle', (event) => {
-    // Opened by the pointer resting on its button, focus stays where it was (a draft being typed).
     if (/** @type {ToggleEvent} */ (event).newState !== 'open' || hover.hovered()) return;
     /** @type {HTMLElement | null} */ (list.querySelector('.palette-item'))?.focus();
   });

@@ -1,4 +1,4 @@
-/** CSV and TSV as the file window (widgets/file.js) renders them: a table, drawn as an agent reply's Markdown tables are (omp/markdown-dom.js `renderTable`), so it looks and copies the same. */
+/** CSV and TSV as the file window (widgets/file.js) renders them. */
 /** @import { Align, Inline, TableBlock } from '../omp/markdown.js' */
 
 const MAX_TABLE_ROWS = 5000;
@@ -9,10 +9,7 @@ export function tableDelimiter(path) {
   return ext === 'csv' ? ',' : ext === 'tsv' ? '\t' : null;
 }
 
-/**
- * @param {string} text @param {string} delimiter one character
- * @returns {string[][]}
- */
+/** @param {string} text @param {string} delimiter @returns {string[][]} */
 function parseDelimited(text, delimiter) {
   /** @type {string[][]} */
   const records = [];
@@ -61,7 +58,9 @@ const markdownCell = (field) => field.replace(/\\/g, '\\\\').replace(/\|/g, '\\|
 const NUMBER = /^\s*[-+]?(\d[\d,_]*)?(\.\d+)?([eE][-+]?\d+)?\s*%?\s*$/;
 
 /**
- * @param {string} text @param {string} delimiter @param {number} [max]
+ * @param {string} text
+ * @param {string} delimiter
+ * @param {number} [max]
  * @returns {{ block: TableBlock, shown: number, total: number } | null}
  */
 export function delimitedTable(text, delimiter, max = MAX_TABLE_ROWS) {

@@ -1,33 +1,20 @@
-/**
- * Split-tree layout model (same shape as VS Code's GridView). `sizes` are fractions of a branch's
- * space and sum to 1; a slot holds a window (leaf) or a stack of tabs. Every export is pure.
- */
+/** Split-tree layout model (same shape as VS Code's GridView). */
 
 /** @typedef {'row' | 'col'} Axis */
 /** @typedef {'left' | 'right' | 'up' | 'down' | 'center'} Direction */
-/**
- * A window's settings, owned by its widget: flat and JSON-safe, so the layout is one value.
- * @typedef {Record<string, string | number | boolean | null>} LeafParams
- */
+/** @typedef {Record<string, string | number | boolean | null>} LeafParams */
 /** @typedef {{ kind: 'leaf', id: string, widget: string, params?: LeafParams }} Leaf */
-/** Two or more windows sharing a slot as tabs, `active` the one shown. @typedef {{ kind: 'stack', tabs: Leaf[], active: string }} Stack */
-/** One slot of the grid: a window, or a stack of them. @typedef {Leaf | Stack} Slot */
+/** @typedef {{ kind: 'stack', tabs: Leaf[], active: string }} Stack */
+/** @typedef {Leaf | Stack} Slot */
 /** @typedef {{ kind: 'branch', axis: Axis, children: GridNode[], sizes: number[] }} Branch */
 /** @typedef {Slot | Branch} GridNode */
-/** A whole layout; `null` is the empty grid. @typedef {GridNode | null} Tree */
+/** @typedef {GridNode | null} Tree */
 /**
- * A tree mid-edit: children may be `null` until `normalize` drops them.
  * @typedef {{ kind: 'branch', axis: Axis, children: (Draft | null)[], sizes: number[] }} DraftBranch
  * @typedef {Slot | DraftBranch} Draft
  */
+/** @typedef {{ kind: 'move', id: string } | { kind: 'new', leaf: Leaf, into?: boolean }} DropSource */
 /**
- * A window in the tree, or a new one; a new one marked `into`, dropped on the middle of a window
- * of its type, gives that window its params instead of joining it as a tab.
- * @typedef {{ kind: 'move', id: string } | { kind: 'new', leaf: Leaf, into?: boolean }} DropSource
- */
-/**
- * Beside or into window `id` (`leaf`, by `dir`), into its slot's tabs at `index` (`tab`), along
- * an outer edge, or into an empty grid.
  * @typedef {{ kind: 'leaf', id: string } | { kind: 'tab', id: string, index: number } | { kind: 'edge' } | { kind: 'empty' }} DropTarget
  */
 /** @typedef {{ source: DropSource, target: DropTarget, dir: Direction }} DropOp */
@@ -55,13 +42,10 @@ const axisFor = (dir) => (dir === 'left' || dir === 'right' ? 'row' : 'col');
 /** @param {Direction} dir */
 const isBefore = (dir) => dir === 'left' || dir === 'up';
 
-/** A slot's windows, in tab order. @param {Slot} slot @returns {Leaf[]} */
+/** @param {Slot} slot @returns {Leaf[]} */
 const tabsOf = (slot) => (slot.kind === 'stack' ? slot.tabs : [slot]);
 
-/**
- * The slot holding `tabs`, showing `active` (else the first): a stack, or the window alone.
- * @param {readonly Leaf[]} tabs at least one @param {string} active @returns {Slot}
- */
+/** @param {readonly Leaf[]} tabs @param {string} active @returns {Slot} */
 function slotOf(tabs, active) {
   const [first, ...more] = tabs;
   if (more.length === 0) return first;
@@ -71,7 +55,7 @@ function slotOf(tabs, active) {
 /** @param {Draft} node @param {string} id */
 const holds = (node, id) => node.kind !== 'branch' && tabsOf(node).some((t) => t.id === id);
 
-/** Every window, a stack's tabs included, in screen order. @param {Tree} node @returns {Leaf[]} */
+/** @param {Tree} node @returns {Leaf[]} */
 export function listLeaves(node) {
   if (!node) return [];
   if (node.kind !== 'branch') return tabsOf(node);
@@ -88,7 +72,7 @@ export function listStacks(node) {
 /** @param {Tree} tree @param {string} id */
 export const findLeaf = (tree, id) => listLeaves(tree).find((l) => l.id === id) ?? null;
 
-/** The slot holding window `id`: the window itself, or the stack it is a tab of. @param {Tree} tree @param {string} id @returns {Slot | null} */
+/** @param {Tree} tree @param {string} id @returns {Slot | null} */
 export function findSlot(tree, id) {
   if (!tree) return null;
   if (tree.kind !== 'branch') return holds(tree, id) ? tree : null;
@@ -110,17 +94,13 @@ function mapLeaves(node, fn) {
   return { ...node, children: node.children.map((c) => mapLeaves(c, fn)) };
 }
 
-/** Replaces the slot holding window `id`. @param {GridNode} node @param {string} id @param {(slot: Slot) => Slot} fn @returns {GridNode} */
+/** @param {GridNode} node @param {string} id @param {(slot: Slot) => Slot} fn @returns {GridNode} */
 function mapSlot(node, id, fn) {
   if (node.kind !== 'branch') return holds(node, id) ? fn(node) : node;
   return { ...node, children: node.children.map((c) => mapSlot(c, id, fn)) };
 }
 
-/**
- * Flatten same-axis nesting, lift single children, drop empties, repair sizes.
- * @param {Draft | null} node
- * @returns {Tree}
- */
+/** @param {Draft | null} node @returns {Tree} */
 export function normalize(node) {
   if (!node || node.kind !== 'branch') return node;
 
@@ -147,8 +127,11 @@ export function normalize(node) {
 }
 
 /**
- * @param {GridNode} node @param {string} targetId @param {Axis} axis
- * @param {boolean} before @param {Leaf} newLeaf
+ * @param {GridNode} node
+ * @param {string} targetId
+ * @param {Axis} axis
+ * @param {boolean} before
+ * @param {Leaf} newLeaf
  * @returns {GridNode}
  */
 function insertInto(node, targetId, axis, before, newLeaf) {
@@ -172,8 +155,10 @@ function insertInto(node, targetId, axis, before, newLeaf) {
 }
 
 /**
- * Split the slot holding `targetId` and place `newLeaf` on the `dir` side of it.
- * @param {Tree} tree @param {string} targetId @param {Direction} dir @param {Leaf} newLeaf
+ * @param {Tree} tree
+ * @param {string} targetId
+ * @param {Direction} dir
+ * @param {Leaf} newLeaf
  * @returns {Tree}
  */
 export function insertBeside(tree, targetId, dir, newLeaf) {
@@ -182,11 +167,7 @@ export function insertBeside(tree, targetId, dir, newLeaf) {
   return normalize(insertInto(tree, targetId, axisFor(dir), isBefore(dir), newLeaf));
 }
 
-/**
- * Place `newLeaf` along an outer edge of the whole grid, spanning it fully.
- * @param {Tree} tree @param {Direction} dir @param {Leaf} newLeaf
- * @returns {Tree}
- */
+/** @param {Tree} tree @param {Direction} dir @param {Leaf} newLeaf @returns {Tree} */
 export function insertAtEdge(tree, dir, newLeaf) {
   if (!tree) return newLeaf;
   const axis = axisFor(dir);
@@ -213,7 +194,6 @@ function removeFrom(node, id) {
     const at = node.tabs.findIndex((t) => t.id === id);
     if (at === -1) return node;
     const tabs = node.tabs.toSpliced(at, 1);
-    // When the shown tab leaves, show its left neighbor, or its right neighbor if it was first.
     const next = node.active === id ? tabs[Math.max(0, at - 1)].id : node.active;
     return slotOf(tabs, next);
   }
@@ -223,7 +203,6 @@ function removeFrom(node, id) {
     return { ...node, children: node.children.map((c) => c && removeFrom(c, id)) };
   }
 
-  // Freed space goes to the adjacent sibling so the rest of the grid stays still.
   const receiver = idx > 0 ? idx - 1 : 1;
   const freed = node.sizes[idx];
   return {
@@ -240,9 +219,10 @@ export function removeLeaf(tree, id) {
 }
 
 /**
- * Adds `newLeaf` to the slot holding `targetId` as a tab, at `index` among its tabs (at the
- * end by default), and shows it. A window already in the tree is not added twice.
- * @param {Tree} tree @param {string} targetId @param {Leaf} newLeaf @param {number} [index]
+ * @param {Tree} tree
+ * @param {string} targetId
+ * @param {Leaf} newLeaf
+ * @param {number} [index]
  * @returns {Tree}
  */
 export function addTab(tree, targetId, newLeaf, index = Infinity) {
@@ -250,17 +230,14 @@ export function addTab(tree, targetId, newLeaf, index = Infinity) {
   return mapSlot(tree, targetId, (slot) => slotOf(tabsOf(slot).toSpliced(Math.max(0, index), 0, newLeaf), newLeaf.id));
 }
 
-/** Shows window `id`, if it is a tab of a stack. @param {Tree} tree @param {string} id @returns {Tree} */
+/** @param {Tree} tree @param {string} id @returns {Tree} */
 export function activateTab(tree, id) {
   const slot = findSlot(tree, id);
   if (!tree || slot?.kind !== 'stack' || slot.active === id) return tree;
   return mapSlot(tree, id, () => ({ ...slot, active: id }));
 }
 
-/**
- * Moves tab `id` within its stack to `index` among the stack's other tabs.
- * @param {Tree} tree @param {string} id @param {number} index @returns {Tree}
- */
+/** @param {Tree} tree @param {string} id @param {number} index @returns {Tree} */
 export function moveTab(tree, id, index) {
   const slot = findSlot(tree, id);
   if (!tree || slot?.kind !== 'stack') return tree;
@@ -271,20 +248,13 @@ export function moveTab(tree, id, index) {
   return mapSlot(tree, id, () => ({ ...slot, tabs: others.toSpliced(to, 0, slot.tabs[from]) }));
 }
 
-/**
- * Merges `patch` into one leaf's params. Unknown ids leave the tree unchanged.
- * @param {Tree} tree @param {string} id @param {LeafParams} patch @returns {Tree}
- */
+/** @param {Tree} tree @param {string} id @param {LeafParams} patch @returns {Tree} */
 export function setLeafParams(tree, id, patch) {
   if (!tree || !findLeaf(tree, id)) return tree;
   return mapLeaves(tree, (l) => (l.id === id ? { ...l, params: { ...l.params, ...patch } } : l));
 }
 
-/**
- * Moves window `id` to the `dir` side of the slot holding `targetId`, or into it as a tab
- * (`center`). A tab moved beside its own stack leaves it, for a slot of its own beside it.
- * @param {Tree} tree @param {string} id @param {string} targetId @param {Direction} dir @returns {Tree}
- */
+/** @param {Tree} tree @param {string} id @param {string} targetId @param {Direction} dir @returns {Tree} */
 export function moveLeaf(tree, id, targetId, dir) {
   const moving = findLeaf(tree, id);
   const slot = findSlot(tree, targetId);
@@ -298,19 +268,11 @@ export function moveLeaf(tree, id, targetId, dir) {
   return insertBeside(removeLeaf(tree, id), stays.id, dir, moving);
 }
 
-/**
- * Whether `source` may land on the middle of window `id`: a new window marked `into`, onto a
- * window of the same widget type.
- * @param {Tree} tree @param {DropSource} source @param {string} id
- */
+/** @param {Tree} tree @param {DropSource} source @param {string} id */
 export const canDropInto = (tree, source, id) =>
   source.kind === 'new' && source.into === true && findLeaf(tree, id)?.widget === source.leaf.widget;
 
-/**
- * Single entry point used by drag & drop and by previews.
- * @param {Tree} tree @param {DropOp} op
- * @returns {Tree}
- */
+/** @param {Tree} tree @param {DropOp} op @returns {Tree} */
 export function applyDrop(tree, { source, target, dir }) {
   const moving = source.kind === 'move' ? findLeaf(tree, source.id) : source.leaf;
   if (!moving) return tree;
@@ -331,7 +293,12 @@ export function applyDrop(tree, { source, target, dir }) {
   return tree;
 }
 
-/** @param {GridNode} node @param {readonly number[]} path @param {readonly number[]} sizes @returns {GridNode} */
+/**
+ * @param {GridNode} node
+ * @param {readonly number[]} path
+ * @param {readonly number[]} sizes
+ * @returns {GridNode}
+ */
 function resize(node, path, sizes) {
   if (node.kind !== 'branch') return node;
   if (path.length === 0) {
@@ -344,11 +311,7 @@ function resize(node, path, sizes) {
 /** @param {Tree} tree @param {readonly number[]} path @param {readonly number[]} sizes @returns {Tree} */
 export const setSizes = (tree, path, sizes) => tree && resize(tree, path, sizes);
 
-/**
- * Schema check for untrusted data (e.g. layouts sent to or read by the daemon).
- * @param {unknown} data
- * @returns {data is Tree}
- */
+/** @param {unknown} data @returns {data is Tree} */
 export function isValidTree(data) {
   if (data === null) return true;
   const seen = new Set();

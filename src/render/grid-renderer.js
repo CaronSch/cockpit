@@ -1,13 +1,9 @@
-/**
- * Imperative, diffed DOM writer for the grid: frames keyed by leaf id are mounted once and moved
- * (FLIP on `transform`), unchanged style writes skipped; tabs behind their stack's shown one stay
- * mounted but hidden and inert (`is-tab-hidden`).
- */
+/** Imperative, diffed DOM writer for the grid. */
 import { listLeaves } from '../layout/grid-model.js';
 
 /** @import { Axis, Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Layout, Rect, Sash } from '../layout/compute-layout.js' */
-/** A mounted widget: its frame element plus optional hooks, run as it goes and as it is shown or hidden behind a tab. @typedef {{ el: HTMLElement, destroy?: () => void, shownChanged?: () => void }} MountedWidget */
+/** @typedef {{ el: HTMLElement, destroy?: () => void, shownChanged?: () => void }} MountedWidget */
 /**
  * @typedef {object} GridRendererOptions
  * @property {(leaf: Leaf) => MountedWidget} mountWidget
@@ -75,10 +71,7 @@ export function createGridRenderer(gridEl, { mountWidget, prefersReducedMotion }
     frame.el.classList.toggle('is-tab-hidden', hidden);
   }
 
-  /**
-   * @param {Tree} tree @param {Layout} layout @param {boolean} animate
-   * @returns {Frame[]} the frames shown or hidden behind a tab since the last render
-   */
+  /** @param {Tree} tree @param {Layout} layout @param {boolean} animate @returns {Frame[]} */
   function syncFrames(tree, layout, animate) {
     /** @type {Set<string>} */
     const live = new Set();
@@ -185,7 +178,7 @@ export function createGridRenderer(gridEl, { mountWidget, prefersReducedMotion }
     },
     /** @param {string} id */
     frameElement: (id) => frames.get(id)?.el ?? null,
-    /** Every mounted window's frame element, by window id. @returns {Iterable<[string, HTMLElement]>} */
+    /** @returns {Iterable<[string, HTMLElement]>} */
     *frameElements() {
       for (const [id, frame] of frames) yield [id, frame.el];
     },

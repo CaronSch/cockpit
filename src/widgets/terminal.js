@@ -29,10 +29,7 @@ export default {
 const SCROLLBACK_LINES = 5000;
 const FALLBACK_SIZE = Object.freeze({ cols: 80, rows: 24 });
 
-/**
- * @param {typeof Terminal} XTerm xterm.js's terminal class @param {HTMLElement} screen
- * @returns {Promise<Terminal>}
- */
+/** @param {typeof Terminal} XTerm @param {HTMLElement} screen @returns {Promise<Terminal>} */
 async function xtermIn(XTerm, screen) {
   const fontFamily = getComputedStyle(document.documentElement).getPropertyValue('--font-code').trim();
   const fontSize = parseFloat(getComputedStyle(screen).fontSize);
@@ -140,7 +137,10 @@ function createTerminalWindow(body, ctx, daemon) {
     })
     .catch(() => {});
 
-  /** @param {string} key @param {() => { root: HTMLElement, destroy?: () => void, shown?: () => void }} build */
+  /**
+   * @param {string} key
+   * @param {() => { root: HTMLElement, destroy?: () => void, shown?: () => void }} build
+   */
   function show(key, build) {
     if (view?.key === key) return;
     view?.destroy();
@@ -354,7 +354,7 @@ function createTerminalWindow(body, ctx, daemon) {
       const id = ctx.params.terminal;
       if (typeof id !== 'string' || !id) return;
       const showing = ctx.screen.get().windows.filter((w) => w.widget === 'terminal' && w.params?.terminal === id);
-      if (showing.length <= 1) daemon.endTerminal(id).catch(() => {}); // this window alone
+      if (showing.length <= 1) daemon.endTerminal(id).catch(() => {});
     },
     destroy() {
       offStatus();

@@ -1,7 +1,5 @@
 /* Controls every window and dialog shares: buttons, fields, switches, chips and dialogs. */
 
-/* ── Buttons: bordered by default; accent for the one main action, danger for loss, quiet for
-   actions in a bar, icon for a bare symbol (named by aria-label: dom.js iconButton). ── */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -74,7 +72,6 @@
   cursor: default;
 }
 
-/* ── Fields: text, search and select boxes ── */
 .field {
   min-width: 0;
   height: 30px;
@@ -116,7 +113,6 @@ select.field option {
   background: var(--color-surface-raised);
 }
 
-/* ── Switch: a checkbox drawn as a pill whose knob slides across, accent while on ── */
 .switch {
   position: relative;
   flex: none;
@@ -158,7 +154,6 @@ select.field option {
   cursor: default;
 }
 
-/* ── Chip: a small rounded label, or a button that looks like one ── */
 .chip {
   display: inline-flex;
   align-items: center;
@@ -183,7 +178,6 @@ button.chip:hover:enabled {
   color: var(--color-text);
 }
 
-/* ── Dialog: a <dialog> over the dimmed workbench, a head (title, detail, close) over a body ── */
 .dialog {
   inset: 6vh 0 auto;
   width: min(720px, calc(100vw - 32px));
@@ -244,7 +238,6 @@ button.chip:hover:enabled {
   display: none;
 }
 
-/* ── List row: a whole row of a list that opens what it names ── */
 .list-row {
   display: flex;
   flex-direction: column;
@@ -266,7 +259,6 @@ button.chip:hover:enabled {
   outline: none;
 }
 
-/* ── A list's heading, and the line a list shows while it is empty ── */
 .section-title {
   margin: 0 0 var(--space-2);
   color: var(--color-text-dim);
@@ -282,7 +274,6 @@ button.chip:hover:enabled {
   line-height: var(--leading-read);
 }
 
-/* A confirmation (dialog.js askConfirm): narrow, its buttons at the right. */
 .dialog-confirm {
   inset-block-start: 20vh;
   width: min(440px, calc(100vw - 32px));

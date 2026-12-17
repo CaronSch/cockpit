@@ -1,4 +1,4 @@
-/** Text files named in text the workbench shows (an agent's reply): which files the file window (widgets/file.js) shows, by extension (Markdown, JSON, plain text and common code), the paths of such files in a run of text or a code span, with the line a `:42` after one names, and the file a shortened path names in full, kept free of the DOM so they can be tested. */
+/** Text files named in text the workbench shows (an agent's reply). */
 
 const TEXT_EXTENSIONS = new Set(
   (

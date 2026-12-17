@@ -1,9 +1,4 @@
-/**
- * Charts for the Stats window (ui/stats.js): columns (stacked or not), bars, a donut, a gauge, a calendar and a punch card, drawn as SVG or plain boxes in the theme's colours; nothing pops up, so each chart's card names what the pointer is on in its caption.
- *
- * Series take the classes `stats-s0` to `stats-s6` and calendar cells `stats-l0` to `stats-l4`
- * (styles/stats.css colours them). A mark the pointer can name carries `data-i`, its index.
- */
+/** Charts for the Stats window (ui/stats.js). */
 import { el, svg } from '../ui/dom.js';
 
 /** @typedef {(text: string | null) => void} Say */
@@ -12,7 +7,14 @@ import { el, svg } from '../ui/dom.js';
 /** @param {number[]} values */
 const total = (values) => values.reduce((a, b) => a + b, 0);
 
-/** @template {Element} E @param {E} node @param {(i: number) => string} describe @param {Say} say @param {(i: number) => void} [select] @returns {E} */
+/**
+ * @template {Element} E
+ * @param {E} node
+ * @param {(i: number) => string} describe
+ * @param {Say} say
+ * @param {(i: number) => void} [select]
+ * @returns {E}
+ */
 function pointable(node, describe, say, select) {
   const markFor = (/** @type {Event} */ event) => event.target instanceof Element ? event.target.closest('[data-i]') : null;
   node.addEventListener('pointerover', (event) => {
@@ -37,7 +39,12 @@ export function card(title, rest, draw) {
   return figure;
 }
 
-/** @param {number[][]} stacks @param {(i: number) => string} describe @param {Say} say @param {(i: number) => void} [select] */
+/**
+ * @param {number[][]} stacks
+ * @param {(i: number) => string} describe
+ * @param {Say} say
+ * @param {(i: number) => void} [select]
+ */
 export function columns(stacks, describe, say, select) {
   const height = 100;
   const max = Math.max(1e-9, ...stacks.map(total));
@@ -57,7 +64,10 @@ export function columns(stacks, describe, say, select) {
   return pointable(chart, describe, say, select);
 }
 
-/** @param {Array<{ label: string, value: number, part?: number, note?: string }>} items @param {(value: number) => string} format */
+/**
+ * @param {Array<{ label: string, value: number, part?: number, note?: string }>} items
+ * @param {(value: number) => string} format
+ */
 export function bars(items, format) {
   const max = Math.max(1e-9, ...items.map((item) => item.value));
   const list = el('ol', 'stats-bars');
@@ -108,7 +118,12 @@ export function gauge(score) {
   return box;
 }
 
-/** @param {string[]} days local days (`YYYY-MM-DD`), oldest first, starting on a Monday @param {(day: string) => number} count @param {(i: number) => string} describe @param {Say} say */
+/**
+ * @param {string[]} days
+ * @param {(day: string) => number} count
+ * @param {(i: number) => string} describe
+ * @param {Say} say
+ */
 export function calendar(days, count, describe, say) {
   const weeks = Math.ceil(days.length / 7);
   const top = 9;
@@ -136,7 +151,7 @@ export function calendar(days, count, describe, say) {
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-/** @param {number[]} hours 168 counts, Monday 0:00 first @param {(i: number) => string} describe @param {Say} say */
+/** @param {number[]} hours @param {(i: number) => string} describe @param {Say} say */
 export function punchcard(hours, describe, say) {
   const left = 24;
   const max = Math.max(1, ...hours);

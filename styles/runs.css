@@ -1,4 +1,4 @@
-/* scheduled runs window. */
+/* Scheduled runs window. */
 
 .widget-body:has(> .runs) {
   padding: 0;

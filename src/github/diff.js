@@ -1,4 +1,4 @@
-/** A pull request's changes as the pull request window shows them: `gh pr diff`'s unified diff parsed into files, their hunks and each line with its numbers in the old and the new file, kept free of the DOM so it can be tested. */
+/** A pull request's changes as the pull request window shows them. */
 
 /** @typedef {{ kind: 'context' | 'add' | 'del', text: string, old: number | null, new: number | null }} DiffLine */
 /** @typedef {{ header: string, lines: DiffLine[] }} DiffHunk */

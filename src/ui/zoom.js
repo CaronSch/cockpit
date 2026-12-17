@@ -1,8 +1,4 @@
-/**
- * Text size for the whole app, kept per browser: ⌘+, ⌘− and ⌘0 (Ctrl elsewhere) and Settings' Text
- * size change it. It scales the type tokens only (`--font-scale`), so text boxes sized to their
- * text refit through `onZoom`: a font change resizes nothing their ResizeObservers watch.
- */
+/** Text size for the whole app, kept per browser. */
 import { button, el } from './dom.js';
 import { readPref, writePref } from './prefs.js';
 
@@ -20,7 +16,7 @@ let scale = parseZoom(readPref(ZOOM_KEY));
 /** @type {Set<() => void>} */
 const listeners = new Set();
 
-/** Calls `fn` after every text size change; returns what stops it. @param {() => void} fn */
+/** @param {() => void} fn */
 export function onZoom(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -38,7 +34,6 @@ function setZoom(next) {
   for (const fn of listeners) fn();
 }
 
-/** Sets the saved size before anything is drawn, and takes the zoom keys from the browser. */
 export function startZoom() {
   apply();
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -55,7 +50,6 @@ export function startZoom() {
   );
 }
 
-/** Settings' − 100% + control; the percentage resets it. */
 export function zoomControl() {
   const root = el('div', 'zoom');
   root.setAttribute('role', 'group');

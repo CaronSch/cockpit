@@ -1,7 +1,4 @@
-/**
- * Connectors: which MCP servers, skills and omp settings the agents of each project load, in a window floating over the workbench, opened from the top bar.
- * A switch in a project sets that project's choice, in All projects every project's; Suggest settings asks a model (daemon/connectors.js) for changes to Apply.
- */
+/** Connectors. */
 import { button, el, iconButton } from './dom.js';
 import { dialogFrame } from './dialog.js';
 import { plugIcon } from './icons.js';
@@ -23,7 +20,7 @@ function origin(item) {
   return choice ? `${where} · ${choice.by}, ${shortDate(choice.at)}` : where;
 }
 
-/** @param {{ daemon: DaemonClient }} options @returns {{ root: HTMLButtonElement }} the top bar's Connectors button */
+/** @param {{ daemon: DaemonClient }} options @returns {{ root: HTMLButtonElement }} */
 export function createConnectors({ daemon }) {
   const open = iconButton(plugIcon(), 'Connectors', () => toggle());
   const { dialog, status, body } = dialogFrame('Connectors', { className: 'connectors', detail: 'What your agents load, per project' });
@@ -87,7 +84,11 @@ export function createConnectors({ daemon }) {
     render(next);
   }
 
-  /** @param {string | null} project @param {Array<{ kind: ConnectorKind, name: string, on: boolean | null }>} changes @param {{ suggested?: boolean }} [options] */
+  /**
+   * @param {string | null} project
+   * @param {Array<{ kind: ConnectorKind, name: string, on: boolean | null }>} changes
+   * @param {{ suggested?: boolean }} [options]
+   */
   async function change(project, changes, options) {
     try {
       await daemon.changeConnectors(project, changes, options);

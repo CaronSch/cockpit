@@ -1,9 +1,5 @@
-/**
- * What the phone's passkey signs, shared by the daemon that checks it and the phone's page that asks it, so the two cannot drift apart.
- * A challenge is the daemon's one-time nonce, then the SHA-256 of its purpose (`unlock`, or a write's method, path and query) and, for a write, its body.
- */
+/** What the phone's passkey signs, shared by the daemon that checks it and the phone's page. */
 
-/** Carries the JSON of `PublicKeyCredential.toJSON()`. */
 export const PASSKEY_HEADER = 'x-cockpit-passkey';
 export const NONCE_BYTES = 32;
 

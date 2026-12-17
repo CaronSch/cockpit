@@ -1,7 +1,4 @@
-/**
- * Stats: how hooked the user is on their agents, in a window floating over the workbench, opened from the top bar.
- * It sets the daemon's counts (daemon/stats.js, tiles marked ◦) beside what omp's journals say, and refreshes every 15 s while open.
- */
+/** Stats. */
 import { button, el, iconButton } from './dom.js';
 import { dialogFrame } from './dialog.js';
 import { statsIcon } from './icons.js';
@@ -28,7 +25,7 @@ const shortDate = (at) => {
   const date = new Date(at);
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
 };
-/** @param {string} day `YYYY-MM-DD` */
+/** @param {string} day */
 const dayLabel = (day) => new Date(`${day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 /** @param {string | null} name */
 const modelLabel = (name) => (name ?? '').replace(/^[^/]+\//, '');
@@ -48,7 +45,13 @@ const tiles = (...tiles) => {
   return grid;
 };
 
-/** @param {string} relation @param {string} title @param {string} source @param {Array<Element | null | false>} content @param {'' | 'wide' | 'pair'} [layout] */
+/**
+ * @param {string} relation
+ * @param {string} title
+ * @param {string} source
+ * @param {Array<Element | null | false>} content
+ * @param {'' | 'wide' | 'pair'} [layout]
+ */
 function group(relation, title, source, content, layout = '') {
   const section = el('section', `stats-group${layout ? ' is-wide' : ''}${layout === 'pair' ? ' is-pair' : ''}`);
   const head = el('header', 'stats-group-head');
@@ -57,7 +60,10 @@ function group(relation, title, source, content, layout = '') {
   return section;
 }
 
-/** @param {{ daemon: DaemonClient, widgets: Readonly<Record<string, WidgetDef>> }} options @returns {{ root: HTMLButtonElement }} the top bar's Stats button */
+/**
+ * @param {{ daemon: DaemonClient, widgets: Readonly<Record<string, WidgetDef>> }} options
+ * @returns {{ root: HTMLButtonElement }}
+ */
 export function createStats({ daemon, widgets }) {
   const open = iconButton(statsIcon(), 'Stats', () => toggle());
   const { dialog, status, body } = dialogFrame('Stats', { className: 'stats', detail: 'How hooked are you?' });

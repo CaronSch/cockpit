@@ -53,7 +53,6 @@
   text-align: center;
 }
 
-/* A provider's head: its name and count, Balance | Fallback, and Add account. */
 .accounts-provider-head {
   display: flex;
   flex-wrap: wrap;
@@ -114,7 +113,6 @@
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }
 
-/* A row: who, the limits, the chip, the menu; on Fallback, the grip and place first. */
 .accounts-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) 8.5rem minmax(4.5rem, auto);
@@ -274,8 +272,6 @@
   gap: 6px;
 }
 
-/* A phone, or a narrow window: who and the actions on one line, the limits and chip under them,
-   what tells an account apart wrapped rather than cut. Measured on the window, not the screen. */
 @container (max-width: 680px) {
   .accounts-row {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -304,7 +300,6 @@
     grid-column: -2 / -1;
   }
 }
-/* omp login (ui/login.js), in Setup and Accounts. */
 .login {
   display: flex;
   flex-direction: column;
@@ -324,7 +319,6 @@
   line-height: 1.4;
 }
 
-/* What omp waits on, then Cancel, side by side where they fit; the question over its box. */
 .login-browser,
 .login-form,
 .login-actions {
@@ -349,7 +343,6 @@
   flex: 1;
 }
 
-/* The provider list: a box to search, its matches dropping down under it while it has focus. */
 .login-pick {
   position: relative;
   display: flex;

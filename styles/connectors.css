@@ -1,4 +1,4 @@
-/* Connectors (src/ui/connectors.js): its sections one column of rows: a switch, the item, where its value comes from, its uses. */
+/* Connectors (src/ui/connectors.js). */
 .connectors {
   inset-block-start: 5vh;
   width: min(940px, calc(100vw - 32px));
@@ -75,7 +75,6 @@
   font: var(--weight-regular) var(--text-2xs) / 1.3 var(--font-code);
 }
 
-/* A row: the switch, the item, where its value comes from, its uses, and Reset when chosen. */
 .connectors-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 15rem) 4.5rem 4.5rem;

@@ -1,8 +1,4 @@
-/**
- * Setup: what this machine needs before a first agent, as a short checklist: omp and a model sign-in (omp's own `omp login`, run by the daemon:
- * daemon/setup.js), then GitHub's CLI and the phone (Phone access, once Tailscale runs here), then the two choices worth making first, the
- * agents' browser and their memory, each folded to its current answer. Everything else is in Settings.
- */
+/** Setup. */
 import { button, el, setText } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { createLogin } from '../ui/login.js';
@@ -24,7 +20,7 @@ function para(...parts) {
   return p;
 }
 
-/** A checklist row: its mark, name and what the check found; what to do shows under it while the check fails. @param {string} title */
+/** @param {string} title */
 function item(title) {
   const root = el('li', 'setup-item');
   const mark = el('span', 'setup-mark');
@@ -37,7 +33,7 @@ function item(title) {
   return {
     root,
     todo,
-    /** @param {SetupCheck | null} check null while it is being checked */
+    /** @param {SetupCheck | null} check */
     show(check) {
       root.dataset.state = check ? (check.ok ? 'ok' : 'missing') : 'checking';
       setText(detail, check ? check.detail : 'Checking…');
@@ -55,7 +51,7 @@ function group(title, ...items) {
   return root;
 }
 
-/** A choice folded to its current answer, opening to its options. @param {string} title @param {HTMLElement} control */
+/** @param {string} title @param {HTMLElement} control */
 function choice(title, control) {
   const root = el('li', 'setup-choice');
   const fold = el('details');

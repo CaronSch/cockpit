@@ -1,4 +1,4 @@
-/** The passage a search matched, as a line of DOM, shared by the Sessions window and Spotlight; and whether a conversation's name holds a word the search matched. */
+/** The passage a search matched, as a line of DOM, shared by the Sessions window and Spotlight. */
 import { el } from '../ui/dom.js';
 
 const WORDS = /([\p{L}\p{N}_]+)/u;

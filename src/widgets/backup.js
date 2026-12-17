@@ -235,7 +235,7 @@ export default {
       }
       picker.onchange = () => {
         pick(picker.files);
-        picker.value = ''; // Picking the same file again starts a fresh upload after an expiry.
+        picker.value = '';
       };
       drop.ondragover = (event) => {
         if (!carriesFiles(event)) return;
@@ -292,7 +292,7 @@ export default {
     /** @param {string} archive @param {RestorePlan} plan */
     async function apply(archive, plan) {
       const result = await daemon.restoreBackup(archive, browserData(), plan);
-      if (result.restarting) id = null; // Shutdown discards all transfers.
+      if (result.restarting) id = null;
       else discard();
       tabs.hidden = true;
       panel.replaceChildren(el('strong', 'backup-ok', result.restarting ? 'Restored · Restarting Cockpit…' : 'Restoring browser preferences…'), el('p', '', `Rollback copy: ${result.rollback}`));

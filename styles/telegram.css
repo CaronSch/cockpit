@@ -39,7 +39,6 @@
   color: var(--color-text);
 }
 
-/* Dark modules on light, whatever the theme, as phone cameras read them. */
 .phone-setup-qr {
   width: 12rem;
   height: 12rem;
@@ -64,11 +63,6 @@
   flex-wrap: wrap;
   gap: var(--space-1);
 }
-
-
-/* Telegram setup (ui/telegram-setup.js): connecting a bot, an account or both, and the chats linked
-   to conversations, in the phone setup's popup. It builds on the Setup window's steps
-   (setup.css), its heading's state coloured as theirs. */
 
 .telegram [hidden] {
   display: none;
@@ -110,7 +104,6 @@
   border-left: 2px solid var(--color-line-strong);
 }
 
-/* A link waiting for its user's approval stands out from those made. */
 .telegram-request {
   border-left-color: var(--color-accent);
 }
@@ -120,7 +113,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The account's switches sit in line with its section's text, without Config's hover card. */
 .telegram-switch {
   padding: 0;
 }
@@ -138,7 +130,6 @@
   color: var(--color-text-faint);
 }
 
-/* The conversation a chat reaches: a link-like button that shows it. */
 .telegram-conversation {
   padding: 0;
   border: 0;
@@ -153,7 +144,6 @@
   text-decoration: underline;
 }
 
-/* A long name in "Only … can prompt the agent" wraps the row rather than overflowing a phone. */
 .telegram-link-actions {
   flex-wrap: wrap;
 }
@@ -167,7 +157,6 @@
   color: var(--color-warn);
 }
 
-/* Why the connection is down: dim while it is retried, red once Telegram refused it. */
 .telegram-trouble {
   color: var(--color-text-dim);
 }
@@ -188,7 +177,6 @@
   min-width: 0;
 }
 
-/* The popup is wider than the phone setup's: its forms and linked chats need the room. */
 .telegram-setup {
   width: min(600px, calc(100vw - 32px));
 }

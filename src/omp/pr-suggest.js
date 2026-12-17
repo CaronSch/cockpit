@@ -1,17 +1,10 @@
-/**
- * Pull request suggestions in the agent pane's message box: while the caret ends a `#` mention and the
- * conversation's directory is in a GitHub repository, the suggestion list shows the pull requests it
- * names, each with its title, and Tab, Enter or a click completes it as GitHub writes it (see
- * `github/pr-mention.js`).
- */
+/** Pull request suggestions in the agent pane's message box. */
 import { el } from '../ui/dom.js';
 import { completePull, completeRepo, matchPulls, matchRepos, pullQueryAt, resolveRepo } from '../github/pr-mention.js';
 /** @import { PullList, RepoList } from '../../daemon/wire.js' */
 /** @import { Suggestions } from './suggestions.js' */
 
-/** Rows shown at most; typing more of the number or title narrows the rest down. */
 const MAX_ROWS = 30;
-/** Repositories shown at most, above the pull requests. */
 const MAX_REPO_ROWS = 5;
 
 /** @param {unknown} err @returns {{ connected: false, reason: string }} */
@@ -29,13 +22,12 @@ const failed = (err) => ({ connected: false, reason: String(err) });
  * puts `text` in the draft in place of `start`…`end`, leaving the caret after it.
  */
 export function createPullSuggest({ draft, list, repos, pulls, replace }) {
-  /** The repositories read for the mention being typed. @type {Promise<RepoList> | null} */
+  /** @type {Promise<RepoList> | null} */
   let reposRead = null;
-  /** What they turned out to be, once read: until then the conversation's own pull requests show alone. @type {RepoList | null} */
+  /** @type {RepoList | null} */
   let reposKnown = null;
-  /** The pull requests read for it, by repository (`''`: the conversation's). @type {Map<string, Promise<PullList>>} */
+  /** @type {Map<string, Promise<PullList>>} */
   const pullsRead = new Map();
-  /** Where the mention shown starts, while one is. */
   let showing = -1;
 
   const current = () => (draft.selectionStart === draft.selectionEnd ? pullQueryAt(draft.value, draft.selectionStart) : null);
@@ -53,7 +45,6 @@ export function createPullSuggest({ draft, list, repos, pulls, replace }) {
     showing = -1;
   }
 
-  /** Stops following a mention: the list closes, and the next one reads GitHub afresh. */
   function close() {
     reposRead = null;
     reposKnown = null;
@@ -61,7 +52,6 @@ export function createPullSuggest({ draft, list, repos, pulls, replace }) {
     hide();
   }
 
-  /** Follows the draft as it now stands: lists the pull requests (and repositories) the mention the caret ends names, if any. */
   function update() {
     const q = current();
     if (!q) {
@@ -71,21 +61,18 @@ export function createPullSuggest({ draft, list, repos, pulls, replace }) {
     if (!reposRead) {
       const read = (reposRead = repos().catch(failed));
       void read.then((known) => {
-        if (reposRead !== read) return; // a later mention's
+        if (reposRead !== read) return;
         reposKnown = known;
-        // `#…` listed its own pull requests already (or none matched): now with the repositories it names too.
         if (current()?.repo === null) update();
       });
     }
     void (async () => {
-      // `#…` is the conversation's own, listed at once; `name#…` the repository of that name, if there is one.
       const known = q.repo === null ? reposKnown : await reposRead;
       const own = known?.connected ? known.repo : null;
       const all = known?.connected ? known.repos : [];
       const repo = q.repo === null ? own : resolveRepo(q.repo, all);
       const found = q.repo === null || repo !== null ? await pullsOf(q.repo === null || repo === own ? null : repo) : null;
       const now = current();
-      // The draft moved on while GitHub answered: what it ends now is followed by its own update.
       if (!now || now.start !== q.start || now.repo !== q.repo || now.query !== q.query) return;
       const repoRows = q.repo === null ? matchRepos(all, q.query, own).slice(0, MAX_REPO_ROWS) : [];
       const pullRows = found?.connected ? matchPulls(found.pulls, q.query).slice(0, MAX_ROWS) : [];
@@ -99,7 +86,6 @@ export function createPullSuggest({ draft, list, repos, pulls, replace }) {
             pick: () => {
               replace(q.start, draft.selectionStart, completeRepo(r.repo, own));
               close();
-              // On to its pull requests.
               update();
             },
           })),

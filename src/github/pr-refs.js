@@ -1,4 +1,4 @@
-/** Pull requests named in text the workbench shows (an agent's reply, a pull request's description): a link to one on GitHub (`https://github.com/owner/repo/pull/123`, any page of it), or GitHub's own references, `owner/repo#123`, and `#123`, which names a pull request of the repository the text is about. */
+/** Pull requests named in text the workbench shows (an agent's reply, a pull request's description). */
 
 export const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[\w.-]+$/;
 const PULL_URL = /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?\/)[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/;

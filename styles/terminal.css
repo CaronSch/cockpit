@@ -1,4 +1,4 @@
-/* terminal window. */
+/* Terminal window. */
 
 .widget-body:has(> .term) {
   padding: 0;

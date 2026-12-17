@@ -1,9 +1,5 @@
-/* The phone page (phone.html, src/phone.js): a top bar over one widget, full screen, made to feel
-   like an app of the phone's own rather than a web page: type at the phone's size, clear of the
-   notch and the home indicator, screens that slide, menus that rise from the bottom, and nothing
-   that zooms, flashes, bounces or selects as a page does. */
+/* The phone page (phone.html, src/phone.js). */
 
-/* The phone's own type size (iOS sets body text at 17pt): the type tokens scale with it. */
 :root {
   --font-scale: 1.2;
 }
@@ -19,15 +15,12 @@ body {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
-  /* No double-tap zoom, and taps answer at once. */
   touch-action: manipulation;
-  /* Controls are not text: a long press neither selects them nor offers to share them. */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-/* What is read and written stays selectable. */
 .phone :is(.omp-transcript, input, textarea),
 .recap-card {
   -webkit-user-select: text;
@@ -35,7 +28,6 @@ body {
   -webkit-touch-callout: default;
 }
 
-/* A text field under 16px makes iOS zoom the page in as it takes the focus. */
 .phone .phone-view :is(input, textarea) {
   font-size: max(16px, var(--text-base));
 }
@@ -44,14 +36,10 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
-  /* Android's viewport (interactive-widget=resizes-content) shrinks this for the keyboard; iOS
-     ignores that, so phone.js sets the height of what the keyboard leaves in view. */
   height: 100dvh;
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
-/* Under the status bar (phone.html lets the page run beneath it), it slides with no screen: it
-   cross-fades as the screens beneath it slide. */
 .phone-bar {
   display: flex;
   flex-wrap: wrap;
@@ -63,7 +51,6 @@ body {
   view-transition-name: phone-bar;
 }
 
-/* Every control of the bar a thumb's size, a bare symbol. */
 .phone-back,
 .phone-new,
 .phone-more,
@@ -98,7 +85,6 @@ body {
   color: var(--color-accent-ink);
 }
 
-/* The bell: lit while this phone is sent notifications (sessions/phone-notify.js). */
 .phone-notify .stroke-icon {
   width: 20px;
   height: 20px;
@@ -112,7 +98,6 @@ body {
   color: var(--color-accent);
 }
 
-/* A conversation's name, or the list's large title with how many are unread. */
 .phone-title {
   flex: 1;
   min-width: 0;
@@ -148,7 +133,6 @@ body {
   display: none;
 }
 
-/* The list's controls (its workspace, its directory, View): a row of their own under the title. */
 .phone[data-view='sessions'] .phone-actions {
   order: 1;
   flex-basis: 100%;
@@ -163,7 +147,6 @@ body {
   padding-inline: var(--space-3) 24px;
   border: 1px solid var(--color-line);
   border-radius: 17px;
-  /* 16px at least: iOS zooms the page in on a smaller menu as it opens. */
   font-size: max(16px, var(--text-sm));
 }
 
@@ -175,8 +158,6 @@ body {
   font-size: max(16px, var(--text-sm));
 }
 
-/* A conversation's controls are in its ⋯ menu (IN_MENU in phone.js), but Stop, which stays in
-   the bar while the agent works. */
 .phone-actions :is(.omp-nav-btn, .omp-recap),
 .phone-actions .omp-stop:disabled {
   display: none;
@@ -186,12 +167,10 @@ body {
   color: var(--color-danger);
 }
 
-/* Nothing for the ⋯ menu to hold before there is a conversation (a new one's start form). */
 .phone-actions:empty + .phone-more {
   display: none;
 }
 
-/* The conversation's chips under the bar are kept whole, the row scrolling sideways. */
 .phone .omp-info {
   overflow-x: auto;
   scrollbar-width: none;
@@ -216,13 +195,10 @@ body {
 }
 
 .phone-view {
-  /* The stretching row, whether or not the status line above it shows: a hidden one takes no
-     row, and the view would fall into its `auto` one and grow past the screen. */
   grid-row: 3;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  /* Clear of the home indicator, but for while the keyboard covers it. */
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -230,7 +206,6 @@ body {
   padding-bottom: 0;
 }
 
-/* ── the list ── */
 .phone .sessions-item {
   min-height: 60px;
   padding-block: var(--space-2);
@@ -250,7 +225,6 @@ body {
   font-size: var(--text-sm);
 }
 
-/* ── a new conversation: the start form at the top, scrolling when the keyboard leaves too little room ── */
 .phone .omp-setup {
   flex: 1;
   min-height: 0;
@@ -278,9 +252,6 @@ body {
   background: var(--color-hover);
 }
 
-/* Outside what the phone does (no fork list, pull requests, accounts, archiving, pinning,
-   rewinding or decision reviews), or shown only on hover (Copy). Hover reveals some on the
-   desktop; on a phone they would still take taps while invisible. */
 .phone .omp-decisions,
 .phone .omp-forks,
 .phone .sessions-archive,
@@ -291,14 +262,11 @@ body {
   display: none;
 }
 
-/* No Plan or Scheduled prompt window on the phone: the Plan line only says how far the plan is,
-   and a scheduled prompt's chip only removes it. */
 .phone .omp-plan-chip,
 .phone .omp-chip-open {
   pointer-events: none;
 }
 
-/* ── sheets: menus and recaps rise from the bottom of the screen, as a phone's own do ── */
 .context-menu:popover-open,
 .context-menu.is-at-point:popover-open,
 .recap-card:popover-open {
@@ -329,7 +297,6 @@ body {
   background: oklch(0% 0 0 / 0.45);
 }
 
-/* The dim takes the tap that dismisses a sheet: what is under it does not get it too. */
 :root:has(:is(.context-menu, .recap-card):popover-open) .phone {
   pointer-events: none;
 }
@@ -345,7 +312,6 @@ body {
   background: var(--color-hover);
 }
 
-/* ── moving between screens: forward slides the next one in over this, Back slides it away ── */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 0.3s;
@@ -395,7 +361,6 @@ html[data-way='back']::view-transition-new(root) {
   }
 }
 
-/* The lock screen (src/phone-lock.js): what unlocks the page, and why it did not. */
 .phone-lock {
   display: flex;
   flex-direction: column;

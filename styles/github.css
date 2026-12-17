@@ -1,4 +1,4 @@
-/* pull request window. */
+/* Pull request window. */
 
 .widget-body:has(> .gh) {
   padding: 0;

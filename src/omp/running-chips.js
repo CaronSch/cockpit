@@ -1,8 +1,4 @@
-/**
- * The Running line at the foot of an agent window and of a subagent window: a chip for each shell and
- * subagent running now (running-work.js), with how long it has run and a light going round its
- * outline.
- */
+/** The Running line at the foot of an agent window and of a subagent window. */
 import { button, el } from '../ui/dom.js';
 import { orbit } from '../ui/orbit.js';
 import { linkWindow } from '../ui/window-link.js';
@@ -13,36 +9,25 @@ import { linkSubagent } from './subagents.js';
 /** @import { Work } from './running-work.js' */
 
 /**
- * The settings of a Shell command window: tool call `call`, of the conversation its journal and
- * session name, or of the subagent whose journal is `subagent`; `name` is what the window is
- * called until the call is read.
  * @typedef {{ sessionFile: string | null, session: string | null, subagent: string | null, call: string, name: string | null }} ShellParams
  */
 
-/**
- * Whether a Shell command window with settings `shown` shows the call `params` names.
- * @param {LeafParams} shown @param {ShellParams} params
- */
+/** @param {LeafParams} shown @param {ShellParams} params */
 const sameShell = (shown, params) =>
   shown.call === params.call &&
   (shown.subagent ?? null) === params.subagent &&
   (params.subagent !== null || (params.sessionFile !== null && shown.sessionFile === params.sessionFile) || (params.session !== null && shown.session === params.session));
 
-/**
- * Has `chip` show the shell `params` names in a Shell command window.
- * @param {HTMLElement} chip @param {WidgetContext} ctx @param {ShellParams} params
- */
+/** @param {HTMLElement} chip @param {WidgetContext} ctx @param {ShellParams} params */
 function linkShell(chip, ctx, params) {
   linkWindow(chip, ctx, { type: 'shell', params: () => params, same: (shown) => sameShell(shown, params), label: () => params.name ?? 'Shell command' });
   chip.setAttribute('aria-label', `Shell ${params.name ?? ''}: show its command and output`);
 }
 
 /**
- * The chips of `work`, oldest first.
- * @param {readonly Work[]} work @param {WidgetContext} ctx
+ * @param {readonly Work[]} work
+ * @param {WidgetContext} ctx
  * @param {{ subagent: (agent: string) => string | null, shell: (work: Work) => ShellParams | null }} windows
- *   what a chip opens: the journal of the subagent named `agent`, and the settings of a window
- *   showing a shell; null: nothing, and the chip is no control.
  */
 export function runningChips(work, ctx, windows) {
   return work.map((w) => {
@@ -59,7 +44,7 @@ export function runningChips(work, ctx, windows) {
   });
 }
 
-/** Says again how long each chip of Running line `line` has run. @param {HTMLElement} line */
+/** @param {HTMLElement} line */
 export function tickChips(line) {
   for (const time of line.querySelectorAll('.omp-chip-time')) {
     const since = Number(/** @type {HTMLElement} */ (time).dataset.since);

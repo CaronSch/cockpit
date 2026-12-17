@@ -1,30 +1,18 @@
-/**
- * How far along a running shell command is, as its agent guesses: a side question through omp's `btw`,
- * answered from the conversation's context (where the agent wrote the command) and the output the
- * question carries, and never added to the conversation.
- */
+/** How far along a running shell command is, as its agent guesses. */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { SideAnswer } from './transcript.js' */
 
-/** The wait before the next guess, the command having run `ran` ms. @param {number} ran */
+/** @param {number} ran */
 const nextIn = (ran) => (ran < 2 * 60_000 ? 15_000 : ran < 15 * 60_000 ? 60_000 : 5 * 60_000);
 
-/**
- * The percentage answer `text` gives: a lone number from 0 to 100, with `%` or `~` if the model
- * adds them; null for anything else (prose may hold numbers that are no percentage).
- * @param {string} text
- */
+/** @param {string} text */
 function percentOf(text) {
   const match = /^[~≈]?\s*(\d{1,3}(?:\.\d+)?)\s*%?\.?$/.exec(text.trim());
   const value = match ? Number(match[1]) : NaN;
   return value >= 0 && value <= 100 ? Math.round(value) : null;
 }
 
-/**
- * A guess on its way: its session, and omp's id for its topic once omp has taken it (`taken`
- * resolves with that id, or null if omp did not take it).
- * @typedef {{ session: string, id: string | null, taken: Promise<string | null> }} Pending
- */
+/** @typedef {{ session: string, id: string | null, taken: Promise<string | null> }} Pending */
 
 /**
  * @param {{
@@ -38,16 +26,14 @@ function percentOf(text) {
  *   `question`: the side question to ask about the command, having run `ran` ms.
  */
 export function shellProgress({ daemon, session, answers, shown, question }) {
-  /** When the command guessed about started (epoch ms), while one is tracked. @type {number | null} */
+  /** @type {number | null} */
   let since = null;
-  /** The latest guess, and when it came. @type {{ percent: number, at: number } | null} */
+  /** @type {{ percent: number, at: number } | null} */
   let guess = null;
-  /** The guess on its way. @type {Pending | null} */
+  /** @type {Pending | null} */
   let pending = null;
-  /** The next guess's timer. */
   let timer = /** @type {ReturnType<typeof setTimeout> | 0} */ (0);
 
-  /** Asks again once the command's pace says. */
   function later() {
     clearTimeout(timer);
     if (since === null) return;
@@ -68,10 +54,9 @@ export function shellProgress({ daemon, session, answers, shown, question }) {
     const asking = { session: held, id: null, taken };
     pending = asking;
     void taken.then((id) => {
-      if (pending !== asking) return; // stopped meanwhile: `stop` cancels it
+      if (pending !== asking) return;
       if (id) asking.id = id;
       else {
-        // Another side question is running: try again at the next turn.
         pending = null;
         later();
       }
@@ -79,12 +64,11 @@ export function shellProgress({ daemon, session, answers, shown, question }) {
   }
 
   return {
-    /** Keeps guessing about the command, running since `started` (epoch ms). @param {number} started */
+    /** @param {number} started */
     track(started) {
       since = started;
       if (!timer && !pending) ask();
     },
-    /** Stops guessing, cancelling a guess on its way: the command is no longer shown running, or the window is gone. */
     stop() {
       clearTimeout(timer);
       timer = 0;
@@ -92,12 +76,10 @@ export function shellProgress({ daemon, session, answers, shown, question }) {
       pending = null;
       since = null;
       guess = null;
-      // omp names the guess's topic only once it has taken it: one stopped before then is cancelled after.
       void was?.taken.then((id) => (id ? daemon.rpc(was.session, { type: 'btw_cancel', recordId: id }).catch(() => {}) : undefined));
     },
-    /** The latest guess, if any. */
     guess: () => guess,
-    /** Takes in a guess once its answer has ended (or was cancelled); call whenever the conversation's state changes. */
+    // Takes in a guess once its answer has ended (or was cancelled); call whenever the conversation's state changes.
     refresh() {
       const id = pending?.id;
       if (!id) return;

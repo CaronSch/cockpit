@@ -1,6 +1,4 @@
-/**
- * Daily estimated model spend, stacked by model or by feature. The selected day shows its full token and cost breakdown.
- */
+/** Daily estimated model spend, stacked by model or by feature. */
 import { button, el } from '../ui/dom.js';
 import { readPref, writePref } from '../ui/prefs.js';
 import { columns } from './charts.js';
@@ -149,7 +147,12 @@ export function createSpendChart() {
 
   return {
     root,
-    /** @param {string[]} window @param {Map<string, DayStats>} byDay @param {string[]} models @param {string} helperSince */
+    /**
+     * @param {string[]} window
+     * @param {Map<string, DayStats>} byDay
+     * @param {string[]} models
+     * @param {string} helperSince
+     */
     update(window, byDay, models, helperSince) {
       if (keys.at(-1) !== window.at(-1)) {
         const selected = day.value;

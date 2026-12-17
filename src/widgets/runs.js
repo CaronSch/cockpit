@@ -1,4 +1,4 @@
-/** The scheduled runs of a conversation, or of every conversation: the prompts its agent scheduled that are still to come, then each run already sent, the newest first, with what the agent answered. */
+/** The scheduled runs of a conversation, or of every conversation. */
 import { button, el } from '../ui/dom.js';
 import { bellIcon } from '../ui/icons.js';
 import { tildeHome } from '../ui/format.js';
@@ -202,7 +202,7 @@ function createRunsWindow(body, ctx, daemon) {
 
     if (run.answer) {
       const answer = el('div', `omp-md runs-answer${open ? '' : ' is-clipped'}`);
-      answer.append(renderMarkdown(run.answer, { dataFiles: true })); // the agent's answer: its charts may read files (omp/visuals.js)
+      answer.append(renderMarkdown(run.answer, { dataFiles: true }));
       node.append(answer);
       if (run.answer.split('\n').length > CLIP_LINES || run.answer.length > CLIP_CHARS) {
         node.append(

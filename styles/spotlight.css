@@ -22,7 +22,6 @@
   min-height: 36px;
 }
 
-/* The latest question asked (spotlight.js drawAsk): its head, then its steps, its answer or why it failed. */
 .spotlight-asked {
   flex: none;
   display: flex;

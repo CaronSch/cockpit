@@ -1,4 +1,4 @@
-/** Opening a file window (widgets/file.js) from text that names a text file, or a note through an Obsidian wiki link (both marked by omp/markdown-dom.js): a click opens it in the file window this screen used last, or as a tab of the window clicked in if there is none; a drag places a new one where it is dropped, or shows it in the file window it is dropped on. */
+/** Opening a file window (widgets/file.js) from text that names a text file, or a note through an Obsidian wiki link. */
 import { DaemonError, getDaemon } from '../daemon/client.js';
 import { fullPath } from './file-refs.js';
 /** @import { LeafParams } from '../layout/grid-model.js' */
@@ -56,7 +56,7 @@ export function attachFileRefs({ root, ctx, cwd, files }) {
       })
       .catch((err) => {
         if (err instanceof DaemonError && err.status === 404) ref.classList.add('is-missing');
-        else ctx.openTab('file', fileParams(shown)); // the window says what went wrong
+        else ctx.openTab('file', fileParams(shown));
       });
   }
 

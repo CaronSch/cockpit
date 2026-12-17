@@ -1,4 +1,4 @@
-/** GitHub comment bodies as text to read: GitHub Markdown may hold HTML (bots write comments, tags and buttons into theirs), which the workbench never renders, so it is taken out and its words kept. */
+/** GitHub comment bodies as text to read. */
 
 const TAG = /<\/?(?:a|img|picture|source|div|span|sup|sub|details|summary|br|p|b|i|em|strong|kbd|ins|del|h[1-6]|hr|ul|ol|li|table|thead|tbody|tr|td|th|blockquote|g-emoji)(?:\s[^<>]*)?\/?>/gi;
 const COMMENT = /<!--[\s\S]*?-->/g;

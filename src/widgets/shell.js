@@ -1,7 +1,4 @@
-/**
- * A shell command an agent runs, read only: the command (or the code, for `eval`), where it runs, and
- * its output as it comes, live while it runs and whole once it has ended.
- */
+/** A shell command an agent runs, read only. */
 import { button, el, setText } from '../ui/dom.js';
 import { json } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
@@ -17,14 +14,10 @@ import { composeProbe } from '../omp/message.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ToolRun, Transcript } from '../omp/transcript.js' */
 
-/** How near its foot the window must be scrolled for new output to keep it there, in px. */
 const BOTTOM_SLACK_PX = 48;
 const NAME_CHARS = 60;
-/** How much of the command a question about it carries. */
 const ASKED_CHARS = 400;
-/** How much of the end of its output a question about it carries. */
 const OUTPUT_CHARS = 2000;
-/** What a progress guess asks for: a number the bar can show. */
 const PROGRESS_QUESTION =
   'How far along is this command, as a percentage of all the work it will do? Judge from what it runs and the output so far. Reply with one whole number from 0 to 100 and nothing else: no words, no % sign.';
 
@@ -45,20 +38,17 @@ export default {
 const text = (value) => (typeof value === 'string' && value ? value : null);
 /** @param {string} line */
 const clip = (line) => (line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line);
-/** The end of `output`, as a question carries it. @param {string} output */
+/** @param {string} output */
 const tail = (output) => (output.length > OUTPUT_CHARS ? `…${output.slice(-(OUTPUT_CHARS - 1))}` : output);
-/** Command `line` on one line, cut to what a question carries. @param {string} line */
+/** @param {string} line */
 const asked = (line) => {
   const flat = line.replace(/\s+/g, ' ').trim();
   return flat.length > ASKED_CHARS ? `${flat.slice(0, ASKED_CHARS - 1)}…` : flat;
 };
-/**
- * What call `run` has printed: handed off, its call's own result only says so, and what its job
- * printed is its output. @param {ToolRun} run
- */
+/** @param {ToolRun} run */
 const printedBy = (run) => (run.handoff ? (run.handoff.result ?? run.output) : (run.result ?? run.output));
 
-/** What call `run` runs: its command or code, and where and in which language when its arguments say. @param {ToolRun} run */
+/** @param {ToolRun} run */
 function commandOf(run) {
   const args = /** @type {Record<string, unknown> | null} */ (run.args && typeof run.args === 'object' ? run.args : null);
   const command = text(args?.command) ?? text(args?.code);
@@ -66,15 +56,13 @@ function commandOf(run) {
 }
 
 /**
- * How call `run` stands in `state`, its conversation's or subagent's transcript as far as it is
- * known: `since`, when it started, while it runs.
- * @param {ToolRun} run @param {Transcript} state
+ * @param {ToolRun} run
+ * @param {Transcript} state
  * @returns {{ kind: 'running' | 'done' | 'failed' | 'stopped', says: string, since: number | null }}
  */
 function standing(run, state) {
   if (run.handoff) {
     const job = state.jobs.get(run.handoff.job);
-    // omp numbers jobs from one again: the job of that name now may be a later call's.
     if (job?.toolCallId === run.id) return { kind: 'running', says: `Running in the background · ${job.id}`, since: job.startedAt };
     const { ended } = run.handoff;
     if (ended === 'completed') return { kind: 'done', says: 'Done', since: null };
@@ -83,7 +71,6 @@ function standing(run, state) {
   }
   if (run.status === 'ok') return { kind: 'done', says: 'Done', since: null };
   if (run.status === 'error') return { kind: 'failed', says: 'Failed', since: null };
-  // A call still running once the turn is over was cut short with it.
   return state.streaming ? { kind: 'running', says: 'Running', since: run.startedAt } : { kind: 'stopped', says: 'Stopped · cut short', since: null };
 }
 
@@ -126,7 +113,6 @@ function createShellWindow(body, ctx, daemon) {
   const output = el('section', 'shell-part');
   output.append(el('div', 'omp-label', 'Output'), outputEl, noteEl);
   view.append(emptyEl, command, progressEl, output);
-  // Where a question about it is asked and answered: out of the output, which grows.
   const dock = el('div', 'omp-quote-dock');
   const foot = el('div', 'shell-foot');
   const askBtn = button('btn', 'Ask', () => {
@@ -141,17 +127,14 @@ function createShellWindow(body, ctx, daemon) {
   let destroyed = false;
   let frame = 0;
   const schedule = () => {
-    if (destroyed || !ctx.shown) return; // drawn as it is shown again
+    if (destroyed || !ctx.shown) return;
     frame ||= requestAnimationFrame(() => {
       frame = 0;
       draw();
     });
   };
 
-  /** What is shown, as the window's settings last named it. */
   let shown = params();
-  // A subagent's call is read from the subagent's journal; any other from its conversation,
-  // which is also whose agent answers what is asked (a subagent's: the one it works in).
   const sub = followSubagent(daemon, schedule);
   const conversation = followConversation(
     daemon,
@@ -163,10 +146,8 @@ function createShellWindow(body, ctx, daemon) {
     },
   );
   const state = () => (shown.subagent ? sub.transcript() : conversation.transcript());
-  /** The call shown, once the transcript has it. */
   const run = () => (shown.call ? state().tools.get(shown.call) : undefined);
 
-  /** Where a question's quote is from, and how the command's output ends: the agent sees no output while it runs. */
   function askedFrom() {
     const found = run();
     const line = found ? asked(commandOf(found).command) : '';
@@ -189,23 +170,19 @@ function createShellWindow(body, ctx, daemon) {
     daemon,
     session: conversation.session,
     answers: questions.answers,
-    // Not in a browser tab nobody looks at: it would spend a model call on every guess.
     shown: () => ctx.shown && !document.hidden,
-    // About the whole command, as Ask is, with how long it has run.
     question: (ran) => {
       const found = run();
       return composeProbe(found ? commandOf(found).command : '', `It has run for ${elapsed(ran)}. ${PROGRESS_QUESTION}`, askedFrom());
     },
   });
-  // Shown again, the window's next draw asks the guess it put off.
   document.addEventListener('visibilitychange', schedule);
 
-  // Follow new output only while the reader is at the foot; scrolling up stops it.
   let stickToBottom = true;
   view.addEventListener('scroll', () => {
     stickToBottom = view.scrollHeight - view.scrollTop - view.clientHeight < BOTTOM_SLACK_PX;
   });
-  /** When the call shown started, while it runs: its time ticks on. @type {number | null} */
+  /** @type {number | null} */
   let since = null;
   const tick = setInterval(() => {
     if (!ctx.shown) return;
@@ -213,7 +190,6 @@ function createShellWindow(body, ctx, daemon) {
     drawProgress();
   }, 1000);
 
-  /** The bar: the agent's latest guess and how old it is, or that the first is on its way. */
   function drawProgress() {
     if (progressEl.hidden) return;
     const guess = progress.guess();
@@ -221,12 +197,11 @@ function createShellWindow(body, ctx, daemon) {
       progressBar.value = guess.percent;
       setText(progressText, `≈ ${guess.percent}% · the agent’s guess, ${elapsed(Date.now() - guess.at)} ago`);
     } else {
-      progressBar.removeAttribute('value'); // indeterminate until the first guess
+      progressBar.removeAttribute('value');
       setText(progressText, 'Asking the agent…');
     }
   }
 
-  /** Starts over on what the window's settings name. */
   function show() {
     shown = params();
     popup.close();
@@ -236,12 +211,10 @@ function createShellWindow(body, ctx, daemon) {
     since = null;
     ctx.setLabel(shown.name ? clip(shown.name) : null);
     sub.show(shown.subagent);
-    // Its conversation is read at once for its own call; a subagent's only once something is asked.
     if (shown.call && !shown.subagent) conversation.start();
     schedule();
   }
 
-  /** What the window says while there is no call to show. */
   function emptyText() {
     if (!shown.call) return 'Shows a shell command an agent runs, and its output: click a shell’s chip under an agent’s conversation.';
     if (shown.subagent) {
@@ -255,13 +228,9 @@ function createShellWindow(body, ctx, daemon) {
     return run() ? '' : 'This command is no longer in its conversation: it was compacted or rewound away, or its conversation ended before omp kept it.';
   }
 
-  /**
-   * What is said under the output: that more is to come, or why there is none.
-   * @param {boolean} printed @param {boolean} live @param {boolean} background @param {boolean} stopped
-   */
+  /** @param {boolean} printed @param {boolean} live @param {boolean} background @param {boolean} stopped */
   function outputNote(printed, live, background, stopped) {
     if (live) {
-      // omp writes a call's output to a subagent's journal only with its result.
       if (shown.subagent) return 'Its output shows once it has ended.';
       if (background) return printed ? 'So far: it runs on in the background.' : 'Nothing printed yet: it runs on in the background.';
       return printed ? '' : 'Nothing printed yet.';
@@ -270,7 +239,7 @@ function createShellWindow(body, ctx, daemon) {
     return stopped ? 'No output was kept.' : '(no output)';
   }
 
-  /** Sets the output shown; text added to its end is added, so a selection in what came before stays. @param {string} now */
+  /** @param {string} now */
   function setOutput(now) {
     const had = outputEl.textContent ?? '';
     if (now === had) return;
@@ -279,7 +248,6 @@ function createShellWindow(body, ctx, daemon) {
   }
 
   function draw() {
-    // The journal omp gave a new conversation since, or moved it to (a rewind), names it from now on.
     const file = conversation.file();
     if (!shown.subagent && file && file !== shown.sessionFile) {
       shown = { ...shown, sessionFile: file };
@@ -317,7 +285,6 @@ function createShellWindow(body, ctx, daemon) {
     setOutput(printed);
     outputEl.hidden = !printed;
     const live = stands.kind === 'running';
-    // A subagent's command has no guess: its output is read only once it has ended.
     const guessFrom = live && !shown.subagent ? since : null;
     if (guessFrom !== null) progress.track(guessFrom);
     else progress.stop();
@@ -334,7 +301,6 @@ function createShellWindow(body, ctx, daemon) {
   return {
     paramsChanged() {
       const now = params();
-      // Its own note of the conversation's journal (`draw`) shows nothing else.
       const same = now.call === shown.call && now.subagent === shown.subagent && now.session === shown.session && (now.sessionFile === shown.sessionFile || now.sessionFile === conversation.file());
       if (same) shown = now;
       else show();

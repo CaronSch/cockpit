@@ -1,9 +1,4 @@
-/**
- * Telegram setup: a popup over the workbench that connects Cockpit to Telegram, through a bot, its user's own account, or both (daemon/telegram.js), and lists the chats linked to conversations.
- * A bot's `/link` waits here for Allow or Refuse, as anyone who can message a bot can send it a code;
- * letting anyone in a chat prompt an agent, or the tool read all chats, is asked after a warning, here alone.
- * Secrets go to the daemon in a request body and are cleared from the page once connected.
- */
+/** Telegram setup. */
 import { button, el, setText, switchRow } from './dom.js';
 import { askConfirm, dialogFrame } from './dialog.js';
 import { errorMessage } from './format.js';
@@ -108,7 +103,7 @@ export function openTelegramSetup(daemon, show) {
     }
   }
 
-  /** @param {string} title @param {string} confirm what Disconnect asks first @param {'bot' | 'account'} via */
+  /** @param {string} title @param {string} confirm @param {'bot' | 'account'} via */
   function section(title, confirm, via) {
     const root = el('section', 'setup-step');
     const state = el('span', 'setup-state');
@@ -142,7 +137,12 @@ export function openTelegramSetup(daemon, show) {
 
   const account = section('Your account', 'Log Cockpit out of your account and forget the chats linked through it?', 'account');
   const accountAbout = el('p', 'setup-about', 'Agents read and send as you (or only read, if you make it read only): only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
-  /** @param {string} label @param {string} detail @param {(on: boolean) => Promise<void>} set @param {string} [warning] */
+  /**
+   * @param {string} label
+   * @param {string} detail
+   * @param {(on: boolean) => Promise<void>} set
+   * @param {string} [warning]
+   */
   const accountSwitch = (label, detail, set, warning) => {
     const made = switchRow(label, detail, false, async (want, box) => {
       box.checked = !want;
@@ -241,7 +241,7 @@ export function openTelegramSetup(daemon, show) {
     return row;
   }
 
-  /** @param {TelegramView['links'][number]} link @param {boolean} sends whether an agent could send as the user: an agent prompted through either connection reaches its conversation's account links @param {boolean} readOnly whether the account is read only */
+  /** @param {TelegramView['links'][number]} link @param {boolean} sends @param {boolean} readOnly */
   function linkRow(link, sends, readOnly) {
     const row = el('li', 'telegram-link');
     const controls = el('div', 'setup-actions telegram-link-actions');
@@ -314,7 +314,6 @@ export function openTelegramSetup(daemon, show) {
     userForm.hidden = Boolean(login) || (Boolean(a) && !accountRefused);
     sameAccount.hidden = !accountRefused;
     signIn.hidden = !login;
-    // A sign-in replacing a refused account is finished or cancelled before it is disconnected.
     account.actions.hidden = !a || Boolean(login);
     if (a) {
       account.who.textContent = `As ${a.me.name}${a.me.username ? ` (@${a.me.username})` : ''}.`;
@@ -353,7 +352,6 @@ export function openTelegramSetup(daemon, show) {
     }
 
     for (const control of root.querySelectorAll('button, select, input[type=checkbox]')) /** @type {HTMLButtonElement | HTMLSelectElement | HTMLInputElement} */ (control).disabled = busy;
-    // Secrets are not kept in the page once sent.
     if (b && !botRefused) token.input.value = '';
     if (a && !accountRefused) apiHash.input.value = '';
     if (!login) code.input.value = password.input.value = '';

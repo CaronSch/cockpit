@@ -1,25 +1,16 @@
-/**
- * A small menu of actions on one thing, as a right-click, the ContextMenu key or Shift+F10 opens
- * it: a popover at the pointer or beside the control, arrow keys between items, focus returned on
- * close. An item with `checked` is a switch; `'separator'` draws a line.
- */
+/** A small menu of actions on one thing, as a right-click, the ContextMenu key or Shift+F10 opens it. */
 import { button, el } from './dom.js';
 
 /** @typedef {{ label: string, run: () => void, checked?: boolean } | 'separator'} MenuItem */
 
-/** Shift+F10 and the ContextMenu key: the keyboard's right-click. @param {KeyboardEvent} event */
+/** @param {KeyboardEvent} event */
 export const opensContextMenu = (event) => event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
 
-/** The menu each anchor has open, so a second click on it closes it. @type {WeakMap<HTMLElement, HTMLElement>} */
+/** @type {WeakMap<HTMLElement, HTMLElement>} */
 const openMenus = new WeakMap();
 
-/**
- * Opens a menu of `items` beside `anchor`, or at the point `at` (a right-click's); closes it if
- * `anchor` has it open already.
- * @param {HTMLElement} anchor @param {MenuItem[]} items @param {{ x: number, y: number }} [at]
- */
+/** @param {HTMLElement} anchor @param {MenuItem[]} items @param {{ x: number, y: number }} [at] */
 export function openContextMenu(anchor, items, at) {
-  // Still listed: open, or closed by this very click's pointerdown (its `toggle` comes after).
   const open = openMenus.get(anchor);
   if (open) return open.matches(':popover-open') ? open.hidePopover() : undefined;
   const menu = el('div', `context-menu${at ? ' is-at-point' : ''}`);
@@ -60,16 +51,12 @@ export function openContextMenu(anchor, items, at) {
     if (/** @type {ToggleEvent} */ (event).newState !== 'closed') return;
     menu.remove();
     if (openMenus.get(anchor) === menu) openMenus.delete(anchor);
-    // Back where the user was, unless they have moved on (a click elsewhere put focus there).
     if (!document.activeElement || document.activeElement === document.body) returnTo?.focus({ preventScroll: true });
   });
-  // Inside an open modal, the rest of the page is inert: the menu goes in the dialog.
   (anchor.closest('dialog[open]') ?? document.body).append(menu);
   openMenus.set(anchor, menu);
-  // Shown from its anchor (the row right-clicked), so a menu that row is in stays open under it.
   menu.showPopover({ source: anchor });
   if (at) {
-    // At the pointer, kept inside the viewport (app.css places it from these).
     const { width, height } = menu.getBoundingClientRect();
     menu.style.setProperty('--at-x', `${Math.max(0, Math.min(at.x, innerWidth - width))}px`);
     menu.style.setProperty('--at-y', `${Math.max(0, Math.min(at.y, innerHeight - height))}px`);

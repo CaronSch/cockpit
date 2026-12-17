@@ -1,15 +1,9 @@
-/**
- * When an agent window dims: its conversation has been quiet past the point at which idle compaction
- * (daemon/idle-compaction.js) compacts a long one, 54 minutes after the last model request, so its
- * prompt cache is about to expire and the next message reads the conversation in full.
- */
+/** When an agent window dims. */
 /** @import { Transcript } from './transcript.js' */
 
 /**
- * When the conversation goes, or went, quiet past the cutoff: `afterMs` after the newer of its
- * last model request and the user's last prompt (one just sent wakes it before its request is
- * made); null while the agent works or asks something, or before anything was said.
- * @param {Pick<Transcript, 'items' | 'streaming' | 'dialogs'>} state @param {number} afterMs
+ * @param {Pick<Transcript, 'items' | 'streaming' | 'dialogs'>} state
+ * @param {number} afterMs
  * @returns {number | null}
  */
 export function coldAt(state, afterMs) {

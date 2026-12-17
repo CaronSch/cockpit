@@ -1,20 +1,17 @@
-/**
- * Tab strips of stacked windows: the window a stack shows carries, in place of its title, a tab
- * (`role=tab`, keyed by window id so focus survives a redraw) for each window of the stack.
- */
+/** Tab strips of stacked windows. */
 import { listStacks } from '../layout/grid-model.js';
 import { button, el } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
 /** @import { Stack, Tree } from '../layout/grid-model.js' */
 /** @import { WindowActivity } from '../widgets/registry.js' */
-/** What a tab shows of its window. @typedef {{ glyph: string, name: string, unread: boolean, activity: WindowActivity }} TabFace */
+/** @typedef {{ glyph: string, name: string, unread: boolean, activity: WindowActivity }} TabFace */
 
-/** The id of the tab naming window `id`. @param {string} id */
+/** @param {string} id */
 export const tabId = (id) => `tab-${id}`;
-/** The id of window `id`'s body, the panel its tab controls. @param {string} id */
+/** @param {string} id */
 export const panelId = (id) => `panel-${id}`;
 
-/** Sets attribute `name` of `node` to `value`, or removes it for null, unless it is so already. @param {Element} node @param {string} name @param {string | null} value */
+/** @param {Element} node @param {string} name @param {string | null} value */
 function writeAttr(node, name, value) {
   if (node.getAttribute(name) === value) return;
   if (value === null) node.removeAttribute(name);
@@ -29,7 +26,7 @@ function writeAttr(node, name, value) {
  * }} options
  */
 export function createTabStrips({ frameElement, frameElements, describe }) {
-  /** The tabs on the page, by their window's id. @type {Map<string, HTMLElement>} */
+  /** @type {Map<string, HTMLElement>} */
   const tabs = new Map();
 
   /** @param {string} id */
@@ -41,7 +38,6 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
     tab.setAttribute('aria-controls', panelId(id));
     const glyph = el('span', 'widget-tab-glyph');
     const dot = el('span', 'widget-tab-dot');
-    // Closes its window with a click (app.js); a keyboard closes the focused tab with Delete.
     const close = el('span', 'widget-tab-close');
     close.append(crossIcon());
     for (const part of [glyph, dot, close]) part.setAttribute('aria-hidden', 'true');
@@ -75,7 +71,7 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
     for (const tab of old.values()) tab.remove();
   }
 
-  /** Draws the strips of the stacks in `tree` (the one on screen). @param {Tree} tree */
+  /** @param {Tree} tree */
   function draw(tree) {
     /** @type {Map<string, Stack>} */
     const stackOf = new Map();
@@ -86,7 +82,6 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
       const strip = frameElement(stack.active)?.querySelector('.widget-tabs');
       if (strip instanceof HTMLElement) strips.set(strip, stack);
     }
-    // Strips no stack shows any more go first, so no tab id is ever on the page twice.
     for (const [id, frame] of frameElements()) {
       const strip = /** @type {HTMLElement} */ (frame.querySelector('.widget-tabs'));
       const tabbed = strips.has(strip);
@@ -104,7 +99,7 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
 
   return {
     draw,
-    /** The tabs the strips drew last, by their window's id. @returns {ReadonlyMap<string, HTMLElement>} */
+    /** @returns {ReadonlyMap<string, HTMLElement>} */
     tabs: () => tabs,
   };
 }

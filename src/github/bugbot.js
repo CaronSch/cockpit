@@ -1,4 +1,4 @@
-/** Parsing Cursor Bugbot's reviews, kept free of I/O so it can be tested: which review answers a `bugbot go` comment, and its findings as one message to the agent, for the daemon's watcher (daemon/bugbot.js), which reads them from GitHub. */
+/** Parsing Cursor Bugbot's reviews, kept free of I/O so it can be tested. */
 import { readableBody } from './text.js';
 import { defuseMentions } from '../omp/defuse-mentions.js';
 

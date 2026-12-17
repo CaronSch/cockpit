@@ -1,8 +1,4 @@
-/**
- * The agent pane's message box: a draft that starts one line high and grows with its text up to half
- * the pane, cards for what goes with the next message (comments on quoted transcript text, files), and
- * the Send button.
- */
+/** The agent pane's message box. */
 import { button, carriesFiles, el, svg } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
@@ -13,19 +9,14 @@ import { composeMessage, shellCommand } from './message.js';
 /** @import { QuoteComment } from './message.js' */
 
 /**
- * A file card.
  * @typedef {{ kind: 'file', name: string, size: number, preview: string | null, path: string | null, stored: Promise<void> }} FileCard
  */
-/**
- * A comment card: its comment on a quoted part of the transcript, and the annotation that keeps
- * the quote highlighted (daemon/annotations.js), if there is one.
- * @typedef {{ kind: 'comment', annotation: string | null } & QuoteComment} CommentCard
- */
-/** One card above the draft. @typedef {CommentCard | FileCard} Card */
-/** A card as kept with an unsent message (omp/drafts.js): a comment, or a stored file. @typedef {CommentCard | { kind: 'file', name: string, size: number, path: string }} KeptCard */
-/** What the box holds worth keeping: its text and its cards. @typedef {{ text: string, cards: KeptCard[] }} Kept */
+/** @typedef {{ kind: 'comment', annotation: string | null } & QuoteComment} CommentCard */
+/** @typedef {CommentCard | FileCard} Card */
+/** @typedef {CommentCard | { kind: 'file', name: string, size: number, path: string }} KeptCard */
+/** @typedef {{ text: string, cards: KeptCard[] }} Kept */
 
-/** The draft never grows past this share of the pane, nor shrinks its cap below MIN_MAX_PX. */
+// The draft never grows past this share of the pane, nor shrinks its cap below MIN_MAX_PX.
 const MAX_SHARE = 0.5;
 const MIN_MAX_PX = 120;
 const EXCERPT_CHARS = 80;
@@ -72,7 +63,6 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const draft = el('textarea', 'omp-draft');
   draft.rows = 1;
   draft.setAttribute('aria-label', 'Message the agent');
-  // Send is an icon: an up arrow, or, while the draft is a `!` command, a terminal prompt.
   const sendBtn = button('btn btn-accent btn-icon omp-send');
   const sendIcon = svg('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' });
   const sendPath = svg('path');
@@ -83,32 +73,27 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     sendBtn.setAttribute('aria-label', isShell ? 'Run' : 'Send');
   };
   sendFace(false);
-  // Under the draft: controls the window adds (`tools`), then Send.
   const tools = el('div', 'omp-compose-tools');
   const foot = el('div', 'omp-compose-foot');
   foot.append(tools, sendBtn);
   row.append(cards, editor, draft, foot);
   root.append(mark, row);
-  // Tab indents in the draft and the card editor; an open suggestion list takes it first.
   tabIndent(root);
 
   /** @type {Card[]} */
   let items = [];
-  /** Whether the draft is a `!` shell command. */
   let shell = false;
   /** @type {Set<string>} */
   const previews = new Set();
 
   const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE);
   const fit = () => autosize(draft, { max: maxHeight() });
-  /** The draft's text changed: refit it, switch shell mode on or off, and say so. */
   const changed = () => {
     fit();
     drawMode();
     onChange();
   };
   draft.addEventListener('input', changed);
-  // The cap follows the pane, and the wrap follows the draft's width.
   const resizes = new ResizeObserver(fit);
   resizes.observe(pane);
   const offZoom = onZoom(fit);
@@ -184,7 +169,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     drawCards();
   }
 
-  /** A card: a comment (a click edits it) or a file (its thumbnail, if it is an image, and its name; a click previews it). @param {Card} card */
+  /** @param {Card} card */
   function cardView(card) {
     const view = el('div', `omp-card is-${card.kind}`);
     const main = button('omp-card-main');
@@ -230,7 +215,6 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   }
 
   function drawCards() {
-    // A command goes without the cards: say so, rather than let them look attached to it.
     const held = shell && items.length > 0;
     cards.classList.toggle('is-held', held);
     cards.replaceChildren(...(held ? [heldNote] : []), ...items.map(cardView));
@@ -238,7 +222,6 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     onChange();
   }
 
-  /** Shell mode while the draft is a `!` command where commands run (`shellDir`): it looks like one and says where it runs. */
   function drawMode() {
     const dir = shellDir();
     const next = dir !== null && shellCommand(draft.value) !== null;
@@ -261,10 +244,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     editor.replaceChildren();
   }
 
-  /**
-   * Opens the editor above the draft for a comment.
-   * @param {{ label: string, quote: string, value: string, onSave: (value: string) => void }} options
-   */
+  /** @param {{ label: string, quote: string, value: string, onSave: (value: string) => void }} options */
   function openEditor({ label, quote, value, onSave }) {
     const box = el('textarea', 'field omp-card-input');
     box.value = value;
@@ -289,7 +269,6 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
         e.stopPropagation();
         done();
       } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) {
-        // As in the message box: Enter saves, Shift+Enter is a new line (a phone's Enter is one).
         e.preventDefault();
         save.click();
       }
@@ -307,7 +286,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     get text() {
       return draft.value;
     },
-    /** The text and the cards, as kept with an unsent message: a file once it is stored. @returns {Kept} */
+    /** @returns {Kept} */
     get kept() {
       return {
         text: draft.value,
@@ -318,52 +297,39 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
         ),
       };
     },
-    /** Puts back what was kept: its text and its cards (a file without its thumbnail). @param {Kept} kept */
+    /** @param {Kept} kept */
     load(kept) {
       draft.value = kept.text;
       items = kept.cards.map((c) => (c.kind === 'file' ? { ...c, preview: null, stored: Promise.resolve() } : c));
       changed();
       drawCards();
     },
-    /** Replaces the draft (a restored or prefilled message) and fits it. @param {string} text */
+    /** @param {string} text */
     setText(text) {
       draft.value = text;
       changed();
     },
-    /** Puts `text` in place of the draft's `start`…`end`, the caret after it. @param {number} start @param {number} end @param {string} text */
+    /** @param {number} start @param {number} end @param {string} text */
     replace(start, end, text) {
       draft.setRangeText(text, start, end, 'end');
       changed();
     },
-    /**
-     * Adds a comment on `quote` to go with the next message; `annotation` keeps the quote highlighted.
-     * @param {string} quote @param {string} comment @param {string | null} annotation
-     */
+    /** @param {string} quote @param {string} comment @param {string | null} annotation */
     addComment(quote, comment, annotation) {
       items = [...items, { kind: 'comment', quote, comment, annotation }];
       drawCards();
     },
-    /**
-     * Annotation `id`'s comment was changed in the transcript: its card, if it is still here,
-     * shows `comment`, or goes with it (null).
-     * @param {string} id @param {string | null} comment
-     */
+    /** @param {string} id @param {string | null} comment */
     annotationChanged(id, comment) {
       const card = items.find((c) => c.kind === 'comment' && c.annotation === id);
       if (!card || card.kind !== 'comment') return;
       if (comment === null) remove(card);
       else replace(card, { ...card, comment });
     },
-    /** Settles once every file attached so far is stored (or has failed and been dropped). */
     async settled() {
       await Promise.all(items.map((c) => (c.kind === 'file' ? c.stored : null)));
     },
-    /**
-     * What Send would send now, without sending it: the draft alone (`withCards` false, for commands)
-     * or with every card whose file is stored; `draft` replaces the draft's text in it (`/fork
-     * <prompt>` sends the prompt).
-     * @param {{ withCards: boolean, draft?: (text: string) => string }} options
-     */
+    /** @param {{ withCards: boolean, draft?: (text: string) => string }} options */
     compose({ withCards, draft: sending = (text) => text }) {
       const text = draft.value;
       const taken = withCards ? items.filter((c) => c.kind !== 'file' || c.path !== null) : [];

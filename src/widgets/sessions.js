@@ -1,4 +1,4 @@
-/** omp conversations, one list, sortable and narrowed to a directory. A click shows a conversation in the agent window this screen used last (or a new one); dragging it shows it in the agent window it is dropped on, or in a new window where it is dropped. */
+/** omp conversations, one list, sortable and narrowed to a directory. */
 import { button, el } from '../ui/dom.js';
 import { archiveIcon, chevronIcon, mailIcon, mailOpenIcon, recapIcon, unarchiveIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
@@ -57,7 +57,7 @@ function createSessionsWindow(body, ctx, daemon) {
   const list = el('ul', 'sessions-list');
   list.setAttribute('aria-label', 'Sessions');
   root.append(status, list);
-  /** Groups the user folded or opened; Idle starts folded only in a long list. @type {Map<number, boolean>} */
+  /** @type {Map<number, boolean>} */
   const folded = new Map();
   let total = 0;
   /** @param {number} g */
@@ -282,7 +282,7 @@ function createSessionsWindow(body, ctx, daemon) {
     return star;
   }
 
-  /** Each directory's project name: its last part, with its parent where another listed directory ends the same. @type {Map<string, string>} */
+  /** @type {Map<string, string>} */
   let projects = new Map();
   /** @param {(string | null)[]} cwds */
   function projectNames(cwds) {
@@ -366,7 +366,7 @@ function createSessionsWindow(body, ctx, daemon) {
     directories.value = directory() ?? '';
   }
 
-  /** @param {number} count how many conversations are listed */
+  /** @param {number} count */
   function drawStatus(count = shown.size) {
     status.classList.toggle('is-error', error !== null || moveError !== null);
     if (error) status.textContent = `Could not list sessions: ${error}`;
@@ -680,7 +680,7 @@ function createSessionsWindow(body, ctx, daemon) {
     drawLinks();
   });
   root.addEventListener('focusout', (event) => {
-    if (root.contains(/** @type {Node | null} */ (event.relatedTarget))) return; // focusin follows
+    if (root.contains(/** @type {Node | null} */ (event.relatedTarget))) return;
     pointing.focused = null;
     drawLinks();
   });
@@ -696,7 +696,7 @@ function createSessionsWindow(body, ctx, daemon) {
       offScreen();
       ctx.outline([]);
       ctx.headActions.replaceChildren();
-      requestSeq++; // drop any answer still on its way
+      requestSeq++;
       offSessions();
       offUnread();
       offPins();

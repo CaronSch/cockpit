@@ -1,8 +1,4 @@
-/**
- * The workspace tabs in the top bar: one per workspace, the one this window shows selected; a click
- * shows another, + adds one, and a right-click or the shown tab's chevron offers Rename and Delete.
- * A window dragged onto a tab moves to that workspace (`dropAt`, which app.js asks as the drag goes).
- */
+/** The workspace tabs in the top bar. */
 import { button, el, iconButton } from './dom.js';
 import { errorMessage } from './format.js';
 import { chevronIcon, plusIcon } from './icons.js';
@@ -12,7 +8,6 @@ import { workspaceName } from '../workspace/model.js';
 /** @import { Workspace } from '../../daemon/wire.js' */
 /** @import { Tree } from '../layout/grid-model.js' */
 
-/** How many workspaces ⌃⌥ and a digit reach. */
 const NUMBERED = 9;
 
 /** @param {{ opened: OpenedWorkspace, describe: (tree: Tree) => string }} options */
@@ -20,7 +15,6 @@ export function createWorkspaceSwitcher({ opened, describe }) {
   const root = el('div', 'ws-tabs');
   root.setAttribute('role', 'tablist');
   root.setAttribute('aria-label', 'Workspaces');
-  // Deleting with windows, and failures, are said in a popover under the tab.
   const note = el('div', 'ws-note');
   note.popover = 'auto';
   root.append(note);
@@ -46,9 +40,9 @@ export function createWorkspaceSwitcher({ opened, describe }) {
   }
 
   const { shown } = opened;
-  /** The workspace being renamed. @type {string | null} */
+  /** @type {string | null} */
   let renaming = null;
-  /** The workspace a dragged window would drop on. @type {string | null} */
+  /** @type {string | null} */
   let dropping = null;
 
   /** @param {Promise<unknown>} done @param {string} what */
@@ -147,7 +141,6 @@ export function createWorkspaceSwitcher({ opened, describe }) {
     root.replaceChildren(note, ...shown.list().map(tab), add);
   }
 
-  // A tablist: the arrows move between tabs, Enter shows one.
   root.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const tabs = /** @type {HTMLElement[]} */ ([...root.querySelectorAll('.ws-tab')]);
@@ -162,11 +155,7 @@ export function createWorkspaceSwitcher({ opened, describe }) {
 
   return {
     root,
-    /**
-     * The workspace whose tab is at `x`, `y` (a window dragged there moves to it), marked as where
-     * it would go; null when there is none or it is this one.
-     * @param {number} x @param {number} y @returns {Workspace | null}
-     */
+    /** @param {number} x @param {number} y @returns {Workspace | null} */
     dropAt(x, y) {
       const hit = /** @type {HTMLElement | null} */ (document.elementFromPoint(x, y)?.closest('.ws-tab'));
       const id = hit && hit.dataset.workspace !== shown.id() ? (hit.dataset.workspace ?? null) : null;

@@ -1,9 +1,4 @@
-/**
- * Phone setup: a popup over the workbench that takes a phone in while Phone access is on, in two steps.
- * First this Mac's CA certificate, sent over Taildrop, with its SHA-256 fingerprint to check; then the
- * sign-in QR code (an image, never markup), which also makes the phone's passkey (daemon/phone-lock.js),
- * and Forget passkeys for a lost phone (it unlinks Telegram's chats too). It closes when Phone access goes off.
- */
+/** Phone setup: a popup over the workbench that takes a phone in while Phone access is on, in two steps. */
 import { button, el } from './dom.js';
 import { dialogFrame } from './dialog.js';
 import { errorMessage } from './format.js';
@@ -159,7 +154,6 @@ function forgetPasskeys(daemon, count, qr) {
         async () => {
           forget.remove();
           line.textContent = `${chats === 0 ? 'Forgotten' : `Forgotten, and Telegram ${chats === 1 ? 'chat' : 'chats'} unlinked`}: no phone opens Cockpit until one scans the QR code again.`;
-          // The code shown signs nobody in once its passkeys are forgotten.
           qr.hidden = true;
           try {
             const info = await daemon.remoteInfo();

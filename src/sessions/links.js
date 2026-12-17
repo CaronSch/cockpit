@@ -1,11 +1,11 @@
-/** Which agent windows show which conversations: on this screen, so the Sessions window can mark its rows, and it and the Timeline can point at the windows of a row or label; and in a workspace, so Sessions can list only the conversations a workspace shows. */
+/** Which agent windows show which conversations. */
 import { listLeaves } from '../layout/grid-model.js';
 import { conversationKey } from './running.js';
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { ScreenWindows } from '../widgets/registry.js' */
 
 /**
- * @typedef {{ windows: Map<string, string[]>, current: string | null, pointed: string | null, }} SessionLinks `windows`: the ids of the agent windows showing each conversation, in screen order; `current`: the conversation in the agent window used last; `pointed`: the one in the agent window under the pointer, or focused
+ * @typedef {{ windows: Map<string, string[]>, current: string | null, pointed: string | null, }} SessionLinks
  */
 
 /** @param {unknown} v */

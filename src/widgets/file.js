@@ -1,4 +1,4 @@
-/** A text file to read, and edit, beside the agents: Markdown, CSV, JSON, plain text or code (files/file-refs.js), through the daemon (`/api/text`). */
+/** A text file to read, and edit, beside the agents. */
 import { button, el, setText } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
@@ -24,10 +24,7 @@ export default {
   },
 };
 
-/**
- * @typedef {{ text: string, base: string }} Draft
- * @type {Map<string, Draft>}
- */
+/** @typedef {{ text: string, base: string }} Draft @type {Map<string, Draft>} */
 const drafts = new Map();
 addEventListener('beforeunload', (event) => {
   if (drafts.size) event.preventDefault();

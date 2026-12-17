@@ -1,7 +1,4 @@
-/**
- * Sash (divider) resizing with magnetic detents: one rAF per frame snaps and previews, the release
- * commits; Alt resizes freely.
- */
+/** Sash (divider) resizing with magnetic detents: one rAF per frame snaps and previews, the release commits; Alt resizes freely. */
 import { nodeAt, setSizes } from '../layout/grid-model.js';
 import { resolveSashPosition, sizesFromSash, sashCandidates } from '../layout/snap.js';
 import { sashKey } from '../render/grid-renderer.js';

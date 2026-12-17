@@ -1,7 +1,4 @@
-/**
- * A control that shows something in a window of its own, as the chips at the foot of an agent
- * window do: a click brings forward the window showing it, else opens a tab; a drag places one.
- */
+/** A control that shows something in a window of its own, as the chips at the foot of an agent window do. */
 /** @import { WidgetContext } from '../widgets/registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 

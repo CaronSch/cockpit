@@ -1,6 +1,9 @@
 /** Tiny observable cell: get/set/subscribe. */
 
-/** @template T @typedef {{ get: () => T, set: (next: T) => void, subscribe: (fn: (value: T) => void) => () => void }} Atom */
+/**
+ * @template T
+ * @typedef {{ get: () => T, set: (next: T) => void, subscribe: (fn: (value: T) => void) => () => void }} Atom
+ */
 
 /** @template T @param {T} initial @returns {Atom<T>} */
 export function createAtom(initial) {

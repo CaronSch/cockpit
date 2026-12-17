@@ -1,8 +1,8 @@
-/** A modal dialog in the shared `.dialog` frame (styles/controls.css): a head with its title, a status line and Close, over a body; Esc or a click on the backdrop closes it. */
+/** A modal dialog in the shared `.dialog` frame (styles/controls.css). */
 import { button, el, iconButton } from './dom.js';
 import { crossIcon } from './icons.js';
 
-/** @param {string} title @param {{ className?: string, detail?: string }} [options] `className` sizes it */
+/** @param {string} title @param {{ className?: string, detail?: string }} [options] */
 export function dialogFrame(title, { className = '', detail = '' } = {}) {
   const dialog = /** @type {HTMLDialogElement} */ (el('dialog', `dialog ${className}`));
   dialog.setAttribute('aria-label', title);
@@ -14,12 +14,11 @@ export function dialogFrame(title, { className = '', detail = '' } = {}) {
   head.append(heading, status, iconButton(crossIcon(), 'Close', () => dialog.close()));
   const body = el('div', 'dialog-body');
   dialog.append(head, body);
-  // A click on the backdrop lands on the dialog itself, outside its box.
   dialog.addEventListener('click', (event) => event.target === dialog && dialog.close());
   return { dialog, status, body };
 }
 
-/** Asks `question` in a small dialog over the one open; resolves true only on `yes`. @param {string} question @param {string} yes @returns {Promise<boolean>} */
+/** @param {string} question @param {string} yes @returns {Promise<boolean>} */
 export function askConfirm(question, yes) {
   const { dialog, body } = dialogFrame('Are you sure?', { className: 'dialog-confirm' });
   let answer = false;

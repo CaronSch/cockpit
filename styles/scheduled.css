@@ -1,4 +1,4 @@
-/* scheduled prompt window. */
+/* Scheduled prompt window. */
 
 .widget-body:has(> .sched) {
   padding: 0;

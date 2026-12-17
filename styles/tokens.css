@@ -1,30 +1,22 @@
-/* Design tokens: near-black neutral surfaces with hairline edges, one indigo accent for
-   interaction and for a ready agent's unread news, red reserved for errors. */
+/* Design tokens. */
 :root {
   color-scheme: dark;
 
-  /* Surfaces: the page behind the windows, the windows, and what floats over them. Text
-     fields and code wells sit a step off the surface they are on. */
   --color-bg: oklch(10% 0.003 286);
   --color-deck: oklch(10% 0.003 286);
   --color-surface: oklch(15% 0.004 286);
   --color-surface-raised: oklch(19.5% 0.005 286);
   --color-inset: oklch(12.5% 0.003 286);
   --color-field: oklch(100% 0 0 / 0.035);
-  /* Pointed at: a light wash that reads the same on any surface. */
   --color-hover: oklch(100% 0 0 / 0.06);
-  /* Edges are translucent white, so a hairline stays a hairline on any surface. */
   --color-line: oklch(100% 0 0 / 0.11);
   --color-line-strong: oklch(100% 0 0 / 0.18);
-  /* A text field being typed in: its border lifts, quieter than the accent outline. */
   --color-line-focus: oklch(100% 0 0 / 0.3);
 
-  /* Text */
   --color-text: oklch(98.5% 0.002 286);
   --color-text-dim: oklch(80% 0.006 286);
   --color-text-faint: oklch(62% 0.008 286);
 
-  /* Semantic. The accent is light enough to be text; filled controls take its deeper tone. */
   --color-accent: oklch(68% 0.17 277);
   --color-accent-fill: oklch(57% 0.2 277);
   --color-accent-ink: oklch(99% 0 0);
@@ -32,15 +24,11 @@
   --color-ok: oklch(75% 0.13 155);
   --color-danger: oklch(68% 0.19 22);
   --color-warn: oklch(80% 0.14 75);
-  /* Code in agent replies: soft periwinkle on a faint chip, apart from the accent's links. */
   --color-code: oklch(80% 0.1 268);
   --color-code-bg: oklch(100% 0 0 / 0.06);
-  /* Side questions (Ask on reply text, `/btw`): a teal clear of the accent's indigo, so a
-     question's highlight never reads as a comment's. */
+  /* Side questions (Ask on reply text, `/btw`). */
   --color-ask: oklch(78% 0.12 190);
   --color-selection: color-mix(in oklch, var(--color-accent) 32%, transparent);
-  /* Related windows (an agent conversation and its forks, app.js): one colour per family on
-     screen, in hues clear of the accent, danger and code colours. */
   --color-family-1: oklch(76% 0.14 145);
   --color-family-2: oklch(76% 0.12 185);
   --color-family-3: oklch(72% 0.15 315);
@@ -48,12 +36,7 @@
   --color-family-5: oklch(82% 0.15 110);
   --color-family-6: oklch(72% 0.13 355);
 
-  /* Type: `--font-ui` (Inter) sets chrome and conversation; `--font-code` (IBM Plex Mono) sets
-     code, diffs, files, paths, notes and numbers that tick (spend). Hierarchy comes from size,
-     weight and colour. `--text-sm` is reading text: the omp transcript, its message box and
-     scratchpads. Every size follows `--font-scale`, the text size Settings and ⌘± set (ui/zoom.js).
-     `--weight-regular` is body text's weight; Inter is variable, so it can sit between its
-     named weights (IBM Plex Mono rounds to the nearest it has). */
+  /* Type. */
   --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-code: 'IBM Plex Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
   --weight-regular: 400;
@@ -65,25 +48,19 @@
   --text-lg: calc(1.18rem * var(--font-scale));
   --leading-read: 1.5;
 
-  /* Space & shape */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  /* Corners are squircles where the browser draws them (`corner-shape`, app.css), which read
-     tighter than circular ones of the same radius. */
   --radius-s: 6px;
   --radius-m: 8px;
-  /* Windows, the message box and other panels (render/drop-indicator.js draws the same). */
   --radius-l: 12px;
   --topbar-h: 40px;
 
-  /* Motion */
   --duration-snap: 90ms;
   --duration-fast: 150ms;
   --ease-snap: cubic-bezier(0.2, 0.9, 0.25, 1);
 
-  /* Depth */
   --shadow-lift: 0 16px 40px -12px oklch(0% 0 0 / 0.7), 0 2px 8px oklch(0% 0 0 / 0.35);
 }
 

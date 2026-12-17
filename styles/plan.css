@@ -1,4 +1,4 @@
-/* plan window. */
+/* Plan window. */
 
 .widget-body:has(> .plan) {
   padding: 0;

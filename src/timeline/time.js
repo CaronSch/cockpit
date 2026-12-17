@@ -1,4 +1,4 @@
-/** Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested: when a scheduled prompt runs (the daemon's schedule tool says it the same way), which day it falls on, how long ago something happened, and a moment as a `datetime-local` field holds it. */
+/** Moments said briefly, for the timeline window and the agent window's Scheduled line. */
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;

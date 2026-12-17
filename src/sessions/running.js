@@ -1,4 +1,4 @@
-/** Conversations as the Sessions window lists them, kept free of the DOM so they can be tested: every journal with the session holding it while one is awake, how each is doing, and what an agent window is given to show one. */
+/** Conversations as the Sessions window lists them, kept free of the DOM so they can be tested. */
 import { applyEvent, conversationName, createTranscript } from '../omp/transcript.js';
 import { displayTitle } from './order.js';
 /** @import { ConversationTarget, PastSession, SessionActivity, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
@@ -17,8 +17,10 @@ export const isRunning = (meta) => meta.status === 'starting' || meta.status ===
 export const conversationKey = ({ sessionFile, session }) => sessionFile ?? session;
 
 /**
- * @param {readonly PastSession[]} past @param {readonly SessionMeta[]} metas
- * @param {{ directory: string | null }} options @returns {Listed[]}
+ * @param {readonly PastSession[]} past
+ * @param {readonly SessionMeta[]} metas
+ * @param {{ directory: string | null }} options
+ * @returns {Listed[]}
  */
 export function listConversations(past, metas, { directory }) {
   const awake = metas.filter(isRunning);
@@ -58,7 +60,9 @@ export function noteEvent(followed, event) {
 }
 
 /**
- * @param {SessionActivity | null} activity @param {SessionMeta} meta @param {boolean} unread
+ * @param {SessionActivity | null} activity
+ * @param {SessionMeta} meta
+ * @param {boolean} unread
  * @returns {RunningState}
  */
 export function runningState(activity, meta, unread) {
@@ -88,7 +92,7 @@ export const showConversation = ({ file, meta, cwd, name }) => ({
 });
 
 /**
- * @param {LeafParams} shown what `showConversation` gave
+ * @param {LeafParams} shown
  * @returns {{ same: (params: LeafParams) => boolean, blank: (params: LeafParams) => boolean }}
  */
 export const conversationMatch = (shown) => ({

@@ -1,6 +1,4 @@
-/**
- * The arithmetic behind the Stats window (ui/stats.js), kept free of the DOM so it can be tested: local days, streaks, the addiction score, and money, token and time amounts said briefly.
- */
+/** The arithmetic behind the Stats window (ui/stats.js), kept free of the DOM so it can be tested. */
 
 /** @param {number} n */
 const pad = (n) => String(n).padStart(2, '0');
@@ -28,7 +26,7 @@ export function lastDays(n, now) {
   });
 }
 
-/** @param {Iterable<string>} active local days (`dayKey`) with something done @param {number} now */
+/** @param {Iterable<string>} active @param {number} now */
 export function streaks(active, now) {
   const days = [...new Set(active)].sort();
   let longest = 0;

@@ -1,4 +1,4 @@
-/** The form a window starts something in a directory from (an agent, a shell): a heading, one path field with Start inside it that suggests folders as it is typed, and the latest conversations' folders as rows, each a click from starting there. */
+/** The form a window starts something in a directory from (an agent, a shell). */
 import { button, el } from './dom.js';
 import { errorMessage, tildeHome } from './format.js';
 import { folderIcon } from './icons.js';
@@ -25,13 +25,11 @@ export function directoryForm({ daemon, title, recentLabel, cwd, start, failed =
   input.autocomplete = 'off';
   input.placeholder = '~/code/project';
   input.setAttribute('aria-label', 'Directory');
-  // Read as the daemon reads a new session's directory (relative to home).
   const suggestions = createSuggestions();
   const folders = createFileSuggest({
     draft: input,
     syntax: PLAIN_PATH,
     foldersOnly: true,
-    // Enter starts in the folder typed; it takes a suggestion only once the arrows picked one.
     enter: 'moved',
     list: suggestions,
     listDir: (dir) => daemon.listFiles(dir),
@@ -59,7 +57,6 @@ export function directoryForm({ daemon, title, recentLabel, cwd, start, failed =
       .then((c) => {
         if (typed || input.value) return;
         input.value = c.defaultCwd;
-        // Selected so typing replaces it, but not focused: that would raise a phone's keyboard.
         input.setSelectionRange(0, input.value.length);
         folders.update();
       })
@@ -102,7 +99,6 @@ export function directoryForm({ daemon, title, recentLabel, cwd, start, failed =
       }
     })
     .catch(() => {});
-  // The list drops down over what is below, so nothing moves as it opens and closes.
   const field = el('div', 'omp-setup-field');
   const box = el('div', 'omp-setup-box');
   box.append(input, submit);
@@ -115,7 +111,6 @@ export function directoryForm({ daemon, title, recentLabel, cwd, start, failed =
     error,
     recent,
   );
-  // A touch screen keeps its keyboard down, so the recent folders stay in view, until the field is tapped.
   if (matchMedia('(pointer: fine)').matches) queueMicrotask(() => input.focus());
   return form;
 }

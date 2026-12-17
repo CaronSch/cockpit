@@ -6,7 +6,9 @@ import { getDaemon } from '../daemon/client.js';
 /** @import { BackupExport, BackupGroup, BackupPreview } from '../../daemon/backup.js' */
 /** @import { RestorePlan } from '../daemon/client.js' */
 /** @typedef {BackupPreview['changes'][number]} Change */
-/** @typedef {{ remap: Record<string, string>, groups?: string[], mode?: RestorePlan['mode'] }} PreviewOptions */
+/**
+ * @typedef {{ remap: Record<string, string>, groups?: string[], mode?: RestorePlan['mode'] }} PreviewOptions
+ */
 
 /** @param {number} bytes */
 export function size(bytes) {
@@ -169,7 +171,12 @@ function conflict(id, change, plan) {
   return item;
 }
 
-/** @param {BackupPreview['projects']} projects @param {PreviewOptions['remap']} remap @param {(next: PreviewOptions['remap']) => void} apply @param {(dirty: boolean) => void} pending */
+/**
+ * @param {BackupPreview['projects']} projects
+ * @param {PreviewOptions['remap']} remap
+ * @param {(next: PreviewOptions['remap']) => void} apply
+ * @param {(dirty: boolean) => void} pending
+ */
 function directories(projects, remap, apply, pending) {
   const missing = projects.reduce((n, p) => n + Number(!p.exists), 0);
   const from = el('input', 'field');

@@ -1,9 +1,4 @@
-/**
- * Path suggestions in the agent pane's text boxes (`@` file mentions in its draft, its dialogs'
- * answers and its comments and questions on reply text; its Directory field): while the caret ends a
- * path, the suggestion list shows the matching entries of the folder it names, and Tab, Enter or a
- * click completes the path (see `file-mention.js`).
- */
+/** Path suggestions in the agent pane's text boxes. */
 import { el } from '../ui/dom.js';
 import { fileIcon, folderIcon } from '../ui/icons.js';
 import { MENTIONS, commonPrefix, matchEntries } from './file-mention.js';
@@ -12,9 +7,8 @@ import { createSuggestions } from './suggestions.js';
 /** @import { DirListing } from '../../daemon/wire.js' */
 /** @import { Suggestions } from './suggestions.js' */
 
-/** Lists a folder as typed in a path. @typedef {(dir: string) => Promise<DirListing>} ListDir */
+/** @typedef {(dir: string) => Promise<DirListing>} ListDir */
 
-/** Rows shown at most; typing more of the name narrows the rest down. */
 const MAX_ROWS = 50;
 
 /**
@@ -34,10 +28,8 @@ const MAX_ROWS = 50;
 export function createFileSuggest({ draft, syntax, foldersOnly = false, enter = true, list, listDir, replace }) {
   /** @type {Map<string, Promise<DirListing>>} */
   const listings = new Map();
-  /** The path the list is for (where it starts, its folder and segment), while one is being typed. */
   let showing = '';
 
-  /** The path the caret ends now, if the caret is not a selection. */
   function current() {
     const caret = draft.selectionStart;
     return caret !== null && caret === draft.selectionEnd ? syntax.at(draft.value, caret) : null;
@@ -56,11 +48,7 @@ export function createFileSuggest({ draft, syntax, foldersOnly = false, enter = 
     return pending;
   }
 
-  /**
-   * Replaces the path, if the caret still ends the one the rows were made for, then
-   * follows the draft (a folder's own entries next, or nothing once a file is in).
-   * @param {MentionQuery} shown @param {(q: MentionQuery) => string} text
-   */
+  /** @param {MentionQuery} shown @param {(q: MentionQuery) => string} text */
   function complete(shown, text) {
     const q = current();
     if (q && key(q) === key(shown)) replace(q.start, q.end, text(q));
@@ -100,14 +88,12 @@ export function createFileSuggest({ draft, syntax, foldersOnly = false, enter = 
     );
   }
 
-  /** Stops following a path: the list closes and its listings are forgotten. */
   function close() {
     showing = '';
     listings.clear();
     list.hide();
   }
 
-  /** Follows the draft as it now stands: lists the folder of the path the caret ends, if any. */
   function update() {
     const q = current();
     if (!q) {
@@ -131,10 +117,8 @@ export function createFileSuggest({ draft, syntax, foldersOnly = false, enter = 
 }
 
 /**
- * `field`, with a list under it suggesting the entries of the folder an `@` path names as it is
- * typed; the list takes the arrows, Tab, Enter and Esc while open (a key it takes is
- * `defaultPrevented`, and its Esc goes no further, so the box's owner does not act on it too).
- * @param {HTMLInputElement | HTMLTextAreaElement} field @param {ListDir | undefined} listDir
+ * @param {HTMLInputElement | HTMLTextAreaElement} field
+ * @param {ListDir | undefined} listDir
  * @returns {HTMLElement}
  */
 export function withMentions(field, listDir) {
@@ -147,13 +131,13 @@ export function withMentions(field, listDir) {
     listDir,
     replace(start, end, text) {
       field.setRangeText(text, start, end, 'end');
-      field.dispatchEvent(new Event('input')); // whatever follows the field's text sees it
+      field.dispatchEvent(new Event('input'));
     },
   });
   field.spellcheck = false;
   field.addEventListener('input', () => files.update());
   field.addEventListener('blur', () => files.close());
-  /** @type {HTMLElement} */ (field).addEventListener('keydown', (e) => { // typed as one element, so `e` is a KeyboardEvent
+  /** @type {HTMLElement} */ (field).addEventListener('keydown', (e) => {
     if (e.isComposing || list.key(e)) return;
     if (e.key === 'Escape' && list.open) {
       e.preventDefault();

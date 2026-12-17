@@ -1,4 +1,4 @@
-/* Stats (src/ui/stats.js): its groups in two columns, numbers in the code font, charts in the theme's colours. */
+/* Stats (src/ui/stats.js). */
 .stats {
   inset-block-start: 4vh;
   width: min(1180px, calc(100vw - 32px));
@@ -28,7 +28,6 @@
   color: var(--color-danger);
 }
 
-/* The score, its verdict and the five numbers that matter most. */
 .stats-hero {
   display: grid;
   grid-template-columns: 150px minmax(180px, 0.7fr) 2fr;
@@ -99,7 +98,6 @@
   gap: 12px;
 }
 
-/* A group lays its charts side by side as they fit; its head and tiles span it. */
 .stats-group {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -179,7 +177,6 @@
   font: var(--weight-regular) var(--text-xs) / 1.3 var(--font-ui);
 }
 
-/* Counted by Cockpit since it began to, not read from the journals. */
 .stats-kpi.is-since .stats-kpi-label::after {
   content: ' ◦';
   color: var(--color-accent);
@@ -277,7 +274,6 @@
   white-space: nowrap;
 }
 
-/* Series: the accent first, then the fork families' hues; what is left over, faint. */
 .stats-s0 {
   --c: var(--color-accent);
 }
@@ -337,7 +333,6 @@
   font: var(--weight-regular) var(--text-xs) / 1.35 var(--font-ui);
 }
 
-/* The bar behind its row; `--part` of it, from the left, in red (failed calls). */
 .stats-bar-fill {
   position: absolute;
   inset: 0 auto 0 0;
@@ -503,7 +498,6 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-
 
 @media (max-width: 900px) {
   .stats-groups {
