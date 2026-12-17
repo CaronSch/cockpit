@@ -1,13 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Regenerates the code-derived block of CLAUDE.md from the source tree, so a new
- * agent session starts from the app as it is, not as it was last described.
- *
- *   bun scripts/update-claude-md.js          rewrite the block in place
- *   bun scripts/update-claude-md.js --check  exit 1 if the block is stale or the file is over BUDGET
- *
- * Only the text between the markers is touched; everything else in CLAUDE.md is
- * hand-written and must be kept current by whoever changes the behaviour.
+ * Regenerates CLAUDE.md's code-derived block (between the markers) from the source tree;
+ * `--check` exits 1 if it is stale or the file is over BUDGET.
  */
 import { join, resolve } from 'node:path';
 /** @import { WidgetDef } from '../src/widgets/registry.js' */
@@ -16,12 +10,8 @@ const ROOT = resolve(import.meta.dir, '..');
 const DOC = join(ROOT, 'CLAUDE.md');
 const BEGIN = '<!-- BEGIN GENERATED: scripts/update-claude-md.js — do not edit by hand -->';
 const END = '<!-- END GENERATED -->';
-/**
- * CLAUDE.md's size limit, in bytes. The file is in every agent session's context, so each line is
- * paid for in every session; past this, `--check` (and so CI) fails. Raising it is the owner's
- * call, asked with the cut that was tried, as a crossed threshold in RISKS.md is.
- */
-const BUDGET = 64_000;
+/** CLAUDE.md's size limit in bytes: it is in every session's context. Raising it is the owner's call. */
+const BUDGET = 48_000;
 /** Where a module's summary may end, outside any parenthesis: a colon, a semicolon, a dash, ", so" or an opening parenthesis. */
 const CLAUSE_END = /:\s|;\s| — |, so | \(/g;
 /** A clause shorter than this is too short to say what the module is for ("Annotations"), so the cut waits for a later one. */
@@ -31,11 +21,8 @@ const CLAUSE_MIN = 40;
 const listFiles = (dir, pattern) => [...new Bun.Glob(pattern).scanSync(join(ROOT, dir))].map((path) => `${dir}/${path}`).sort();
 
 /**
- * Opening clause of the first sentence of the module's leading doc comment: the first block
- * comment reached before any statement other than an import. The rest of the sentence is left in
- * the module, which this file only points at.
- * @param {string} source
- * @returns {string | null}
+ * Opening clause of the first sentence of the module's leading doc comment (the first block
+ * comment before any statement but an import). @param {string} source @returns {string | null}
  */
 function moduleSummary(source) {
   const lines = source.split('\n');
