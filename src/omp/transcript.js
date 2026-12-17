@@ -594,7 +594,11 @@ function applyPromptResult(state, frame) {
     const where = [frame.error?.provider, frame.error?.model].filter(Boolean).join('/');
     return note(state, 'error', 'prompt', where ? `${message} (${where})` : message);
   }
-  if (frame.status === 'aborted') return note(state, 'muted', 'prompt', 'Aborted');
+  if (frame.status === 'aborted') {
+    const last = state.items.at(-1);
+    if (!(last?.kind === 'assistant' && last.stopReason === 'aborted')) note(state, 'muted', 'stopped', '');
+    return;
+  }
   state.lastError = null;
 }
 
@@ -723,7 +727,7 @@ function applyMessage(state, message, key, final, at = null) {
     case 'assistant': {
       if (final && message.stopReason === 'aborted' && !(Array.isArray(message.content) && message.content.length)) {
         if (key) removeItem(state, key);
-        if (at === null) note(state, 'muted', 'prompt', 'Aborted');
+        if (at === null) note(state, 'muted', 'stopped', '');
         return;
       }
       const item = upsert(state, key, emptyAssistant);
@@ -782,7 +786,11 @@ function applyMessage(state, message, key, final, at = null) {
     }
     case 'custom':
     case 'hookMessage':
-      if (final && message.customType === 'async-result') endJobs(state, message.details?.jobs, false, withoutNotice(contentText(message.content)));
+      if (message.customType === 'async-result') {
+        const delivered = withoutNotice(contentText(message.content));
+        if (final) endJobs(state, message.details?.jobs, false, delivered);
+        return upsertNote(state, key, 'async-result', jobsSaid(message.details?.jobs), delivered, message.display === false);
+      }
       return upsertNote(state, key, String(message.customType ?? role), '', contentText(message.content), message.display === false);
     case 'developer':
       return upsertNote(state, key, 'developer', '', contentText(message.content), false);
@@ -1005,6 +1013,15 @@ function endJobs(state, jobs, byStatus, delivered = null) {
 
 /** @param {string} text */
 const withoutNotice = (text) => text.replace(/^<system-notice>\n?/, '').replace(/\n?<\/system-notice>\s*$/, '');
+
+/** Which background jobs a delivery reports, and how any that did not complete ended. @param {unknown} jobs */
+const jobsSaid = (jobs) =>
+  (Array.isArray(jobs) ? jobs : [])
+    .map((job) => {
+      const id = String(job?.jobId ?? job?.id ?? 'a job');
+      return typeof job?.status === 'string' && job.status !== 'completed' ? `${id} ${job.status}` : id;
+    })
+    .join(', ');
 
 /** @param {unknown} args @returns {string | null} */
 const argsSummaryText = (args) => {

@@ -176,8 +176,8 @@ body {
 }
 
 .phone .omp-info > .omp-cwd {
+  display: inline-flex;
   flex-shrink: 0;
-  overflow: visible;
 }
 
 .phone-status {

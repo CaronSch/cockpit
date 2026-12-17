@@ -42,6 +42,7 @@ import { familyOf, relatives } from '../omp/fork-family.js';
 import { readDraft, writeDraft } from '../omp/drafts.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
+import { readPref, writePref } from '../ui/prefs.js';
 import * as frame from '../ui/frame.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
@@ -91,6 +92,33 @@ const journalId = (file) => (file && /(?:^|[/_])([^_/]+)\.jsonl$/.exec(file)?.[1
 
 /** omp's effort level as a person says it. @param {string} level */
 const effortName = (level) => (level === 'xhigh' ? 'Extra high' : `${level.charAt(0).toUpperCase()}${level.slice(1)}`);
+
+const MODEL_NAMES = 'cockpit.modelNames';
+/** The names omp gave models, by provider/id: a sleeping conversation's journal records only the id. @type {Record<string, string> | null} */
+let modelNames = null;
+function knownModelNames() {
+  if (modelNames) return modelNames;
+  try {
+    const kept = JSON.parse(readPref(MODEL_NAMES) ?? '{}');
+    modelNames = kept && typeof kept === 'object' ? kept : {};
+  } catch {
+    modelNames = {};
+  }
+  return /** @type {Record<string, string>} */ (modelNames);
+}
+/** @param {Iterable<{ provider: string, id: string, name: string }>} models */
+function learnModelNames(models) {
+  const names = knownModelNames();
+  let learnt = false;
+  for (const { provider, id, name } of models) {
+    if (!name || name === id || names[`${provider}/${id}`] === name) continue;
+    names[`${provider}/${id}`] = name;
+    learnt = true;
+  }
+  if (learnt) writePref(MODEL_NAMES, JSON.stringify(names));
+}
+/** @param {{ provider: string, id: string, name: string }} model */
+const modelName = (model) => (model.name && model.name !== model.id ? model.name : (knownModelNames()[`${model.provider}/${model.id}`] ?? model.id));
 
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
 function createPane(body, ctx, daemon) {
@@ -338,12 +366,12 @@ function createPane(body, ctx, daemon) {
   function recapTarget() {
     if (view) return view.recapTarget();
     const p = params();
-    return { id: awakeFor(p).id, journal: p.sessionFile, name: p.name };
+    return { id: awakeFor(p).id, journal: p.sessionFile, name: p.name, cwd: p.cwd };
   }
 
   /** @param {HTMLElement} card */
   function fillRecap(card) {
-    const { id, journal, name } = recapTarget();
+    const { id, journal, name, cwd } = recapTarget();
     const onRecap =
       id && journal
         ? () => {
@@ -354,7 +382,7 @@ function createPane(body, ctx, daemon) {
             });
           }
         : null;
-    drawRecap(card, { name, state: daemon.recap(id), now: Date.now(), failed: recapFailed, onRecap, relatives: relativesOf(id, card) });
+    drawRecap(card, { name, path: cwd ? tildeHome(cwd, home) : null, state: daemon.recap(id), now: Date.now(), failed: recapFailed, onRecap, relatives: relativesOf(id, card) });
   }
 
   /** The conversation this one was forked from and its own forks, each opened with a click. @param {string | null} id @param {HTMLElement} card @returns {RecapRelative[]} */
@@ -408,7 +436,7 @@ function createPane(body, ctx, daemon) {
   }
 
   /**
-   * @typedef {{ id: number, root: HTMLElement, shows(p: OmpParams): boolean, concerns(news: News): Part | 'all' | null, update(parts: Set<Part> | null): void, focus(): void, read(): void, seen(): void, recapTarget(): { id: string | null, journal: string | null, name: string | null }, destroy(): void }} SessionView
+   * @typedef {{ id: number, root: HTMLElement, shows(p: OmpParams): boolean, concerns(news: News): Part | 'all' | null, update(parts: Set<Part> | null): void, focus(): void, read(): void, seen(): void, recapTarget(): { id: string | null, journal: string | null, name: string | null, cwd: string | null }, destroy(): void }} SessionView
    * @returns {SessionView}
    */
   function createSessionView() {
@@ -928,10 +956,12 @@ function createPane(body, ctx, daemon) {
       }
     }
 
-    /** @param {Record<string, unknown>} command @param {string} key */
+    /** What a menu lists, asked of omp; a failure says why, in the menu, not the transcript. @param {Record<string, unknown>} command @param {string} key */
     async function listFrom(command, key) {
-      const res = await rpc(command);
-      if (!res) throw new Error('daemon not reachable');
+      const id = await wake().catch((err) => {
+        throw new Error(`The agent couldn’t start: ${errorMessage(err)}`);
+      });
+      const res = await daemon.rpc(id, command);
       if (!res.success) throw new Error(res.error ?? `${command.type} failed`);
       const list = res.data?.[key];
       return Array.isArray(list) ? list : [];
@@ -952,18 +982,18 @@ function createPane(body, ctx, daemon) {
       if (agy()) return optionChoices('model');
       /** @type {Map<string, PickerItem[]>} */
       const byProvider = new Map();
-      for (const m of await listFrom({ type: 'get_available_models' }, 'models')) {
-        const provider = String(m?.provider ?? '');
-        const name = String(m?.name || m?.id || '?');
-        const list = byProvider.get(provider) ?? [];
+      const models = (await listFrom({ type: 'get_available_models' }, 'models')).map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
+      learnModelNames(models);
+      for (const m of models) {
+        const list = byProvider.get(m.provider) ?? [];
         list.push({
-          label: name,
-          detail: m?.id && m.id !== name ? String(m.id) : undefined,
-          group: provider,
-          current: m?.provider === state.session.model?.provider && m?.id === state.session.model?.id,
-          pick: () => void rpc({ type: 'set_model', provider: m?.provider, modelId: m?.id }),
+          label: m.name,
+          detail: m.id !== m.name ? m.id : undefined,
+          group: m.provider,
+          current: m.provider === state.session.model?.provider && m.id === state.session.model?.id,
+          pick: () => void rpc({ type: 'set_model', provider: m.provider, modelId: m.id }),
         });
-        byProvider.set(provider, list);
+        byProvider.set(m.provider, list);
       }
       return [...byProvider.values()].flat();
     }
@@ -1464,8 +1494,9 @@ function createPane(body, ctx, daemon) {
         error: Boolean(state.lastError),
         signIn: live && !agy() && needsLogin(state),
       });
-      setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? s.model.name || s.model.id : 'Model'}`);
-      setText(thinkingBtn, s.thinkingLevel ? effortName(s.thinkingLevel) : 'Effort');
+      if (s.model) learnModelNames([s.model]);
+      setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? modelName(s.model) : 'Model'}`);
+      setText(thinkingBtn, !s.thinkingLevel ? 'Effort' : s.thinkingLevel === 'off' ? 'Effort off' : effortName(s.thinkingLevel));
       thinkingBtn.setAttribute('aria-label', `Effort: ${s.thinkingLevel ? effortName(s.thinkingLevel) : 'not set'}`);
       node.classList.toggle('is-agy', agy());
       const known = meta()?.harness ?? asleep?.harness;
@@ -1636,7 +1667,7 @@ function createPane(body, ctx, daemon) {
         seenNow();
       },
       seen: seenNow,
-      recapTarget: () => ({ id: ompId(), journal: file, name: conversationName(state) ?? params().name ?? null }),
+      recapTarget: () => ({ id: ompId(), journal: file, name: conversationName(state) ?? params().name ?? null, cwd: cwd() || null }),
       destroy() {
         closed = true;
         unsubscribe();

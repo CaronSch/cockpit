@@ -27,6 +27,10 @@ function spinnerIf(status) {
   return [spin];
 }
 const NOTE_INLINE_CHARS = 200;
+/** What a note's source is called where the code's name for it would read as jargon. @type {Readonly<Record<string, string>>} */
+const NOTE_NAMES = { stopped: 'Stopped', 'async-result': 'Finished in the background' };
+/** @param {string} source */
+const noteName = (source) => NOTE_NAMES[source] ?? source;
 
 /** @param {Item} item @param {ItemContext} ctx @returns {HTMLElement} */
 export function renderItem(item, ctx) {
@@ -50,9 +54,9 @@ export function renderItem(item, ctx) {
       node.dataset.key = item.key;
       item.blocks.forEach((block, i) => node.append(renderBlock(block, `${item.key}:${i}`, ctx)));
       if (!item.ended && item.blocks.length === 0) node.append(statusLine('muted', '…'));
-      if (item.errorMessage) node.append(statusLine('error', item.errorMessage));
-      else if (item.stopReason === 'aborted') node.append(statusLine('muted', 'aborted'));
-      else if (item.stopReason === 'length') node.append(statusLine('muted', 'stopped: output length limit'));
+      if (item.stopReason === 'aborted') node.append(statusLine('muted', 'Stopped'));
+      else if (item.errorMessage) node.append(statusLine('error', item.errorMessage));
+      else if (item.stopReason === 'length') node.append(statusLine('muted', 'Stopped: the reply reached its length limit'));
       return node;
     }
     case 'tool': {
@@ -74,7 +78,7 @@ export function renderItem(item, ctx) {
     case 'note': {
       if (item.source === 'command' && item.detail) return el('pre', 'omp-pre omp-command-output', item.detail);
       const cls = `omp-note is-${item.level}${item.hidden ? ' is-hidden' : ''}`;
-      const label = [item.source, item.text].filter(Boolean).join(': ');
+      const label = [noteName(item.source), item.text].filter(Boolean).join(': ');
       const [firstLine, ...moreLines] = label.split('\n');
       const long = moreLines.length > 0 || firstLine.length > NOTE_INLINE_CHARS;
       if (!item.detail && !long) return el('div', cls, label);
@@ -264,7 +268,7 @@ export function renderWork(work, ctx, live = false) {
     return acc;
   }, []);
   const label = onlyNotes
-    ? `From omp · ${notes.join(', ')}`
+    ? `From omp · ${notes.map(noteName).join(', ')}`
     : calls.length
       ? `${going ? 'Working' : 'Worked'} · ${calls.length} step${calls.length === 1 ? '' : 's'} · ${names.map((n) => (n.n > 1 ? `${n.name} ×${n.n}` : n.name)).join(', ')}`
       : going

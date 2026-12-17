@@ -1,12 +1,14 @@
 /** The Running line at the foot of an agent window and of a subagent window. */
 import { button, el } from '../ui/dom.js';
-import { orbit } from '../ui/orbit.js';
 import { linkWindow } from '../ui/window-link.js';
 import { elapsed } from './running-work.js';
 import { linkSubagent } from './subagents.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { Work } from './running-work.js' */
+
+/** Each kind as the glyph of the window it opens in (widgets/shell.js, widgets/subagent.js). @type {Readonly<Record<string, string>>} */
+const GLYPHS = { shell: '$', subagent: '↳' };
 
 /**
  * @typedef {{ sessionFile: string | null, session: string | null, subagent: string | null, call: string, name: string | null }} ShellParams
@@ -38,7 +40,10 @@ export function runningChips(work, ctx, windows) {
     else if (shell) linkShell(chip, ctx, shell);
     const time = el('span', 'omp-chip-time');
     if (w.startedAt !== null) time.dataset.since = String(w.startedAt);
-    chip.append(el('span', 'omp-chip-kind', w.kind), el('span', 'omp-chip-text', w.label), time, orbit());
+    const glyph = GLYPHS[w.kind];
+    const kind = glyph ? el('span', 'omp-chip-glyph', glyph) : el('span', 'omp-chip-kind', w.kind);
+    if (glyph) kind.setAttribute('aria-hidden', 'true');
+    chip.append(kind, el('span', 'omp-chip-text', w.label), time);
     return chip;
   });
 }

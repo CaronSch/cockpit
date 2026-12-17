@@ -240,11 +240,17 @@
   flex: none;
 }
 
+/* The window's head names the project, its hover card the whole path; only the phone, with no
+   such head, shows the directory here (phone.css). */
 .omp-info > .omp-cwd {
-  flex: 0 1000 auto;
-  min-width: 3em;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none;
+}
+
+/* Readings, not controls: plain faint text, no fill. */
+.omp-info > .chip:not(.omp-badge-error) {
+  padding-inline: 6px;
+  background: transparent;
+  color: var(--color-text-faint);
 }
 
 .omp-info > .chip:empty {
@@ -340,7 +346,17 @@
   display: none;
 }
 
-/* An agent window's hover card names its fork relatives (recap-card.js), a click opening one. */
+/* An agent window's hover card (recap-card.js): the conversation's directory under its name, and
+   its fork relatives, a click opening one. */
+.recap-path {
+  margin: calc(-1 * var(--space-2) + 2px) 0 var(--space-2);
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .recap-relatives {
   display: flex;
   flex-direction: column;
@@ -1766,7 +1782,7 @@ img.omp-form-image,
 }
 
 /* The lines at the foot of an agent window (foot-lines.js): what runs now, what is scheduled, the
-   plan. Quiet pills on a soft fill; a light going round one (ui/orbit.js) says it is at work. */
+   plan. Quiet pills on a soft fill. */
 .omp-line {
   flex: none;
   display: flex;
@@ -1789,8 +1805,24 @@ img.omp-form-image,
   background: var(--color-field);
 }
 
-.chip.is-running {
-  position: relative;
+/* What runs now, by the glyph of the window it opens in, breathing in the accent while at work. */
+.omp-chip-glyph {
+  flex: none;
+  color: var(--color-accent);
+  font: 500 var(--text-xs) / 1 var(--font-code);
+  animation: omp-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes omp-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omp-chip-glyph {
+    animation: none;
+  }
 }
 
 .omp-chip-kind,

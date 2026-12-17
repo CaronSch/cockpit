@@ -7,12 +7,13 @@ import { relativeTime } from '../sessions/order.js';
 
 /**
  * @param {HTMLElement} card
- * @param {{ name: string | null, state: RecapState | null, now: number, failed: string | null, onRecap: (() => void) | null, hint?: string | null, relatives?: RecapRelative[] }} options
+ * @param {{ name: string | null, path?: string | null, state: RecapState | null, now: number, failed: string | null, onRecap: (() => void) | null, hint?: string | null, relatives?: RecapRelative[] }} options
  */
-export function drawRecap(card, { name, state, now, failed, onRecap, hint = null, relatives = [] }) {
+export function drawRecap(card, { name, path = null, state, now, failed, onRecap, hint = null, relatives = [] }) {
   /** @type {HTMLElement[]} */
   const parts = [];
   if (name) parts.push(el('p', 'recap-name', name));
+  if (path) parts.push(el('p', 'recap-path', path));
   const recap = state?.recap ?? null;
   if (recap) {
     const lines = el('dl', 'recap-lines');
