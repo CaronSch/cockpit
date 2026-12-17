@@ -183,7 +183,8 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
   `deliver`, labelled: `[Cockpit · answer from ‹title› (‹harness›, ‹id›)]`.
   - Each envelope is settled and routed once, even when more are queued behind it. Only the
     user's notifications are held back between queued prompts.
-  - A turn that ends stopped or failed routes a one-line notice saying so, never partial text.
+  - A turn that ends stopped or failed routes a one-line notice saying so, never partial text,
+    and only to the coordinator: it ends a peer exchange.
   - Envelopes between agents are written to disk before `send` returns, so a routed answer
     survives a daemon restart. One whose sending was cut off is never resent blindly.
 - A prompt one agent sends another is labelled the same way, as scheduled runs are, so a
@@ -223,8 +224,8 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
      it lacks. Any other kind goes to the user.
 3. A file request goes to the parent only when all its ACP `toolCall.locations` lie inside the
    child's `cwd`, after symlinks are resolved. A path that does not exist yet is judged by its
-   nearest existing parent. A request with no locations, or one reaching outside, goes to the
-   user.
+   nearest existing parent. A file request with no locations, or one reaching outside, goes to
+   the user. A shell request (`execute`) is judged by rule 2 alone.
 4. The parent gets the raw call (`kind`, `rawInput`, `locations`), not only the child's title,
    which the child writes.
 5. The parent may allow or reject once only, bound to the live request and the exact option id.
@@ -237,8 +238,8 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 instructions and the project memory index through the profile's instruction channel:
 - the instructions say the final answer returns to whoever asked;
 - the memory index, built from `daemon/memory/project-memory.js`'s `memoryDir` and `block` moved
-  to a shared module, comes read only: the block without its lines on saving memories, until
-  open question 2 is answered;
+  to a shared module, comes read only: none of its instructions to create, update, fix or delete
+  memories, until open question 2 is answered;
 - a profile with no channel offers no switch until slice 4.
 
 ## Slice 3: workflows and parity
@@ -312,7 +313,7 @@ instructions and the project memory index through the profile's instruction chan
 | `schedule`, `plan`, `report_problem`, `telegram`, `ask` tools | ✓ | slice 4 | no |
 | Rewind, `/research`, `connectors` | ✓ | never | never |
 | Browser | omp's, steered | its own | its own |
-| Phone | ✓ | ✓ today | ✓ today |
+| Phone | ✓ | ✓ today | slice 2 (the phone's Agent widget) |
 | Telegram | ✓ | slice 4 | no |
 
 ## Backwards compatibility
@@ -408,3 +409,9 @@ it has:
 
   Astra would send every child's shell request to the user. Kept with the parent under `yolo`,
   as the owner chose: the parent could run it itself.
+  Both accepted that in round 3.
+- **Round 3**, on the changes after round 2: Claude Opus 9/10, GPT Astra 9/10. Fixed after it:
+  - a stopped or failed turn ends a peer exchange;
+  - shell requests are judged by the parent's policy alone;
+  - workers get no instructions to change memories;
+  - workers reach the phone in slice 2.
