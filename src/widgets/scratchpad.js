@@ -32,7 +32,7 @@ export default {
   type: 'scratchpad',
   title: 'Notes',
   glyph: '✎',
-  description: 'Notes with screenshots and files; each new window starts a fresh page',
+  description: 'A page for screenshots and files',
   newParams: () => ({ pad: newPadId() }),
   newTab: () => ({ pad: newPadId() }),
 

@@ -6,6 +6,8 @@ import { crossIcon } from './icons.js';
 export function dialogFrame(title, { className = '', detail = '' } = {}) {
   const dialog = /** @type {HTMLDialogElement} */ (el('dialog', `dialog ${className}`));
   dialog.setAttribute('aria-label', title);
+  // Opening focuses the dialog itself, not its close button, so a click never opens it with a ring on ×.
+  dialog.autofocus = true;
   const heading = el('h2', 'dialog-title', title);
   if (detail) heading.append(el('span', 'dialog-detail', detail));
   const status = el('span', 'dialog-detail');

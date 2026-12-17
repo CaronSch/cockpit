@@ -1,4 +1,4 @@
-/** The "+ Window" palette. */
+/** The "+ Window" palette: the windows a person opens on their own, to click or drag into place. */
 import { newWidgetLeaf } from '../widgets/registry.js';
 import { button, el } from './dom.js';
 import { plusIcon } from './icons.js';
@@ -7,14 +7,14 @@ import { openOnHover } from './hover-menu.js';
 /** @import { DragController } from '../interaction/drag-controller.js' */
 /** @typedef {{ setDragging(dragging: boolean): void }} Palette */
 
-/** @param {WidgetDef} def */
-function createItem(def) {
+/** @param {WidgetDef} def @param {string} description */
+function createItem(def, description) {
   const li = el('li');
   const item = button('palette-item');
   item.dataset.type = def.type;
   const glyph = el('span', 'palette-glyph', def.glyph);
   glyph.setAttribute('aria-hidden', 'true');
-  item.append(glyph, el('span', 'palette-name', def.title), el('span', 'palette-desc', def.description));
+  item.append(glyph, el('span', 'palette-name', def.title), el('span', 'palette-desc', description));
   li.append(item);
   return li;
 }
@@ -27,7 +27,7 @@ function createItem(def) {
 export function createPalette({ panel, toggle, widgets, drag, onAdd }) {
   toggle.prepend(plusIcon());
   const list = /** @type {HTMLElement} */ (panel.querySelector('.palette-list'));
-  list.replaceChildren(...Object.values(widgets).map(createItem));
+  list.replaceChildren(...Object.values(widgets).flatMap((def) => (def.description ? [createItem(def, def.description)] : [])));
   /** @param {Event} event */
   const itemAt = (event) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('.palette-item'));
 
@@ -52,6 +52,14 @@ export function createPalette({ panel, toggle, widgets, drag, onAdd }) {
     if (!item) return;
     if (suppressClick) suppressClick = false;
     else onAdd(/** @type {string} */ (item.dataset.type));
+  });
+  list.addEventListener('keydown', (event) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const items = /** @type {HTMLElement[]} */ ([...list.querySelectorAll('.palette-item')]);
+    const at = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+    items[(at + step + items.length) % items.length]?.focus();
   });
 
   return { setDragging: (dragging) => panel.classList.toggle('is-dragged', dragging) };

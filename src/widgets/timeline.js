@@ -26,7 +26,7 @@ export default {
   type: 'timeline',
   title: 'Timeline',
   glyph: '⇥',
-  description: 'Conversations with news to read, agents at work and their subagents, the problems they reported, and the prompts they scheduled: drag a label out to archive, dismiss or delete it',
+  description: 'News, agents at work, problems',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {

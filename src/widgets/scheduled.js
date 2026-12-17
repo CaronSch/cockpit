@@ -15,7 +15,6 @@ export default {
   type: 'scheduled',
   title: 'Scheduled prompt',
   glyph: '◷',
-  description: 'A prompt an agent scheduled, to read and edit: its text, and when it runs. Opened from its chip in an agent window',
   newParams: () => ({ id: null, name: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

@@ -630,6 +630,16 @@ export async function createApp(root) {
     onAdd: addWidget,
   });
 
+  const starts = el('div', 'grid-empty-actions');
+  for (const [type, label] of [['omp', 'New agent'], ['sessions', 'Sessions'], ['scratchpad', 'Notes']]) {
+    const start = button('btn', '', () => addWidget(type));
+    const glyph = el('span', 'grid-empty-glyph', WIDGETS[type]?.glyph ?? '');
+    glyph.setAttribute('aria-hidden', 'true');
+    start.append(glyph, label);
+    starts.append(start);
+  }
+  emptyEl.replaceChildren(starts, el('p', 'grid-empty-hint', 'Or drag any window in from + Window'));
+
   const switcher = createWorkspaceSwitcher({ opened, describe: (tree) => describeWindows(tree, titleOf) });
   query(root, '.topbar-start').append(switcher.root);
   if (opened.ok) {

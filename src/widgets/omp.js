@@ -73,7 +73,7 @@ export default {
   type: 'omp',
   title: 'Agent',
   glyph: '✦',
-  description: 'Chat with a coding agent in a directory',
+  description: 'Chat with a coding agent',
   /** @param {LeafParams} params */
   newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: params.harness === 'agy' ? 'agy' : null }),
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

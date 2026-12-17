@@ -64,9 +64,11 @@ import runs from './runs.js';
  * }} WidgetContext
  */
 /**
- * `newParams` gives a new window its starting settings; `newTab` puts a + in its head that opens
- * another of its type as a tab beside it, with settings drawn from this one's.
- * @typedef {{ type: string, title: string, glyph: string, description: string,
+ * `description` (a few words) puts the window in the + Window palette: only windows a person opens
+ * on their own have one, not those opened from an agent's chips. `newParams` gives a new window its
+ * starting settings; `newTab` puts a + in its head that opens another of its type as a tab beside
+ * it, with settings drawn from this one's.
+ * @typedef {{ type: string, title: string, glyph: string, description?: string,
  *   newParams?: () => LeafParams,
  *   newTab?: (params: LeafParams) => LeafParams,
  *   mount(body: HTMLElement, ctx: WidgetContext): WidgetInstance }} WidgetDef

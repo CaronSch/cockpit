@@ -21,7 +21,7 @@ export default {
   type: 'sessions',
   title: 'Sessions',
   glyph: '☰',
-  description: 'Agent conversations: click or drag one to show it in an agent window',
+  description: 'Every agent conversation',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {

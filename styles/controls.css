@@ -200,6 +200,10 @@ button.chip:hover:enabled {
   color: var(--color-text);
 }
 
+.dialog:focus-visible {
+  outline: none;
+}
+
 .dialog[open] {
   display: flex;
   flex-direction: column;
@@ -223,6 +227,11 @@ button.chip:hover:enabled {
   gap: var(--space-3);
   padding: 10px 10px 10px 18px;
   border-bottom: 1px solid var(--color-line);
+}
+
+.dialog-head > .btn-icon .stroke-icon {
+  width: 11px;
+  height: 11px;
 }
 
 .dialog-title {

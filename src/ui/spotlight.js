@@ -34,16 +34,18 @@ export function createSpotlight({ daemon, show, notifications }) {
 
   const dialog = el('dialog', 'dialog spotlight');
   dialog.setAttribute('aria-label', 'Search conversations');
-  const input = el('input', 'field spotlight-input');
+  const input = el('input', 'spotlight-input');
   input.type = 'text';
   input.autocomplete = 'off';
   input.spellcheck = false;
-  input.placeholder = `Search conversations, or ask an agent (${mac ? '⌘↵' : 'Ctrl+Enter'})`;
+  input.placeholder = 'Search conversations, or ask an agent';
   input.setAttribute('aria-label', 'Search conversations');
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-controls', 'spotlight-results');
-  const askBtn = button('btn spotlight-ask', 'Ask', () => void ask());
+  const askBtn = button('btn btn-quiet spotlight-ask', 'Ask', () => void ask());
+  askBtn.append(el('kbd', 'spotlight-ask-key', mac ? '⌘↵' : 'Ctrl+↵'));
+  askBtn.setAttribute('aria-keyshortcuts', mac ? 'Meta+Enter' : 'Control+Enter');
   const bar = el('div', 'spotlight-bar');
   bar.append(input, askBtn);
   const card = el('section', 'spotlight-asked');

@@ -25,7 +25,6 @@ export default {
   type: 'shell',
   title: 'Shell command',
   glyph: '$',
-  description: 'A shell command an agent runs, live and read only: the command and its output. Opened from its chip in an agent window',
   newParams: () => ({ sessionFile: null, session: null, subagent: null, call: null, name: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

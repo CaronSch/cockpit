@@ -35,9 +35,8 @@
   gap: 18px;
   margin-bottom: 14px;
   padding: 14px 16px;
-  border: 1px solid var(--color-line);
   border-radius: var(--radius-l);
-  background: radial-gradient(120% 140% at 0% 0%, var(--color-accent-glow), transparent 60%), var(--color-surface);
+  background: radial-gradient(120% 140% at 0% 0%, var(--color-accent-glow), transparent 60%), var(--color-field);
 }
 
 .stats-gauge {
@@ -67,7 +66,8 @@
 .stats-gauge-score {
   position: absolute;
   inset: auto 0 0;
-  font: 600 calc(2.2rem * var(--font-scale)) / 1 var(--font-code);
+  font: 600 calc(2.2rem * var(--font-scale)) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
@@ -95,7 +95,7 @@
 .stats-groups {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 28px 32px;
 }
 
 .stats-group {
@@ -103,10 +103,6 @@
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   align-content: start;
   gap: 10px 12px;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-l);
-  background: color-mix(in oklch, var(--color-surface) 85%, transparent);
 }
 
 .stats-group.is-wide {
@@ -130,11 +126,10 @@
 }
 
 .stats-relation {
-  padding: 1px 7px;
-  border: 1px solid color-mix(in oklch, var(--color-accent) 45%, transparent);
-  border-radius: 999px;
   color: var(--color-accent);
-  font: 500 var(--text-2xs) / 1.5 var(--font-code);
+  font: 500 var(--text-2xs) / 1.5 var(--font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -161,13 +156,12 @@
   gap: 1px;
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
   background: var(--color-field);
 }
 
 .stats-kpi-value {
-  font: 600 calc(1.02rem * var(--font-scale)) / 1.25 var(--font-code);
+  font: 600 calc(1.02rem * var(--font-scale)) / 1.25 var(--font-ui);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -202,9 +196,8 @@
   min-width: 0;
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
-  background: var(--color-inset);
+  background: var(--color-field);
 }
 
 .stats-chart-head {
@@ -223,7 +216,7 @@
 .stats-caption {
   overflow: hidden;
   color: var(--color-text-faint);
-  font: var(--weight-regular) var(--text-2xs) / 1.3 var(--font-code);
+  font: var(--weight-regular) var(--text-2xs) / 1.3 var(--font-ui);
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;

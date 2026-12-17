@@ -104,7 +104,7 @@ export default {
   type: 'backup',
   title: 'Backup & Restore',
   glyph: '⇅',
-  description: 'Download an encrypted backup or verify and restore one on this Mac',
+  description: 'Encrypted backup, and restore',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {
