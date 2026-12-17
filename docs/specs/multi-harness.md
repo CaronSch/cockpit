@@ -317,8 +317,10 @@ schedules are restored paused.
   main checkout). It defaults to the parent's directory.
 - **Stopping or putting a parent to sleep leaves its children alone**, as with forks. `stop`
   stops one child.
-- **Telegram and schedules are not inherited.** A worker holds none of Cockpit's tools. With its
-  harness's switch on, it writes the project memory as the agent the user talks to does.
+- **Telegram and schedules are not inherited.** A worker holds none of Cockpit's tools. By
+  default, a worker gets the project memory read only (its index and topic files, with no
+  instructions to change memories; omp workers too): it reports durable findings back and the lead
+  persists them. An opt-in Config switch (off by default) lets workers write memory.
 
 **Permission requests from a child.** The owner chose that the parent answers. Bounded:
 1. The dialog shows in the child's window from the start, and the first answer wins
@@ -364,7 +366,10 @@ instructions and the project memory index through the profile's instruction chan
 - the instructions say the final answer returns to whoever asked, and how to end it with the
   `cockpit:` line that says whether the user and the lead should hear of it;
 - the project memory, built from `daemon/memory/project-memory.js`'s `memoryDir` and `block`
-  moved to a shared module: the same index and the same instructions on keeping it as omp gets;
+  moved to a shared module: user-started sessions get the same index and instructions on keeping it
+  as omp gets; workers (omp and ACP alike) get the read-only index by default, with no instructions
+  to write or delete memories, and pass durable findings to the lead to persist (unless the opt-in
+  worker memory writes switch is on);
 - a profile with no channel offers no switch until slice 4.
 
 ## Slice 3: workflows and parity
@@ -473,7 +478,7 @@ leans on it:
 | Plan window | ✓ | slice 4, with *May lead* | no |
 | Backups, Stats | ✓ | slices 1 and 3 | slices 1 and 3 |
 | Start and message other agents | slice 2 | slice 4, with *May lead* | no (depth 1) |
-| Instructions and memory | ✓ | slice 2 switch | slice 2 switch |
+| Instructions and memory | ✓ | slice 2 switch | slice 2 switch (memory read only by default) |
 | `!` lines, `/btw`, selection-Ask | ✓ | slice 3 | slice 3 |
 | `schedule`, `plan`, `report_problem`, `telegram`, `ask` tools | ✓ | slice 4, with *May lead* | no |
 | Rewind, `/research`, `connectors` | ✓ | never | never |
@@ -492,7 +497,7 @@ leans on it:
   reload when they differ.
 - **Tool and action names are stable once shipped.** An action is added, never renamed.
 - **Settings are new keys, defaulting to today's behaviour:** *Agents* off, every per-harness
-  switch off.
+  switch off, worker memory writes off.
 
 ## Adding a built-in harness
 
@@ -534,7 +539,9 @@ it has:
     loops (the hop cap);
   - "When a user ACP profile is added": unknown agents, unknown journals.
 - Widen the memory entry: an instruction planted in memory reaches every harness with its switch
-  on, and workers and scheduled runs write memory unattended.
+  on (including read-only workers); scheduled runs still write memory unattended, and workers do
+  too if worker memory writes are turned on. Read-only memory for workers is instruction-level
+  policy, not a filesystem sandbox.
 
 ## Owner decisions
 
@@ -542,8 +549,11 @@ Taken on 2026-12-17, after the council:
 1. **Cross-provider helpers stay on for every harness.** Recaps, decision reviews, suggested
    replies, Spotlight's Ask, and slice 3's `/btw` read non-omp conversations on omp's models, as
    today. Config says so where *Agents* and the harness switches are turned on.
-2. **Workers and scheduled runs write the project memory** as the agent the user talks to does,
-   with their harness's switch on.
+2. **Workers read project memory only by default; the lead persists it.** Workers (omp and ACP
+   with its switch on) get the memory index read only, with no instructions to change memories,
+   and report durable findings back to the lead to save. An opt-in Config switch (off by default)
+   lets workers write memory. User-started sessions and scheduled runs keep writing memory as
+   today.
 3. **Default limits:** 3 live children per parent, 6 in all, a hop cap of 8, and a 5-minute
    approval timeout, all editable in Config.
 4. **omp stays required.** Setup still needs omp and a signed-in provider before a first agent.
@@ -636,3 +646,6 @@ Taken on 2026-12-17, after the council:
   hands nothing back until the queue drains, but escalations notify at once; a mode the user set
   is restored on resume uncapped.
 - **Round 13** confirmed them: Claude Opus 10/10, GPT Astra 10/10.
+- **After round 13**, the owner revised decision 2: workers are read only for project memory by
+  default (the lead persists durable findings), with an opt-in Config switch to allow worker
+  writes.
