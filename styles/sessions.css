@@ -128,28 +128,8 @@
   background: var(--color-surface-raised);
 }
 
-.sessions-item:is(.is-shown, .is-current, .is-unread)::before {
-  content: '';
-  position: absolute;
-  top: 28%;
-  bottom: 28%;
-  left: 0;
-  width: 3px;
-  border-radius: 2px;
-  corner-shape: round;
-  background: var(--color-text-faint);
-}
-
 .sessions-item.is-current {
   background: var(--color-surface-raised);
-}
-
-.sessions-item.is-current::before {
-  background: color-mix(in oklch, var(--color-text) 80%, transparent);
-}
-
-.sessions-item.is-unread::before {
-  background: var(--color-accent);
 }
 
 .sessions-sr {
@@ -221,8 +201,32 @@
   color: var(--color-ok);
 }
 
+/* What is open in a window reads bright, the rest dimmer; unread adds a dot and weight. */
+.sessions-item:not(.is-shown, .is-current, .is-unread) .sessions-title {
+  color: var(--color-text-dim);
+}
+
 .sessions-item.is-unread .sessions-title {
   font-weight: 600;
+}
+
+.sessions-item.is-unread .sessions-title::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--color-accent);
+  vertical-align: middle;
+}
+
+.sessions-item.is-pinned .sessions-dir::before {
+  content: '★';
+  margin-right: 5px;
+  color: var(--color-text-dim);
+  font-size: 10px;
 }
 
 .sessions-tools {
@@ -238,10 +242,6 @@
   background: var(--color-surface-raised);
 }
 
-.sessions-item.is-pinned .sessions-main {
-  padding-right: 1.75em;
-}
-
 .sessions-actions {
   display: flex;
   gap: 2px;
@@ -255,6 +255,11 @@
 .sessions-action {
   width: 24px;
   min-height: 24px;
+  background: transparent;
+}
+
+.sessions-action:hover {
+  background: var(--color-hover);
 }
 
 .sessions-action .stroke-icon {
@@ -267,8 +272,7 @@
   opacity: 0;
 }
 
-.sessions-item:is(:hover, :focus-within) .sessions-pin,
-.sessions-item.is-pinned .sessions-pin {
+.sessions-item:is(:hover, :focus-within) .sessions-pin {
   opacity: 1;
 }
 

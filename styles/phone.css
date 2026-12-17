@@ -220,6 +220,11 @@ body {
   font-size: var(--text-base);
 }
 
+/* No windows on the phone, so no title dims for being closed (sessions.css). */
+.phone .sessions-item:not(.is-unread) .sessions-title {
+  color: var(--color-text);
+}
+
 .phone .sessions-meta {
   font-size: var(--text-sm);
 }
