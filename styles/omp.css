@@ -717,18 +717,23 @@
   background: var(--color-accent);
 }
 
-/* What the user sent: a band across the pane, edged in the accent, so a scroll through a long
-   reply still catches it. */
+/* What the user sent: a soft card as wide as its text, so a scroll through a long reply still
+   catches it. */
 .omp-user {
   position: relative;
-  margin-inline: calc(-1 * var(--space-4));
-  padding: var(--space-1) var(--space-4);
-  border-inline-start: 2px solid var(--color-accent);
-  background: var(--color-surface-raised);
+  width: fit-content;
+  max-width: 85%;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--color-hover-strong);
+}
+
+.omp-user .omp-md > * + * {
+  margin-top: 0.4lh;
 }
 
 .omp-user.is-agent {
-  border-inline-start-color: transparent;
+  padding-inline: 0;
   background: transparent;
 }
 
@@ -749,8 +754,14 @@
   opacity: 0;
 }
 
+/* Beside the card, not over its text; the clear border keeps the hover unbroken on the way there. */
 .omp-rewind-btn {
-  right: var(--space-2);
+  top: 50%;
+  right: auto;
+  left: 100%;
+  translate: 0 -50%;
+  border-left: var(--space-2) solid transparent;
+  background-clip: padding-box;
   pointer-events: none;
 }
 
@@ -1740,14 +1751,13 @@ img.omp-form-image,
   background: color-mix(in oklch, var(--color-danger) 18%, transparent);
 }
 
-/* A message omp holds for later (items-view.js renderPending): the band dashed and its text
+/* A message omp holds for later (items-view.js renderPending): a fainter card with its text
    dimmed, with what it waits for and what can be done with it under it. */
 .omp-user.is-pending {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-inline-start-style: dashed;
-  background: transparent;
+  background: var(--color-field);
 }
 
 .omp-user.is-pending > :not(.omp-pending-side) {
