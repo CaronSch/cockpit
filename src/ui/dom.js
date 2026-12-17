@@ -29,10 +29,18 @@ export function button(className, text, onClick) {
   return node;
 }
 
+/** A `.btn-icon` showing `icon`, named by `label` for screen readers. @param {SVGElement} icon @param {string} label @param {(event: MouseEvent) => void} [onClick] */
+export function iconButton(icon, label, onClick) {
+  const node = button('btn btn-icon', '', onClick);
+  node.append(icon);
+  node.setAttribute('aria-label', label);
+  return node;
+}
+
 /** A switch with its label and a detail line under it, as Config and Setup draw one. @param {string} label @param {string} detail @param {boolean} checked @param {(on: boolean, box: HTMLInputElement) => void} onChange */
 export function switchRow(label, detail, checked, onChange) {
   const row = el('label', 'config-setting');
-  const box = el('input');
+  const box = el('input', 'switch');
   box.type = 'checkbox';
   box.checked = checked;
   box.addEventListener('change', () => onChange(box.checked, box));

@@ -65,3 +65,10 @@ export const clockIcon = () => icon('M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-1
 
 /** A bell: a scheduled prompt whose run notifies its user. */
 export const bellIcon = () => icon('M8 2v1.5M3 12.5h10M4.5 12.5V7a3.5 3.5 0 0 1 7 0v5.5M6.75 14.5h2.5', 16);
+
+/** A cog: Settings. */
+export const gearIcon = () =>
+  icon('M8 5.75a2.25 2.25 0 1 1 0 4.5a2.25 2.25 0 1 1 0-4.5zM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05', 16);
+
+/** A magnifying glass: search. */
+export const searchIcon = () => icon('M7 2.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5zM10.25 10.25l3.25 3.25', 16);

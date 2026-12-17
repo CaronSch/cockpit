@@ -5,11 +5,11 @@
 
   /* Surfaces: the page behind the windows, the windows, and what floats over them. Text
      fields and code wells sit a step off the surface they are on. */
-  --color-bg: oklch(15% 0.004 286);
-  --color-deck: oklch(15% 0.004 286);
-  --color-surface: oklch(19.5% 0.004 286);
-  --color-surface-raised: oklch(24% 0.005 286);
-  --color-inset: oklch(16.5% 0.004 286);
+  --color-bg: oklch(10% 0.003 286);
+  --color-deck: oklch(10% 0.003 286);
+  --color-surface: oklch(15% 0.004 286);
+  --color-surface-raised: oklch(19.5% 0.005 286);
+  --color-inset: oklch(12.5% 0.003 286);
   --color-field: oklch(100% 0 0 / 0.035);
   /* Pointed at: a light wash that reads the same on any surface. */
   --color-hover: oklch(100% 0 0 / 0.06);

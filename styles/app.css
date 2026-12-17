@@ -292,49 +292,6 @@ input[type='radio'],
   font-variant-numeric: tabular-nums;
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
-  background: var(--color-field);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform var(--duration-fast);
-}
-
-.btn:hover {
-  background: var(--color-hover);
-}
-
-.btn:active {
-  transform: translateY(1px);
-}
-
-.btn-accent {
-  border-color: transparent;
-  background: var(--color-accent-fill);
-  color: var(--color-accent-ink);
-}
-
-.btn-accent:hover {
-  background: color-mix(in oklch, var(--color-accent-fill) 85%, white);
-}
-
-.btn-danger {
-  border-color: color-mix(in oklch, var(--color-danger) 60%, transparent);
-  color: var(--color-danger);
-}
-
-/* A button that cannot be pressed now says so. */
-.btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 /* ── Popovers ────────────────────────────────────────── */
 /* Menus are popovers: in the top layer, placed beside the button that opens them (its
    implicit anchor) and kept on screen by position-try-fallbacks. */
