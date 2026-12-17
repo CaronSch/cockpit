@@ -31,6 +31,8 @@ const MEANINGS = {
   USER_DEACTIVATED_BAN: 'This account is banned',
 };
 const SIGNED_OUT = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'USER_DEACTIVATED', 'USER_DEACTIVATED_BAN']);
+/** Telegram's service account: its chat carries the account's login codes, so it is never a private chat agents read. */
+const SERVICE_ID = 777000;
 
 /** Telegram's error text (`PHONE_CODE_INVALID`), if `err` is one of its errors. @param {unknown} err */
 const rpcText = (err) => (err && typeof err === 'object' && 'text' in err && typeof err.text === 'string' ? err.text : null);
@@ -109,6 +111,8 @@ function transport({ tg, hooks }, me, dir) {
     // mtcute 0.32.9 knows nothing of channels' direct-messages topics.
     topic: null,
   });
+  /** Whether `p` is a person, other than the user and Telegram's service account. @param {Peer} p */
+  const person = (p) => p.type === 'user' && !p.isBot && p.id !== me.id && p.id !== SERVICE_ID;
   /** @template T @param {() => Promise<T>} fn */
   const asked = async (fn) => {
     try {
@@ -134,6 +138,22 @@ function transport({ tg, hooks }, me, dir) {
         return { id: sent.id, chatId: sent.chat.id };
       }),
     history: (chat, limit) => asked(async () => [...(await tg.getHistory(chat, { limit }))].reverse().map(message)),
+    privateChats: (limit) =>
+      asked(async () => {
+        const chats = [];
+        for await (const dialog of tg.iterDialogs()) {
+          if (!person(dialog.peer)) continue;
+          chats.push(peer(dialog.peer));
+          if (chats.length >= limit) break;
+        }
+        return chats;
+      }),
+    async isPerson(chat) {
+      if (chat <= 0 || chat === SERVICE_ID || chat === me.id) return false;
+      // An id the account has never met is not one of its chats.
+      const [user] = await tg.getUsers(chat).catch(() => [null]);
+      return user ? person(user) : false;
+    },
     stop: () => tg.destroy(),
     async forget() {
       await tg.logOut().catch((err) => console.error('[telegram] could not log the account out:', err));

@@ -1285,9 +1285,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           },
           // Read only or not: whether agents may send as the user.
           PATCH: async (req) => {
-            const readOnly = (await readJson(req))?.readOnly;
-            if (typeof readOnly !== 'boolean') throw new HttpError(400, 'expected { readOnly: boolean }');
-            await telegram.setReadOnly(readOnly);
+            const body = (await readJson(req)) ?? {};
+            const { readOnly, readAll } = body;
+            if (typeof readOnly === 'boolean' === (typeof readAll === 'boolean')) throw new HttpError(400, 'expected { readOnly: boolean } or { readAll: boolean }');
+            if (typeof readOnly === 'boolean') await telegram.setReadOnly(readOnly);
+            else await telegram.setReadAll(/** @type {boolean} */ (readAll));
             return noContent();
           },
           // A sign-in given up.

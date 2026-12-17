@@ -264,10 +264,10 @@ widget list below name the rest, and the modules' leading comments hold the deta
   from Telegram: on an account only the user's own message links, and a bot's link waits for the
   user to allow it in Telegram setup, so no agent binds itself to a chat. Only who sent it prompts
   the conversation, unless the user lets anyone in the chat do so; a forward reaches the agent as
-  its author's words. The tool reaches only its conversation's linked chats (and an account's
-  Saved Messages). Kept in `~/.cockpit/telegram.json` and `~/.cockpit/telegram/`, never in a
-  backup (they hold its secrets). A popup from Config rather than a grid widget by the owner's
-  choice, as Phone setup is.
+  its author's words. The tool reaches only its conversation's linked chats and Saved Messages;
+  a user may let it read all chats with people. Kept in `~/.cockpit/telegram.json` and
+  `telegram/`, never in a backup (they hold its secrets). A popup from Config rather than a grid
+  widget by the owner's choice, as Phone setup is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.

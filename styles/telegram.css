@@ -52,12 +52,12 @@
   overflow-wrap: anywhere;
 }
 
-/* The read-only switch sits in line with its section's text, without Config's hover card. */
-.telegram-read-only {
+/* The account's switches sit in line with its section's text, without Config's hover card. */
+.telegram-switch {
   padding: 0;
 }
 
-.telegram-read-only:hover {
+.telegram-switch:hover {
   background: none;
 }
 

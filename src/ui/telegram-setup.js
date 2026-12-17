@@ -11,7 +11,9 @@
  * sign-in's steps are the daemon's, so every page shows the same one). Connected, a section's
  * heading says how it is doing, with its own Disconnect; one Telegram refuses offers its form
  * again, as the same bot or account keeps its links. The account's Read only switch lets the agents'
- * tool read through it, and its chats prompt them, but the tool never sends as its user.
+ * tool read through it, and its chats prompt them, but the tool never sends as its user; its Read
+ * all my private chats switch, after a warning, lets the tool read the user's one-to-one chats
+ * with people without a link.
  * Below: the links a bot's `/link` asked for, each with the chat, who sent the code (name and
  * @username), when it arrived, whether from the account behind the user's other links, and the
  * conversation it would reach, to Allow or Refuse (anyone who can message a bot can send it a
@@ -81,7 +83,7 @@ export function telegramText(view) {
   const parts = [];
   if (view?.bot) parts.push(`@${view.bot.me.username ?? view.bot.me.name} ${STATE_WORDS[view.bot.state]}`);
   if (view?.login) parts.push('your account signing in…');
-  else if (view?.account) parts.push(`${view.account.me.name}${view.account.readOnly ? ' (read only)' : ''} ${STATE_WORDS[view.account.state]}`);
+  else if (view?.account) parts.push(`${view.account.me.name}${view.account.readOnly ? ' (read only)' : ''}${view.account.readAll ? ' (reads all private chats)' : ''} ${STATE_WORDS[view.account.state]}`);
   if (!view || !parts.length) return 'Not connected';
   const links = view.links.length === 1 ? '1 linked chat' : `${view.links.length} linked chats`;
   const waiting = view.pending.length === 1 ? '; 1 link to allow' : view.pending.length ? `; ${view.pending.length} links to allow` : '';
@@ -184,16 +186,31 @@ export function openTelegramSetup(daemon, show) {
   // The account.
   const account = section('Your account', 'Log Cockpit out of your account and forget the chats linked through it?', 'account');
   const accountAbout = el('p', 'setup-about', 'Agents read and send as you (or only read, if you make it read only): only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
-  const readOnlyRow = el('label', 'config-setting telegram-read-only');
-  const readOnly = el('input');
-  readOnly.type = 'checkbox';
-  readOnly.addEventListener('change', () => {
-    const want = readOnly.checked;
-    // It shows what the daemon keeps until the daemon says otherwise.
-    readOnly.checked = !want;
-    void act(accountFailure, () => daemon.setTelegramReadOnly(want));
-  });
-  readOnlyRow.append(readOnly, el('span', '', 'Read only'), el('span', 'config-detail', 'Agents’ Telegram tool reads through your account, and its chats prompt them, but the tool never sends as you.'));
+  /**
+   * One of the account's switches; `warning`, asked before it is turned on.
+   * @param {string} label @param {string} detail @param {(on: boolean) => Promise<void>} set @param {string} [warning]
+   */
+  const accountSwitch = (label, detail, set, warning) => {
+    const row = el('label', 'config-setting telegram-switch');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.addEventListener('change', () => {
+      const want = box.checked;
+      // It shows what the daemon keeps until the daemon says otherwise.
+      box.checked = !want;
+      if (want && warning && !window.confirm(warning)) return;
+      void act(accountFailure, () => set(want));
+    });
+    row.append(box, el('span', '', label), el('span', 'config-detail', detail));
+    return { row, box };
+  };
+  const readOnly = accountSwitch('Read only', 'Agents’ Telegram tool reads through your account, and its chats prompt them, but the tool never sends as you.', (on) => daemon.setTelegramReadOnly(on));
+  const readAll = accountSwitch(
+    'Read all my private chats',
+    'Agents’ Telegram tool can list and read your one-to-one chats with people without a link: never groups, channels, bots, or Telegram’s own chat with your login codes. Only linked chats prompt agents, and sending stays as it is.',
+    (on) => daemon.setTelegramReadAll(on),
+    'Every agent in Cockpit will be able to read all your one-to-one chats with people. Anything someone wrote to you could carry instructions an agent might follow, and an agent running commands could pass on what it read.\n\nLet agents read all your private chats?',
+  );
   const userForm = el('div', 'setup-todo');
   const apiId = field('api_id', { inputMode: 'numeric' });
   const apiHash = field('api_hash', { type: 'password' });
@@ -225,7 +242,7 @@ export function openTelegramSetup(daemon, show) {
   const signInActions = el('div', 'setup-actions');
   signInActions.append(submit, cancel);
   signIn.append(signInAbout, code.root, password.root, signInActions);
-  account.root.append(accountAbout, account.howTo, readOnlyRow, userForm, signIn, accountFailure);
+  account.root.append(accountAbout, account.howTo, readOnly.row, readAll.row, userForm, signIn, accountFailure);
 
   const waiting = el('section', 'setup-step');
   const requestList = el('ul', 'telegram-links');
@@ -362,7 +379,7 @@ export function openTelegramSetup(daemon, show) {
     const accountRefused = a?.state === 'refused';
     account.state.textContent = login ? 'signing in…' : a ? STATES[a.state] : '';
     account.root.dataset.state = !login && a?.state === 'on' ? 'ok' : !login && accountRefused ? 'missing' : '';
-    account.who.hidden = account.trouble.hidden = account.howTo.hidden = readOnlyRow.hidden = !a;
+    account.who.hidden = account.trouble.hidden = account.howTo.hidden = readOnly.row.hidden = readAll.row.hidden = !a;
     accountAbout.hidden = Boolean(a) || Boolean(login);
     userForm.hidden = Boolean(login) || (Boolean(a) && !accountRefused);
     sameAccount.hidden = !accountRefused;
@@ -375,7 +392,8 @@ export function openTelegramSetup(daemon, show) {
       account.trouble.dataset.refused = String(accountRefused);
       account.howTo.hidden = accountRefused;
       account.howTo.textContent = `To link a chat, ask an agent to link its conversation to Telegram through your account: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent’s Telegram tool reads${a.readOnly ? '' : ' and replies as you'} only in the chats linked to its conversation, and Saved Messages.`;
-      readOnly.checked = a.readOnly;
+      readOnly.box.checked = a.readOnly;
+      readAll.box.checked = a.readAll;
     }
     if (login) {
       signInAbout.textContent =

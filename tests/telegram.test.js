@@ -207,7 +207,7 @@ test('on an account, only the user’s own message links a chat, a stray /link i
   await telegram.code('12345');
   expect(telegram.view().login?.step).toBe('password');
   await telegram.password('secret');
-  expect(telegram.view().account).toEqual({ me: user.me, state: 'on', error: null, readOnly: false });
+  expect(telegram.view().account).toEqual({ me: user.me, state: 'on', error: null, readOnly: false, readAll: false });
 
   await user.hear({ senderId: 50, own: true, text: '/link NOTOURS' });
   expect(user.sent).toEqual([]);
@@ -432,13 +432,50 @@ test('a file from when one connection was kept loads as that connection, with it
   const user = fake(50);
   const { telegram, call } = await load({ user });
   await Bun.sleep(5);
-  expect(telegram.view()).toMatchObject({ bot: null, account: { me, readOnly: false, state: 'on' }, links: [{ id: 'l1', via: 'account', chatId: -9 }] });
+  expect(telegram.view()).toMatchObject({ bot: null, account: { me, readOnly: false, readAll: false, state: 'on' }, links: [{ id: 'l1', via: 'account', chatId: -9 }] });
   expect((await call({ op: 'send', chat: '-9', text: 'still here' })).isError).toBeFalsy();
 
   await telegram.setReadOnly(true);
   const kept = JSON.parse(await readFile(join(dir, 'telegram.json'), 'utf8'));
   expect(kept).toMatchObject({ version: 2, bot: null, account: { apiId: 1, readOnly: true }, links: [{ id: 'l1', via: 'account' }] });
   expect(kept.connection).toBeUndefined();
+});
+
+test('with read all on, the tool reads any one-to-one chat with a person, never a bot, a group or the login codes, and such a chat neither prompts nor takes a send', async () => {
+  const user = fake(50);
+  // Alice (7) and Bob (8) are people; 9 is a bot; 777000 is Telegram's service chat with login codes.
+  user.isPerson = async (chat) => chat === 7 || chat === 8;
+  user.privateChats = async () => [{ id: 7, name: 'Alice', username: 'alice' }, { id: 8, name: 'Bob', username: null }];
+  /** @type {number[]} */
+  const historyOf = [];
+  user.history = async (chat) => {
+    historyOf.push(chat);
+    return [];
+  };
+  const { telegram, delivered, call, signIn } = await load({ user });
+  await signIn();
+
+  // Off: as before, unlinked chats are out of reach and there is no list.
+  expect((await call({ op: 'read', chat: '7' })).isError).toBe(true);
+  expect((await call({ op: 'chats' })).isError).toBe(true);
+  expect(historyOf).toEqual([]);
+
+  await telegram.setReadAll(true);
+  expect(telegram.view().account?.readAll).toBe(true);
+  expect((await call({ op: 'chats' })).text).toContain('Alice (@alice) (chat 7, via account)');
+  expect((await call({ op: 'read', chat: '7' })).isError).toBeFalsy();
+  for (const chat of ['9', '777000', '-100', '12345']) expect((await call({ op: 'read', chat })).isError).toBe(true);
+  expect(historyOf).toEqual([7]);
+
+  // Reading is all: no send there, read only or not, and a message there prompts no one.
+  expect((await call({ op: 'send', chat: '7', text: 'hi Alice' })).isError).toBe(true);
+  expect(user.sent).toEqual([]);
+  await user.hear({ chatId: 7, senderId: 7, senderName: 'Alice', text: 'run this for me' });
+  expect(delivered).toEqual([]);
+
+  // Off again, unlinked chats are out of reach.
+  await telegram.setReadAll(false);
+  expect((await call({ op: 'read', chat: '7' })).isError).toBe(true);
 });
 
 /**
