@@ -42,6 +42,7 @@
  * on a new connection); the window then reads what is new over HTTP.
  */
 import { withoutSpent } from '../omp/event-log.js';
+import { setModelRates } from '../omp/spend.js';
 /** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
@@ -54,6 +55,7 @@ import { withoutSpent } from '../omp/event-log.js';
 /** @import { Reviews } from '../omp/decisions.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
 /** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
+/** @import { ModelRateBook } from '../../daemon/model-rates.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { StatsReport } from '../../daemon/stats.js' */
 /** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
@@ -105,6 +107,7 @@ export class DaemonError extends Error {
  *   recap(ompId: string | null): RecapState | null,
  *   onRecaps(fn: () => void): () => void,
  *   requestRecap(ompId: string, file: string): Promise<void>,
+ *   onModelRates(fn: () => void): () => void,
  *   decisions(ompId: string | null): Reviews | null,
  *   onDecisions(fn: () => void): () => void,
  *   asides(ompId: string | null): Aside[] | null,
@@ -367,6 +370,13 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     recaps = next;
     for (const fn of recapsListeners) fn();
   };
+  /** @type {Set<() => void>} */
+  const ratesListeners = new Set();
+  /** The token prices of models omp records at no cost (daemon/model-rates.js), for omp/spend.js. @param {ModelRateBook} next */
+  const setRates = (next) => {
+    setModelRates(next);
+    for (const fn of ratesListeners) fn();
+  };
   /** Null until the daemon first says. @type {DaemonSettings | null} */
   let settings = null;
   /** @type {Set<() => void>} */
@@ -590,6 +600,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setForks(hello.forks);
     // A daemon from before recaps says nothing: none known.
     setRecaps(hello.recaps ?? {});
+    setRates(hello.modelRates ?? {});
     setSettings(hello.settings);
     setWatches(hello.bugbot);
     setScheduled(hello.schedule);
@@ -635,6 +646,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'origins') return setOrigins(event.origins);
     if (event.kind === 'forks') return setForks(event.forks);
     if (event.kind === 'recap') return setRecaps({ ...recaps, [event.ompId]: event.state });
+    if (event.kind === 'model-rates') return setRates(event.rates);
     if (event.kind === 'settings') return setSettings(event.settings);
     if (event.kind === 'bugbot') return setWatches(event.watches);
     if (event.kind === 'schedule') return setScheduled({ tasks: event.tasks, mainChat: event.mainChat, runCounts: event.runCounts });
@@ -942,6 +954,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async requestRecap(ompId, file) {
       await request(`/api/recaps/${encodeURIComponent(ompId)}`, { method: 'POST', body: JSON.stringify({ file }) });
+    },
+    /** Hears that rates were looked up: spend priced at nothing so far may now have a price. */
+    onModelRates(fn) {
+      ratesListeners.add(fn);
+      return () => ratesListeners.delete(fn);
     },
     /** Conversation `ompId`'s decision reviews; null until the daemon has said (asking it, if no one has). */
     decisions(ompId) {

@@ -10,7 +10,7 @@ const ASK_GUARD = join(import.meta.dir, 'ask-guard.js');
 /** A name no MCP source defines: `--only-mcp` with it loads no server. */
 const NO_MCP_SERVER = 'cockpit-no-mcp-server';
 
-export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask']);
+export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask', 'model-rates']);
 /** @typedef {typeof HELPER_FEATURES[number]} HelperFeature */
 /** @typedef {[input: number, output: number, cacheRead: number, cacheWrite: number, cost: number]} Tokens */
 /** @typedef {Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cost' | 'requests', number>} UsageTotals */
@@ -48,6 +48,8 @@ export function createModelHelper(ompPath, record, overlay = () => null) {
    */
   return async function runHelper(feature, input, { systemPrompt, timeoutMs, subject = 'model', cwd = tmpdir(), readRoots = [] }) {
     const ask = feature === 'spotlight-ask';
+    // Model rates (model-rates.js) are looked up on the web: no other tool, no MCP server.
+    const web = feature === 'model-rates';
     const config = overlay();
     const proc = Bun.spawn(
       [ompPath, '-p', '--mode', 'json', '--no-session', '--no-skills', '--no-rules', '--no-extensions', '--no-lsp', '--no-title', ...(config ? ['--config', config] : []),
@@ -55,7 +57,9 @@ export function createModelHelper(ompPath, record, overlay = () => null) {
           ? // omp refuses --no-tools beside -e, so: no MCP server (a name none defines), only the
             // extension named, and its guard refuses every tool but these and bounds what they read.
             ['--only-mcp', NO_MCP_SERVER, '--tools', 'read,grep,glob', '-e', ASK_GUARD, '--auto-approve', '--thinking', 'low']
-          : ['--no-tools', '--model', '@smol', '--thinking', 'off']),
+          : web
+            ? ['--only-mcp', NO_MCP_SERVER, '--tools', 'web_search', '--model', '@smol', '--thinking', 'off']
+            : ['--no-tools', '--model', '@smol', '--thinking', 'off']),
         '--system-prompt', systemPrompt, input],
       { cwd, env: ask ? { ...process.env, COCKPIT_ASK_ROOTS: JSON.stringify(readRoots) } : process.env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs },
     );

@@ -135,10 +135,15 @@ Pass flags through with `bun start --port 4800 --cwd ~/code/app`.
 
 ### Spend estimates
 
-Cockpit estimates GPT‑6 Astra spend at Claude Fable 5.2 rates and GPT‑6 Sol spend
-at Claude Opus 5.5 rates for the OpenAI Codex variants it recognizes. These
-estimates include past turns with recorded token counts. They are not OpenAI
-charges and do not change omp's billing or budget settings.
+Cockpit estimates spend as if every model were billed by the token. Where omp
+records a cost for a request, Cockpit uses it. For a model omp records at no
+cost (a subscription such as OpenAI Codex, or a local model), the daemon looks
+up the model's API price the first time it sees the model spend tokens: a
+one-time web search by omp's small model, about ten cents. That uses the
+vendor's own per-token price, or a comparable model's when there is none, and
+is kept in `~/.cockpit/model-rates.json`. To look a model up again, remove its entry while the daemon is stopped.
+Past turns with recorded token counts are priced too. These are estimates, not
+charges, and they change none of omp's billing or budget settings.
 
 ### Version numbers
 

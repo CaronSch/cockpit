@@ -22,6 +22,7 @@ import { isContinueDirective } from '../src/omp/message.js';
 import { ASKING } from '../src/omp/activity.js';
 import { dayKey } from '../src/stats/derive.js';
 import { addUsage, HELPER_FEATURES } from './model-helper.js';
+import { modelRates, ratesOf } from '../src/omp/spend.js';
 /** @import { HelperDays, RecordHelperUsage } from './model-helper.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { Workspaces } from './workspace.js' */
@@ -167,12 +168,17 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
     worker ??= new Worker(new URL('./stats-journals.js', import.meta.url).href);
     const reader = worker;
     scanning = new Promise((resolve, reject) => {
-      reader.onmessage = (event) => (event.data?.error ? reject(new Error(event.data.error)) : resolve(event.data.stats));
+      // The models the journals priced at nothing, with no rates yet, get theirs looked up (model-rates.js).
+      reader.onmessage = (event) => {
+        if (event.data?.error) return reject(new Error(event.data.error));
+        for (const model of event.data.unpriced) ratesOf(model);
+        resolve(event.data.stats);
+      };
       reader.onerror = (event) => {
         if (worker === reader) worker = null;
         reject(new Error(event.message || 'the journal reader stopped'));
       };
-      reader.postMessage({ type: 'scan', roots, stateDir, helperDays });
+      reader.postMessage({ type: 'scan', roots, stateDir, helperDays, rates: modelRates() });
     });
     scanning
       .finally(() => {

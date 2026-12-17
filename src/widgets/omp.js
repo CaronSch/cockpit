@@ -72,6 +72,7 @@ import { todoProgress, turnProgress } from '../omp/todos.js';
 import { runningWork } from '../omp/running-work.js';
 import { runningChips, tickChips } from '../omp/running-chips.js';
 import { subagentJournal } from '../omp/subagents.js';
+import { tallyCost } from '../omp/spend.js';
 import { agoPrecise, duration, whenLabel } from '../timeline/time.js';
 import { linkRuns, linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
@@ -129,7 +130,7 @@ function agyRefusal(text) {
 /** @typedef {{ label: string, detail?: string, current?: boolean, pick: () => void, drag?: (event: PointerEvent, close: () => void) => void }} MenuEntry */
 /**
  * News the daemon broadcasts about some conversation (daemon/client.js), not always this window's.
- * @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps'} News
+ * @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates'} News
  */
 /** A part of the window that news redraws on its own, where the rest need not be. @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** One thing the transcript draws, by key; `rev` says when it must be built again. @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
@@ -295,6 +296,8 @@ function createPane(body, ctx, daemon) {
   const offForks = daemon.onForks(() => heard('forks'));
   // Recaps (daemon/recaps.js): the Recap button's card, for this conversation's.
   const offRecaps = daemon.onRecaps(() => heard('recaps'));
+  // Token prices looked up (daemon/model-rates.js): the cost of replies omp recorded at nothing.
+  const offRates = daemon.onModelRates(() => heard('rates'));
   // Prompts agents scheduled and the runs they sent (daemon/schedule.js): the Scheduled line, for
   // this conversation's, and its transcript as its main-chat switch flips.
   const offSchedule = daemon.onSchedule(() => heard('schedule'));
@@ -2386,7 +2389,8 @@ function createPane(body, ctx, daemon) {
         setText(progressCount, `${progress.done}/${progress.total}`);
       }
       setText(contextEl, s.contextPercent !== null ? `ctx ${s.contextPercent.toFixed(1)}%` : '');
-      setText(costEl, state.cost > 0 ? `$${state.cost < 1 ? state.cost.toFixed(3) : state.cost.toFixed(2)}` : '');
+      const cost = tallyCost(state.cost);
+      setText(costEl, cost > 0 ? `$${cost < 1 ? cost.toFixed(3) : cost.toFixed(2)}` : '');
       lastAt = null;
       for (let i = state.items.length - 1; i >= 0 && lastAt === null; i--) {
         const item = state.items[i];
@@ -2506,6 +2510,8 @@ function createPane(body, ctx, daemon) {
           return forksNow().key !== forksKey ? 'toolbar' : null;
         case 'recaps':
           return daemon.recap(id) !== drawnRecap ? 'toolbar' : null;
+        case 'rates':
+          return state.cost.unpriced.size ? 'toolbar' : null;
         case 'schedule':
           // The main-chat switch folds quiet runs away or shows them in full: the transcript too.
           if (daemon.inMainChat(file) !== drawnMainChat) return 'all';
@@ -2683,6 +2689,7 @@ function createPane(body, ctx, daemon) {
       offDaemonSettings();
       offForks();
       offRecaps();
+      offRates();
       offSchedule();
       offPlans();
       offAnnotations();

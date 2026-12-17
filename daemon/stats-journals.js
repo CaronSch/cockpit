@@ -30,7 +30,7 @@ import { join } from 'node:path';
 import { isContinueDirective, isResearchPrompt } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
 import { readScheduled } from '../src/omp/scheduled-runs.js';
-import { estimatedCost } from '../src/omp/spend.js';
+import { estimatedCost, onUnpricedModel, setModelRates } from '../src/omp/spend.js';
 import { skillInvoked, usesOf } from './connector-usage.js';
 import { addUsage, HELPER_FEATURES, modelName, tokensOf } from './model-helper.js';
 /** @import { HelperDays, Tokens } from './model-helper.js' */
@@ -662,7 +662,12 @@ if (!Bun.isMainThread) {
     }
     try {
       reader ??= createJournalStats({ roots: message.roots, stateDir: message.stateDir });
-      postMessage({ stats: await reader.scan(message.helperDays) });
+      // Priced at the daemon's rates; the models met without any go back to it.
+      setModelRates(message.rates);
+      /** @type {Set<string>} */
+      const unpriced = new Set();
+      onUnpricedModel((model) => unpriced.add(model));
+      postMessage({ stats: await reader.scan(message.helperDays), unpriced: [...unpriced] });
     } catch (err) {
       postMessage({ error: err instanceof Error ? err.message : String(err) });
     }

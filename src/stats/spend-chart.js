@@ -1,5 +1,5 @@
 /**
- * Daily estimated model spend, with interchangeable model and feature stacks and a full token and cost breakdown for the selected day.
+ * Daily estimated model spend, stacked by model or by feature. The selected day shows its full token and cost breakdown.
  */
 import { button, el } from '../ui/dom.js';
 import { readPref, writePref } from '../ui/prefs.js';
@@ -21,6 +21,7 @@ const FEATURES = {
   'fork-titles': 'Fork titles',
   'connector-suggestions': 'Connector suggestions',
   'spotlight-ask': 'Spotlight Ask',
+  'model-rates': 'Model price lookups',
   'cache-warm': 'Cache warming',
   compaction: 'Compaction',
   'auto-thinking': 'Auto thinking',
