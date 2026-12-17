@@ -1,6 +1,6 @@
 /** The agent pane's message box. */
 import { button, carriesFiles, el, svg } from '../ui/dom.js';
-import { crossIcon } from '../ui/icons.js';
+import { crossIcon, fileIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
 import { tabIndent } from '../ui/indent.js';
@@ -202,6 +202,10 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
         thumb.src = card.preview;
         thumb.alt = '';
         main.append(thumb);
+      } else {
+        const tile = el('span', 'omp-card-thumb is-file');
+        tile.append(fileIcon());
+        main.append(tile);
       }
       const text = el('span', 'omp-card-words');
       text.append(el('span', 'omp-card-text', card.name), el('span', 'omp-card-quote', card.path ? size(card.size) : 'uploading…'));
@@ -300,7 +304,9 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     /** @param {Kept} kept */
     load(kept) {
       draft.value = kept.text;
-      items = kept.cards.map((c) => (c.kind === 'file' ? { ...c, preview: null, stored: Promise.resolve() } : c));
+      /** @param {string} path */
+      const preview = (path) => (/\.(png|jpe?g|gif|webp|avif)$/i.test(path) ? `/api/file?path=${encodeURIComponent(path)}` : null);
+      items = kept.cards.map((c) => (c.kind === 'file' ? { ...c, preview: preview(c.path), stored: Promise.resolve() } : c));
       changed();
       drawCards();
     },

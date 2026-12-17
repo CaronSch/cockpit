@@ -1044,7 +1044,7 @@
 .omp-attachments {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
@@ -1054,18 +1054,38 @@
 }
 
 .omp-attachments .md-image img {
-  max-width: min(100%, 480px);
-  max-height: 200px;
-  border: 1px solid var(--color-line-strong);
+  max-width: min(100%, 240px);
+  max-height: 120px;
+  border: 0;
+  border-radius: var(--radius-m);
+  box-shadow: 0 0 0 1px var(--color-hairline);
   background: none;
 }
 
-.md-attachment {
-  padding: 2px 8px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
+.omp-attachments .md-attachment.md-file-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-m);
+  background: var(--color-hover);
   color: var(--color-text-dim);
-  font: var(--text-xs) / 1.5 var(--font-code);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+
+.omp-attachments .md-attachment.md-file-ref:hover {
+  background: var(--color-hover-strong);
+  color: var(--color-text);
+}
+
+.md-attachment .stroke-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-text-faint);
 }
 
 .omp-fold-head {
@@ -1210,8 +1230,12 @@
   flex: 1;
   min-width: var(--space-4);
   height: 1px;
-  margin-inline: var(--space-1);
-  background: var(--color-line-strong);
+  margin-inline: var(--space-2);
+  background: linear-gradient(to left, var(--color-line-strong), transparent);
+}
+
+:is(.omp-compaction-head, .omp-compaction > .omp-fold-head)::after {
+  background: linear-gradient(to right, var(--color-line-strong), transparent);
 }
 
 .omp-compaction.is-running .omp-compaction-head::before,
@@ -1248,14 +1272,12 @@
 .omp-compaction-facts {
   flex: none;
   color: var(--color-text-faint);
-  font-family: var(--font-code);
   font-variant-numeric: tabular-nums;
 }
 
 .omp-compaction-facts::before {
   content: '·';
   margin-inline-end: var(--space-2);
-  font-family: var(--font-ui);
 }
 
 .omp-compaction.is-skipped,
@@ -1267,9 +1289,8 @@
   margin-inline: auto;
   width: min(100%, 72ch);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
-  background: var(--color-inset);
+  background: var(--color-field);
 }
 
 .omp-compaction-caption {
@@ -2326,7 +2347,6 @@ img.omp-form-image,
 }
 
 .omp-cards.is-held .omp-card {
-  border-style: dashed;
   opacity: 0.55;
 }
 
@@ -2335,9 +2355,8 @@ img.omp-form-image,
   display: flex;
   align-items: stretch;
   max-width: 100%;
-  border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-m);
-  background: var(--color-surface-raised);
+  background: var(--color-hover);
 }
 
 .omp-card.is-uploading {
@@ -2419,6 +2438,18 @@ img.omp-form-image,
   border-radius: var(--radius-s);
 }
 
+.omp-card-thumb.is-file {
+  display: grid;
+  place-items: center;
+  background: var(--color-field);
+  color: var(--color-text-faint);
+}
+
+.omp-card-thumb.is-file .stroke-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .omp-card-remove {
   position: absolute;
   top: -6px;
@@ -2428,9 +2459,10 @@ img.omp-form-image,
   width: 16px;
   height: 16px;
   padding: 0;
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: 50%;
   background: var(--color-surface-raised);
+  box-shadow: var(--shadow-float);
   color: var(--color-text-dim);
   cursor: pointer;
   opacity: 0;
@@ -2460,7 +2492,6 @@ img.omp-form-image,
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
-  background: var(--color-surface-raised);
+  border-radius: var(--radius-m);
+  background: var(--color-hover);
 }

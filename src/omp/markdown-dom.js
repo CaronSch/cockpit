@@ -1,6 +1,7 @@
 /** Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML). */
 import temml from 'temml';
 import { el } from '../ui/dom.js';
+import { fileIcon } from '../ui/icons.js';
 import { parseMarkdown } from './markdown.js';
 import { renderCode } from './code-copy.js';
 import { tableCopy } from './table-copy.js';
@@ -193,10 +194,13 @@ export function renderImage(path, alt, options = {}) {
 
 /** @param {string} path @returns {HTMLElement} */
 export function renderAttachment(path) {
-  const name = path.split('/').pop() ?? path;
+  const stored = path.split('/').pop() ?? path;
+  // The daemon stores an upload as `<time><random>-<name>` (`safeAssetName`); the user knows it by its name.
+  const name = (path.includes('/attachments/') && /^[0-9a-z]{10,}-(.+)$/.exec(stored)?.[1]) || stored;
   if (/\.(png|jpe?g|gif|webp|avif)$/i.test(path)) return renderImage(path, name, {});
-  const chip = el('span', 'md-attachment', name);
-  return chip;
+  const card = markFile(el('span', 'md-attachment'), { path, line: null });
+  card.append(fileIcon(), el('span', '', name));
+  return card;
 }
 
 /** @param {string} tex @param {boolean} display @returns {HTMLElement} */
