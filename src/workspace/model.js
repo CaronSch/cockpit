@@ -1,10 +1,6 @@
 /**
- * Workspaces, kept free of the DOM and shared with the daemon: valid ids and names, the name a
- * new one gets, which one a step to the left or right goes to, how one is described, and
- * another window's save of one taken up without disturbing the windows it left as they were.
- *
- * A workspace is a named layout of windows, as a macOS desktop is: a browser window shows one
- * at a time and switches between them, and two browser windows may show the same one.
+ * Workspaces, kept free of the DOM and shared with the daemon: ids, names, stepping, descriptions,
+ * and another window's save taken up without disturbing windows it left as they were.
  */
 import { listLeaves } from '../layout/grid-model.js';
 /** @import { GridNode, Leaf, Tree } from '../layout/grid-model.js' */
@@ -15,11 +11,7 @@ const NAME_MAX = 40;
 
 export const newWorkspaceId = () => `ws_${crypto.randomUUID().slice(0, 8)}`;
 
-/**
- * `name` as a workspace's name, trimmed, or null when it cannot be one (empty, too long, or
- * holding control characters).
- * @param {unknown} name @returns {string | null}
- */
+/** `name` trimmed, or null when empty, too long or holding control characters. @param {unknown} name @returns {string | null} */
 export function workspaceName(name) {
   if (typeof name !== 'string') return null;
   const trimmed = name.trim();
@@ -34,18 +26,14 @@ export function nextWorkspaceName(taken) {
   return `Workspace ${n}`;
 }
 
-/**
- * The workspace a page's query string names (`?workspace=<id>`), or null when it names none.
- * @param {string} search @returns {string | null}
- */
+/** The `?workspace=<id>` a query string names, or null. @param {string} search @returns {string | null} */
 export function workspaceFrom(search) {
   const id = new URLSearchParams(search).get('workspace');
   return id !== null && WORKSPACE_ID.test(id) ? id : null;
 }
 
 /**
- * The workspace `step` places from `id` in `ids` (−1: the one before), or null past either
- * end: as on macOS, stepping does not wrap around.
+ * The workspace `step` places from `id`, or null past either end (no wrapping, as on macOS).
  * @param {readonly string[]} ids @param {string} id @param {number} step @returns {string | null}
  */
 export function stepFrom(ids, id, step) {
@@ -54,9 +42,8 @@ export function stepFrom(ids, id, step) {
 }
 
 /**
- * `next`, a layout another browser window saved, with every window whose settings did not
- * change keeping its settings object from `prev` (the layout shown), so only the windows that
- * changed hear of it (registry.js `paramsChanged`).
+ * `next` (another window's save) with unchanged windows keeping `prev`'s objects, so only the
+ * changed ones hear of it (`paramsChanged`).
  * @param {Tree} prev @param {Tree} next @returns {Tree}
  */
 export function keepUnchanged(prev, next) {
@@ -76,7 +63,7 @@ export function keepUnchanged(prev, next) {
 }
 
 /**
- * What a workspace holds, e.g. "2 Agent, 1 Notes", kinds in the order they first appear.
+ * What a workspace holds, e.g. "2 Agent, 1 Notes".
  * @param {Tree} tree @param {(widget: string) => string} titleOf @returns {string}
  */
 export function describeWindows(tree, titleOf) {

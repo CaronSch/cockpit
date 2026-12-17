@@ -1,24 +1,8 @@
-/**
- * Tiny observable cell: get/set/subscribe.
- * Subscribers bind values straight to DOM nodes, so a change touches only the
- * elements that read it — no tree re-render.
- */
+/** Tiny observable cell: get/set/subscribe. */
 
-/**
- * Writable state cell (what `createAtom` returns).
- * @template T
- * @typedef {{
- *   get: () => T,
- *   set: (next: T) => void,
- *   subscribe: (fn: (value: T) => void) => () => void,
- * }} Atom
- */
+/** @template T @typedef {{ get: () => T, set: (next: T) => void, subscribe: (fn: (value: T) => void) => () => void }} Atom */
 
-/**
- * @template T
- * @param {T} initial
- * @returns {Atom<T>}
- */
+/** @template T @param {T} initial @returns {Atom<T>} */
 export function createAtom(initial) {
   let value = initial;
   /** @type {Set<(value: T) => void>} */

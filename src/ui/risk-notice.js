@@ -1,10 +1,7 @@
 /**
- * The top bar's risk notice: while a threshold in RISKS.md the daemon measures is crossed
- * (daemon/risks.js), a button names it (omp, Tailscale, default model…) and opens RISKS.md at its
- * section in the File window. A crossed threshold is the owner's to weigh before other work
- * (CLAUDE.md, "How we decide"), and nothing else would tell them: only agents read RISKS.md.
- * Shown only to who develops Cockpit (Config's *Risk notices*); the cross beside it dismisses
- * what it names until that moves on, for a version judged safe without editing RISKS.md.
+ * The top bar's risk notice: while a threshold in RISKS.md the daemon measures is crossed, a
+ * button names it and opens RISKS.md there; its cross dismisses it until that moves on. Only with
+ * Settings' *Risk notices* on, as only who develops Cockpit acts on it.
  */
 import { button, el } from './dom.js';
 import { crossIcon } from './icons.js';

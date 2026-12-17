@@ -1,8 +1,4 @@
-/**
- * A window's whole name while the pointer rests on it, where its tab or its head's title cuts it
- * short: a quiet label under it, after a short pause, gone as the pointer leaves, presses or
- * drags. Names shown whole show nothing. One label serves the whole grid.
- */
+/** A window's whole name while the pointer rests on it, where its tab or its head's title cuts it short. */
 import { el } from './dom.js';
 
 /** How long the pointer rests on a name before it shows: long enough that passing over shows nothing. */
@@ -31,10 +27,10 @@ export function attachFullNames(gridEl) {
     const name = /** @type {Element} */ (e.target).closest?.(NAMES) ?? null;
     if (name === over) return;
     hide();
-    if (!name || name.scrollWidth <= name.clientWidth || document.body.classList.contains('is-dragging')) return;
+    if (!name || ![name, ...name.children].some((n) => n.scrollWidth > n.clientWidth) || document.body.classList.contains('is-dragging')) return;
     over = name;
     timer = window.setTimeout(() => {
-      label.textContent = name.textContent?.trim() ?? '';
+      label.textContent = /** @type {HTMLElement} */ (name).innerText.replace(/\s+/g, ' ').trim();
       label.showPopover({ source: /** @type {HTMLElement} */ (name) });
     }, REST_MS);
   });

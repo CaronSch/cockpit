@@ -1,16 +1,8 @@
 /**
- * Pointer-driven drag & drop for moving widgets and adding new ones.
- *
- * Pointer events instead of native HTML5 DnD: no throttled `dragover`, a ghost
- * we fully control, and touch support. The landing preview is the real result
- * of the drop (applyDrop + computeLayout), recomputed only when the hovered
- * target/zone changes.
- *
- * Dropped on a window's head (its title, or its stack's tab strip), a window joins that slot as a
- * tab where the pointer is between its tabs; dropped on its middle, as its last tab, unless the
- * window takes what is dropped there itself (`canDropInto`). A tab of a stack dragged along its
- * own strip moves within it, and dragged to an edge of its own slot, leaves it. Outside the grid,
- * a drop goes where `outside` says it can (a workspace in the top bar's menu, for one).
+ * Pointer-driven drag & drop for moving widgets and adding new ones. Pointer events rather than
+ * HTML5 DnD (no throttled `dragover`, our own ghost, touch); the preview is the drop's real result,
+ * recomputed only when the target changes. A drop on a window's head joins its stack as a tab; off
+ * the grid, it goes where `outside` says (a workspace's tab).
  */
 import { applyDrop, canDropInto, findSlot } from '../layout/grid-model.js';
 import { computeLayout } from '../layout/compute-layout.js';
@@ -20,7 +12,7 @@ import { computeDropZone, detectEdgeZone } from '../layout/drop-zone.js';
 /** @import { Layout, LayoutOptions, Rect } from '../layout/compute-layout.js' */
 /** @import { DropIndicator } from '../render/drop-indicator.js' */
 /**
- * What `src/app.js` hands to the sash and drag controllers.
+ * What app.js hands to the sash and drag controllers.
  * @typedef {object} GridApi
  * @property {HTMLElement} gridEl
  * @property {DropIndicator} indicator
@@ -36,17 +28,12 @@ import { computeDropZone, detectEdgeZone } from '../layout/drop-zone.js';
  * @property {OutsideDrops} [outside]
  */
 /**
- * Where outside the grid a drag can be dropped: `at` says what dropping at a point does (the
- * ghost's label), or null where it does nothing; `drop` does it.
+ * Drops outside the grid: `at` labels what dropping at a point does, or null; `drop` does it.
  * @typedef {{ at(source: DropSource, clientX: number, clientY: number): string | null, drop(source: DropSource): void, end(): void }} OutsideDrops
  */
 /** @typedef {{ activated: boolean, dropped: boolean }} DragEndResult */
 /** @typedef {{ label?: string, onEnd?: (result: DragEndResult) => void }} DragStartOptions */
-/**
- * Where a drop would land; `tab`, for a drop into a slot's tabs: the head's bottom edge and a
- * caret where the tab goes, in grid coordinates.
- * @typedef {{ target: DropTarget, dir: Direction, tab?: TabPlace }} DropHit
- */
+/** Where a drop would land; `tab` places it among a slot's tabs (grid coordinates). @typedef {{ target: DropTarget, dir: Direction, tab?: TabPlace }} DropHit */
 /** @typedef {{ index: number, headBottom: number, caret: Rect }} TabPlace */
 /**
  * @typedef {object} DragSession
@@ -92,11 +79,7 @@ const swallow = (event) => {
   event.preventDefault();
 };
 
-/**
- * The release that ends a drag is no click on what it lands on, not even on the button the drag
- * started from (Send, Resume), whose click would do what the drag did not. Call it as the
- * pointer is released: the click follows in the same task.
- */
+/** Swallows the click that follows a drag's release (in the same task), so it presses nothing. */
 export const swallowReleaseClick = () => {
   window.addEventListener('click', swallow, { capture: true, once: true });
   setTimeout(() => window.removeEventListener('click', swallow, true));
@@ -142,9 +125,8 @@ export function createDragController(app) {
   }
 
   /**
-   * Where a window dropped on window `id`'s head would go among the tabs there (the dragged one
-   * aside), with the pointer at `clientX`; null when the pointer is not on the head. Without a
-   * pointer, after the last tab. A window alone has its title for its one tab.
+   * Where a window dropped on window `id`'s head goes among its tabs (a lone window's title is its
+   * one tab); null off the head; after the last without a pointer.
    * @param {DragSession} s @param {string} id @param {number | null} clientX @param {number | null} [clientY]
    * @returns {TabPlace | null}
    */
@@ -177,18 +159,12 @@ export function createDragController(app) {
     if (!s) return;
     s.frame = 0;
     const { clientX, clientY } = s.latest;
-    // Only scheduled after activate(), which sets both.
     const { ghost, gridRect } = s;
     if (!ghost || !gridRect) return;
     ghost.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
 
     const outside = app.outside?.at(s.source, clientX, clientY) ?? null;
     if (outside !== null || s.outside) {
-      // Over a menu that opened after the ghost: raised again, above it in the top layer.
-      if (outside !== null && !s.outside) {
-        ghost.hidePopover();
-        ghost.showPopover();
-      }
       s.outside = outside !== null;
       ghost.textContent = outside ?? s.label;
       if (s.outside) {
@@ -295,8 +271,7 @@ export function createDragController(app) {
   /** @param {KeyboardEvent} event */
   function onKeyDown(event) {
     if (event.key !== 'Escape' || !session?.active) return;
-    // The Esc is the drag's: nothing else acts on it, and a cancelled keydown is no close
-    // request for an open popover (the palette the drag started from stays open).
+    // Cancelled, so the palette the drag started from stays open.
     event.stopPropagation();
     event.preventDefault();
     end({ commit: false });
@@ -305,7 +280,7 @@ export function createDragController(app) {
   }
 
   /** @param {DropSource} source @param {PointerEvent} event @param {DragStartOptions} [options] */
-  function start(source, event, { label = 'Widget', onEnd } = {}) {
+  function start(source, event, { label = 'Window', onEnd } = {}) {
     if (session || event.button !== 0 || app.isStacked?.()) return;
     session = {
       source,

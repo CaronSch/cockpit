@@ -37,7 +37,7 @@ export function iconButton(icon, label, onClick) {
   return node;
 }
 
-/** A switch with its label and a detail line under it, as Config and Setup draw one. @param {string} label @param {string} detail @param {boolean} checked @param {(on: boolean, box: HTMLInputElement) => void} onChange */
+/** A switch with its label and a detail line under it, as Settings and Setup draw one. @param {string} label @param {string} detail @param {boolean} checked @param {(on: boolean, box: HTMLInputElement) => void} onChange */
 export function switchRow(label, detail, checked, onChange) {
   const row = el('label', 'config-setting');
   const box = el('input', 'switch');

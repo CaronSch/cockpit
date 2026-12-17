@@ -36,9 +36,6 @@ export const mailOpenIcon = () => icon('M2.5 7L8 3l5.5 4v6h-11zM2.75 7.25L8 10.7
 /** A page with lines of text on it: a conversation's recap. */
 export const recapIcon = () => icon('M3.5 2.5h9v11h-9zM5.75 5.5h4.5M5.75 8h4.5M5.75 10.5h2.5', 16);
 
-/** Two panes, one behind the other: the workspace switcher. */
-export const workspacesIcon = () => icon('M5 3.5h8.5v6.5H5zM2.5 6v6.5H11', 16);
-
 /** A pencil: rename. */
 export const pencilIcon = () => icon('M10.5 2.5l3 3-7.5 7.5H3v-3zM9 4l3 3', 16);
 
@@ -68,7 +65,7 @@ export const bellIcon = () => icon('M8 2v1.5M3 12.5h10M4.5 12.5V7a3.5 3.5 0 0 1 
 
 /** A cog: Settings. */
 export const gearIcon = () =>
-  icon('M8 5.75a2.25 2.25 0 1 1 0 4.5a2.25 2.25 0 1 1 0-4.5zM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05', 16);
+  icon('M12.9 6.7L14.5 7.1L14.5 8.9L12.9 9.3L12.4 10.5L13.3 12L12 13.3L10.6 12.4L9.3 12.9L8.9 14.5L7.1 14.5L6.7 12.9L5.5 12.4L4 13.3L2.7 12L3.6 10.5L3.1 9.3L1.5 8.9L1.5 7.1L3.1 6.7L3.6 5.4L2.7 4L4 2.7L5.4 3.6L6.7 3.1L7.1 1.5L8.9 1.5L9.3 3.1L10.6 3.6L12 2.7L13.3 4L12.4 5.4zM8 5.75a2.25 2.25 0 1 1 0 4.5a2.25 2.25 0 1 1 0-4.5z', 16);
 
 /** A magnifying glass: search. */
 export const searchIcon = () => icon('M7 2.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5zM10.25 10.25l3.25 3.25', 16);

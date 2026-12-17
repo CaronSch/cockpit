@@ -1,8 +1,6 @@
 /**
  * A control that shows something in a window of its own, as the chips at the foot of an agent
- * window do (its plan, a subagent, a scheduled prompt, a shell command): a click brings forward
- * the window on this screen that shows it already, else opens one as a tab of this window; a
- * drag places one where it is dropped (a click is not a drag: drag-controller.js).
+ * window do: a click brings forward the window showing it, else opens a tab; a drag places one.
  */
 /** @import { WidgetContext } from '../widgets/registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */

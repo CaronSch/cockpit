@@ -1,11 +1,6 @@
 /**
- * One animation frame for every window that draws: first each window's drawing (DOM writes),
- * then the layout reads they asked for (`measure`), then the writes those reads decided. However
- * many windows draw in a frame, the page is laid out once for all of them; a window reading
- * layout right after its own drawing would lay the whole page out once per window.
- *
- * A read may also write what needs no layout again (a `scrollTop`); a write that changes the
- * DOM goes in the function it returns, run after every window's reads.
+ * One animation frame for every window that draws: all drawing (DOM writes), then the layout reads
+ * asked for (`measure`), then the writes those reads decided, so the page lays out once per frame.
  */
 
 /** @type {Set<() => void>} */

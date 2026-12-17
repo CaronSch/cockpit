@@ -1,9 +1,6 @@
 /**
- * Landing preview for drag & drop, plus the sash snap guide.
- *
- * Both layers cover the whole grid; the visible rect is carved out with
- * `clip-path: inset()`, which transitions without triggering layout. A drop into a window's
- * tabs also shows a caret in its head where the tab goes.
+ * Landing preview for drag & drop, plus the sash snap guide. Both cover the grid and carve the
+ * visible rect with `clip-path: inset()`, which transitions without layout.
  */
 
 /** @import { Axis } from '../layout/grid-model.js' */

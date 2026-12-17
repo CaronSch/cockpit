@@ -1,13 +1,7 @@
 /**
- * Imperative, diffed DOM writer for the grid.
- *
- * - Frames are keyed by leaf id and mounted once; layout changes only move them.
- * - Every style write is skipped when the cached value is unchanged
- *   (the same trick as VS Code's FastDomNode).
- * - Structural changes animate with FLIP on `transform` only.
- * - A stack's tabs share their slot's rect; those behind the one it shows stay mounted (their
- *   state, scroll and all, is kept) but hidden and inert (`is-tab-hidden`), and their widget
- *   hears when that flips (`shownChanged`).
+ * Imperative, diffed DOM writer for the grid: frames keyed by leaf id are mounted once and moved
+ * (FLIP on `transform`), unchanged style writes skipped; tabs behind their stack's shown one stay
+ * mounted but hidden and inert (`is-tab-hidden`).
  */
 import { listLeaves } from '../layout/grid-model.js';
 

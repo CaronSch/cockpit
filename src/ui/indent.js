@@ -1,14 +1,8 @@
 /**
  * Tab and Shift+Tab indent and outdent text in a textarea, as in a code editor, and Backspace
- * in a line's leading spaces takes a whole indent back; on a Markdown list item, Tab nests the
- * whole item, as in a notes app; Esc then Tab leaves the field instead, so keyboard users are
- * never trapped in it.
- *
- * The edit itself (`indent`, `outdent`, `unindent`) is plain text in, text out, so it can be tested
- * without a DOM. `tabIndent` applies it through `document.execCommand('insertText')`: that
- * command is deprecated, but it is the only way a script's edit lands on the textarea's own
- * undo stack (Cmd/Ctrl+Z undoes it) and fires `input` as typing does; `setRangeText` and
- * setting `value` do neither.
+ * in a line's leading spaces takes a whole indent back; on a Markdown list item, Tab nests the whole
+ * item. Esc then Tab leaves the field. Edits go through the deprecated `execCommand('insertText')`,
+ * the only way onto the field's undo stack.
  */
 
 /** One indent level: two spaces, which Markdown reads as nesting and omp's prompts keep as typed. */
@@ -102,11 +96,8 @@ function unindent(text, start, end) {
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 
 /**
- * Makes Tab and Shift+Tab indent in every textarea inside `container`, and Backspace unindent. It listens on the
- * container, so a textarea's own keydown handlers run first: one that takes Tab (a suggestion
- * list completing) cancels the event, and the Tab is left to it. Esc arms the next Tab (or
- * Shift+Tab) to move focus as usual; any other key, or leaving the field, disarms it. Esc keeps
- * whatever else it does in the field.
+ * Indenting keys for every textarea in `container`, heard after the field's own handlers (one
+ * taking Tab cancels it). Esc arms the next Tab to move focus instead.
  * @param {HTMLElement} container
  */
 export function tabIndent(container) {

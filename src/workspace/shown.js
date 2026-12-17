@@ -1,20 +1,11 @@
 /**
- * The workspace this browser window shows: picked as the page opens, switched from the top bar
- * or the keyboard, saved back as its layout changes, and kept in step with other browser
- * windows showing the same one.
+ * The workspace this browser window shows: picked as the page opens (the address's
+ * `?workspace=`, else this browser's last, else the first), switched, saved back as its layout
+ * changes, and kept in step with other browser windows showing the same one.
  *
- * Picking: the one the address names (`?workspace=<id>`, which the address keeps, so a reload
- * or a duplicated tab shows it again), else the one this browser showed last, else the first.
- *
- * Saving: a change is saved after a short pause, and before a switch; a page going away sends its
- * last change in a keepalive request. Saves go one at a time, each naming the rev it was made
- * from. Another window's save of the same workspace (heard as a `workspaces` event) is shown
- * here once this window has nothing of its own waiting to be saved; a save of this window's that
- * the daemon refuses, as made from a layout another window changed meanwhile, gives way to that
- * window's layout. A workspace deleted elsewhere while shown here gives way to its neighbour.
- *
- * A page that cannot use the daemon (signed out) still works, with a layout kept only in memory;
- * `problem` says why.
+ * Saves go one at a time after a short pause, each naming the rev it was made from; one the daemon
+ * refuses (another window changed it first) gives way to that window's layout. Signed out, the
+ * layout lives in memory only and `problem` says why.
  */
 import { DaemonError } from '../daemon/client.js';
 import { errorMessage } from '../ui/format.js';
@@ -24,8 +15,7 @@ import { keepUnchanged, workspaceFrom } from './model.js';
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 
 /**
- * How the layout shown came to change: a switch (`step`: how many places along the list it
- * moved, for the slide), or another window's save.
+ * A switch (`step` places along the list, for the slide), or another window's save.
  * @typedef {{ how: 'switch', step: number } | { how: 'elsewhere' }} TreeChange
  */
 /**

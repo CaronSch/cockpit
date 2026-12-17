@@ -1,24 +1,16 @@
 /**
- * Split-tree layout model (same shape as VS Code's GridView).
- *
- * `sizes` are fractions of the branch's space (excluding gaps) and sum to 1. A slot of the grid
- * holds one window (a leaf) or a stack: several windows, shown one at a time as tabs, each
- * keeping its own id, widget and params.
- * Every export is pure: inputs are never mutated, new trees are returned.
+ * Split-tree layout model (same shape as VS Code's GridView). `sizes` are fractions of a branch's
+ * space and sum to 1; a slot holds a window (leaf) or a stack of tabs. Every export is pure.
  */
 
 /** @typedef {'row' | 'col'} Axis */
 /** @typedef {'left' | 'right' | 'up' | 'down' | 'center'} Direction */
 /**
- * Settings a widget owns for one window, e.g. which agent session it shows. Flat and
- * JSON-safe so the layout stays one serialisable value.
+ * A window's settings, owned by its widget: flat and JSON-safe, so the layout is one value.
  * @typedef {Record<string, string | number | boolean | null>} LeafParams
  */
 /** @typedef {{ kind: 'leaf', id: string, widget: string, params?: LeafParams }} Leaf */
-/**
- * Windows sharing one slot as tabs, in tab order: at least two, `active` the id of the one shown.
- * @typedef {{ kind: 'stack', tabs: Leaf[], active: string }} Stack
- */
+/** Two or more windows sharing a slot as tabs, `active` the one shown. @typedef {{ kind: 'stack', tabs: Leaf[], active: string }} Stack */
 /** One slot of the grid: a window, or a stack of them. @typedef {Leaf | Stack} Slot */
 /** @typedef {{ kind: 'branch', axis: Axis, children: GridNode[], sizes: number[] }} Branch */
 /** @typedef {Slot | Branch} GridNode */
@@ -29,16 +21,13 @@
  * @typedef {Slot | DraftBranch} Draft
  */
 /**
- * What is dropped: a window already in the tree, or a new one. Dropped on the middle of a
- * window, it joins that window's slot as a tab; but a new one marked `into` dropped on the
- * middle of a window of its own widget type gives that window its params (shows what was
- * dragged there) instead of a window being added.
+ * A window in the tree, or a new one; a new one marked `into`, dropped on the middle of a window
+ * of its type, gives that window its params instead of joining it as a tab.
  * @typedef {{ kind: 'move', id: string } | { kind: 'new', leaf: Leaf, into?: boolean }} DropSource
  */
 /**
- * Where it is dropped: beside or into window `id` (`leaf`, the drop's `dir` saying where), into
- * the tab strip of the slot holding window `id` (`tab`, at `index` among the tabs there other
- * than the one dropped), along an outer edge of the grid, or into an empty grid.
+ * Beside or into window `id` (`leaf`, by `dir`), into its slot's tabs at `index` (`tab`), along
+ * an outer edge, or into an empty grid.
  * @typedef {{ kind: 'leaf', id: string } | { kind: 'tab', id: string, index: number } | { kind: 'edge' } | { kind: 'empty' }} DropTarget
  */
 /** @typedef {{ source: DropSource, target: DropTarget, dir: Direction }} DropOp */

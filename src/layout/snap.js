@@ -1,7 +1,4 @@
-/**
- * Magnetic sash behaviour: detents pull the sash onto aligned positions,
- * then minimum sizes clamp the result.
- */
+/** Magnetic sash behaviour: detents pull the sash onto aligned positions, then minimum sizes clamp the result. */
 
 /** @import { Sash } from './compute-layout.js' */
 /** @typedef {{ value: number, snapped: number | null }} SnapResult */

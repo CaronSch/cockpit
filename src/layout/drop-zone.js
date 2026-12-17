@@ -1,8 +1,4 @@
-/**
- * Drop-zone hit testing. VS Code's editor drop target uses fixed edge bands and
- * thirds; here we pick the nearest edge in normalized space, which behaves the
- * same on wide and tall widgets.
- */
+/** Drop-zone hit testing: the nearest edge in normalized space, so wide and tall windows behave alike. */
 
 /** @import { Direction } from './grid-model.js' */
 /** @import { Rect } from './compute-layout.js' */

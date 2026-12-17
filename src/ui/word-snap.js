@@ -1,23 +1,7 @@
 /**
- * Grows a selection out to whole words once it spans more than one, as Google Docs does, so a
- * rough drag still quotes clean text, while a selection inside one word stays exactly as made.
- *
- * The rule, on a line's text (bold, code and links within a line are one text; a word never
- * runs from one block into another):
- * - A word is everything between spaces, punctuation included (`dog.`, `(see`, `foo.bar()`),
- *   except in a long token (over LONG characters: a path, a URL, a hash) where it also ends
- *   after a run of `/ . : = ( )`, so `src/omp/drag-highlight.js` snaps by segment. Sentence
- *   punctuation closing a token stays with the word before it.
- * - A selection inside one word does not snap. Once it spans two, its start moves back to the
- *   start of the word it is in and its end on to the end of the word it is in; neither ever
- *   reaches a neighbouring word.
- *
- * The boundaries (`isBoundary`, `wordStart`, `wordEnd`, `snapSpan`) are plain text in, offsets
- * out, so they can be tested without a DOM. `snappedRange` applies them to a range, and
- * `snapToWords` sets a selection to that, keeping which end the user dragged from. The
- * animated highlight (omp/drag-highlight.js) draws `snappedRange` while the pointer drags, and
- * the selection popup snaps the real selection the same way on release, so what is
- * highlighted is what gets quoted.
+ * Grows a selection out to whole words once it spans more than one, as Google Docs does. A word
+ * runs between spaces (punctuation included); in a long token (a path, a URL) it also ends after
+ * `/ . : = ( )`. A selection inside one word stays exactly as made.
  */
 
 const SPACE = /\s/;

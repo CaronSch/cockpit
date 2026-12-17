@@ -1,18 +1,8 @@
 /**
- * A light going round an element's outline while something it stands for is at work (a running
- * shell or subagent): glows set all round the element's edge, each flaring in turn as the light
- * passes, seen only where they cross the element's 1px border (styles/app.css `.orbit`, masked
- * to that ring).
- *
- * The glows stand still and only their opacity is animated, which the compositor runs: the page
- * draws no frame for it, however long the work runs. (A glow moved by `transform` would be
- * composited too, but Chrome then runs a main-thread frame every frame while any
- * IntersectionObserver is in the page.) They are set out at even steps round the outline, so
- * the light keeps an even pace; the element's size, which places them, comes from a
- * ResizeObserver as it changes, never read on the spot.
- *
- * The element it goes in must be positioned, with a 1px border whose corners the light follows
- * (it takes their radius).
+ * A light going round an element's outline while something it stands for is at work: still glows
+ * round its 1px border, flaring in turn by opacity alone, which the compositor runs (a `transform`
+ * would cost a main-thread frame per frame while any IntersectionObserver exists). The element
+ * must be positioned, with a 1px border.
  */
 import { el } from './dom.js';
 

@@ -1,16 +1,13 @@
 /**
- * Top bar menus that open while the pointer rests on their button (Config, workspaces, + Widget): the menu
- * follows the pointer, closing a moment after it leaves, and a click on the button or in the
- * menu pins it open (a login under way, a widget dragged out of it, never closes under the user).
- * A touch screen, with no pointer resting anywhere, opens it by a tap as before.
+ * Top bar menus that open while the pointer rests on their button (+ Window, an agent's Recap):
+ * they close a moment after it leaves, and a click on the button or in the menu pins them open.
  */
 
-/** How long the menu stays open after the pointer leaves it, so crossing the gap to it does not close it. */
+/** Long enough to cross the gap to the menu. */
 const CLOSE_DELAY_MS = 250;
 
 /**
- * Makes `menu` (a popover `toggle` opens) open on hover. `areas` are where the pointer counts as
- * on the menu: its button and the menu, or an element holding both.
+ * Makes `menu` (a popover `toggle` opens) open on hover; `areas` are where the pointer counts as on it.
  * @param {{ toggle: HTMLElement, menu: HTMLElement, areas?: HTMLElement[] }} options
  * @returns {{ hovered(): boolean }} whether the pointer opened it (and nothing has pinned it since)
  */

@@ -1,13 +1,6 @@
 /**
  * Tab strips of stacked windows: the window a stack shows carries, in place of its title, a tab
- * for each window of the stack (its glyph, turning while its agent works and amber while it asks;
- * its title; a dot while it is unread), the one shown marked.
- *
- * The strip lives in the head of the window the stack shows (the others are hidden), in its
- * `.widget-tabs` (`role=tablist`); each tab is a `role=tab` button keyed by its window's id, so a
- * redraw keeps the tabs that stay, and focus with them. Each window of a stack is its tab's
- * `tabpanel`. What the tabs do (show, close, reorder, drag out) is app.js's and the drag
- * controller's.
+ * (`role=tab`, keyed by window id so focus survives a redraw) for each window of the stack.
  */
 import { listStacks } from '../layout/grid-model.js';
 import { button, el } from '../ui/dom.js';

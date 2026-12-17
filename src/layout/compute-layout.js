@@ -1,7 +1,4 @@
-/**
- * Turns a split tree into absolute pixel rects for leaves and sashes.
- * Pure: the renderer diff-writes the result to the DOM.
- */
+/** Turns a split tree into absolute pixel rects for leaves and sashes. */
 
 /** @import { Axis, Branch, GridNode, Tree } from './grid-model.js' */
 /** @typedef {{ x: number, y: number, w: number, h: number }} Rect */
