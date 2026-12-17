@@ -1,19 +1,15 @@
-/**
- * Backup & Restore: download an encrypted snapshot, or verify one on this Mac and review what restoring it would change.
- * Only the encrypted file crosses the browser in chunks. The daemon keeps the temporary archive and the verified files;
- * the passphrase, file selection and restore decisions never go into a window’s saved settings.
- */
+/** Backup & Restore: download an encrypted snapshot, or verify one on this Mac and review what restoring it would change. */
 import { categories, exportSummary, review, row, size, warnings } from '../backup/contents.js';
 import { getDaemon } from '../daemon/client.js';
 import { button, carriesFiles, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
+import { askConfirm } from '../ui/dialog.js';
 import { readPref, writePref } from '../ui/prefs.js';
 /** @import { BackupPreview } from '../../daemon/backup.js' */
 /** @import { PreviewOptions } from '../backup/contents.js' */
 /** @import { BrowserData, RestorePlan } from '../daemon/client.js' */
 /** @import { WidgetContext } from './registry.js' */
 
-// The HTTPS listener is Phone access; the daemon accepts backups only over loopback.
 export const backupAvailable = globalThis.location?.protocol !== 'https:';
 const CHUNK = 8 * 1024 * 1024;
 const ROLLBACK = 'cockpit.backup.rollback';
@@ -33,7 +29,7 @@ function browserData() {
   return data;
 }
 
-/** Free space before writing, and put the old values back if the new ones do not fit. @param {BrowserData} next */
+/** @param {BrowserData} next */
 function restoreBrowser(next) {
   const before = browserData();
   const changed = Object.keys(before).filter((key) => before[key] !== next[key]);
@@ -48,11 +44,11 @@ function restoreBrowser(next) {
   }
 }
 
-/** No form submission, even on Enter: only the explicit action sends the secret, in a POST body. @param {boolean} creating */
+/** @param {boolean} creating */
 function passphrase(creating) {
   const root = el('div', 'backup-stack');
-  const input = el('input', 'omp-field');
-  const repeat = el('input', 'omp-field');
+  const input = el('input', 'field');
+  const repeat = el('input', 'field');
   for (const field of [input, repeat]) {
     field.type = 'password';
     field.autocomplete = 'off';
@@ -117,8 +113,8 @@ export default {
     const panel = el('div', 'backup-stack');
     const status = el('p', 'backup-status');
     status.setAttribute('role', 'status');
-    const backUp = button('btn', 'Back up', () => {
-      if (!id || window.confirm('Discard this upload and any restore choices?')) open(false);
+    const backUp = button('btn', 'Back up', async () => {
+      if (!id || (await askConfirm('Discard this upload and any restore choices?', 'Discard'))) open(false);
     });
     const restore = button('btn', 'Restore', () => open(true));
     const tabs = row(backUp, restore);
@@ -127,14 +123,13 @@ export default {
     let started = false;
     let destroyed = false;
     let busy = false;
-    /** The temporary download or upload this window holds. @type {string | null} */
+    /** @type {string | null} */
     let id = null;
     /** @type {string[] | undefined} */
     let includedGroups;
 
     function discard() {
       if (id === null) return;
-      // A restart or expiry also removes the temporary files.
       void daemon.discardBackup(id).catch(() => {});
       id = null;
     }
@@ -211,7 +206,6 @@ export default {
           panel.replaceChildren(el('strong', 'backup-ok', 'Encrypted backup ready'), warnings(result.warnings),
             el('p', '', 'Check your downloads. If the download didn’t start, use the link below. Keep this window open until it finishes.'),
             row(link, button('btn', 'Done', () => open(false))));
-          // Let run() release the inert panel first; keep a real link if the browser blocks it.
           requestAnimationFrame(() => { if (link.isConnected) link.click(); });
         }
         panel.append(el('h3', '', 'What to include'), groups.root, warnings(info.warnings),
@@ -254,7 +248,7 @@ export default {
         drop.classList.remove('is-over');
         pick(event.dataTransfer?.files ?? null);
       };
-      /** A failed passphrase can be tried again without sending the whole file again. @param {string} secret */
+      /** @param {string} secret */
       async function unlock(secret) {
         if (!file?.size) throw new Error('Choose a non-empty backup.');
         if (!id) {
@@ -295,7 +289,7 @@ export default {
       }));
     }
 
-    /** The restored workspace may no longer contain this window. The reload belongs to the page, even if the window closes. @param {string} archive @param {RestorePlan} plan */
+    /** @param {string} archive @param {RestorePlan} plan */
     async function apply(archive, plan) {
       const result = await daemon.restoreBackup(archive, browserData(), plan);
       if (result.restarting) id = null; // Shutdown discards all transfers.
@@ -312,7 +306,6 @@ export default {
       if (!result.restarting) return location.replace(location.pathname);
       const off = daemon.onReset(() => {
         off();
-        // Open the restored browser’s last workspace, not the one named by this page’s old URL.
         location.replace(location.pathname);
       });
     }

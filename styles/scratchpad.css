@@ -1,5 +1,4 @@
-/* Notes window: its text, with images and files between blocks, filling the window as a page;
-   the pad switcher (All notes) sits in the window's title bar. */
+/* Notes window. */
 
 .widget-body:has(> .scratchpad) {
   padding: 0;
@@ -18,85 +17,6 @@
   outline: 2px dashed var(--color-accent);
   outline-offset: -4px;
 }
-
-/* ── pad switcher ── */
-
-.pad-switch:has(+ :popover-open) {
-  background: var(--color-hover);
-  color: var(--color-text);
-}
-
-.pad-menu:popover-open {
-  position-area: bottom span-left;
-  position-try-fallbacks: flip-inline, flip-block;
-  margin-top: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(360px, calc(100vw - 16px));
-  max-height: 320px;
-  padding: var(--space-1);
-  overflow: auto;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-l);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
-}
-
-.pad-menu-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--color-text);
-  font: var(--weight-regular) var(--text-sm) / 1.35 var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-
-.pad-menu-item:hover,
-.pad-menu-item:focus-visible {
-  background: var(--color-hover);
-  outline: none;
-}
-
-.pad-menu-item[aria-current='true'] .pad-menu-label::before {
-  content: '✓ ';
-  color: var(--color-accent);
-}
-
-.pad-menu-item.is-danger {
-  color: var(--color-danger);
-}
-
-.pad-menu-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pad-menu-detail {
-  color: var(--color-text-faint);
-  font: var(--weight-regular) var(--text-2xs) / 1.4 var(--font-ui);
-}
-
-.pad-menu-sep {
-  height: 1px;
-  margin: var(--space-1) 0;
-  background: var(--color-line);
-}
-
-.pad-menu-confirm {
-  margin: 0;
-  padding: 6px 8px;
-  font-size: var(--text-sm);
-}
-
-/* ── conflict ── */
 
 .scratchpad-conflict {
   display: flex;
@@ -142,10 +62,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ── document ── */
-
-/* Where the notes are written: the whole window but the status line, in the colour of a field,
-   so it reads as a place to type. */
 .pad-doc {
   display: flex;
   flex: 1;
@@ -326,7 +242,6 @@
   color: var(--color-code);
 }
 
-/* The remove button sits beside the image or file, never over it or the text below. */
 .pad-image,
 .pad-file {
   display: flex;
@@ -366,16 +281,6 @@
 }
 
 .pad-remove {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
-  background: var(--color-surface-raised);
-  color: var(--color-text-dim);
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
   opacity: 0;
 }
 
@@ -384,8 +289,6 @@
 .pad-remove:focus-visible {
   opacity: 1;
 }
-
-/* ── footer ── */
 
 .scratchpad-footer {
   display: flex;

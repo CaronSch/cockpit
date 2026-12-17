@@ -243,3 +243,41 @@ button.chip:hover:enabled {
 .dialog-detail:empty {
   display: none;
 }
+
+/* ── List row: a whole row of a list that opens what it names ── */
+.list-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.list-row:hover,
+.list-row:focus-visible {
+  background: var(--color-hover);
+  outline: none;
+}
+
+/* ── A list's heading, and the line a list shows while it is empty ── */
+.section-title {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-dim);
+  font: 600 var(--text-xs) / 1.3 var(--font-ui);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.empty-note {
+  margin: 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
+  line-height: var(--leading-read);
+}

@@ -1,4 +1,4 @@
-/* Setup window: the steps a new machine goes through, each saying how it stands. */
+/* Setup window. */
 
 .setup {
   display: flex;
@@ -49,7 +49,6 @@
   border-left: 2px solid var(--color-line-strong);
 }
 
-/* A command to type, coloured as a reply's inline code; one click selects all of it. */
 .setup-command {
   color: var(--color-code);
   user-select: all;
@@ -62,7 +61,6 @@
   gap: var(--space-1);
 }
 
-/* The phone step's instructions and Phone access, once Tailscale runs here. */
 .setup-phone {
   display: flex;
   flex-direction: column;
@@ -73,17 +71,19 @@
   display: none;
 }
 
-/* The Config menu's rows, at the window's own width. */
 .setup .config-group {
   border-top: 0;
   padding: 0;
 }
 
 .setup .config-legend {
-  display: none; /* the step's own heading names it */
-}
+  display: none;}
 
 .setup-actions {
   display: flex;
   gap: var(--space-2);
+}
+
+.setup .config-setting {
+  max-width: 36rem;
 }

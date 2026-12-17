@@ -1,25 +1,15 @@
-/**
- * CSV and TSV as the file window (widgets/file.js) renders them: a table, drawn as an agent
- * reply's Markdown tables are (omp/markdown-dom.js `renderTable`), so it looks and copies the same.
- *
- * Read as RFC 4180 says: fields split by the delimiter, a field in double quotes may hold the
- * delimiter, line breaks and `""` for a quote; records end at `\n` or `\r\n`. Blank lines are
- * skipped. The first record is the header. Rows shorter than the widest get empty cells, so no
- * value is dropped.
- */
+/** CSV and TSV as the file window (widgets/file.js) renders them: a table, drawn as an agent reply's Markdown tables are (omp/markdown-dom.js `renderTable`), so it looks and copies the same. */
 /** @import { Align, Inline, TableBlock } from '../omp/markdown.js' */
 
-/** Past this many rows a table shows only the first ones, and says so: the source has them all. */
 const MAX_TABLE_ROWS = 5000;
 
-/** The delimiter of the table file `path` names, or null for any other file. @param {string} path */
+/** @param {string} path */
 export function tableDelimiter(path) {
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
   return ext === 'csv' ? ',' : ext === 'tsv' ? '\t' : null;
 }
 
 /**
- * The records of `text`, each a list of fields.
  * @param {string} text @param {string} delimiter one character
  * @returns {string[][]}
  */
@@ -30,7 +20,6 @@ function parseDelimited(text, delimiter) {
   let record = [];
   let field = '';
   let quoted = false;
-  /** Whether the record has anything in it yet: a blank line is not a record. */
   let started = false;
   const endRecord = () => {
     if (started) records.push([...record, field]);
@@ -62,19 +51,16 @@ function parseDelimited(text, delimiter) {
   return records;
 }
 
-/** A field as table cell content: its line breaks kept. @param {string} field @returns {Inline[]} */
+/** @param {string} field @returns {Inline[]} */
 const cellOf = (field) =>
   field.split(/\r?\n/).flatMap((line, i) => /** @type {Inline[]} */ (i === 0 ? [{ type: 'text', text: line }] : [{ type: 'break' }, { type: 'text', text: line }]));
 
-/** A field as a Markdown table cell (for Copy as Markdown). @param {string} field */
+/** @param {string} field */
 const markdownCell = (field) => field.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 
 const NUMBER = /^\s*[-+]?(\d[\d,_]*)?(\.\d+)?([eE][-+]?\d+)?\s*%?\s*$/;
 
 /**
- * `text` as a table: the first record its header, at most `max` rows after it; `shown` of
- * `total` rows. A column of numbers (blank cells aside) is aligned right. Null when there is no
- * record at all.
  * @param {string} text @param {string} delimiter @param {number} [max]
  * @returns {{ block: TableBlock, shown: number, total: number } | null}
  */

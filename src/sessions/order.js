@@ -16,10 +16,10 @@ export const SORT_KEYS = Object.freeze([
 /** @param {unknown} value @returns {value is SortKey} */
 export const isSortKey = (value) => SORT_KEYS.some((s) => s.key === value);
 
-/** Newest and busiest first; names A→Z. @param {SortKey} key @returns {SortDir} */
+/** @param {SortKey} key @returns {SortDir} */
 export const naturalDir = (key) => (key === 'title' || key === 'directory' ? 'asc' : 'desc');
 
-/** What a session is called in the list: its title, else what it was asked first. @param {PastSession} s */
+/** @param {PastSession} s */
 export const displayTitle = (s) => s.title ?? s.firstPrompt ?? s.id;
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
@@ -34,8 +34,6 @@ const ASCENDING = {
 };
 
 /**
- * A sorted copy. Ties (same directory, same prompt count) fall back to most recently active
- * first, so a group's order is stable and useful whichever way the main key runs.
  * @template {PastSession} T
  * @param {readonly T[]} sessions @param {SortKey} key @param {SortDir} dir
  * @returns {T[]}
@@ -46,9 +44,6 @@ export function sortSessions(sessions, key, dir) {
 }
 
 /**
- * The directories the Sessions window can narrow to: each one sessions ran in, A→Z, with how
- * many it holds. `selected` stays listed (with 0) when nothing in `sessions` is there, so
- * the window can still show and undo that choice.
  * @param {readonly PastSession[]} sessions @param {string | null} selected
  * @returns {Array<{ cwd: string, count: number }>}
  */

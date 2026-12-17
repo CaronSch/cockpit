@@ -1,13 +1,4 @@
-/**
- * Setup: what this machine needs before a first agent can start, and the choices worth making
- * first, in one window: omp installed, a model provider signed in (omp's own `omp login`, run by
- * the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, where they
- * keep their memory (a new install starts fresh in Cockpit's own; Import existing memories opens
- * an Agent window to bring in what other tools remember), GitHub's
- * CLI for pull request windows, the phone (optional: Phone access over Tailscale, offered once
- * Tailscale runs here) and the daemon's switches. An empty screen opens it until the checks
- * first pass (the daemon's `setupDone`); the palette opens it any time.
- */
+/** Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window: omp installed, a model provider signed in (omp's own `omp login`, run by the daemon and shown here as it goes: daemon/setup.js), which browser agents drive, where they keep their memory (a new install starts fresh in Cockpit's own; Import existing memories opens an Agent window to bring in what other tools remember), GitHub's CLI for pull request windows, the phone (optional: Phone access over Tailscale, offered once Tailscale runs here) and the daemon's switches. */
 import { button, el, setText, switchRow } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { createLogin } from '../ui/login.js';
@@ -17,10 +8,7 @@ import { backupAvailable } from './backup.js';
 /** @import { SetupCheck, SetupStatus } from '../../daemon/setup.js' */
 /** @import { WidgetContext } from './registry.js' */
 
-/**
- * One step: a heading with how it stands, what it is for, and what to do while it is missing.
- * @param {string} title @param {string} about
- */
+/** @param {string} title @param {string} about */
 function step(title, about) {
   const root = el('section', 'setup-step');
   const state = el('span', 'setup-state');
@@ -40,10 +28,9 @@ function step(title, about) {
   };
 }
 
-/** Cockpit's one-line installer (install.sh): Bun, omp and Cockpit itself. */
 const INSTALL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/CaronSch/cockpit/main/install.sh | sh';
 
-/** A command to run in a terminal, as it is typed. @param {string} command */
+/** @param {string} command */
 const shell = (command) => el('code', 'setup-command', command);
 
 /** @param {...(string | Node)} parts */
@@ -73,10 +60,9 @@ export default {
     omp.todo.append(para('Run the installer again, then Check again: ', shell(INSTALL_COMMAND)));
 
     const models = step('2. A model provider', 'Agents need a model to talk to. omp signs in to subscriptions (Claude Pro/Max, ChatGPT, GitHub Copilot…) in your browser.');
-    // A login that ends may have signed in: see.
     const login = createLogin(daemon, { onEnded: () => void check() });
     models.todo.append(
-      para(login.signIn, ' runs omp login: pick a provider below, then finish in the browser tab it opens. Config’s Accounts adds more accounts later.'),
+      para(login.signIn, ' runs omp login: pick a provider below, then finish in the browser tab it opens. Settings’ Accounts adds more accounts later.'),
       login.panel,
       para('Or set an API key (', shell('ANTHROPIC_API_KEY'), ', ', shell('OPENAI_API_KEY'), '…) in the shell that runs ', shell('bun start'), ', and restart it.'),
     );
@@ -107,7 +93,7 @@ export default {
     const prefs = el('section', 'setup-step');
     prefs.append(
       el('h3', 'setup-step-title', '7. Preferences'),
-      el('p', 'setup-about', 'Kept by the daemon, for every browser; Config in the top bar changes them later, and turns on desktop notifications when an agent finishes or needs you.'),
+      el('p', 'setup-about', 'Kept by the daemon, for every browser; Settings (the gear in the top bar) changes them later, and turns on desktop notifications when an agent finishes or needs you.'),
     );
     const prefsList = el('div', 'setup-prefs');
     prefs.append(prefsList);
@@ -119,11 +105,9 @@ export default {
     root.append(omp.root, models.root, browser, memoryStep, gh.root, phoneStep.root, prefs, actions);
     body.append(root);
 
-    /** Phone access, once the daemon's settings are known. @type {ReturnType<typeof phoneAccess> | null} */
+    /** @type {ReturnType<typeof phoneAccess> | null} */
     let phone = null;
-    /** Whether Tailscale runs here, as last checked. */
     let tailscaleOk = false;
-    /** Phone access is offered once Tailscale runs here, or while it is on (to switch it off). */
     function drawPhone() {
       phoneReady.hidden = !(tailscaleOk || daemon.settings()?.remote === true);
       phone?.show();
@@ -193,7 +177,6 @@ export default {
       drawPhone();
       const ready = status.omp.ok && status.models.ok;
       start.disabled = !ready;
-      // Ready once: an empty screen no longer opens Setup.
       if (ready && daemon.settings()?.setupDone === false) daemon.changeSettings({ setupDone: true }).catch(() => {});
     }
 
