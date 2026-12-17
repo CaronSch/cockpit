@@ -207,23 +207,29 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
     them.
 - There is no blocking `wait`. The lead is woken by the delivered answer, which avoids deadlocks
   between a parent and the children it waits on.
-- **Quiet or noisy, at the worker's word.** A worker ends its answer with one line of Cockpit's,
-  which its instructions teach it:
-  `cockpit: you=notify|quiet lead=shown|folded`. The daemon takes that line off, journals it as a
-  `cockpit` event, and acts on it:
-  - **`you`:** with `notify`, the worker's conversation is marked unread and you are notified, on
-    the desktop and the phone. With `quiet`, it is not.
-  - **`lead`:** the label on the answer it delivers says whether the lead's turn on it is
-    `folded`. A folded turn is folded as a quiet scheduled run is (`src/omp/scheduled-runs.js`)
-    and reaches you only if the lead asks you something or reports a problem.
-  - **When nothing is hidden:** with no such line (a worker whose harness switch is off, or one
-    that forgot it), with a line that does not parse, or after a turn that ended stopped or
-    failed, nothing is folded. The worker is quiet, and the lead's turn shows as any turn does.
-  - **What a worker cannot quiet:** a permission request that reaches you, and the end of a
-    peer exchange at the hop cap. Both always mark unread and notify.
-  - **Where the line counts:** only as the last line of a worker's own final answer, in a
-    conversation the daemon started as a worker; never in routed text, so another agent's text
-    cannot set it.
+- **Quiet or noisy, at the worker's word.** A worker ends its answer with one line of Cockpit's:
+  exactly `^cockpit: you=(notify|quiet) lead=(shown|folded)$`, both keys in that order, as its
+  last line and outside a code block. Any other last line counts as no line and stays visible.
+  - **`you`:** with `notify`, the worker's conversation is marked unread, and so you are notified
+    on the desktop and the phone (both follow the unread mark). With `quiet`, it is not.
+  - **`lead`:** with `folded`, the label on the delivered answer opens with the quiet-run mark
+    and note `src/omp/scheduled-runs.js` reads for scheduled runs. The daemon records the choice
+    on the envelope. The lead's turn on that answer is folded and reaches you only if the lead
+    asks you something or reports a problem. A turn that also holds a prompt of yours is never
+    folded.
+  - **Defaults hide nothing.** A missing, malformed or second line, or a turn that ended stopped
+    or failed, means `you=notify lead=shown`.
+  - **What a worker cannot quiet:** any dialog or question that reaches you, and the end of a
+    peer exchange at the hop cap.
+  - **Where the line counts:** only in a turn the daemon prompted with another agent's envelope,
+    and only for a worker its instructions taught it to: its harness switch is on, or it is an
+    omp worker, taught through its worker launch's appended prompt.
+    - In a turn you prompted, after you take a worker over, it is ignored.
+    - Read once, as the worker's answer ends; never in routed text on arrival.
+    - It stays in the harness's journal. The reducers hide it once a `cockpit` event names it,
+      and the routed answer leaves it out.
+    - It is presentation, not authentication: an injected instruction can still sway the
+      worker's choice. The defaults and what cannot be quieted bound that.
 
 **Limits** (Config, with these defaults):
 - **Depth 1:** conversations `agents` starts never get `agents` themselves.
@@ -493,3 +499,10 @@ Taken on 2026-12-17, after the council:
   no verified asking mode starts a worker only on `omp`'s terms; `ask` answers before agy's
   timeout, not after.
 - **Round 7** confirmed them: Claude Opus 10/10, GPT Astra 10/10.
+- **After the council (3)**, owner decision 6 let a worker choose how loud its answer is.
+- **Round 8**, on that change: Claude Opus 8/10, GPT Astra 8/10. Fixed after it:
+  - defaults that hide nothing (`notify`, `shown`);
+  - an exact grammar;
+  - the line counts only in turns another agent prompted, for workers taught it;
+  - folding through scheduled runs' label, never with a prompt of the user's;
+  - every dialog or question still reaches the user.
