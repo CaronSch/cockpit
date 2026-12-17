@@ -607,6 +607,44 @@ input[type='radio']:checked {
   font-size: var(--text-xs);
 }
 
+/* In the Config menu, a switch's or choice's description floats under its name only while the
+   pointer rests on the name, or its control has the keyboard's focus: out of view, it stays in the
+   label for screen readers, and over the rows below, so nothing moves under the pointer. */
+.config-menu .config-setting {
+  position: relative;
+}
+
+.config-menu .config-name {
+  justify-self: start;
+}
+
+.config-menu .config-setting > .config-detail {
+  position: absolute;
+  grid-row: 1;
+  top: calc(100% + 4px);
+  left: -8px;
+  right: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-lift);
+  color: var(--color-text-dim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast);
+}
+
+.config-menu .config-name:hover + .config-detail,
+.config-menu .config-setting:has(input:focus-visible) > .config-detail {
+  opacity: 1;
+}
+
+.config-menu .config-name:hover + .config-detail {
+  transition-delay: 150ms;
+}
+
 /* A choice of one (the agents' browser): its rows are the menu's own, under a heading. */
 .config-group {
   display: flex;
