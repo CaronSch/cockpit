@@ -109,12 +109,12 @@ input[type='radio'],
   height: 100dvh;
 }
 
-/* ── Top bar: workspaces, search, actions ── */
+/* ── Top bar: workspaces at the start; search and actions at the end ── */
 .topbar {
   position: relative;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(14rem, 34rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-4);
   padding-inline: var(--space-3) 6px;
@@ -155,12 +155,14 @@ input[type='radio'],
 }
 
 .topbar-search {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
-  height: 30px;
-  padding: 0 5px 0 10px;
+  width: 13rem;
+  height: 28px;
+  margin-right: var(--space-2);
+  padding: 0 5px 0 9px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
   background: var(--color-field);
@@ -168,6 +170,47 @@ input[type='radio'],
   font: var(--weight-regular) var(--text-sm) / 1 var(--font-ui);
   cursor: pointer;
   transition: border-color var(--duration-fast), color var(--duration-fast);
+}
+
+/* An ask at work, or its answer not yet read (spotlight.js): said in words, with a dot where the shortcut was. */
+.topbar-search:is(.is-asking, .is-ready) {
+  border-color: color-mix(in oklch, var(--color-accent) 45%, transparent);
+  color: var(--color-text);
+}
+
+.topbar-search:is(.is-asking, .is-ready) .topbar-search-key {
+  display: none;
+}
+
+.topbar-search:is(.is-asking, .is-ready)::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--color-accent);
+}
+
+.topbar-search.is-asking::after {
+  animation: search-asking 1.2s ease-in-out infinite;
+}
+
+.topbar-search.is-failed::after {
+  background: var(--color-danger);
+}
+
+@keyframes search-asking {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar-search.is-asking::after {
+    animation: none;
+  }
 }
 
 .topbar-search:hover {
@@ -206,14 +249,17 @@ input[type='radio'],
 }
 
 @media (max-width: 900px) {
-  .topbar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
   .topbar-search {
-    width: 30px;
+    width: 28px;
     padding: 0;
     justify-content: center;
+  }
+
+  .topbar-search:is(.is-asking, .is-ready)::after {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    margin: 0;
   }
 
   .topbar-search-text,

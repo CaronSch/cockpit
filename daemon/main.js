@@ -20,7 +20,7 @@ import { createPlans, isPlanFile, planTools, withPlans } from './plans.js';
 import { createAnnotations, isAnnotationsFile } from './annotations.js';
 import { createAsides, isAsidesFile } from './asides.js';
 import { askRecap, loadRecaps } from './recaps.js';
-import { askAgent } from './ask.js';
+import { askAgent, createAsks } from './ask.js';
 import { createDelivery } from './deliver.js';
 import { createGithub } from './github.js';
 import { createHub } from './hub.js';
@@ -353,7 +353,7 @@ const daemon = createDaemon({
   phoneLock,
   push,
   terminals,
-  ask: (question) => askAgent(question, { runHelper, history }),
+  asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),
   suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
   restart,
   updates,

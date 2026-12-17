@@ -12,6 +12,7 @@
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @import { Aside } from './asides.js' */
 /** @import { RecapState, Recaps } from './recaps.js' */
+/** @import { AskState } from './ask.js' */
 /** @import { ModelRateBook } from './model-rates.js' */
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
@@ -101,7 +102,7 @@
  */
 
 /**
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
  */
 
 /**
@@ -152,6 +153,7 @@
 /** @typedef {{ kind: 'decisions', ompId: string, reviews: Reviews }} DecisionsEvent */
 /** @typedef {{ kind: 'asides', ompId: string, asides: Aside[] }} AsidesEvent */
 /** @typedef {{ kind: 'recap', ompId: string, state: RecapState }} RecapEvent */
+/** @typedef {{ kind: 'ask', state: AskState | null }} AskEvent */
 /** @typedef {{ kind: 'model-rates', rates: ModelRateBook }} ModelRatesEvent */
 
 /** @typedef {{ kind: 'plan', ompId: string, plan: Plan | null }} PlanEvent */
@@ -182,7 +184,7 @@
 /** @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream; read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string, agy: boolean }} DaemonConfig

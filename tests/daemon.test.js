@@ -34,7 +34,7 @@ import { createAnnotations } from '../daemon/annotations.js';
 import { createAsides } from '../daemon/asides.js';
 import { askRecap, loadRecaps } from '../daemon/recaps.js';
 import { loadModelRates } from '../daemon/model-rates.js';
-import { askAgent } from '../daemon/ask.js';
+import { askAgent, createAsks } from '../daemon/ask.js';
 import { suggestReply } from '../daemon/reply-suggestion.js';
 import { createSetup } from '../daemon/setup.js';
 import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
@@ -313,7 +313,7 @@ beforeAll(async () => {
     phoneLock,
     push: await loadPush({ file: join(cwd, 'state', 'push.json'), hub, unread, settings }),
     terminals,
-    ask: (question) => askAgent(question, { runHelper, history }),
+    asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),
     suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
     restart: () => restarts++,
     // A temporary directory is no git checkout: never an update to offer.

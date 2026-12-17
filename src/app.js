@@ -665,7 +665,6 @@ export async function createApp(root) {
   }
   /** Shows a conversation in an agent window, as Spotlight and the Telegram setup do. @param {LeafParams} params */
   const showFound = (params) => showInTab('omp', params, conversationMatch(params));
-  query(root, '.topbar-centre').append(createSpotlight({ daemon, show: showFound }).root);
   // Desktop notifications follow every awake session; a window stacked behind another shows its
   // conversation to nobody.
   const notifier = createNotifier({
@@ -682,6 +681,7 @@ export async function createApp(root) {
   query(root, '#palette-toggle').before(
     createUpdateNotice({ daemon }).root,
     createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root,
+    createSpotlight({ daemon, show: showFound, notifications: () => notifier.active() }).root,
     createStats({ daemon, widgets: WIDGETS }).root,
     createConnectors({ daemon }).root,
     createSettings({ daemon, notifier, openBackup, show: showFound, openAgent }).root,

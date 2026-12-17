@@ -16,6 +16,7 @@ import { setModelRates } from '../omp/spend.js';
 /** @import { Reviews } from '../omp/decisions.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
 /** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
+/** @import { AskState } from '../../daemon/ask.js' */
 /** @import { ModelRateBook } from '../../daemon/model-rates.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { StatsReport } from '../../daemon/stats.js' */
@@ -85,7 +86,11 @@ export class DaemonError extends Error {
  *   onSettings(fn: () => void): () => void,
  *   changeSettings(patch: Partial<DaemonSettings>): Promise<void>,
  *   history(query?: string, options?: { archived?: boolean }): Promise<PastSession[]>,
- *   ask(question: string): Promise<{ answer: string, sessions: PastSession[] }>,
+ *   ask(): AskState | null,
+ *   onAsk(fn: () => void): () => void,
+ *   startAsk(question: string): Promise<AskState>,
+ *   dismissAsk(): Promise<void>,
+ *   askSeen(): Promise<void>,
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
  *   conversation(file: string): Promise<Conversation>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
@@ -329,6 +334,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     recaps = next;
     for (const fn of recapsListeners) fn();
   };
+  /** The latest question Spotlight asked an agent (daemon/ask.js). @type {AskState | null} */
+  let asked = null;
+  /** @type {Set<() => void>} */
+  const askListeners = new Set();
+  /** @param {AskState | null} next */
+  const setAsked = (next) => {
+    asked = next;
+    for (const fn of askListeners) fn();
+  };
   /** @type {Set<() => void>} */
   const ratesListeners = new Set();
   /** @param {ModelRateBook} next */
@@ -565,6 +579,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setOrigins(hello.origins ?? {});
     setForks(hello.forks);
     setRecaps(hello.recaps ?? {});
+    setAsked(hello.ask ?? null);
     setRates(hello.modelRates ?? {});
     setSettings(hello.settings);
     setWatches(hello.bugbot);
@@ -609,6 +624,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'origins') return setOrigins(event.origins);
     if (event.kind === 'forks') return setForks(event.forks);
     if (event.kind === 'recap') return setRecaps({ ...recaps, [event.ompId]: event.state });
+    if (event.kind === 'ask') return setAsked(event.state);
     if (event.kind === 'model-rates') return setRates(event.rates);
     if (event.kind === 'settings') return setSettings(event.settings);
     if (event.kind === 'bugbot') return setWatches(event.watches);
@@ -1010,7 +1026,18 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       const body = await request(`/api/history${params.size ? `?${params}` : ''}`);
       return body.sessions;
     },
-    ask: (question) => request('/api/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+    ask: () => asked,
+    onAsk(fn) {
+      askListeners.add(fn);
+      return () => askListeners.delete(fn);
+    },
+    startAsk: (question) => request('/api/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+    async dismissAsk() {
+      await request('/api/ask', { method: 'DELETE' });
+    },
+    async askSeen() {
+      await request('/api/ask/seen', { method: 'POST' });
+    },
     async suggestReply(prompts, reply) {
       const body = await request('/api/reply-suggestion', { method: 'POST', body: JSON.stringify({ prompts, reply }) });
       return body.text;
