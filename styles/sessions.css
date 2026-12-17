@@ -73,6 +73,21 @@
   gap: 1px;
 }
 
+/* A group's heading, while the list is grouped by status (View). */
+.sessions-group {
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-2) var(--space-1) var(--space-4);
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sessions-group:first-child {
+  padding-top: var(--space-1);
+}
+
 .sessions-item {
   position: relative;
   flex-shrink: 0;

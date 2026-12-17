@@ -690,9 +690,9 @@ function createPane(body, ctx, daemon) {
     const signInBtn = toolButton('Sign in');
     toolbar.append(cwdEl, modelBtn, thinkingBtn, progressEl, contextEl, costEl, lastEl, errorBadge, spacer, signInBtn);
     // Previous/next response: in a long conversation, steps through the agent's answers.
-    const navKey = MAC ? '⌘' : 'Ctrl+';
-    const prevBtn = navButton('↑', `Previous response (${navKey}↑)`, () => toResponse('previous'));
-    const nextBtn = navButton('↓', `Next response (${navKey}↓)`, () => toResponse('next'));
+    const navKey = MAC ? 'Meta' : 'Control';
+    const prevBtn = navButton('↑', 'Previous response', `${navKey}+ArrowUp`, () => toResponse('previous'));
+    const nextBtn = navButton('↓', 'Next response', `${navKey}+ArrowDown`, () => toResponse('next'));
     // The conversation's own controls go in the window's top bar, for as long as it is shown.
     ctx.headActions.replaceChildren(prevBtn, nextBtn, forksBtn, recapBtn, recapCard, stopBtn);
 
@@ -2723,10 +2723,11 @@ function createPane(body, ctx, daemon) {
     return b;
   }
 
-  /** An arrow of the top bar, named by its title. @param {string} arrow @param {string} title @param {() => void} onClick */
-  function navButton(arrow, title, onClick) {
+  /** An arrow of the top bar, named by its title, with its shortcut (as `aria-keyshortcuts` writes it). @param {string} arrow @param {string} title @param {string} keys @param {() => void} onClick */
+  function navButton(arrow, title, keys, onClick) {
     const b = button('omp-tool-btn omp-nav-btn', arrow, onClick);
     b.setAttribute('aria-label', title);
+    b.setAttribute('aria-keyshortcuts', keys);
     return b;
   }
 
