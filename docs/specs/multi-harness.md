@@ -207,6 +207,23 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
     them.
 - There is no blocking `wait`. The lead is woken by the delivered answer, which avoids deadlocks
   between a parent and the children it waits on.
+- **Quiet or noisy, at the worker's word.** A worker ends its answer with one line of Cockpit's,
+  which its instructions teach it:
+  `cockpit: you=notify|quiet lead=shown|folded`. The daemon takes that line off, journals it as a
+  `cockpit` event, and acts on it:
+  - **`you`:** with `notify`, the worker's conversation is marked unread and you are notified, on
+    the desktop and the phone. With `quiet`, it is not.
+  - **`lead`:** the label on the answer it delivers says whether the lead's turn on it is
+    `folded`. A folded turn is folded as a quiet scheduled run is (`src/omp/scheduled-runs.js`)
+    and reaches you only if the lead asks you something or reports a problem.
+  - **When nothing is hidden:** with no such line (a worker whose harness switch is off, or one
+    that forgot it), with a line that does not parse, or after a turn that ended stopped or
+    failed, nothing is folded. The worker is quiet, and the lead's turn shows as any turn does.
+  - **What a worker cannot quiet:** a permission request that reaches you, and the end of a
+    peer exchange at the hop cap. Both always mark unread and notify.
+  - **Where the line counts:** only as the last line of a worker's own final answer, in a
+    conversation the daemon started as a worker; never in routed text, so another agent's text
+    cannot set it.
 
 **Limits** (Config, with these defaults):
 - **Depth 1:** conversations `agents` starts never get `agents` themselves.
@@ -259,7 +276,8 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 
 **The per-harness switch** (Config, one per profile, off by default). It adds Cockpit's worker
 instructions and the project memory index through the profile's instruction channel:
-- the instructions say the final answer returns to whoever asked;
+- the instructions say the final answer returns to whoever asked, and how to end it with the
+  `cockpit:` line that says whether the user and the lead should hear of it;
 - the project memory, built from `daemon/memory/project-memory.js`'s `memoryDir` and `block`
   moved to a shared module: the same index and the same instructions on keeping it as omp gets;
 - a profile with no channel offers no switch until slice 4.
@@ -421,6 +439,9 @@ Taken on 2026-12-17, after the council:
 5. **Neon leads through Antigravity.** The owner's lead model is Gemini 4 Neon, reached only
    through a wrapper around `agy`, never as an omp model. So an ACP session may lead (slice 4,
    no longer conditional), with the same `agents` actions and Cockpit's tools over MCP.
+6. **Workers choose how loud their answers are.** Whether a worker's finished turn notifies the
+   user, and whether the lead's turn on its answer is folded, is the worker's call, made per
+   answer from the work it did.
 
 ## Council record
 
