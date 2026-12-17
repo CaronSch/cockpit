@@ -1,8 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Measures what a change to CLAUDE.md does to the agents that read it (`bun run context-eval`): omp agents in checkouts of
- * two versions answer the same questions, and it prints correctness, cost, tool calls and starting tokens per version.
- */
+/** Compares how agents answer the same questions with CLAUDE.md at two commits: correctness, cost, tool calls, start tokens. */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -10,11 +7,11 @@ import { parseArgs } from 'node:util';
 
 const ROOT = resolve(import.meta.dir, '..');
 const ompPath = process.env.COCKPIT_OMP ?? (Bun.which('omp') ? 'omp' : join(homedir(), '.local', 'bin', 'omp'));
-/** One that takes longer counts as failed. */
+/** A run past this counts as failed. */
 const RUN_TIMEOUT_MS = 10 * 60_000;
 
 /**
- * Each pattern must also match the file's path or text in both versions, so a rename stops the script instead of failing every answer.
+ * Each pattern must also match the file's path or text, so a rename stops the script instead of failing every answer.
  * @type {Array<{ id: string, question: string, file: string, expect: RegExp[] }>}
  */
 const QUESTIONS = [
@@ -50,7 +47,7 @@ const QUESTIONS = [
  */
 
 /**
- * One agent's answer, read from omp's JSON event stream.
+ * One agent's answer, from omp's JSON event stream.
  * @param {string} cwd @param {(typeof QUESTIONS)[number]} question @param {string | undefined} model
  * @returns {Promise<Run>}
  */
