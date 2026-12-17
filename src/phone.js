@@ -49,7 +49,14 @@ const STATUS_TEXT = {
 /** @type {LeafParams} */
 let listParams = { grouped: true };
 
-const IN_MENU = '.omp-nav-btn, .omp-recap';
+const IN_MENU = '.omp-nav-btn';
+
+/** The shown conversation's recap: a sheet from the ⋯ menu, as the phone has no hover. */
+const recapCard = el('div', 'recap-card');
+recapCard.popover = 'auto';
+document.body.append(recapCard);
+/** @type {((card: HTMLElement) => void) | null} */
+let fillRecap = null;
 
 /**
  * @typedef {{ type: string, params: LeafParams, instance: { destroy(): void, paramsChanged?(): void } }} View
@@ -81,6 +88,8 @@ let sliding = false;
 /** @param {'sessions' | 'omp'} type @param {LeafParams} params */
 function mount(type, params) {
   shown?.instance.destroy();
+  fillRecap = null;
+  if (recapCard.matches(':popover-open')) recapCard.hidePopover();
   actionsEl.replaceChildren();
   const def = WIDGETS[type];
   const body = el('div', 'widget-body');
@@ -116,6 +125,13 @@ function mount(type, params) {
     setCrumb: noop,
     headActions: actionsEl,
     screen: SCREEN,
+    setHoverCard(fill) {
+      if (shown !== view) return;
+      fillRecap = fill;
+      if (!recapCard.matches(':popover-open')) return;
+      if (fill) fill(recapCard);
+      else recapCard.hidePopover();
+    },
     outline: noop,
     setFamily: noop,
     workspace: null,
@@ -141,6 +157,15 @@ function openMore() {
   const own = /** @type {HTMLButtonElement[]} */ ([...actionsEl.querySelectorAll(IN_MENU)]).filter((b) => !b.hidden && !b.disabled);
   /** @type {MenuItem[]} */
   const items = own.map((b) => ({ label: b.getAttribute('aria-label') ?? b.textContent ?? '', run: () => b.click() }));
+  const fill = fillRecap;
+  if (fill)
+    items.push({
+      label: 'Recap',
+      run: () => {
+        fill(recapCard);
+        recapCard.showPopover();
+      },
+    });
   openContextMenu(moreBtn, items);
 }
 

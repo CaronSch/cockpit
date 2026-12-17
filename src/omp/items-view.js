@@ -1,6 +1,6 @@
 /** DOM for one transcript item of the agent pane, built from text nodes only. */
 import { button, el } from '../ui/dom.js';
-import { clockIcon } from '../ui/icons.js';
+import { clockIcon, crossIcon } from '../ui/icons.js';
 import { json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
@@ -190,23 +190,31 @@ function promptBody(message, images = 0) {
 }
 
 const PENDING_SAYS = {
-  steering: 'Pending · next step',
-  followUp: 'Pending · after this turn',
+  steering: 'Goes in after this step',
+  followUp: 'Queued for when this turn ends',
   sending: 'Sending…',
   compacting: 'Sends once the context is compacted',
 };
 
 /**
+ * A message omp holds for later, or one it has yet to take: dimmed, with what it waits for under it.
  * @param {string} text
  * @param {keyof typeof PENDING_SAYS} which
  * @param {boolean} continues
- * @param {{ sendNow: () => void, cancel: () => void } | null} actions
+ * @param {{ sendNow?: () => void, edit?: () => void, cancel: () => void } | null} actions
  */
 export function renderPending(text, which, continues, actions) {
   const node = el('div', `omp-msg omp-user is-pending${actions ? '' : ' is-sent'}`);
   const side = el('div', 'omp-pending-side');
   side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
-  if (actions) side.append(button('btn btn-quiet', 'Send now', actions.sendNow), button('btn btn-quiet', 'Cancel', actions.cancel));
+  if (actions?.sendNow) side.append(button('omp-pending-btn', 'Send now', actions.sendNow));
+  if (actions?.edit) side.append(button('omp-pending-btn', 'Edit', actions.edit));
+  if (actions) {
+    const remove = button('omp-pending-btn omp-pending-remove', '', actions.cancel);
+    remove.append(crossIcon());
+    remove.setAttribute('aria-label', 'Remove the queued message');
+    side.append(remove);
+  }
   const scheduled = continues ? null : readScheduled(text);
   /** @type {HTMLElement} */
   let body;

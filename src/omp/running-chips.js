@@ -33,8 +33,7 @@ export function runningChips(work, ctx, windows) {
   return work.map((w) => {
     const journal = w.agent ? windows.subagent(w.agent) : null;
     const shell = !w.agent && w.kind === 'shell' ? windows.shell(w) : null;
-    const cls = `omp-chip is-running${w.background ? ' is-background' : ''}`;
-    const chip = journal || shell ? button(`${cls} is-link`) : el('span', cls);
+    const chip = journal || shell ? button('chip is-running is-link') : el('span', 'chip is-running');
     if (journal) linkSubagent(chip, ctx, journal);
     else if (shell) linkShell(chip, ctx, shell);
     const time = el('span', 'omp-chip-time');

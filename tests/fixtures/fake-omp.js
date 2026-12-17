@@ -406,8 +406,10 @@ const COMPACTION_MS = 4000;
 
 /** @type {{ stop: () => void } | null} */
 let turn = null;
-/** @type {string[]} */
+/** @type {Array<{ text: string, queue: 'steering' | 'followUp' }>} */
 const held = [];
+const sayQueue = () =>
+  out({ type: 'queue_update', steering: held.filter((h) => h.queue === 'steering').map((h) => h.text), followUp: held.filter((h) => h.queue === 'followUp').map((h) => h.text), liveSteered: 0 });
 
 /** @param {string | undefined} id @param {string} text */
 async function runTurn(id, text) {
@@ -416,8 +418,8 @@ async function runTurn(id, text) {
   await runPrompt(id, text, stopped.promise);
   turn = null;
   if (!held.length) return;
-  const next = held.splice(0).join('\n\n');
-  out({ type: 'queue_update', steering: [], followUp: [], liveSteered: 0 });
+  const next = held.splice(0).map((h) => h.text).join('\n\n');
+  sayQueue();
   void runTurn(undefined, next);
 }
 
@@ -713,10 +715,16 @@ lines.on('line', (line) => {
       turn.stop();
       return ok(id, type, { aborted: true });
     case 'remove_queued_message': {
-      const at = held.indexOf(String(cmd.message));
+      const at = held.findIndex((h) => h.text === String(cmd.message) && h.queue === cmd.queue);
       if (at !== -1) held.splice(at, 1);
-      out({ type: 'queue_update', steering: [...held], followUp: [], liveSteered: 0 });
+      sayQueue();
       return ok(id, type, { removed: at !== -1 });
+    }
+    case 'promote_queued_message': {
+      const found = held.find((h) => h.text === String(cmd.message) && h.queue === 'followUp');
+      if (found) found.queue = 'steering';
+      sayQueue();
+      return ok(id, type, { promoted: Boolean(found) });
     }
     case 'prompt':
       if (/^\/rename(\s|$)/.test(cmd.message)) return rename(id, cmd.message.slice('/rename'.length).trim());
@@ -726,8 +734,8 @@ lines.on('line', (line) => {
       }
       ok(id, type);
       if (turn && cmd.streamingBehavior) {
-        held.push(cmd.message);
-        return out({ type: 'queue_update', steering: [...held], followUp: [], liveSteered: 0 });
+        held.push({ text: cmd.message, queue: cmd.streamingBehavior === 'followUp' ? 'followUp' : 'steering' });
+        return sayQueue();
       }
       return void runTurn(id, cmd.message);
     default:

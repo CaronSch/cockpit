@@ -56,13 +56,14 @@
 
 .shell-progress-bar {
   width: 100%;
-  height: 6px;
+  height: 4px;
 }
 
-.shell-foot {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--color-line);
+.shell-part > .omp-label,
+.shell-progress-head > .omp-label {
+  color: var(--color-text-faint);
+}
+
+.shell-ask {
+  margin-inline-start: auto;
 }

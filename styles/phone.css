@@ -144,7 +144,6 @@ body {
 .phone .sessions-menu {
   height: 34px;
   max-width: 60vw;
-  padding-inline: var(--space-3) 24px;
   border: 1px solid var(--color-line);
   border-radius: 17px;
   font-size: max(16px, var(--text-sm));
@@ -158,7 +157,7 @@ body {
   font-size: max(16px, var(--text-sm));
 }
 
-.phone-actions :is(.omp-nav-btn, .omp-recap),
+.phone-actions .omp-nav-btn,
 .phone-actions .omp-stop:disabled {
   display: none;
 }
@@ -253,7 +252,6 @@ body {
 }
 
 .phone .omp-decisions,
-.phone .omp-forks,
 .phone .sessions-archive,
 .phone .sessions-pin,
 .phone .omp-rewind-btn,
@@ -269,6 +267,7 @@ body {
 
 .context-menu:popover-open,
 .context-menu.is-at-point:popover-open,
+.picker:popover-open,
 .recap-card:popover-open {
   position: fixed;
   position-area: none;
@@ -286,6 +285,7 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   @starting-style {
     .context-menu:popover-open,
+    .picker:popover-open,
     .recap-card:popover-open {
       translate: 0 110%;
     }
@@ -293,22 +293,33 @@ body {
 }
 
 .context-menu::backdrop,
+.picker::backdrop,
 .recap-card::backdrop {
   background: oklch(0% 0 0 / 0.45);
 }
 
-:root:has(:is(.context-menu, .recap-card):popover-open) .phone {
+:root:has(:is(.context-menu, .picker, .recap-card):popover-open) .phone {
   pointer-events: none;
 }
 
-.context-menu-item {
+.context-menu-item,
+.picker-item {
   min-height: 50px;
   white-space: normal;
   padding-inline: var(--space-3);
   font-size: var(--text-base);
 }
 
-.context-menu-item:active {
+.picker-item {
+  align-items: center;
+}
+
+.picker-search {
+  height: 50px;
+  font-size: max(16px, var(--text-base));
+}
+
+:is(.context-menu-item, .picker-item):active {
   background: var(--color-hover);
 }
 

@@ -9,7 +9,7 @@ import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
-import { attachMenu } from '../omp/menu.js';
+import { openPicker } from '../ui/picker.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
 import { createFootLines } from '../omp/foot-lines.js';
@@ -43,14 +43,14 @@ import { readDraft, writeDraft } from '../omp/drafts.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
 import * as frame from '../ui/frame.js';
-import { openOnHover } from '../ui/hover-menu.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
-/** @import { Harness, RpcResponse, SessionMeta } from '../../daemon/wire.js' */
+/** @import { Harness, PastSession, RpcResponse, SessionMeta } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { SlashCommand } from '../omp/transcript.js' */
-/** @import { MenuEntry } from '../omp/menu.js' */
+/** @import { PickerItem } from '../ui/picker.js' */
+/** @import { RecapRelative } from '../ui/recap-card.js' */
 
 /**
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
@@ -62,7 +62,6 @@ const SEEN_EVERY_MS = 60_000;
 const MAX_SUGGESTIONS = 8;
 const DRAW_LEAST = 60;
 const DRAW_MS = 8;
-const NO_FORKS = 'No forks yet. /fork <prompt> opens one as a new tab; dragging Send onto the grid places one where it is dropped.';
 const NOTHING_TO_FORK = 'Nothing to fork yet: the conversation is saved once the agent has replied';
 
 let leaving = false;
@@ -89,6 +88,9 @@ const project = (cwd) => cwd?.split('/').filter(Boolean).at(-1) ?? null;
 
 /** @param {string | null} file */
 const journalId = (file) => (file && /(?:^|[/_])([^_/]+)\.jsonl$/.exec(file)?.[1]) || null;
+
+/** omp's effort level as a person says it. @param {string} level */
+const effortName = (level) => (level === 'xhigh' ? 'Extra high' : `${level.charAt(0).toUpperCase()}${level.slice(1)}`);
 
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
 function createPane(body, ctx, daemon) {
@@ -160,6 +162,11 @@ function createPane(body, ctx, daemon) {
 
   /** @param {News} news */
   function heard(news) {
+    if (news === 'recaps' || news === 'forks') {
+      if (news === 'forks') past = null;
+      if (hoverCard) ctx.setHoverCard(fillRecap);
+      if (news === 'recaps') return;
+    }
     if (!view) {
       if (news === 'sessions' || news === 'activity' || news === 'unread') schedule();
       return;
@@ -235,6 +242,11 @@ function createPane(body, ctx, daemon) {
   function render(parts) {
     const status = daemon.status();
     const p = params();
+    const card = Boolean(p.sessionFile);
+    if (card !== hoverCard) {
+      hoverCard = card;
+      ctx.setHoverCard(card ? fillRecap : null);
+    }
     if (view && !view.shows(p)) {
       view.destroy();
       view = null;
@@ -280,15 +292,21 @@ function createPane(body, ctx, daemon) {
   }
 
   /** @param {OmpParams} p */
-  function drawFace(p) {
+  function awakeFor(p) {
     const own = p.session ? daemon.meta(p.session) : null;
     const held = holding(p.sessionFile);
     const awake = own && isRunning(own) ? own : held ? daemon.meta(held) : null;
+    return { awake, id: awake?.ompId ?? journalId(p.sessionFile) ?? own?.ompId ?? null };
+  }
+
+  /** @param {OmpParams} p */
+  function drawFace(p) {
+    const { awake, id } = awakeFor(p);
     const name = (awake && daemon.activity(awake.id)?.name) || p.name;
     if (name !== p.name) ctx.setParams({ name });
     ctx.setLabel(name);
     ctx.setCrumb(p.session || p.sessionFile ? project(p.cwd ?? awake?.cwd ?? null) : null);
-    ctx.setUnread(daemon.unreadSince(awake?.ompId ?? journalId(p.sessionFile) ?? own?.ompId ?? null) !== null);
+    ctx.setUnread(daemon.unreadSince(id) !== null);
     ctx.setActivity(activityOf(awake));
   }
 
@@ -309,8 +327,88 @@ function createPane(body, ctx, daemon) {
     return state === 'asking' ? 'asking' : state === 'idle' ? null : 'working';
   }
 
+  let hoverCard = false;
+  /** @type {string | null} */
+  let recapFailed = null;
+  /** Past conversations by id, for naming and opening forks; null until asked for. @type {Map<string, PastSession> | null} */
+  let past = null;
+  let pastAsked = false;
+
+  /** The conversation the window's hover card recaps: the one it shows, or the one a stacked tab names. */
+  function recapTarget() {
+    if (view) return view.recapTarget();
+    const p = params();
+    return { id: awakeFor(p).id, journal: p.sessionFile, name: p.name };
+  }
+
+  /** @param {HTMLElement} card */
+  function fillRecap(card) {
+    const { id, journal, name } = recapTarget();
+    const onRecap =
+      id && journal
+        ? () => {
+            recapFailed = null;
+            daemon.requestRecap(id, journal).catch((err) => {
+              recapFailed = errorMessage(err);
+              ctx.setHoverCard(fillRecap);
+            });
+          }
+        : null;
+    drawRecap(card, { name, state: daemon.recap(id), now: Date.now(), failed: recapFailed, onRecap, relatives: relativesOf(id, card) });
+  }
+
+  /** The conversation this one was forked from and its own forks, each opened with a click. @param {string | null} id @param {HTMLElement} card @returns {RecapRelative[]} */
+  function relativesOf(id, card) {
+    const forks = daemon.forks();
+    const { parent, children } = relatives(forks, id);
+    if (!parent && !children.length) return [];
+    if (!past && !pastAsked) {
+      pastAsked = true;
+      daemon.history().then(
+        (list) => {
+          past = new Map(list.map((s) => [s.id, s]));
+          pastAsked = false;
+          ctx.setHoverCard(fillRecap);
+        },
+        () => (pastAsked = false),
+      );
+    }
+    /** @type {Map<string, SessionMeta>} */
+    const awake = new Map(daemon.sessions().flatMap((m) => (m.ompId && isRunning(m) ? [[m.ompId, m]] : [])));
+    /** @param {string} rid @param {string} relation @returns {RecapRelative[]} */
+    const entry = (rid, relation) => {
+      const listed = past?.get(rid) ?? null;
+      const m = awake.get(rid) ?? null;
+      if (!listed && !m) return [];
+      const isFork = Object.hasOwn(forks, rid);
+      const name = isFork ? forks[rid].title : (listed?.title ?? listed?.firstPrompt ?? null);
+      const shown = showConversation({ file: listed?.file ?? null, meta: m, cwd: listed?.cwd ?? null, name });
+      return [
+        {
+          relation,
+          label: name ?? (isFork ? 'Fork, not named yet' : 'Untitled'),
+          open: () => {
+            card.hidePopover();
+            openRelative(shown);
+          },
+        },
+      ];
+    };
+    return [...(parent ? entry(parent, 'Forked from') : []), ...children.flatMap((child) => entry(child, 'Fork'))];
+  }
+
+  /** @param {LeafParams} shown */
+  function openRelative(shown) {
+    const open = ctx.screen
+      .get()
+      .windows.find((w) => w.widget === 'omp' && ((shown.sessionFile && w.params?.sessionFile === shown.sessionFile) || (shown.session && w.params?.session === shown.session)));
+    if (!open) return ctx.openTab('omp', shown);
+    ctx.outline([open.id]);
+    setTimeout(() => ctx.outline([]), 1500);
+  }
+
   /**
-   * @typedef {{ id: number, root: HTMLElement, shows(p: OmpParams): boolean, concerns(news: News): Part | 'all' | null, update(parts: Set<Part> | null): void, focus(): void, read(): void, seen(): void, destroy(): void }} SessionView
+   * @typedef {{ id: number, root: HTMLElement, shows(p: OmpParams): boolean, concerns(news: News): Part | 'all' | null, update(parts: Set<Part> | null): void, focus(): void, read(): void, seen(): void, recapTarget(): { id: string | null, journal: string | null, name: string | null }, destroy(): void }} SessionView
    * @returns {SessionView}
    */
   function createSessionView() {
@@ -351,17 +449,6 @@ function createPane(body, ctx, daemon) {
 
     const node = el('div', 'omp-session');
     const info = createInfoBar(() => ctx.shown);
-    const forksBtn = button('btn btn-quiet omp-forks', 'Forks');
-    const recapBtn = button('btn btn-quiet omp-recap', 'Recap');
-    const recapCard = el('div', 'recap-card omp-recap-card');
-    recapCard.popover = 'auto';
-    recapBtn.popoverTargetElement = recapCard;
-    openOnHover({ toggle: recapBtn, menu: recapCard });
-    recapCard.addEventListener('toggle', (event) => {
-      if (/** @type {ToggleEvent} */ (event).newState === 'open') drawRecapCard();
-    });
-    /** @type {string | null} */
-    let recapFailed = null;
     const stopBtn = button('btn btn-quiet omp-stop', 'Stop', () => void stop());
     const navKey = MAC ? 'Meta' : 'Control';
     const navButton = (/** @type {string} */ arrow, /** @type {string} */ label, /** @type {'previous' | 'next'} */ to) => {
@@ -370,7 +457,7 @@ function createPane(body, ctx, daemon) {
       b.setAttribute('aria-keyshortcuts', `${navKey}+Arrow${to === 'previous' ? 'Up' : 'Down'}`);
       return b;
     };
-    ctx.headActions.replaceChildren(navButton('↑', 'Previous response', 'previous'), navButton('↓', 'Next response', 'next'), forksBtn, recapBtn, recapCard, stopBtn);
+    ctx.headActions.replaceChildren(navButton('↑', 'Previous response', 'previous'), navButton('↓', 'Next response', 'next'), stopBtn);
 
     const strip = el('div', 'omp-strip');
     const loginStrip = el('div', 'omp-strip omp-login');
@@ -693,7 +780,31 @@ function createPane(body, ctx, daemon) {
       schedule();
     }
 
-    async function send() {
+    /** The message queued for when the turn ends that the user can still edit: the last one. */
+    const queued = () => (agy() ? null : (state.queue.followUp.findLast((t) => !isContinueDirective(t)) ?? null));
+
+    /** A message typed while another waits joins it, so one message goes once the turn ends. @param {string} message */
+    async function joinQueued(message) {
+      const waiting = queued();
+      if (waiting === null) return message;
+      const res = await rpc({ type: 'remove_queued_message', message: waiting, queue: 'followUp' });
+      return res?.success && res.data?.removed ? `${waiting}\n\n${message}` : message;
+    }
+
+    /** A queued message back into the box, to edit. @param {string} text */
+    function takeBack(text) {
+      void rpc({ type: 'remove_queued_message', message: text, queue: 'followUp' }).then((res) => {
+        if (!res?.success || !res.data?.removed) return;
+        composer.setText(draft.value ? `${text}\n\n${draft.value}` : text);
+        draft.focus();
+      });
+    }
+
+    /** A queued message goes to the agent now, mid-turn, as a steer. @param {string} text */
+    const sendQueuedNow = (text) => void rpc({ type: 'promote_queued_message', message: text });
+
+    /** @param {boolean} [now] while the agent works, give it this now (a steer) rather than once the turn ends */
+    async function send(now = false) {
       const refused = agy() && !afreshCommand(draft.value) ? agyRefusal(draft.value, state.streaming, state.dialogs.length > 0) : null;
       if (refused) {
         hideSuggestions();
@@ -742,10 +853,11 @@ function createPane(body, ctx, daemon) {
       if (rewindTo && !(await applyRewind(rewindTo))) return taken.restore();
       const shell = shellCommand(text);
       const message = agy() ? text : outgoingPrompt(text);
+      const queue = state.streaming && !now && !command && !agy();
       const taking =
         shell !== null
           ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
-          : viaDaemon('prompt', (s) => daemon.prompt(s, message, state.streaming ? 'steer' : null)).then((res) => {
+          : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, queue ? 'followUp' : state.streaming ? 'steer' : null)).then((res) => {
               if (res && !res.ok && agy()) {
                 addNote(state, 'warning', 'send', res.error);
                 schedule();
@@ -825,7 +937,7 @@ function createPane(body, ctx, daemon) {
       return Array.isArray(list) ? list : [];
     }
 
-    /** @param {string} category @returns {MenuEntry[]} */
+    /** @param {string} category @returns {PickerItem[]} */
     function optionChoices(category) {
       const option = state.options.find((o) => o.category === category);
       return (option?.options ?? []).map((v) => ({
@@ -835,40 +947,55 @@ function createPane(body, ctx, daemon) {
       }));
     }
 
-    attachMenu(
-      modelBtn,
-      async () =>
-        agy()
-          ? optionChoices('model')
-          : (await listFrom({ type: 'get_available_models' }, 'models')).map((m) => ({
-              label: String(m?.name ?? m?.id ?? '?'),
-              detail: `${m?.provider}/${m?.id}`,
-              current: m?.provider === state.session.model?.provider && m?.id === state.session.model?.id,
-              pick: () => void rpc({ type: 'set_model', provider: m?.provider, modelId: m?.id }),
+    /** Models grouped by provider, in the order omp lists them. */
+    async function modelChoices() {
+      if (agy()) return optionChoices('model');
+      /** @type {Map<string, PickerItem[]>} */
+      const byProvider = new Map();
+      for (const m of await listFrom({ type: 'get_available_models' }, 'models')) {
+        const provider = String(m?.provider ?? '');
+        const name = String(m?.name || m?.id || '?');
+        const list = byProvider.get(provider) ?? [];
+        list.push({
+          label: name,
+          detail: m?.id && m.id !== name ? String(m.id) : undefined,
+          group: provider,
+          current: m?.provider === state.session.model?.provider && m?.id === state.session.model?.id,
+          pick: () => void rpc({ type: 'set_model', provider: m?.provider, modelId: m?.id }),
+        });
+        byProvider.set(provider, list);
+      }
+      return [...byProvider.values()].flat();
+    }
+    modelBtn.addEventListener('click', () => openPicker(modelBtn, modelChoices, { placeholder: 'Search models', empty: 'No models: sign in to a provider' }));
+    thinkingBtn.addEventListener('click', () =>
+      openPicker(
+        thinkingBtn,
+        async () =>
+          agy()
+            ? optionChoices('thought_level')
+            : (await listFrom({ type: 'get_available_thinking_levels' }, 'levels')).map((level) => ({
+                label: effortName(String(level)),
+                current: level === state.session.thinkingLevel,
+                pick: () => void rpc({ type: 'set_thinking_level', level }),
+              })),
+        { search: false },
+      ),
+    );
+    info.signIn.addEventListener('click', () =>
+      openPicker(
+        info.signIn,
+        async () =>
+          (await listFrom({ type: 'get_login_providers' }, 'providers'))
+            .filter((p) => p?.available !== false)
+            .map((p) => ({
+              label: String(p?.name ?? p?.id),
+              detail: p?.authenticated ? 'signed in' : undefined,
+              current: Boolean(p?.authenticated),
+              pick: () => void rpc({ type: 'login', providerId: p?.id }),
             })),
-      { filter: true },
-    );
-    attachMenu(thinkingBtn, async () =>
-      agy()
-        ? optionChoices('thought_level')
-        : (await listFrom({ type: 'get_available_thinking_levels' }, 'levels')).map((level) => ({
-            label: String(level),
-            current: level === state.session.thinkingLevel,
-            pick: () => void rpc({ type: 'set_thinking_level', level }),
-          })),
-    );
-    attachMenu(
-      info.signIn,
-      async () =>
-        (await listFrom({ type: 'get_login_providers' }, 'providers'))
-          .filter((p) => p?.available !== false)
-          .map((p) => ({
-            label: String(p?.name ?? p?.id),
-            detail: p?.authenticated ? '✓ logged in' : undefined,
-            current: Boolean(p?.authenticated),
-            pick: () => void rpc({ type: 'login', providerId: p?.id }),
-          })),
-      { filter: true },
+        { placeholder: 'Search providers' },
+      ),
     );
 
     const asTarget = () => ({ sessionFile: file, session, cwd: cwd() });
@@ -895,46 +1022,6 @@ function createPane(body, ctx, daemon) {
         .catch(() => {});
     }
 
-    /** @param {LeafParams} shown */
-    function openRelative(shown) {
-      const open = ctx.screen
-        .get()
-        .windows.find((w) => w.widget === 'omp' && ((shown.sessionFile && w.params?.sessionFile === shown.sessionFile) || (shown.session && w.params?.session === shown.session)));
-      if (!open) return ctx.openTab('omp', shown);
-      ctx.outline([open.id]);
-      setTimeout(() => ctx.outline([]), 1500);
-    }
-    attachMenu(
-      forksBtn,
-      async () => {
-        const forks = daemon.forks();
-        const { parent, children } = relatives(forks, ompId());
-        if (!parent && !children.length) return [];
-        const past = new Map((await daemon.history()).map((s) => [s.id, s]));
-        /** @type {Map<string, SessionMeta>} */
-        const awake = new Map(daemon.sessions().flatMap((m) => (m.ompId && isRunning(m) ? [[m.ompId, m]] : [])));
-        /** @param {string} id @param {string} relation @returns {MenuEntry[]} */
-        const entry = (id, relation) => {
-          const listed = past.get(id) ?? null;
-          const m = awake.get(id) ?? null;
-          if (!listed && !m) return [];
-          const isFork = Object.hasOwn(forks, id);
-          const name = isFork ? (forks[id].title ?? 'Fork, not named yet') : (listed?.title ?? listed?.firstPrompt ?? null);
-          const label = name ?? 'Untitled';
-          const shown = showConversation({ file: listed?.file ?? null, meta: m, cwd: listed?.cwd ?? null, name: isFork ? forks[id].title : name });
-          return [
-            {
-              label,
-              detail: [relation, m ? (m.status === 'starting' ? 'starting' : 'awake') : null, daemon.unreadSince(id) !== null ? 'unread' : null].filter(Boolean).join(' · '),
-              pick: () => openRelative(shown),
-              drag: (e, close) => ctx.dragWidget('omp', shown, e, { label, onEnd: ({ dropped }) => dropped && close() }),
-            },
-          ];
-        };
-        return [...(parent ? entry(parent, 'forked from') : []), ...children.flatMap((child) => entry(child, 'fork'))];
-      },
-      { empty: NO_FORKS },
-    );
     draft.addEventListener('focus', () => {
       if (!ready()) wake().catch(() => {});
     });
@@ -1027,6 +1114,12 @@ function createPane(body, ctx, daemon) {
         composer.setText(offer);
         return;
       }
+      const waiting = !draft.value && e.key === 'ArrowUp' && plain ? queued() : null;
+      if (waiting !== null) {
+        e.preventDefault();
+        takeBack(waiting);
+        return;
+      }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && plain && draft.selectionStart === draft.selectionEnd) {
         const older = e.key === 'ArrowUp';
         const text = history.step(older ? 'older' : 'newer', draft.value, draft.selectionStart);
@@ -1040,7 +1133,10 @@ function createPane(body, ctx, daemon) {
       }
       if (e.key === 'Enter' && !e.shiftKey && !coarse.matches) {
         e.preventDefault();
-        void send();
+        const now = state.streaming && (MAC ? e.metaKey : e.ctrlKey);
+        const held = now && !draft.value.trim() ? queued() : null;
+        if (held !== null) sendQueuedNow(held);
+        else void send(now);
       } else if (e.key === 'Escape') {
         if (suggestions.open) hideSuggestions();
         else if (rewind) undoRewind();
@@ -1093,9 +1189,8 @@ function createPane(body, ctx, daemon) {
     /** @type {unknown} */
     let drawnAnnotations = null;
     let drawnMainChat = false;
-    let forksKey = '';
-    /** @type {import('../../daemon/recaps.js').RecapState | null | undefined} */
-    let drawnRecap;
+    /** @type {string | null} */
+    let drawnFamily = null;
     /** @type {unknown} */
     let heardMeta = null;
     /** @type {string | null} */
@@ -1179,10 +1274,8 @@ function createPane(body, ctx, daemon) {
       }
       for (const which of /** @type {const} */ (['steering', 'followUp'])) {
         state.queue[which].forEach((text, i) => {
-          const actions = {
-            sendNow: () => void rpc({ type: 'abort_and_deliver_queue' }),
-            cancel: () => void rpc({ type: 'remove_queued_message', message: text, queue: which }),
-          };
+          const cancel = () => void rpc({ type: 'remove_queued_message', message: text, queue: which });
+          const actions = which === 'followUp' && !isContinueDirective(text) ? { sendNow: () => sendQueuedNow(text), edit: () => takeBack(text), cancel } : { cancel };
           list.push({ key: `pending:${which}:${i}`, rev: text, render: () => renderPending(text, which, isContinueDirective(text), actions) });
         });
       }
@@ -1372,51 +1465,28 @@ function createPane(body, ctx, daemon) {
         signIn: live && !agy() && needsLogin(state),
       });
       setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? s.model.name || s.model.id : 'Model'}`);
-      setText(thinkingBtn, s.thinkingLevel ?? 'Thinking');
-      thinkingBtn.setAttribute('aria-label', `Thinking: ${s.thinkingLevel ?? 'not set'}`);
-      forksBtn.hidden = agy();
+      setText(thinkingBtn, s.thinkingLevel ? effortName(s.thinkingLevel) : 'Effort');
+      thinkingBtn.setAttribute('aria-label', `Effort: ${s.thinkingLevel ? effortName(s.thinkingLevel) : 'not set'}`);
       node.classList.toggle('is-agy', agy());
       const known = meta()?.harness ?? asleep?.harness;
       if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
       stopBtn.disabled = !live || !state.streaming;
-      const forks = forksNow();
-      forksKey = forks.key;
-      forksBtn.textContent = forks.count ? `Forks ${forks.count}` : 'Forks';
-      ctx.setFamily(forks.family);
-      drawRecapCard();
-    }
-
-    function drawRecapCard() {
-      const id = ompId();
-      drawnRecap = daemon.recap(id);
-      recapBtn.classList.toggle('is-pending', drawnRecap?.pending === true);
-      if (!recapCard.matches(':popover-open')) return;
-      const journal = file;
-      const onRecap =
-        id && journal
-          ? () => {
-              recapFailed = null;
-              daemon.requestRecap(id, journal).catch((err) => {
-                recapFailed = errorMessage(err);
-                drawRecapCard();
-              });
-            }
-          : null;
-      drawRecap(recapCard, { name: conversationName(state) ?? params().name ?? null, state: drawnRecap, now: Date.now(), failed: recapFailed, onRecap });
-    }
-
-    function forksNow() {
-      const forks = daemon.forks();
-      const count = relatives(forks, ompId()).children.length;
-      const family = familyOf(forks, ompId());
-      return { count, family, key: `${count}:${family}` };
+      drawnFamily = familyOf(daemon.forks(), ompId());
+      ctx.setFamily(drawnFamily);
     }
 
     function drawComposer() {
       composer.root.classList.toggle('is-waking', waking !== null);
       const hints = coarse.matches ? '' : agy() ? '. @ files, # pull requests, / commands' : '. @ files, # pull requests, / commands, ! shell';
-      const busy = agy() ? 'Antigravity is working…' : 'Steer the agent…';
-      draft.placeholder = state.streaming ? `${busy}${coarse.matches ? '' : ' (Esc stops)'}` : (offered() ?? `Ask anything${hints}`);
+      const steerKey = MAC ? '⌘↵' : 'Ctrl+↵';
+      const busy = agy()
+        ? `Antigravity is working…${coarse.matches ? '' : ' (Esc stops)'}`
+        : coarse.matches
+          ? 'Queue a message for when it’s done'
+          : queued() !== null
+            ? `↑ edits the queued message · ${steerKey} sends it now`
+            : `Queue a message for when it’s done · ${steerKey} sends now · Esc stops`;
+      draft.placeholder = state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
@@ -1462,9 +1532,9 @@ function createPane(body, ctx, daemon) {
         case 'plan':
           return lines.planChanged() ? 'plan' : null;
         case 'forks':
-          return forksNow().key !== forksKey ? 'toolbar' : null;
+          return familyOf(daemon.forks(), id) !== drawnFamily ? 'toolbar' : null;
         case 'recaps':
-          return daemon.recap(id) !== drawnRecap ? 'toolbar' : null;
+          return null;
         case 'rates':
           return state.cost.unpriced.size ? 'toolbar' : null;
         case 'schedule':
@@ -1566,6 +1636,7 @@ function createPane(body, ctx, daemon) {
         seenNow();
       },
       seen: seenNow,
+      recapTarget: () => ({ id: ompId(), journal: file, name: conversationName(state) ?? params().name ?? null }),
       destroy() {
         closed = true;
         unsubscribe();

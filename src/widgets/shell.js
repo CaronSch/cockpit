@@ -91,7 +91,11 @@ function createShellWindow(body, ctx, daemon) {
   const toolEl = el('span', 'omp-status-name');
   const whoEl = el('span', 'chip omp-meter');
   const timeEl = el('span', 'chip omp-meter');
-  head.append(statusEl, toolEl, whoEl, timeEl);
+  const askBtn = button('btn btn-quiet shell-ask', 'Ask', () => {
+    const found = run();
+    if (found) popup.askAbout(commandOf(found).command, 'The whole command and its output');
+  });
+  head.append(statusEl, toolEl, whoEl, timeEl, askBtn);
   const view = el('div', 'shell-body');
   const emptyEl = el('p', 'omp-muted omp-empty');
   const intentEl = el('p', 'shell-intent');
@@ -114,13 +118,7 @@ function createShellWindow(body, ctx, daemon) {
   output.append(el('div', 'omp-label', 'Output'), outputEl, noteEl);
   view.append(emptyEl, command, progressEl, output);
   const dock = el('div', 'omp-quote-dock');
-  const foot = el('div', 'shell-foot');
-  const askBtn = button('btn', 'Ask', () => {
-    const found = run();
-    if (found) popup.askAbout(commandOf(found).command, 'The whole command and its output');
-  });
-  foot.append(askBtn);
-  session.append(head, view, dock, foot);
+  session.append(head, view, dock);
   root.append(session);
   body.append(root);
 
@@ -257,7 +255,7 @@ function createShellWindow(body, ctx, daemon) {
     const found = run();
     setText(emptyEl, empty);
     emptyEl.hidden = !empty;
-    head.hidden = command.hidden = output.hidden = foot.hidden = !found;
+    head.hidden = command.hidden = output.hidden = !found;
     if (!found) {
       since = null;
       progress.stop();
