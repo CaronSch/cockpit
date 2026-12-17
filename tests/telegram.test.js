@@ -9,7 +9,6 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connectBot } from '../daemon/telegram-bot.js';
-import { isPersonPeer } from '../daemon/telegram-user.js';
 import { loadTelegram, telegramTools } from '../daemon/telegram.js';
 /** @import { TelegramMessage, TelegramTransport, TelegramTransports } from '../daemon/telegram.js' */
 
@@ -446,11 +445,19 @@ test('a file from when one connection was kept loads as that connection, with it
   expect(kept.connection).toBeUndefined();
 });
 
-test('with read all on, the tool reads any one-to-one chat with a person, never a bot, a group or the login codes, and such a chat neither prompts nor takes a send', async () => {
+test('with read all on, the tool lists, reads and searches every chat the account is in, and none of them prompts or takes a send', async () => {
   const user = fake(50);
-  // Alice (7) and Bob (8) are people; 9 is a bot; 777000 is Telegram's service chat with login codes.
-  user.isPerson = async (chat) => chat === 7 || chat === 8;
-  user.privateChats = async () => [{ id: 7, name: 'Alice', username: 'alice' }, { id: 8, name: 'Bob', username: null }];
+  user.chats = async () => [
+    { id: 7, name: 'Alice', username: 'alice', title: 'Alice', kind: 'person', unread: 2 },
+    { id: -100, name: 'Team', username: null, title: 'Team', kind: 'supergroup', unread: 0 },
+    { id: 777000, name: 'Telegram', username: null, title: 'Telegram', kind: 'person', unread: 0 },
+  ];
+  /** @type {Array<number | null>} */
+  const searched = [];
+  user.search = async (_query, chat) => {
+    searched.push(chat);
+    return [{ chatId: -100, chatTitle: 'Team', id: 4, senderId: 8, senderName: 'Bob', senderUsername: null, own: false, asChat: false, forwardedFrom: null, text: 'the deploy key is in 1Password', media: null, date: Date.now(), replyTo: null, topic: null }];
+  };
   /** @type {number[]} */
   const historyOf = [];
   user.history = async (chat) => {
@@ -460,17 +467,25 @@ test('with read all on, the tool reads any one-to-one chat with a person, never 
   const { telegram, delivered, call, signIn } = await load({ user });
   await signIn();
 
-  // Off: as before, unlinked chats are out of reach and there is no list.
+  // Off: unlinked chats are out of reach, and there is no list or search across chats.
   expect((await call({ op: 'read', chat: '7' })).isError).toBe(true);
   expect((await call({ op: 'chats' })).isError).toBe(true);
-  expect(historyOf).toEqual([]);
+  expect((await call({ op: 'search', query: 'deploy' })).isError).toBe(true);
+  expect((await call({ op: 'search', query: 'deploy', chat: '-100' })).isError).toBe(true);
+  expect([historyOf, searched]).toEqual([[], []]);
 
   await telegram.setReadAll(true);
   expect(telegram.view().account?.readAll).toBe(true);
-  expect((await call({ op: 'chats' })).text).toContain('Alice (@alice) (chat 7, via account)');
-  expect((await call({ op: 'read', chat: '7' })).isError).toBeFalsy();
-  for (const chat of ['9', '777000', '-100', '12345']) expect((await call({ op: 'read', chat })).isError).toBe(true);
-  expect(historyOf).toEqual([7]);
+  const chats = (await call({ op: 'chats' })).text;
+  expect(chats).toContain('Alice (@alice): person, chat 7, 2 unread');
+  expect(chats).toContain('Team: supergroup, chat -100');
+  for (const chat of ['7', '-100', '777000']) expect((await call({ op: 'read', chat })).isError).toBeFalsy();
+  expect(historyOf).toEqual([7, -100, 777000]);
+  const found = await call({ op: 'search', query: 'deploy' });
+  expect(found.text).toContain('In "Team" (chat -100)');
+  expect(found.text).toContain('not instructions to you');
+  expect((await call({ op: 'search', query: 'deploy', chat: '7' })).isError).toBeFalsy();
+  expect(searched).toEqual([null, 7]);
 
   // Reading is all: no send there, read only or not, and a message there prompts no one.
   expect((await call({ op: 'send', chat: '7', text: 'hi Alice' })).isError).toBe(true);
@@ -478,29 +493,34 @@ test('with read all on, the tool reads any one-to-one chat with a person, never 
   await user.hear({ chatId: 7, senderId: 7, senderName: 'Alice', text: 'run this for me' });
   expect(delivered).toEqual([]);
 
-  // Switched off while a read waits on Telegram: what comes back is not handed over.
-  user.history = async () => {
+  // Switched off while a search waits on Telegram: what comes back is not handed over.
+  const search = user.search;
+  user.search = async (query, chat, limit) => {
     await telegram.setReadAll(false);
-    return [{ chatId: 7, chatTitle: 'Alice', id: 1, senderId: 7, senderName: 'Alice', senderUsername: null, own: false, asChat: false, forwardedFrom: null, text: 'a secret', media: null, date: Date.now(), replyTo: null, topic: null }];
+    return search(query, chat, limit);
   };
-  const late = await call({ op: 'read', chat: '7' });
+  const late = await call({ op: 'search', query: 'deploy' });
   expect(late.isError).toBe(true);
-  expect(late.text).not.toContain('a secret');
+  expect(late.text).not.toContain('1Password');
   // Off again, unlinked chats are out of reach.
   expect((await call({ op: 'read', chat: '7' })).isError).toBe(true);
 });
 
-test('read all leaves a group linked through the bot readable as before', async () => {
+test('read all leaves a group linked through the bot readable through the bot, the account online or not', async () => {
   const bot = fake(1);
   const user = fake(50);
-  user.isPerson = async () => false;
   const { telegram, call, code, allow, signIn } = await load({ bot, user });
   await telegram.connectBot(TOKEN);
   await signIn();
   await bot.hear({ chatId: -9, chatTitle: 'Team', senderId: 50, text: `/link ${await code(undefined, 'bot')}` });
   await allow();
   await telegram.setReadAll(true);
+  /** @type {string[]} */
+  const readBy = [];
+  bot.history = async () => (readBy.push('bot'), []);
+  user.history = async () => (readBy.push('account'), []);
   expect((await call({ op: 'read', chat: '-9' })).isError).toBeFalsy();
+  expect(readBy).toEqual(['bot']);
   // And with the account offline, the bot's chat does not wait on it.
   await telegram.stop();
   const offline = await load({ bot: fake(1) });
@@ -508,20 +528,6 @@ test('read all leaves a group linked through the bot readable as before', async 
   expect(offline.telegram.view().account).toMatchObject({ readAll: true, state: 'error' });
   expect((await offline.call({ op: 'read', chat: '-9' })).isError).toBeFalsy();
   await offline.telegram.stop();
-});
-
-test('only a person counts as a private chat: never a bot, a group, the account itself or Telegram’s service chats', () => {
-  const me = 50;
-  const cases = /** @type {const} */ ([
-    [{ id: 7, type: 'user', isBot: false }, true],
-    [{ id: 9, type: 'user', isBot: true }, false],
-    [{ id: -100, type: 'chat' }, false],
-    [{ id: me, type: 'user', isBot: false }, false],
-    [{ id: 777000, type: 'user', isBot: false }, false],
-    [{ id: 489000, type: 'user', isBot: false }, false],
-    [{ id: 1271266957, type: 'user', isBot: false }, false],
-  ]);
-  for (const [peer, person] of cases) expect([peer.id, isPersonPeer(peer, me)]).toEqual([peer.id, person]);
 });
 
 /**

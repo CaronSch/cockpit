@@ -265,7 +265,7 @@ widget list below name the rest, and the modules' leading comments hold the deta
   user to allow it in Telegram setup, so no agent binds itself to a chat. Only who sent it prompts
   the conversation, unless the user lets anyone in the chat do so; a forward reaches the agent as
   its author's words. The tool reaches its conversation's linked chats and Saved Messages, and
-  reads all chats with people if let. Kept in `~/.cockpit/telegram.json` and
+  reads all chats if let. Kept in `~/.cockpit/telegram.json` and
   `~/.cockpit/telegram/`, never in a backup. A popup from Config rather
   than a grid widget by the owner's choice, as Phone setup is.
 
