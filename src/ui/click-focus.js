@@ -19,12 +19,18 @@ const INTERACTIVE = [
 
 /** @param {HTMLElement} surface @param {HTMLTextAreaElement} field @param {string} ignore */
 export function focusOnClick(surface, field, ignore) {
+  /** @param {Event} e */
+  const onControl = (e) => {
+    const path = e.composedPath();
+    return path.slice(0, path.indexOf(surface)).some((node) => node instanceof Element && node.matches(`${INTERACTIVE}, ${ignore}`));
+  };
+  // A drag that starts in the field and ends past it clicks their common parent; the field keeps its selection.
+  let pressedOnControl = false;
+  surface.addEventListener('pointerdown', (e) => (pressedOnControl = onControl(e)));
   surface.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
     if (field.disabled || (e instanceof PointerEvent && e.pointerType === 'touch')) return;
-    const path = e.composedPath();
-    const inside = path.slice(0, path.indexOf(surface));
-    if (inside.some((node) => node instanceof Element && node.matches(`${INTERACTIVE}, ${ignore}`))) return;
+    if (pressedOnControl || onControl(e)) return;
     if (!(document.getSelection()?.isCollapsed ?? true)) return;
     field.focus({ preventScroll: true });
     const end = field.value.length;
