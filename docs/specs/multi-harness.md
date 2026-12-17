@@ -158,17 +158,18 @@ Shippable alone; changes no omp behaviour.
 3. **The queue.** A FIFO of envelopes in the ACP session.
    - It fixes `deliver.js` for every harness, and the window's Send while busy becomes a queued
      message rather than a refusal.
-   - When an answer is followed by a queued prompt, the turn is not handed back. The hub treats
-     it as it treats omp's turn that waits on async work (the `resumes` path in
-     `daemon/hub.js`): no unread mark, no notification. Recaps and decision reviews run once the
-     queue is empty, and a notification the drained turns owe (an escalation, a `cockpit: show`)
-     is still given then. `signalOf` itself stays stateless. omp's own queue is unchanged.
+   - When an answer is followed by a queued prompt, the turn is not handed back. Each envelope
+     still settles on its own, but there is no unread mark, no completion notification and no
+     `onTurnEnded` (recaps, decision reviews) until the queue is empty. A `cockpit: show` owed
+     by a drained turn is given then. Escalations do not wait: they notify at once (slice 2,
+     rule 1). `signalOf` itself stays stateless. omp's own queue is unchanged.
 4. **Capabilities** on `SessionMeta` and in the window (above). The harness union becomes the
    profile registry.
    - Modes too: an ACP window whose profile offers modes gets a mode menu (`session/set_mode`),
      and the daemon follows `modes.currentModeId` and `current_mode_update`. agy starts in
-     `default`, which asks before acting. The mode last set is kept with the conversation and set
-     again on resume, as the config options are (agy resets both on `session/resume`).
+     `default`, which asks before acting. The mode last set is kept with the conversation, with
+     whether the user set it, and set again on resume, as the config options are (agy resets both
+     on `session/resume`).
    - The provider shown for a model comes from the profile, not from the reducer (agy's reducer
      says `google` for every ACP model today).
 5. **Turn outcomes, the same for every harness.** The reducers set the facts quiet-run folding
@@ -631,3 +632,6 @@ Taken on 2026-12-17, after the council:
   - a requested model is checked;
   - interrupted worker turns are reported stopped, not resumed;
   - small corrections.
+- **Round 12** confirmed them: Claude Opus 9/10, GPT Astra 9/10. Fixed after it: a queued turn end
+  hands nothing back until the queue drains, but escalations notify at once; a mode the user set
+  is restored on resume uncapped.
