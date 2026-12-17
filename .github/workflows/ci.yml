@@ -13,8 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Typecheck, the unit and daemon suites, and the CLAUDE.md check. The job's name is the check
-  # the main branch's ruleset requires.
+  # The job's name is the check the main branch's ruleset requires.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -27,11 +26,7 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: Type check
-        run: bun run typecheck
-
-      - name: Unit tests
-        run: bun run test
-
-      - name: CLAUDE.md is up to date
-        run: bun run claude-md:check
+      # Cheapest first, so a stale CLAUDE.md or a type error fails in seconds.
+      - run: bun run claude-md:check
+      - run: bun run typecheck
+      - run: bun run test

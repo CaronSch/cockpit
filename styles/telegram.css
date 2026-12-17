@@ -1,6 +1,68 @@
-/* Telegram setup (ui/telegram-setup.js): connecting a bot, an account or both, and the chats linked
-   to conversations, in the phone setup's popup. It builds on the Setup window's steps
-   (setup.css), its heading's state coloured as theirs. */
+/* Phone and Telegram setup (ui/phone-setup.js, ui/telegram-setup.js). */
+.phone-setup {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.phone-setup .dialog-body {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.phone-setup .dialog-body p {
+  margin: 0;
+}
+
+.phone-setup-steps,
+.phone-setup-send {
+  display: contents;
+}
+
+.phone-setup-step {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.phone-setup-detail {
+  color: var(--color-text-dim);
+  font-size: var(--text-sm);
+}
+
+.phone-setup-state.is-error {
+  color: var(--color-danger);
+}
+
+.phone-setup-warning {
+  color: var(--color-text);
+}
+
+.phone-setup-qr {
+  width: 12rem;
+  height: 12rem;
+  padding: 8px;
+  border-radius: var(--radius-s);
+  background: white;
+}
+
+.phone-setup-url,
+.phone-setup-fingerprint {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.phone-setup-fingerprint {
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
+}
+
+.phone-setup-devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
 
 .telegram [hidden] {
   display: none;
@@ -42,7 +104,6 @@
   border-left: 2px solid var(--color-line-strong);
 }
 
-/* A link waiting for its user's approval stands out from those made. */
 .telegram-request {
   border-left-color: var(--color-accent);
 }
@@ -52,7 +113,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The account's switches sit in line with its section's text, without Config's hover card. */
 .telegram-switch {
   padding: 0;
 }
@@ -70,7 +130,6 @@
   color: var(--color-text-faint);
 }
 
-/* The conversation a chat reaches: a link-like button that shows it. */
 .telegram-conversation {
   padding: 0;
   border: 0;
@@ -85,7 +144,6 @@
   text-decoration: underline;
 }
 
-/* A long name in "Only … can prompt the agent" wraps the row rather than overflowing a phone. */
 .telegram-link-actions {
   flex-wrap: wrap;
 }
@@ -99,7 +157,6 @@
   color: var(--color-warn);
 }
 
-/* Why the connection is down: dim while it is retried, red once Telegram refused it. */
 .telegram-trouble {
   color: var(--color-text-dim);
 }
@@ -120,16 +177,6 @@
   min-width: 0;
 }
 
-/* The popup is wider than the phone setup's: its forms and linked chats need the room. */
 .telegram-setup {
   width: min(600px, calc(100vw - 32px));
-}
-
-/* Config's Telegram row: a long name wraps rather than pushing its button out; red once refused. */
-.config-telegram > .config-detail {
-  overflow-wrap: anywhere;
-}
-
-.config-telegram.is-error > .config-detail {
-  color: var(--color-danger);
 }

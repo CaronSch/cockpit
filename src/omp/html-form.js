@@ -1,42 +1,17 @@
-/**
- * The HTML `<form>` an omp `form` request carries (the `ask` tool's question), read as omp reads it,
- * and the data a filled-in one submits.
- *
- * This is omp's own reader, ported (omp 19.4.9: `tools/html-form/parse.ts` and `data.ts`), so the
- * form drawn has the fields omp checks the answer against: which controls make one field (a radio
- * or checkbox group shares its type and name), which field submits an array, which one gets a
- * free-text "Other", and what each field asks. omp refuses an answer that names a field it does
- * not have or gives one the wrong shape, and the whole `ask` call fails with it. Keep it in step
- * with those files when omp changes them. The HTML is parsed into an inert document (`DOMParser`)
- * and only read: nothing of it reaches the page as markup.
- *
- * The tree comes from the browser's parser, not omp's (pi-utils `dom/parser.ts`, a lenient one
- * with no HTML insertion modes). Its character references are first made the ones omp decodes
- * (`asOmpDecodes`), so an option's text reads the same on both sides. Well-formed forms read the
- * same; malformed ones may not: a control straight in a `<table>`'s row (not a cell) or in a
- * `<select>` the browser moves out, and a `<form>` straight in a `<table>` it empties.
- */
+/** The HTML `<form>` an omp `form` request carries, and the data a filled-in one submits. */
 
-/** Inline emphasis a span keeps from `<code>`, `<strong>`/`<b>`, `<em>`/`<i>` and `<mark>`. @typedef {'code' | 'strong' | 'em' | 'mark'} SpanStyle */
-/** A run of inline text; `"\n"` in it is a hard line break (`<br>`). @typedef {{ text: string, style?: SpanStyle }} Span */
-/** One answer of a choice field. @typedef {{ value: string, label: Span[], checked: boolean, disabled: boolean }} ChoiceOption */
+/** @typedef {'code' | 'strong' | 'em' | 'mark'} SpanStyle */
+/** @typedef {{ text: string, style?: SpanStyle }} Span */
+/** @typedef {{ value: string, label: Span[], checked: boolean, disabled: boolean }} ChoiceOption */
 /**
- * A radio group (`multi: false`), checkbox group (`multi: true`) or `<select>` (`select: true`).
- * `other`: the form offers a free-text "Other" answer (radio and checkbox groups of two or more
- * options that have none of their own). `label` is the control's own label: empty for a radio or
- * checkbox group, whose question is the text around it.
  * @typedef {{ kind: 'choice', name: string, multi: boolean, select: boolean, other: boolean, label: Span[], options: ChoiceOption[], required: boolean }} ChoiceField
  */
 /**
- * A one-line `<input>` (`type` as written: `text`, `number`, `url`, …) or a `<textarea>` (`type`
- * `textarea`, `multiline`); `rows` is the rows a textarea asked for, 1 for an input.
  * @typedef {{ kind: 'text', name: string, type: string, multiline: boolean, label: Span[], value: string, placeholder: string,
  *   required: boolean, min?: number, max?: number, pattern?: string, minLength?: number, maxLength?: number, rows: number }} TextField
  */
 /** @typedef {ChoiceField | TextField} FormField */
 /**
- * A part of a section, in document order. A radio or checkbox group whose later options come after
- * other blocks of its section (text between options) has `optionsEnd`, the index past the last.
  * @typedef {{ kind: 'text', spans: Span[], heading: boolean }
  *   | { kind: 'list', items: Span[][], ordered: boolean }
  *   | { kind: 'pre', text: string }
@@ -46,21 +21,14 @@
  *   | { kind: 'mermaid', source: string }
  *   | { kind: 'field', field: FormField, optionsEnd?: number }} FormBlock
  */
-/** A `<fieldset>` (titled by its `<legend>`) or the loose content between fieldsets. @typedef {{ title: Span[], blocks: FormBlock[], fieldset: boolean }} FormSection */
+/** @typedef {{ title: Span[], blocks: FormBlock[], fieldset: boolean }} FormSection */
+/** @typedef {{ name: string, blocks: FormBlock[], yes: string, no: string }} SwipeCard */
 /**
- * One yes/no question of a `<booldeck>`: answered `true` (yes), `false` (no) or skipped (no answer).
- * `name` is empty when the card has none; `yes` and `no` are what its sides say.
- * @typedef {{ name: string, blocks: FormBlock[], yes: string, no: string }} SwipeCard
- */
-/**
- * A read form: what to draw, its fields in document order, its `<input type="hidden">` pairs, and
- * the cards of its `<booldeck>` decks (one deck, in order; the sections hold the text around it).
  * @typedef {{ sections: FormSection[], fields: FormField[], hidden: [string, string][], cards: SwipeCard[] }} HtmlForm
  */
-/** What one control submits: text, a number (`number`/`range`), a group's values, or a card's verdict. @typedef {string | number | boolean | string[]} HtmlFormValue */
-/** Submitted form data by control `name`, as omp's rpc docs define it. @typedef {Record<string, HtmlFormValue>} HtmlFormData */
+/** @typedef {string | number | boolean | string[]} HtmlFormValue */
+/** @typedef {Record<string, HtmlFormValue>} HtmlFormData */
 
-/** Label of the free-text answer a radio or checkbox group gets (`ChoiceField.other`). */
 export const OTHER_LABEL = 'Other';
 
 const SKIPPED = new Set(['button', 'head', 'iframe', 'link', 'meta', 'noscript', 'script', 'style', 'template', 'title']);
@@ -76,7 +44,7 @@ const isElement = (node) => node.nodeType === Node.ELEMENT_NODE;
 /** @param {Element} element */
 const childElements = (element) => [...element.children];
 
-/** Appends `text` to `spans`, into the last span when its style matches. @param {Span[]} spans @param {string} text @param {SpanStyle | undefined} style */
+/** @param {Span[]} spans @param {string} text @param {SpanStyle | undefined} style */
 function appendSpan(spans, text, style) {
   if (!text) return;
   const last = spans.at(-1);
@@ -84,11 +52,7 @@ function appendSpan(spans, text, style) {
   else spans.push(style ? { text, style } : { text });
 }
 
-/**
- * Whitespace collapsed as HTML lays it out: runs become one space, spaces beside a hard break go,
- * the ends are trimmed, and empty spans drop.
- * @param {Span[]} spans
- */
+/** @param {Span[]} spans */
 function normalizeSpans(spans) {
   /** @type {Span[]} */
   const out = [];
@@ -100,10 +64,10 @@ function normalizeSpans(spans) {
   return out.filter((span) => span.text !== '');
 }
 
-/** The plain text of `spans`. @param {readonly Span[]} spans */
+/** @param {readonly Span[]} spans */
 export const spansText = (spans) => spans.map((span) => span.text).join('');
 
-/** The non-empty parts joined into one line, separated by " · ". @param {Span[][]} parts @returns {Span[]} */
+/** @param {Span[][]} parts @returns {Span[]} */
 function joinSpans(parts) {
   /** @type {Span[]} */
   const joined = [];
@@ -115,23 +79,23 @@ function joinSpans(parts) {
   return joined;
 }
 
-/** The group key of a radio or checkbox: one field per type and name. Undefined for other controls. @param {Element} control */
+/** @param {Element} control */
 function choiceGroupKey(control) {
   const type = (control.getAttribute('type') ?? '').toLowerCase();
   if (control.localName !== 'input' || (type !== 'radio' && type !== 'checkbox')) return undefined;
   return `${type}\0${control.getAttribute('name') ?? ''}`;
 }
 
-/** Whether a control makes a field: hidden inputs, buttons and file pickers ask nothing. @param {Element} control */
+/** @param {Element} control */
 function isField(control) {
   const type = (control.getAttribute('type') ?? '').toLowerCase();
   return control.localName !== 'input' || (type !== 'hidden' && !IGNORED_INPUTS.has(type));
 }
 
-/** `text` on one line, its whitespace collapsed. @param {string} text */
+/** @param {string} text */
 const flattenLine = (text) => text.replace(/\s+/g, ' ').trim();
 
-/** An inline svg's accessible name: its `aria-label`, else its `<title>`. @param {Element} svg */
+/** @param {Element} svg */
 function svgTitle(svg) {
   const label = svg.getAttribute('aria-label');
   if (label) return label.trim();
@@ -139,17 +103,17 @@ function svgTitle(svg) {
   return (title?.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
-/** The source of a Mermaid `<pre class="mermaid">` or `<pre><code class="language-mermaid">`. @param {Element} pre */
+/** @param {Element} pre */
 function mermaidSource(pre) {
   const code = pre.children.length === 1 && pre.children[0].localName === 'code' ? pre.children[0] : undefined;
   const classes = `${pre.getAttribute('class') ?? ''} ${code?.getAttribute('class') ?? ''}`;
   return /(?:^|\s)(?:language-)?mermaid(?:\s|$)/i.test(classes) ? (pre.textContent ?? '').trim() : undefined;
 }
 
-/** A `yes`/`no` attribute, its whitespace collapsed; undefined when absent or blank. @param {Element} element @param {'yes' | 'no'} name */
+/** @param {Element} element @param {'yes' | 'no'} name */
 const sideLabel = (element, name) => element.getAttribute(name)?.replace(/\s+/g, ' ').trim() || undefined;
 
-/** A placeholder is one hint row: its line breaks become spaces. @param {Element} control */
+/** @param {Element} control */
 const placeholderAttr = (control) => (control.getAttribute('placeholder') ?? '').replace(/[^\S\n]*\r?\n\s*/g, ' ');
 
 /** @param {Element} element @param {string} name */
@@ -160,10 +124,9 @@ function numberAttr(element, name) {
   return Number.isFinite(value) ? value : undefined;
 }
 
-/** Last-resort label from a control's name: `sentry_dsn` reads `sentry dsn`. @param {string} name @returns {Span[]} */
+/** @param {string} name @returns {Span[]} */
 const nameLabel = (name) => (name ? [{ text: name.replace(/[_-]+/g, ' ') }] : []);
 
-/** The named character references omp's parser decodes (pi-utils `dom/parser.ts` `NAMED_ENTITIES`). */
 const OMP_ENTITIES = Object.fromEntries(
   [
     'AElig Æ', 'Aacute Á', 'Acirc Â', 'Agrave À', 'Aring Å', 'Atilde Ã', 'Auml Ä', 'Ccedil Ç', 'ETH Ð', 'Eacute É', 'Ecirc Ê', 'Egrave È',
@@ -179,14 +142,7 @@ const OMP_ENTITIES = Object.fromEntries(
   ].map((pair) => [pair.slice(0, pair.indexOf(' ')), pair.slice(pair.indexOf(' ') + 1)]),
 );
 
-/**
- * `html` with only the character references omp decodes left for the browser to decode the same:
- * a `;`-ended numeric one, or one of omp's names (another case of one becomes the character omp
- * reads). Any other (`&rarr;`, `&copy` without its `;`, a bare `&`) is escaped, so it stays as
- * written, as omp leaves it; a C1 numeric one (`&#150;`) becomes the control character omp reads,
- * not the windows-1252 one the browser would.
- * @param {string} html
- */
+/** @param {string} html */
 function asOmpDecodes(html) {
   return html.replace(/&(?:(#(?:x[0-9a-f]+|\d+)|[a-z][a-z0-9]+);)?/gi, (whole, /** @type {string | undefined} */ ref) => {
     if (!ref) return '&amp;';
@@ -202,10 +158,7 @@ function asOmpDecodes(html) {
   });
 }
 
-/**
- * Reads agent-written form HTML; outside its first `<form>`, if it has one, nothing counts.
- * @param {string} html @returns {HtmlForm}
- */
+/** @param {string} html @returns {HtmlForm} */
 export function parseHtmlForm(html) {
   const document = new DOMParser().parseFromString(asOmpDecodes(html), 'text/html');
   /** @type {Document | Element} */
@@ -220,7 +173,7 @@ export function parseHtmlForm(html) {
   const cards = [];
   /** Radio and checkbox groups by `type\0name`, with the section and block of their first option. @type {Map<string, { field: ChoiceField, section: FormSection, block: Extract<FormBlock, { kind: 'field' }> }>} */
   const groups = new Map();
-  /** The `<label for>` naming each control, by the control's id. @type {Map<string, Element>} */
+  /** @type {Map<string, Element>} */
   const labelFor = new Map();
   /** @type {FormSection} */
   let section = { title: [], blocks: [], fieldset: false };
@@ -228,10 +181,9 @@ export function parseHtmlForm(html) {
   /** @type {Span[]} */
   let inline = [];
   let fieldsetDepth = 0;
-  /** Inside a `<card>`: content only, no controls and no sections. */
   let inCard = false;
 
-  /** Ends the inline content so far as a text block. @param {boolean} heading */
+  /** @param {boolean} heading */
   const flush = (heading) => {
     const spans = normalizeSpans(inline);
     inline = [];
@@ -268,14 +220,14 @@ export function parseHtmlForm(html) {
         label(node, style);
         return;
       case 'fieldset':
-        if (inCard) break; // a card has no sections: its fieldset is a plain block
+        if (inCard) break;
         fieldset(node);
         return;
       case 'booldeck':
         if (!inCard) deck(node);
         return;
       case 'card':
-        if (inCard) return; // a card in a card belongs to its deck on its own, not to this one
+        if (inCard) return;
         break;
       case 'legend':
         flush(false);
@@ -289,7 +241,6 @@ export function parseHtmlForm(html) {
       case 'pre': {
         flush(false);
         const source = mermaidSource(node);
-        // The HTML parser already drops a `<pre>`'s leading line break, as omp's reader does by hand.
         section.blocks.push(source === undefined ? { kind: 'pre', text: (node.textContent ?? '').trimEnd() } : { kind: 'mermaid', source });
         return;
       }
@@ -323,7 +274,7 @@ export function parseHtmlForm(html) {
     children(node, STYLE_OF[tag] ?? style);
   }
 
-  /** A `<booldeck>`: each `<card>` in it a `SwipeCard`; anything else in it is dropped. @param {Element} element */
+  /** @param {Element} element */
   function deck(element) {
     flush(false);
     const yes = sideLabel(element, 'yes') ?? 'Yes';
@@ -340,7 +291,7 @@ export function parseHtmlForm(html) {
     section = outer;
   }
 
-  /** The inline text of `element`, its controls left out (their label is the text around them). @param {Element} element */
+  /** @param {Element} element */
   function spansOf(element) {
     /** @type {Span[]} */
     const spans = [];
@@ -357,7 +308,6 @@ export function parseHtmlForm(html) {
         appendSpan(spans, '\n', undefined);
         return;
       }
-      // A label stays text: a picture in one reads as its alt text.
       if (tag === 'img') {
         appendSpan(spans, node.getAttribute('alt') ?? '', style);
         return;
@@ -388,7 +338,6 @@ export function parseHtmlForm(html) {
     flush(false);
     const legend = childElements(element).find((child) => child.localName === 'legend');
     if (fieldsetDepth > 0) {
-      // A nested fieldset stays in the outer section; its legend becomes a heading.
       if (legend) walk(legend, undefined);
     } else {
       startSection(legend ? spansOf(legend) : [], true);
@@ -415,7 +364,6 @@ export function parseHtmlForm(html) {
   function list(element, ordered) {
     flush(false);
     if (element.querySelector(CONTROLS)) {
-      // A list of controls is layout, not content: walk it as flow.
       children(element, undefined);
       flush(false);
       return;
@@ -440,14 +388,7 @@ export function parseHtmlForm(html) {
       if (cells.some((row) => row.length > 0)) section.blocks.push({ kind: 'table', rows: cells, headerRows });
       return;
     }
-    // A table of controls. In a decision matrix (a group's options side by side in one row) each
-    // row's text becomes a line, and a control with no label of its own borrows its column's
-    // header. A group spread down a column, one option per row, is a list of options instead: a
-    // shared header cannot tell them apart, so each is labeled by its row's text.
     const rowKeys = rows.map((row) => cellsOf(row).flatMap((cell) => [...cell.querySelectorAll(CONTROLS)].filter(isField).map(choiceGroupKey)));
-    // A merged cell moves the cells after it out of their rows and columns, so neither a row's text
-    // nor a column header can be trusted to label one option: a table with a rowspan or colspan
-    // other than 1 (a rowspan of 0 spans to the end of its section) keeps the matrix rules.
     const merged = rows.some((row) =>
       cellsOf(row).some((cell) =>
         ['rowspan', 'colspan'].some((name) => {
@@ -457,9 +398,6 @@ export function parseHtmlForm(html) {
       ),
     );
     const hasText = rows.map((row) => cellsOf(row).some((cell) => !cell.querySelector(CONTROLS) && spansOf(cell).length > 0));
-    // A row without text cannot label its option. Its group still lists its options by row when at
-    // least two of its rows have text; with fewer, a lone text cell is more likely a question
-    // spanning the rows, so the group keeps the matrix rules.
     /** @param {string | undefined} key @returns {key is string} */
     const isRowOption = (key) =>
       !merged &&
@@ -478,12 +416,8 @@ export function parseHtmlForm(html) {
       const text = joinSpans(plain);
       const cellTexts = plain.map(spansText);
       const keys = rowKeys[index];
-      // A row that holds only row options adds no line of its own: its text joins their labels.
-      // A card drops its controls, so its rows stay text.
       const optionRow = !inCard && hasText[index] && keys.length > 0 && keys.every(isRowOption);
       if (text.length > 0 && !optionRow) section.blocks.push({ kind: 'text', spans: text, heading: false });
-      // A column header captions a row option group where its first option shows, when several
-      // groups share that row, or when no text or legend before the table asks the question.
       const asked = section.blocks.at(-1)?.kind === 'text' || section.title.length > 0;
       const captioned = !inCard && (new Set(keys.filter(isRowOption)).size > 1 || !asked);
       cells.forEach((cell, column) => {
@@ -493,13 +427,9 @@ export function parseHtmlForm(html) {
           const spans = own && cell.contains(own) ? spansOf(own) : spansOf(cell);
           let label = spans.length > 0 ? spans : (header[column] ?? []);
           if (optionRow) {
-            // The option's own label comes first, unless one of the row's cells already reads the same.
             const named = spans.length > 0 ? spans : detachedLabel(each);
             label = joinSpans([cellTexts.includes(spansText(named)) ? [] : named, text]);
           } else if (spans.length === 0 && isRowOption(key)) {
-            // A row option beside other controls takes its own label, else its row's text, which
-            // also shows above it. A row without text, such as "Other: <input>", lends it the text
-            // beside its other controls, else it keeps the column header.
             const named = detachedLabel(each);
             const rowLabel = named.length > 0 ? named : text.length > 0 ? text : joinSpans(cells.map((other) => (other === cell ? [] : spansOf(other))));
             if (rowLabel.length > 0) label = rowLabel;
@@ -514,7 +444,7 @@ export function parseHtmlForm(html) {
     });
   }
 
-  /** The label of a control outside any `<label>` around it: its `<label for>`, else `aria-label`, `title`. @param {Element} element */
+  /** @param {Element} element */
   function detachedLabel(element) {
     const named = element.id ? labelFor.get(element.id) : undefined;
     if (named) return spansOf(named);
@@ -536,7 +466,6 @@ export function parseHtmlForm(html) {
         const text = (option.textContent ?? '').replace(/\s+/g, ' ').trim();
         return { value: option.getAttribute('value') ?? text, label: [{ text }], checked: option.hasAttribute('selected'), disabled: option.hasAttribute('disabled') };
       });
-      // A single select always has a choice: the first enabled option, unless one is marked.
       if (!multi && !options.some((option) => option.checked)) {
         const first = options.find((option) => !option.disabled);
         if (first) first.checked = true;
@@ -545,7 +474,6 @@ export function parseHtmlForm(html) {
       return;
     }
     if (tag === 'textarea') {
-      // The HTML parser already drops a textarea's leading line break, as omp's reader does by hand.
       const value = element.textContent ?? '';
       addField({ kind: 'text', name, type: 'textarea', multiline: true, label: own.length > 0 ? own : nameLabel(name), value, placeholder: placeholderAttr(element),
         required, minLength: numberAttr(element, 'minlength'), maxLength: numberAttr(element, 'maxlength'), rows: numberAttr(element, 'rows') ?? 4 });
@@ -587,7 +515,6 @@ export function parseHtmlForm(html) {
     return block;
   }
 
-  // Only a `<label for>` naming a control counts: the first one for each.
   const ids = new Set([...root.querySelectorAll(CONTROLS)].flatMap((element) => (element.id ? [element.id] : [])));
   for (const element of root.querySelectorAll('label')) {
     const target = element.getAttribute('for');
@@ -602,14 +529,13 @@ export function parseHtmlForm(html) {
   return { sections: sections.filter((s) => s.blocks.length > 0 || s.title.length > 0), fields, hidden, cards };
 }
 
-/** Whether a choice field submits an array (a checkbox group, a multiple select) rather than one value. @param {ChoiceField} field */
-export const isArrayChoice = (field) => field.multi && field.options.length > 1;
+/** @param {ChoiceField} field */
+const isArrayChoice = (field) => field.multi && field.options.length > 1;
 
 /**
- * What a choice field submits, given the indices of its checked options and, when its "Other"
- * answer is chosen, that answer's text: the text stands in for a radio's value, or joins a
- * checkbox group's array. Undefined when it submits nothing; blank Other text is no answer.
- * @param {ChoiceField} field @param {ReadonlySet<number>} checked @param {string} [other]
+ * @param {ChoiceField} field
+ * @param {ReadonlySet<number>} checked
+ * @param {string} [other]
  * @returns {HtmlFormValue | undefined}
  */
 export function choiceValue(field, checked, other) {
@@ -619,7 +545,7 @@ export function choiceValue(field, checked, other) {
   return typed || values[0];
 }
 
-/** What a text field submits: a number for a numeric `number`/`range` input, else its text. @param {TextField} field @param {string} text @returns {HtmlFormValue} */
+/** @param {TextField} field @param {string} text @returns {HtmlFormValue} */
 export function textValue(field, text) {
   if ((field.type === 'number' || field.type === 'range') && text.trim() !== '') {
     const number = Number(text);
@@ -628,12 +554,7 @@ export function textValue(field, text) {
   return text;
 }
 
-/**
- * Why `value` breaks one of `field`'s rules (`required`, a number's `min`/`max`,
- * `minlength`/`maxlength`, an email's or URL's shape, `pattern`), or undefined when it breaks
- * none. omp only flags these, as the form does: a broken answer is still sent.
- * @param {FormField} field @param {HtmlFormValue | undefined} value
- */
+/** @param {FormField} field @param {HtmlFormValue | undefined} value */
 export function fieldError(field, value) {
   if (field.kind === 'choice') {
     const empty = value === undefined || (Array.isArray(value) && value.length === 0);
@@ -658,7 +579,7 @@ export function fieldError(field, value) {
   return undefined;
 }
 
-/** `^(?:pattern)$`, as HTML matches `pattern`; undefined for a pattern that is no regular expression. @param {string} pattern */
+/** @param {string} pattern */
 function compilePattern(pattern) {
   try {
     return new RegExp(`^(?:${pattern})$`, 'v');
@@ -667,12 +588,7 @@ function compilePattern(pattern) {
   }
 }
 
-/**
- * The question each field answers: its own label, else the text block right before it (`<p>Which
- * database?</p>` over a radio group), else its section's title, else a lone option's label (a
- * single checkbox), else its name.
- * @param {HtmlForm} form @returns {Map<FormField, string>}
- */
+/** @param {HtmlForm} form @returns {Map<FormField, string>} */
 export function fieldQuestions(form) {
   /** @type {Map<FormField, string>} */
   const questions = new Map();
@@ -693,15 +609,15 @@ export function fieldQuestions(form) {
   return questions;
 }
 
-/** The question a card asks: its first text, else its first picture's alt text, else its name. @param {SwipeCard} card */
-export function cardQuestion(card) {
+/** @param {SwipeCard} card */
+function cardQuestion(card) {
   const title = card.blocks.find((block) => block.kind === 'text');
   if (title?.kind === 'text') return flattenLine(spansText(title.spans));
   for (const block of card.blocks) if ((block.kind === 'image' || block.kind === 'svg') && block.alt) return flattenLine(block.alt);
   return card.name;
 }
 
-/** What a form asks first, for a notification: its first named field's question, else its first card's. @param {string} html */
+/** @param {string} html */
 export function formQuestion(html) {
   const form = parseHtmlForm(html);
   const questions = fieldQuestions(form);

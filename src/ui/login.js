@@ -1,17 +1,4 @@
-/**
- * Signing omp in to a model provider, or another account, without a conversation: `omp login`,
- * run by the daemon (daemon/setup.js) and shown as it goes. The daemon runs one login at a time,
- * so every page showing it shows the same one. The Setup window and the Accounts window
- * (ui/accounts.js) each show one.
- *
- * What omp waits on is the daemon's reading of its output (`LoginState.ask`): its numbered list
- * of providers becomes a list to search, picked with the arrow keys and Enter or a click, which
- * answers omp with the number; a question (a code to paste) becomes a line to answer. Once omp
- * opened the provider's sign-in page, a line says to finish there, with the page's link to copy
- * into another browser or profile, as a second account of a provider is signed in where the
- * first is not. What omp says past the list (a device code, a warning before a yes) opens under
- * it, as the step may need it; what is typed is never shown back.
- */
+/** Signing omp in to a model provider, or another account, without a conversation. */
 import { button, el, setText } from './dom.js';
 import { errorMessage } from './format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -19,14 +6,10 @@ import { errorMessage } from './format.js';
 
 let lists = 0;
 
-/**
- * A list of choices to search: a text box, and under it, while it has focus, the choices its
- * words match. `onPick` hears the one picked.
- * @param {(choice: LoginChoice) => void} onPick
- */
+/** @param {(choice: LoginChoice) => void} onPick */
 function choicePicker(onPick) {
   const root = el('div', 'login-pick');
-  const input = el('input', 'login-pick-input');
+  const input = el('input', 'field login-pick-input');
   input.type = 'search';
   input.placeholder = 'Search providers';
   input.autocomplete = 'off';
@@ -62,7 +45,6 @@ function choicePicker(onPick) {
             option.id = `${list.id}-${i}`;
             option.setAttribute('role', 'option');
             option.setAttribute('aria-selected', String(i === active));
-            // Keeps the focus in the box, so the list stays open for the click.
             option.addEventListener('mousedown', (event) => event.preventDefault());
             option.addEventListener('click', () => pick(choice));
             return option;
@@ -97,7 +79,6 @@ function choicePicker(onPick) {
       event.preventDefault();
       if (shown[active]) pick(shown[active]);
     } else if (event.key === 'Escape' && !list.hidden) {
-      // Closes the list, not the dialog around it.
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
@@ -106,7 +87,7 @@ function choicePicker(onPick) {
 
   return {
     root,
-    /** Shows `next` to pick from, the box empty and ready. @param {LoginChoice[]} next */
+    /** @param {LoginChoice[]} next */
     show(next) {
       choices = next;
       input.value = '';
@@ -118,22 +99,16 @@ function choicePicker(onPick) {
   };
 }
 
-/** The last line omp printed, said as it ended. @param {string} output */
+/** @param {string} output */
 const lastLine = (output) => output.trimEnd().split('\n').at(-1)?.trim() ?? '';
 
-/** What omp said after its provider list was answered (all of it when there was no list): the sign-in's own steps. @param {string} output */
+/** @param {string} output */
 function afterPick(output) {
   const answered = [...output.matchAll(/Enter number \(1-\d+\):[^\n]*\n/g)].at(-1);
   return answered ? output.slice(/** @type {number} */ (answered.index) + answered[0].length) : output;
 }
 
-/**
- * The button that starts a login (omp lists its providers to pick from), and the panel that shows
- * it: how it stands, what omp waits on, and Cancel. A login that ended before this panel saw it
- * run is not shown: it is old news.
- * @param {DaemonClient} daemon
- * @param {{ onEnded?: () => void, label?: string }} [options] `onEnded`: a login just ended, which may have signed in; `label`: the button's
- */
+/** @param {DaemonClient} daemon @param {{ onEnded?: () => void, label?: string }} [options] */
 export function createLogin(daemon, { onEnded = () => {}, label = 'Sign in…' } = {}) {
   const status = el('p', 'login-status');
   status.setAttribute('aria-live', 'polite');
@@ -147,7 +122,7 @@ export function createLogin(daemon, { onEnded = () => {}, label = 'Sign in…' }
     el('p', 'login-hint', 'Adding a second account of a provider? Sign in to it in that tab first, or open the link in a browser or profile signed in to it.'),
     copy,
   );
-  const answer = el('input', 'login-input');
+  const answer = el('input', 'field login-input');
   answer.id = `login-answer-${++lists}`;
   answer.autocomplete = 'off';
   const question = el('label', 'login-question');
@@ -164,11 +139,8 @@ export function createLogin(daemon, { onEnded = () => {}, label = 'Sign in…' }
   const panel = el('div', 'login');
   panel.append(status, picker.root, browser, form, actions, details);
 
-  /** Whether this panel saw the login it shows run, so its end is news here. */
   let followed = daemon.login()?.running ?? false;
-  /** Whether what omp says was opened for this login: once, as it moves past the provider list. */
   let opened = false;
-  /** Whether this panel started the login it waits to see run, so it scrolls to it once shown. */
   let started = false;
   /** @param {string | null} provider */
   function start(provider) {
@@ -192,13 +164,11 @@ export function createLogin(daemon, { onEnded = () => {}, label = 'Sign in…' }
   });
 
   let wasRunning = daemon.login()?.running ?? false;
-  /** The choices shown, so a redraw does not empty the search. */
   let shownChoices = '';
   /** @param {LoginState} state */
   function statusOf(state) {
     if (!state.running) {
       if (state.cancelled) return 'Sign-in cancelled.';
-      // omp names the account it signed in to, then where it keeps it; else says why nothing was kept.
       const signedIn = state.output.match(/^Logged in to .*$/gm)?.at(-1);
       if (state.exitCode === 0) return signedIn ? `${signedIn}.` : lastLine(state.output) || 'omp login finished.';
       const last = lastLine(state.output);
@@ -238,7 +208,6 @@ export function createLogin(daemon, { onEnded = () => {}, label = 'Sign in…' }
         answer.value = '';
         answer.focus();
       }
-      // Past the list, omp's steps (a device code, a warning to agree to) are read where they are.
       const steps = afterPick(state.output);
       details.hidden = Boolean(pick) || !steps.trim();
       if (running && !pick && steps.trim() && !opened) {
@@ -250,7 +219,6 @@ export function createLogin(daemon, { onEnded = () => {}, label = 'Sign in…' }
     }
     if (wasRunning && !running) {
       setText(copy, 'Copy link');
-      // Its steps are done with: still a click away.
       details.open = false;
       onEnded();
     }

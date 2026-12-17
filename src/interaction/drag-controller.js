@@ -1,17 +1,4 @@
-/**
- * Pointer-driven drag & drop for moving widgets and adding new ones.
- *
- * Pointer events instead of native HTML5 DnD: no throttled `dragover`, a ghost
- * we fully control, and touch support. The landing preview is the real result
- * of the drop (applyDrop + computeLayout), recomputed only when the hovered
- * target/zone changes.
- *
- * Dropped on a window's head (its title, or its stack's tab strip), a window joins that slot as a
- * tab where the pointer is between its tabs; dropped on its middle, as its last tab, unless the
- * window takes what is dropped there itself (`canDropInto`). A tab of a stack dragged along its
- * own strip moves within it, and dragged to an edge of its own slot, leaves it. Outside the grid,
- * a drop goes where `outside` says it can (a workspace in the top bar's menu, for one).
- */
+/** Pointer-driven drag & drop for moving widgets and adding new ones. */
 import { applyDrop, canDropInto, findSlot } from '../layout/grid-model.js';
 import { computeLayout } from '../layout/compute-layout.js';
 import { computeDropZone, detectEdgeZone } from '../layout/drop-zone.js';
@@ -20,7 +7,6 @@ import { computeDropZone, detectEdgeZone } from '../layout/drop-zone.js';
 /** @import { Layout, LayoutOptions, Rect } from '../layout/compute-layout.js' */
 /** @import { DropIndicator } from '../render/drop-indicator.js' */
 /**
- * What `src/app.js` hands to the sash and drag controllers.
  * @typedef {object} GridApi
  * @property {HTMLElement} gridEl
  * @property {DropIndicator} indicator
@@ -36,17 +22,11 @@ import { computeDropZone, detectEdgeZone } from '../layout/drop-zone.js';
  * @property {OutsideDrops} [outside]
  */
 /**
- * Where outside the grid a drag can be dropped: `at` says what dropping at a point does (the
- * ghost's label), or null where it does nothing; `drop` does it.
  * @typedef {{ at(source: DropSource, clientX: number, clientY: number): string | null, drop(source: DropSource): void, end(): void }} OutsideDrops
  */
 /** @typedef {{ activated: boolean, dropped: boolean }} DragEndResult */
 /** @typedef {{ label?: string, onEnd?: (result: DragEndResult) => void }} DragStartOptions */
-/**
- * Where a drop would land; `tab`, for a drop into a slot's tabs: the head's bottom edge and a
- * caret where the tab goes, in grid coordinates.
- * @typedef {{ target: DropTarget, dir: Direction, tab?: TabPlace }} DropHit
- */
+/** @typedef {{ target: DropTarget, dir: Direction, tab?: TabPlace }} DropHit */
 /** @typedef {{ index: number, headBottom: number, caret: Rect }} TabPlace */
 /**
  * @typedef {object} DragSession
@@ -61,17 +41,16 @@ import { computeDropZone, detectEdgeZone } from '../layout/drop-zone.js';
  * @property {boolean} active
  * @property {string | null} key
  * @property {DropOp | null} op
- * @property {boolean} outside dropping now would go outside the grid (`GridApi.outside`)
+ * @property {boolean} outside
  * @property {Tree} nextTree
  * @property {number} frame
- * @property {DOMRect} [gridRect] set once the drag activates
- * @property {HTMLDivElement} [ghost] set once the drag activates
+ * @property {DOMRect} [gridRect]
+ * @property {HTMLDivElement} [ghost]
  */
 /** @typedef {ReturnType<typeof createDragController>} DragController */
 
 const DRAG_THRESHOLD = 4;
 const EDGE_PX = 18;
-/** How far into the grid's top edge a drop still goes to the edge over a window's head. */
 const TOP_EDGE_PX = 6;
 /** @type {Readonly<Record<Direction, string>>} */
 const ZONE_LABEL = { left: 'Left', right: 'Right', up: 'Top', down: 'Bottom', center: 'Tab' };
@@ -79,7 +58,7 @@ const ZONE_LABEL = { left: 'Left', right: 'Right', up: 'Top', down: 'Bottom', ce
 /** @param {Rect} rect @param {number} x @param {number} y */
 const contains = (rect, x, y) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
 
-/** The box around an element's text (a window's title), not the element. @param {Element | null} node */
+/** @param {Element | null} node */
 function textBox(node) {
   const range = document.createRange();
   if (node) range.selectNodeContents(node);
@@ -92,11 +71,6 @@ const swallow = (event) => {
   event.preventDefault();
 };
 
-/**
- * The release that ends a drag is no click on what it lands on, not even on the button the drag
- * started from (Send, Resume), whose click would do what the drag did not. Call it as the
- * pointer is released: the click follows in the same task.
- */
 export const swallowReleaseClick = () => {
   window.addEventListener('click', swallow, { capture: true, once: true });
   setTimeout(() => window.removeEventListener('click', swallow, true));
@@ -109,8 +83,10 @@ export function createDragController(app) {
   let session = null;
 
   /**
-   * null = no valid target; undefined = pointer is in a gutter, keep the last target.
-   * @param {DragSession} s @param {DOMRect} gridRect @param {number} clientX @param {number} clientY
+   * @param {DragSession} s
+   * @param {DOMRect} gridRect
+   * @param {number} clientX
+   * @param {number} clientY
    * @returns {DropHit | null | undefined}
    */
   function hitTest(s, gridRect, clientX, clientY) {
@@ -123,7 +99,6 @@ export function createDragController(app) {
     const edge = detectEdgeZone(x, y, bounds, EDGE_PX);
     /** @type {DropHit | null} */
     const edgeHit = edge && { target: { kind: 'edge' }, dir: edge };
-    // Along the grid's top, the windows' heads (where their tabs go) win but for its outermost pixels.
     if (edgeHit && (edge !== 'up' || y - bounds.y <= TOP_EDGE_PX)) return edgeHit;
 
     const layout = app.getLayout();
@@ -131,7 +106,6 @@ export function createDragController(app) {
     for (const [id, rect] of layout.leaves) {
       if (layout.hidden.has(id) || !contains(rect, x, y)) continue;
       const slot = findSlot(tree, id);
-      // Its own slot: a window alone there has nowhere to go; a tab may move along or out.
       const own = slot !== null && slot === findSlot(tree, s.movingId);
       if (own && slot.kind !== 'stack') return edgeHit;
       const tab = tabPlace(s, id, clientX, clientY);
@@ -142,10 +116,10 @@ export function createDragController(app) {
   }
 
   /**
-   * Where a window dropped on window `id`'s head would go among the tabs there (the dragged one
-   * aside), with the pointer at `clientX`; null when the pointer is not on the head. Without a
-   * pointer, after the last tab. A window alone has its title for its one tab.
-   * @param {DragSession} s @param {string} id @param {number | null} clientX @param {number | null} [clientY]
+   * @param {DragSession} s
+   * @param {string} id
+   * @param {number | null} clientX
+   * @param {number | null} [clientY]
    * @returns {TabPlace | null}
    */
   function tabPlace(s, id, clientX, clientY = null) {
@@ -177,18 +151,12 @@ export function createDragController(app) {
     if (!s) return;
     s.frame = 0;
     const { clientX, clientY } = s.latest;
-    // Only scheduled after activate(), which sets both.
     const { ghost, gridRect } = s;
     if (!ghost || !gridRect) return;
     ghost.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
 
     const outside = app.outside?.at(s.source, clientX, clientY) ?? null;
     if (outside !== null || s.outside) {
-      // Over a menu that opened after the ghost: raised again, above it in the top layer.
-      if (outside !== null && !s.outside) {
-        ghost.hidePopover();
-        ghost.showPopover();
-      }
       s.outside = outside !== null;
       ghost.textContent = outside ?? s.label;
       if (s.outside) {
@@ -208,7 +176,6 @@ export function createDragController(app) {
     /** @type {DropOp} */
     const op = { source: s.source, target: hit.target, dir: hit.dir };
     const next = applyDrop(tree, op);
-    // A new window dropped into one that takes it shows there: that window is where it lands.
     const into = hit.target.kind === 'leaf' && hit.dir === 'center' && canDropInto(tree, s.source, hit.target.id);
     const landing = into && hit.target.kind === 'leaf' ? hit.target.id : s.movingId;
     const rect = next === tree ? null : computeLayout(next, app.getBounds(), app.layoutOptions).leaves.get(landing);
@@ -217,7 +184,6 @@ export function createDragController(app) {
     s.op = op;
     s.nextTree = next;
     if (into) return indicator.show(rect, app.getBounds(), `Show here · ${rect.w}×${rect.h}`);
-    // Into a slot's tabs: the window's body is lit, and a caret in its head marks the tab's place.
     const tab = hit.tab ?? (hit.dir === 'center' && hit.target.kind === 'leaf' ? tabPlace(s, hit.target.id, null) : null);
     if (!tab) return indicator.show(rect, app.getBounds(), `${ZONE_LABEL[hit.dir]} · ${rect.w}×${rect.h}`);
     const top = Math.min(Math.max(tab.headBottom, rect.y), rect.y + rect.h);
@@ -295,17 +261,14 @@ export function createDragController(app) {
   /** @param {KeyboardEvent} event */
   function onKeyDown(event) {
     if (event.key !== 'Escape' || !session?.active) return;
-    // The Esc is the drag's: nothing else acts on it, and a cancelled keydown is no close
-    // request for an open popover (the palette the drag started from stays open).
     event.stopPropagation();
     event.preventDefault();
     end({ commit: false });
-    // The pointer is still down: its release ends the gesture Esc cancelled.
     window.addEventListener('pointerup', swallowReleaseClick, { once: true });
   }
 
   /** @param {DropSource} source @param {PointerEvent} event @param {DragStartOptions} [options] */
-  function start(source, event, { label = 'Widget', onEnd } = {}) {
+  function start(source, event, { label = 'Window', onEnd } = {}) {
     if (session || event.button !== 0 || app.isStacked?.()) return;
     session = {
       source,

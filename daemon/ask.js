@@ -1,37 +1,19 @@
-/**
- * Asking an agent where something was said: Spotlight's Ask (src/ui/spotlight.js) hands a
- * question in plain words to a one-shot omp that reads the user's conversations and answers it,
- * naming the conversations that do.
- *
- * The agent is `omp -p` with read-only tools (read, grep, glob) and no session, rules, skills or
- * extensions but its guard (ask-guard.js), in a temporary directory holding `index.tsv`: one line
- * per conversation, live and archived (journal path, title, directory, last active, first
- * prompt), from history.js. It greps and reads the journals it needs, and nothing outside that
- * directory and the folders that hold the journals (omp's sessions, the archive), then answers in
- * a few sentences and names each conversation that answers the question on a line of its own,
- * `CONVERSATION: <journal path>`; only paths in the index count, so it can name nothing else.
- *
- * The question goes after a label, so omp reads none of it as a flag or a command, and with its
- * `@` mentions defused (src/omp/defuse-mentions.js), so none attaches a file before the guard
- * can judge it.
- */
+/** Asking an agent where something was said: a one-shot read-only omp answers questions from the user's conversations. */
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { defuseMentions } from '../src/omp/defuse-mentions.js';
-/** What it reads of history.js: every conversation, live or archived. @typedef {{ list(query: string, options?: { archived?: boolean }): Promise<PastSession[]> }} History */
+/** @typedef {{ list(query: string, options?: { archived?: boolean }): Promise<PastSession[]> }} History */
 /** @import { PastSession } from './wire.js' */
 /** @import { RunModelHelper } from './model-helper.js' */
 
-/** How long the agent may take before it is stopped and the question fails. */
 const ASK_TIMEOUT_MS = 180_000;
-/** How many conversations an answer may name. */
 const MAX_NAMED = 5;
+const STEPS_SHOWN = 4;
 
-/**
- * What the agent is told to do, where its index is, and that it is stopped after `timeoutMs`.
- * @param {string} dir @param {number} timeoutMs
- */
+/** @typedef {{ id: number, question: string, startedAt: number, endedAt: number | null, steps: string[], stepCount: number, answer: string | null, sessions: PastSession[], error: string | null, seen: boolean }} AskState */
+
+/** @param {string} dir @param {number} timeoutMs */
 const askSystemPrompt = (dir, timeoutMs) =>
   `You find things in the user's past conversations with coding agents. Your working directory, ${dir}, holds index.tsv: one line per conversation, ` +
   'tab-separated: journal path, title, directory, last active (YYYY-MM-DD), first prompt. Each journal is a JSONL file of the whole conversation: ' +
@@ -44,18 +26,14 @@ const askSystemPrompt = (dir, timeoutMs) =>
   'If none does, say so and name none. ' +
   `You are stopped after ${Math.round(timeoutMs / 1000)} seconds and the question then fails, so answer with what you have found before then.`;
 
-/** A field of index.tsv: one line, no tabs. @param {string | null} value */
+/** @param {string | null} value */
 const field = (value) => (value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
 
-/** index.tsv's text for `sessions`. @param {readonly PastSession[]} sessions */
+/** @param {readonly PastSession[]} sessions */
 export const indexOf = (sessions) =>
   sessions.map((s) => [s.file, s.title, s.cwd, new Date(s.modifiedAt).toISOString().slice(0, 10), s.firstPrompt].map(field).join('\t')).join('\n') + '\n';
 
-/**
- * The agent's answer, without its CONVERSATION lines, and the journals those name that are in
- * `known` (in its order, once each, at most MAX_NAMED).
- * @param {string} output @param {ReadonlySet<string>} known
- */
+/** @param {string} output @param {ReadonlySet<string>} known */
 function parseAnswer(output, known) {
   /** @type {string[]} */
   const files = [];
@@ -68,25 +46,103 @@ function parseAnswer(output, known) {
   return { answer: lines.join('\n').trim(), files };
 }
 
+/** @param {string} text @param {number} max */
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/** @param {string} tool @param {any} args @param {ReadonlyMap<string, PastSession>} byFile */
+function stepText(tool, args, byFile) {
+  const path = typeof args?.path === 'string' ? args.path : '';
+  const s = byFile.get(path);
+  const where = s ? `“${clip(field(s.title ?? s.firstPrompt) || basename(path), 60)}”` : basename(path) === 'index.tsv' ? 'the list of conversations' : 'all conversations';
+  if (tool === 'grep' && typeof args?.pattern === 'string') return `Searching ${where} for “${clip(args.pattern.replace(/^\(\?i\)/, ''), 40)}”`;
+  if (tool === 'read') return `Reading ${where}`;
+  return tool === 'glob' ? 'Listing conversations' : `Using ${tool}`;
+}
+
 /**
- * Asks an agent `question` about every conversation `history` lists.
  * @param {string} question
- * @param {{ runHelper: RunModelHelper, history: History, timeoutMs?: number }} options
+ * @param {{ runHelper: RunModelHelper, history: History, timeoutMs?: number, onStep?: (text: string) => void, signal?: AbortSignal }} options
  * @returns {Promise<{ answer: string, sessions: PastSession[] }>}
  */
-export async function askAgent(question, { runHelper, history, timeoutMs = ASK_TIMEOUT_MS }) {
+export async function askAgent(question, { runHelper, history, timeoutMs = ASK_TIMEOUT_MS, onStep, signal }) {
   const sessions = [...(await history.list('')), ...(await history.list('', { archived: true }))];
   const byFile = new Map(sessions.map((s) => [s.file, s]));
   const dir = await mkdtemp(join(tmpdir(), 'cockpit-ask-'));
-  // A journal is `<root>/<project>/<name>.jsonl` (history.js): its roots are omp's sessions and
-  // the archive. The temporary directory is named both ways, as macOS links /var to /private/var.
+  // macOS links /var to /private/var, so dir is listed both ways.
   const roots = [...new Set([dir, await realpath(dir), ...sessions.map((s) => dirname(dirname(s.file)))])];
   try {
     await writeFile(join(dir, 'index.tsv'), indexOf(sessions));
-    const output = await runHelper('spotlight-ask', `Question: ${defuseMentions(question)}`, { cwd: dir, readRoots: roots, systemPrompt: askSystemPrompt(dir, timeoutMs), timeoutMs, subject: 'agent' });
+    const output = await runHelper('spotlight-ask', `Question: ${defuseMentions(question)}`, {
+      cwd: dir,
+      readRoots: roots,
+      systemPrompt: askSystemPrompt(dir, timeoutMs),
+      timeoutMs,
+      subject: 'agent',
+      signal,
+      onTool: onStep && ((tool, args) => onStep(stepText(tool, args, byFile))),
+    });
     const { answer, files } = parseAnswer(output, new Set(byFile.keys()));
     return { answer, sessions: files.flatMap((file) => byFile.get(file) ?? []) };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+/** @param {(question: string, options: { onStep: (text: string) => void, signal: AbortSignal }) => Promise<{ answer: string, sessions: PastSession[] }>} ask */
+export function createAsks(ask) {
+  /** @type {AskState | null} */
+  let state = null;
+  /** @type {AbortController | null} */
+  let running = null;
+  let ids = 0;
+  /** @type {Set<(state: AskState | null) => void>} */
+  const listeners = new Set();
+  /** @param {AskState | null} next */
+  const set = (next) => {
+    state = next;
+    for (const fn of listeners) fn(state);
+  };
+
+  /** @param {string} question */
+  function start(question) {
+    running?.abort();
+    const controller = new AbortController();
+    running = controller;
+    const id = ++ids;
+    set({ id, question, startedAt: Date.now(), endedAt: null, steps: [], stepCount: 0, answer: null, sessions: [], error: null, seen: false });
+    /** @param {Partial<AskState>} patch */
+    const update = (patch) => {
+      if (state?.id === id) set({ ...state, ...patch });
+    };
+    const onStep = (/** @type {string} */ text) => {
+      if (state?.id === id) update({ steps: [...state.steps, text].slice(-STEPS_SHOWN), stepCount: state.stepCount + 1 });
+    };
+    ask(question, { onStep, signal: controller.signal }).then(
+      ({ answer, sessions }) => update({ endedAt: Date.now(), answer, sessions }),
+      (err) => update({ endedAt: Date.now(), error: err instanceof Error ? err.message : String(err) }),
+    ).finally(() => {
+      if (running === controller) running = null;
+    });
+    return /** @type {AskState} */ (state);
+  }
+
+  return {
+    current: () => state,
+    start,
+    dismiss() {
+      running?.abort();
+      running = null;
+      set(null);
+    },
+    seen() {
+      if (state && state.endedAt !== null && !state.seen) set({ ...state, seen: true });
+    },
+    /** @param {(state: AskState | null) => void} fn */
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}
+
+/** @typedef {ReturnType<typeof createAsks>} Asks */

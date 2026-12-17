@@ -10,7 +10,7 @@
     "restart": "bun scripts/restart.js",
     "risks": "bun scripts/risks.js",
     "context-eval": "bun scripts/context-eval.js",
-    "test": "bun test",
+    "test": "bun test --parallel",
     "test:coverage": "bun test --coverage",
     "typecheck": "tsc -p . && tsc -p app",
     "claude-md": "bun scripts/update-claude-md.js",

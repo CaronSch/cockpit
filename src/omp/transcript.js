@@ -1,17 +1,4 @@
-/**
- * Transcript reducer for one agent session: folds the daemon's SessionEvents into display
- * items plus derived session state, with no DOM. omp's events are read here; an Antigravity
- * conversation's ACP messages by agy/transcript.js, into the same items.
- *
- * `applyEvent` mutates the state it is given (the stream is high-frequency; copying the
- * whole transcript per delta would be wasteful) and bumps each changed item's `rev`, so a
- * view can redraw only what changed. Replaying the same events into a
- * fresh `createTranscript()` always yields the same state.
- *
- * Invariant: no frame is silently dropped. Every frame type, message role, assistant
- * stream event, content block and UI method is either handled, listed in a
- * `KNOWN_UNRENDERED` set with the reason, or surfaced as an `unrecognised` item.
- */
+/** Transcript reducer for one agent session: folds the daemon's SessionEvents into display items plus derived session state, with no DOM. */
 import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
 import { btwAsked, isContinueDirective } from './message.js';
@@ -24,7 +11,6 @@ import { applyAcp } from '../agy/transcript.js';
 /** @import { Aside } from '../../daemon/asides.js' */
 
 /**
- * One block of an assistant message, in content order.
  * @typedef {(
  *   | { kind: 'text', text: string }
  *   | { kind: 'thinking', text: string, redacted: boolean }
@@ -33,19 +19,9 @@ import { applyAcp } from '../agy/transcript.js';
  * )} Block
  */
 
-/**
- * The background job a tool call was handed off to (`details.async` on its result, which then
- * comes at once): omp's id for the job, how it ended (omp's status: `completed`, `failed`,
- * `cancelled`; null until omp says) and what it printed, as omp delivered it to the agent (an
- * `async-result` message) or a `wait` or `proc://` reported it (null: neither said).
- * `state.handoffs` names, by job id, the call whose job has not been reported ended.
- * @typedef {{ job: string, ended: string | null, result: string | null }} Handoff
- */
+/** @typedef {{ job: string, ended: string | null, result: string | null }} Handoff */
 
 /**
- * A tool call's execution, shown as one card. Keyed by tool call id in `state.tools`. A call
- * handed off (`handoff`) has its result at once and goes on in the background: `output` is then
- * what its job has printed so far (omp reports a job's progress after its call has ended).
  * @typedef {{
  *   id: string, name: string, args: unknown, intent: string | null,
  *   status: 'pending' | 'running' | 'ok' | 'error',
@@ -53,20 +29,11 @@ import { applyAcp } from '../agy/transcript.js';
  * }} ToolRun
  */
 
-/**
- * A background job omp runs for the agent while it goes on: a shell or a subagent its tool
- * call handed off (`details.async` on the call's result), until omp delivers the job's result
- * (an `async-result` message) or a `wait` reports it ended. `startedAt` is in daemon time.
- * @typedef {{ id: string, type: string, label: string, toolCallId: string, startedAt: number }} Job
- */
+/** @typedef {{ id: string, type: string, label: string, toolCallId: string, startedAt: number }} Job */
 
 /** @typedef {'info' | 'warning' | 'error' | 'muted'} NoteLevel */
 
 /**
- * `byAgent` marks a user message the user did not write (another agent's, omp's nudges);
- * `continues` marks omp's continue directive (a `.` sent from the box, message.js), which is
- * `byAgent` too and never shown. It stays an item, as omp lists it among the user messages
- * (rewind.js counts them).
  * @typedef {{ key: string, rev: number }} ItemBase
  * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, at: number | null }} UserItem
  * @typedef {ItemBase & {
@@ -90,19 +57,9 @@ import { applyAcp } from '../agy/transcript.js';
  * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem} Item
  */
 
-/**
- * Why a compaction ran: omp's own as the context neared its limit (`limit`), overflowed
- * (`overflow`: omp then retries the request) or a reply was cut short at its length limit
- * (`incomplete`); a `/compact` the user typed (`asked`); the daemon's while the conversation
- * was idle (`idle`, daemon/idle-compaction.js); or not known (null: read from history).
- * @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | null} CompactionCause
- */
+/** @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | null} CompactionCause */
 
 /**
- * A compaction as it runs and once it ended. `startedAt` and `endedAt` are in daemon time,
- * live only; `tokensBefore` is the context's size before it (as the last `get_state` said while
- * it runs, then as omp's result says), `tokensAfter` its size after (the next `get_state`, or
- * the journal); `error` says why one failed.
  * @typedef {{
  *   kind: 'compaction', cause: CompactionCause,
  *   status: 'running' | 'done' | 'skipped' | 'aborted' | 'failed',
@@ -112,22 +69,15 @@ import { applyAcp } from '../agy/transcript.js';
  * }} Compaction
  */
 
-/**
- * A prompt the daemon sent omp that omp has taken but not yet added to the conversation: omp
- * compacts first when the prompt would take the context past its limit, which can take minutes.
- * @typedef {{ id: string, text: string }} WaitingPrompt
- */
+/** @typedef {{ id: string, text: string }} WaitingPrompt */
 
 /**
- * A pending dialog: an omp `extension_ui_request` awaiting an `extension_ui_response`.
- * Fields are as omp sent them (see omp's rpc docs, "Extension UI Sub-Protocol").
  * @typedef {{ id: string, method: 'select' | 'confirm' | 'input' | 'editor' | 'ask' | 'form' } & Record<string, any>} Dialog
  */
 
 /** @typedef {{ name: string, aliases: string[], description: string, hint: string }} SlashCommand */
 
 /**
- * The parts of omp's `get_state` the pane shows; `name` is the session's title.
  * @typedef {{
  *   model: { provider: string, id: string, name: string } | null,
  *   thinkingLevel: string | null,
@@ -137,24 +87,13 @@ import { applyAcp } from '../agy/transcript.js';
  * }} SessionInfo
  */
 
-/**
- * The agent's todo list as it last reported it (omp/todos.js), and whether it changed during
- * the turn running now.
- * @typedef {{ phases: TodoPhase[], updatedInTurn: boolean }} TodoList
- */
+/** @typedef {{ phases: TodoPhase[], updatedInTurn: boolean }} TodoList */
 
 /**
- * One turn of a side topic asked with omp's `btw` (see omp/message.js `composeAsk`): the
- * answer to the topic's first question or to a follow-up. Topics are keyed by omp's record
- * id and live beside the chat, never in it: omp answers from the session's context without
- * adding the questions or the answers to it.
  * @typedef {{ answer: string, status: 'running' | 'complete' | 'cancelled' | 'error' | 'interrupted', error: string | null }} SideAnswer
  */
 
 /**
- * `waiting`: the prompts omp holds before adding them to the conversation, oldest first;
- * `compacting`: the key of the compaction under way, if one is; `sizing`: the key of the one
- * that just ended, until a `get_state` says how large the context is after it.
  * @typedef {{
  *   items: Item[],
  *   tools: Map<string, ToolRun>,
@@ -191,28 +130,23 @@ import { applyAcp } from '../agy/transcript.js';
  * }} Transcript
  */
 
-/**
- * Frame types the pane knows and deliberately does not render.
- * @type {ReadonlySet<string>}
- */
+/** @type {ReadonlySet<string>} */
 const KNOWN_UNRENDERED = new Set([
-  'ready', // startup handshake; the daemon's session status covers it
-  'turn_start', // turn boundaries: messages already carry the content
-  'turn_end', // repeats the assistant message and tool results already shown
-  'session_settled', // quiescence; `agent_end` with `yielded` drives the streaming indicator
-  'advisor_cost_changed', // no payload; advisor cost is not part of this pane
-  'advisor_yielded', // no payload
-  'config_warnings_changed', // no payload; warnings are not exposed over rpc
-  'cache_warming_start', // background prompt-cache refreshes, not conversation
+  'ready',
+  'turn_start',
+  'turn_end',
+  'session_settled',
+  'advisor_cost_changed',
+  'advisor_yielded',
+  'config_warnings_changed',
+  'cache_warming_start',
   'cache_warming_end',
-  'host_tool_call', // omp asks the daemon to run its tool (daemon/schedule.js); the call's own tool frames show it
+  'host_tool_call',
   'host_tool_cancel',
 ]);
 
-/** How a message reached a subagent that was not running, and so set it going again. */
 const RESUMING_OUTCOMES = new Set(['revived', 'woken']);
 
-/** Assistant stream events with nothing to apply: `message_end` carries the result. */
 const KNOWN_STREAM_NOOPS = new Set(['start', 'done', 'error']);
 
 /** @returns {Omit<AssistantItem, 'key' | 'rev'>} */
@@ -256,17 +190,12 @@ export function createTranscript() {
   };
 }
 
-/**
- * Applies one daemon event to the transcript.
- * @param {Transcript} state @param {SessionEvent} event @returns {Transcript}
- */
+/** @param {Transcript} state @param {SessionEvent} event @returns {Transcript} */
 export function applyEvent(state, event) {
   switch (event.kind) {
     case 'session':
       state.meta = event.meta;
       if (event.meta.status === 'exited' || event.meta.status === 'failed') {
-        // The process is gone: nothing is streaming, no dialog can be answered, no job runs,
-        // no prompt is held and no compaction goes on.
         state.streaming = false;
         state.jobs.clear();
         state.dialogs = [];
@@ -298,20 +227,12 @@ export function applyEvent(state, event) {
   }
 }
 
-/**
- * Adds a note the pane itself produced (a transport failure, say).
- * @param {Transcript} state @param {NoteLevel} level @param {string} source @param {string} text
- */
+/** @param {Transcript} state @param {NoteLevel} level @param {string} source @param {string} text */
 export function addNote(state, level, source, text) {
   note(state, level, source, text);
 }
 
-/**
- * Puts kept `/btw` side questions (daemon/asides.js) the transcript does not show yet where they
- * were asked: after the last prompt or reply before them. One the transcript shows already (asked
- * while its window was open, from omp's own `btw_record`) is left as it is.
- * @param {Transcript} state @param {readonly Aside[]} asides
- */
+/** @param {Transcript} state @param {readonly Aside[]} asides */
 export function addAsides(state, asides) {
   for (const aside of asides) {
     const key = `btw:${aside.id}`;
@@ -331,10 +252,6 @@ export function addAsides(state, asides) {
 }
 
 /**
- * Builds the `answers` of an `ask` response exactly as omp's rpc docs require: one entry
- * per question in request order, exact option labels without duplicates, a single-select
- * holding at most one option and never both an option and free text, free text trimmed
- * and omitted when empty.
  * @param {ReadonlyArray<{ id: string, multi?: boolean, options: ReadonlyArray<{ label: string }> }>} questions
  * @param {Readonly<Record<string, { selected: readonly string[], custom: string }>>} picks
  * @returns {Array<{ id: string, selectedOptions: string[], customInput?: string }>}
@@ -350,29 +267,15 @@ export function askAnswers(questions, picks) {
   });
 }
 
-// ── Frames ──────────────────────────────────────────────
-
-/**
- * omp's titles start with a nerd-font icon, a private-use character that browsers draw as a
- * box; they reach the pane as the session title and in `/rename`'s output.
- * @param {string} text
- */
+/** @param {string} text */
 const withoutIcons = (text) => text.replace(/\p{Co} ?/gu, '').trim();
 
-/**
- * Whether an `agent_end` hands the turn back to the user; `yielded: false` means the agent
- * carries on. Older runtimes omit `yielded`: treat those as yielded only when terminal.
- * @param {Record<string, any>} frame
- */
+/** @param {Record<string, any>} frame */
 export const handsTurnBack = (frame) => (typeof frame.yielded === 'boolean' ? frame.yielded : frame.isTerminal !== false);
 
 const NAME_CHARS = 80;
 
-/**
- * What names the conversation: omp's title (set by a `/rename` the user runs), else the
- * first thing the user asked, on one line, as the Sessions window does for untitled sessions.
- * @param {Transcript} state @returns {string | null}
- */
+/** @param {Transcript} state @returns {string | null} */
 export function conversationName(state) {
   if (state.session.name) return state.session.name;
   const first = state.items.find((i) => i.kind === 'user' && !i.byAgent && i.text.trim());
@@ -393,7 +296,6 @@ function applyFrame(state, frame, at) {
       if (state.todo) state.todo.updatedInTurn = false;
       return;
     case 'agent_end': {
-      // `messages` repeats what message_end frames already delivered (and may be compacted).
       if (handsTurnBack(frame)) state.streaming = false;
       return;
     }
@@ -421,7 +323,6 @@ function applyFrame(state, frame, at) {
     case 'tool_stream_update': {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
-      // `update` is tool-specific; only a content-shaped update has text worth showing.
       if (Array.isArray(frame.update?.content)) {
         run.output = contentText(frame.update.content);
         touchTool(state, run.id);
@@ -436,12 +337,8 @@ function applyFrame(state, frame, at) {
       return touchTool(state, run.id);
     }
     case 'auto_compaction_start':
-      // omp's reasons: `overflow`, `incomplete`, and `threshold` (near the limit) or `idle` (its
-      // own idle compaction, which only its terminal UI runs), both `limit` here.
       return startCompaction(state, frame.reason === 'overflow' || frame.reason === 'incomplete' ? frame.reason : 'limit', at);
     case 'manual_compaction_start':
-      // A `/compact` the user typed, or the daemon's idle compaction, whose line started as it
-      // sent `compact` (applySent).
       if (!state.compacting) startCompaction(state, 'asked', at);
       return;
     case 'auto_compaction_end':
@@ -461,7 +358,7 @@ function applyFrame(state, frame, at) {
       return note(state, 'muted', 'retry', `Fallback model ${frame.model} answered`);
     case 'model_changed':
     case 'todo_auto_clear':
-      return; // no payload; the daemon follows it with a get_state
+      return;
     case 'thinking_level_changed':
       if (typeof frame.thinkingLevel === 'string') state.session.thinkingLevel = frame.thinkingLevel;
       return;
@@ -482,8 +379,6 @@ function applyFrame(state, frame, at) {
     case 'notice': {
       const level = levelOf(frame.level);
       const source = frame.source ?? 'notice';
-      // An info notice (the tools omp mounted, a mode it switched) is omp's own news, not the
-      // conversation: hidden as the messages omp does not display are, its text one click away.
       if (level === 'info') return upsertNote(state, null, source, '', String(frame.message ?? ''), true);
       return note(state, level, source, String(frame.message ?? ''));
     }
@@ -502,10 +397,6 @@ function applyFrame(state, frame, at) {
       state.commands = Array.isArray(frame.commands) ? frame.commands.map(slashCommand) : [];
       return;
     case 'command_output': {
-      // One line ("Session renamed to …", whoever ran the command) is a quiet note; longer
-      // output is a slash command's answer to read, shown open. The answer to the daemon's own
-      // request for a title (omp-session.js: a name, or that a prompt such as "hi" gave nothing
-      // to name it by) is omp's business, not the user's: folded away as omp's hidden notes are.
       const output = withoutIcons(String(frame.text ?? ''));
       if (state.titleAsked) {
         state.titleAsked = false;
@@ -516,13 +407,10 @@ function applyFrame(state, frame, at) {
     case 'session_info_update':
       if (typeof frame.title === 'string') state.session.name = withoutIcons(frame.title) || null;
       return;
-    // Side questions: each topic's answers, one per turn, go to `sideAnswers`, never into the
-    // chat. One asked with `/btw` (not about a quote: Ask shows those in its own box) is also an
-    // item of the transcript, where it was asked, with its answer.
+    // Side questions: each topic's answers, one per turn, go to `sideAnswers`, never into the chat.
     case 'btw_record': {
       const record = frame.record;
       if (typeof record?.id !== 'string') return unrecognised(state, type, frame);
-      // omp's record is the topic's first turn, its follow-ups after it.
       const turns = [record, ...(Array.isArray(record.followUps) ? record.followUps : [])];
       const answers = turns.map((turn) => ({ answer: String(turn.answer ?? ''), status: turn.status, error: typeof turn.error === 'string' ? turn.error : null }));
       state.sideAnswers.set(record.id, answers);
@@ -534,11 +422,9 @@ function applyFrame(state, frame, at) {
       return;
     }
     case 'btw_delta': {
-      // omp streams into the topic's newest turn.
       const answer = state.sideAnswers.get(frame.recordId)?.at(-1);
       if (answer) answer.answer += String(frame.delta ?? '');
       else state.sideAnswers.set(frame.recordId, [{ answer: String(frame.delta ?? ''), status: 'running', error: null }]);
-      // A `/btw` item shows its topic's first turn (it has no follow-ups: only Ask's topics do).
       const item = state.index.get(`btw:${frame.recordId}`);
       const first = state.sideAnswers.get(frame.recordId)?.[0];
       if (item?.kind === 'side' && first) touch(Object.assign(item, first));
@@ -553,21 +439,22 @@ function applyFrame(state, frame, at) {
   }
 }
 
-/** The id prefix of the daemon's own requests for a title (daemon/omp-session.js), whose answer is folded away. */
 export const TITLE_REQUEST = 'title_';
 
 /** @param {unknown} value @returns {number | null} */
 const count = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
-/** The compaction under way, if one is. @param {Transcript} state @returns {CompactionItem | null} */
+/** @param {Transcript} state @returns {CompactionItem | null} */
 function runningCompaction(state) {
   const item = state.compacting ? state.index.get(state.compacting) : undefined;
   return item?.kind === 'compaction' ? item : null;
 }
 
 /**
- * A compaction's line, nothing known of it yet but why it ran and how it stands.
- * @param {CompactionCause} cause @param {Compaction['status']} status @param {number | null} [startedAt] @param {number | null} [tokensBefore]
+ * @param {CompactionCause} cause
+ * @param {Compaction['status']} status
+ * @param {number | null} [startedAt]
+ * @param {number | null} [tokensBefore]
  * @returns {Compaction}
  */
 const compactionLine = (cause, status, startedAt = null, tokensBefore = null) => ({
@@ -582,13 +469,7 @@ const compactionLine = (cause, status, startedAt = null, tokensBefore = null) =>
   error: null,
 });
 
-/**
- * Starts a compaction's line at `at`, its size so far the context's as `get_state` last said.
- * omp tries another way when one fails (`auto_compaction_end` with an error, then a new
- * `auto_compaction_start`): one that starts right after another ended without compacting, with
- * nothing between them, carries on the same line.
- * @param {Transcript} state @param {CompactionCause} cause @param {number} at
- */
+/** @param {Transcript} state @param {CompactionCause} cause @param {number} at */
 function startCompaction(state, cause, at) {
   const last = state.items.at(-1);
   const item =
@@ -600,9 +481,6 @@ function startCompaction(state, cause, at) {
 }
 
 /**
- * Ends the compaction under way at `at` as omp's end frame (or the answer to `compact`) says: its
- * result (omp 19's `CompactionResult`) once it compacted. The next `get_state` says how large the
- * context is after it. An end with no start is a line of its own.
  * @param {Transcript} state
  * @param {{ result?: any, aborted?: unknown, skipped?: unknown, errorMessage?: unknown }} end
  * @param {number} at
@@ -621,7 +499,7 @@ function endCompaction(state, { result, aborted, skipped, errorMessage }, at) {
   touch(item);
 }
 
-/** Forgets prompt `id` held by omp: it was refused, or its turn is over. @param {Transcript} state @param {string | null} id */
+/** @param {Transcript} state @param {string | null} id */
 function dropWaiting(state, id) {
   if (id !== null && state.waiting.some((w) => w.id === id)) state.waiting = state.waiting.filter((w) => w.id !== id);
 }
@@ -635,7 +513,6 @@ function applyResponse(state, frame, at) {
     if (command === 'bash' && finishBash(state, id, null, String(frame.error ?? 'failed'))) return;
     if (command === 'login') state.openUrl = null;
     if (command === 'prompt') dropWaiting(state, id);
-    // The daemon's idle compaction, refused: its line says so (and omp's end frame may have).
     if (command === 'compact') {
       if (runningCompaction(state)?.cause === 'idle') endCompaction(state, { errorMessage: String(frame.error ?? 'unknown error') }, at);
       return;
@@ -656,8 +533,6 @@ function applyResponse(state, frame, at) {
       else seed(state, frame.data.messages);
       return;
     case 'branch':
-      // omp has rewound: the daemon asks for the conversation as it now stands (omp streams
-      // none of it), and that answer replaces the transcript.
       state.rewound = true;
       return;
     case 'bash':
@@ -674,24 +549,14 @@ function applyResponse(state, frame, at) {
       state.openUrl = null;
       return note(state, 'info', 'login', `Logged in${frame.data?.providerId ? ` to ${frame.data.providerId}` : ''}`);
     case 'compact':
-      // Only the daemon's idle compaction sends `compact` (daemon/idle-compaction.js); a user's
-      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames, as omp 18.19
-      // and later also report this one, which then ended its line already.
       if (runningCompaction(state)?.cause === 'idle') endCompaction(state, { result: frame.data }, at);
       return;
     default:
-      // Other successful replies are consumed by whoever sent the command.
       return;
   }
 }
 
-/**
- * Whether the session has to log in before it can talk to its model: it has no model, or the
- * model's provider is one omp logs in to (`get_login_providers`) and it is not logged in. omp
- * only starts with, or switches to, a model whose provider has credentials (a key, or a
- * login), so a model from any other provider can be used as it is.
- * @param {Transcript} state
- */
+/** @param {Transcript} state */
 export function needsLogin(state) {
   const model = state.session.model;
   if (!model) return true;
@@ -710,7 +575,6 @@ function applyState(state, data) {
   };
   const phases = todoPhases(data.todoPhases);
   if (phases) state.todo = { phases, updatedInTurn: state.todo?.updatedInTurn ?? false };
-  // The daemon asks as a compaction ends: the context's size now is what it left.
   const compacted = state.sizing ? state.index.get(state.sizing) : undefined;
   if (compacted?.kind === 'compaction' && tokens !== null) {
     compacted.tokensAfter = tokens;
@@ -726,7 +590,6 @@ function applyPromptResult(state, frame) {
   if (frame.status === 'error') {
     const message = String(frame.error?.message ?? 'prompt failed');
     state.lastError = message;
-    // A prompt that failed before reaching the agent already got an error response.
     if (id && state.failedRequests.has(id)) return;
     const where = [frame.error?.provider, frame.error?.model].filter(Boolean).join('/');
     return note(state, 'error', 'prompt', where ? `${message} (${where})` : message);
@@ -760,7 +623,6 @@ function applyUiRequest(state, frame) {
       return;
     }
     case 'setWidget': {
-      // omp sends `setWidget` without lines every turn to clear it.
       const widgets = { ...state.widgets };
       if (Array.isArray(frame.widgetLines) && frame.widgetLines.length) widgets[frame.widgetKey] = strings(frame.widgetLines);
       else delete widgets[frame.widgetKey];
@@ -785,17 +647,10 @@ function applyUiRequest(state, frame) {
   }
 }
 
-// ── Commands the daemon wrote to omp ────────────────────
-
 /** @param {Transcript} state @param {Record<string, any>} command @param {number} at */
 function applySent(state, command, at) {
   if (command?.type === 'prompt') {
-    // The daemon's own request for a title (omp-session.js): its answer is the next command output.
     state.titleAsked = typeof command.id === 'string' && command.id.startsWith(TITLE_REQUEST);
-    // A prompt is the user's from the moment it goes, though omp adds it to the conversation only
-    // once it starts on it, after any compaction it needs first: until then it waits, shown at the
-    // transcript's end and in Up's history. Not a steer (omp's queue shows those), nor a slash
-    // command, which omp may run itself.
     const text = typeof command.message === 'string' ? command.message : '';
     if (typeof command.id === 'string' && !command.streamingBehavior && text.trim() && !text.startsWith('/')) state.waiting.push({ id: command.id, text });
   }
@@ -815,19 +670,18 @@ function applySent(state, command, at) {
   } else if (command?.type === 'extension_ui_response' && typeof command.id === 'string') {
     state.dialogs = state.dialogs.filter((d) => d.id !== command.id);
   } else if (command?.type === 'login') {
-    // omp answers a login only once it is done: say what is under way meanwhile.
     note(state, 'muted', 'login', `Logging in to ${String(command.providerId ?? 'a provider')}…`);
   } else if (command?.type === 'compact') {
-    // Likewise a compaction, which only the daemon's idle compaction sends (see applyResponse).
     startCompaction(state, 'idle', at);
   }
-  // Every other command shows up through omp's own frames (messages, responses).
 }
 
 /**
- * @param {Transcript} state @param {string | null} id
- * @param {Record<string, any> | null} result @param {string | null} error
- * @returns {boolean} whether a running bash item took the reply
+ * @param {Transcript} state
+ * @param {string | null} id
+ * @param {Record<string, any> | null} result
+ * @param {string | null} error
+ * @returns {boolean}
  */
 function finishBash(state, id, result, error) {
   const item = /** @type {BashItem | undefined} */ (
@@ -844,7 +698,7 @@ function finishBash(state, id, result, error) {
   return true;
 }
 
-/** Fills a bash item from omp's result (a `bash` reply or a bash/python message). @param {BashItem} item @param {Record<string, any>} result */
+/** @param {BashItem} item @param {Record<string, any>} result */
 function setBashResult(item, result) {
   item.output = String(result.output ?? '');
   item.exitCode = typeof result.exitCode === 'number' ? result.exitCode : null;
@@ -852,30 +706,21 @@ function setBashResult(item, result) {
   item.status = result.cancelled ? 'cancelled' : item.exitCode === null || item.exitCode === 0 ? 'ok' : 'error';
 }
 
-// ── Messages ────────────────────────────────────────────
-
-/**
- * omp stamps every message_start, message_update and message_end with the `messageId` of the
- * message it belongs to (rpc-session-events.ts `#stamp`).
- * @param {Record<string, any>} frame @returns {string | null}
- */
+/** @param {Record<string, any>} frame @returns {string | null} */
 const messageKey = (frame) => (typeof frame.messageId === 'string' ? `msg:${frame.messageId}` : null);
 
 /**
- * @param {Transcript} state @param {any} message @param {string | null} key @param {boolean} final
- * @param {number | null} [at] when it arrived, live; none for history (`get_messages`), whose
- *   jobs ran in an omp process gone since and whose prompt results were not kept
+ * @param {Transcript} state
+ * @param {any} message
+ * @param {string | null} key
+ * @param {boolean} final
+ * @param {number | null} [at]
  */
 function applyMessage(state, message, key, final, at = null) {
   const role = message?.role;
-  // Without a key, start and end cannot be paired: show the message once, at its end.
   if (key === null && !final) return;
   switch (role) {
     case 'assistant': {
-      // A reply aborted before it said anything (the user stopped the turn, or its omp was
-      // ended mid-turn) has nothing to show. Live, the prompt's result says the turn was
-      // aborted (a `prompt` note); a journal keeps no prompt results, so there the reply
-      // leaves that note in its place.
       if (final && message.stopReason === 'aborted' && !(Array.isArray(message.content) && message.content.length)) {
         if (key) removeItem(state, key);
         if (at === null) note(state, 'muted', 'prompt', 'Aborted');
@@ -885,7 +730,6 @@ function applyMessage(state, message, key, final, at = null) {
       if (item.kind !== 'assistant') return unrecognised(state, 'assistant (id clash)', message);
       item.blocks = Array.isArray(message.content) ? message.content.map(toBlock) : [];
       item.model = typeof message.model === 'string' ? message.model : null;
-      // When the request that answers with it was made (omp's `timestamp`), live and in the journal.
       item.at = typeof message.timestamp === 'number' ? message.timestamp : item.at;
       if (final) {
         item.ended = true;
@@ -906,9 +750,7 @@ function applyMessage(state, message, key, final, at = null) {
       item.images = Array.isArray(message.content) ? message.content.filter((/** @type {any} */ c) => c?.type === 'image').length : 0;
       item.continues = isContinueDirective(item.text);
       item.byAgent = message.attribution === 'agent' || message.synthetic === true || item.continues;
-      // When omp took the prompt (its `timestamp`), the same live and in the journal: what names it.
       item.at = typeof message.timestamp === 'number' ? message.timestamp : null;
-      // Live, a prompt that waited (applySent) is in the conversation now.
       const waited = at === null ? -1 : state.waiting.findIndex((w) => w.text === item.text);
       if (waited !== -1) state.waiting = state.waiting.toSpliced(waited, 1);
       return touch(item);
@@ -919,7 +761,6 @@ function applyMessage(state, message, key, final, at = null) {
       if (!run) return unrecognised(state, 'toolResult without toolCallId', message);
       run.result = contentText(message.content);
       run.status = message.isError ? 'error' : 'ok';
-      // A `todo` result carries the agent's whole list (a `view` only reads it).
       const phases = message.toolName === 'todo' && !message.isError && message.details?.op !== 'view' ? todoPhases(message.details?.phases) : null;
       if (final && phases) state.todo = { phases, updatedInTurn: true };
       if (final) noteJobs(state, run, message.details, at);
@@ -929,14 +770,13 @@ function applyMessage(state, message, key, final, at = null) {
     case 'pythonExecution': {
       const language = role === 'bashExecution' ? 'bash' : 'python';
       const command = String(role === 'bashExecution' ? message.command ?? '' : message.code ?? '');
-      // A `!cmd` run already has an item from the daemon's `sent` bash; fill that one.
       const existing = /** @type {BashItem | undefined} */ (
         state.items.find((i) => i.kind === 'bash' && !i.fromMessage && i.language === language && i.command === command)
       );
       const item = existing ?? upsert(state, key, () => ({ kind: 'bash', language, command, requestId: null, status: 'running', output: '', exitCode: null, truncated: false, error: null, fromMessage: true }));
       if (item.kind !== 'bash') return unrecognised(state, `${role} (id clash)`, message);
       item.fromMessage = true;
-      if (existing && key) state.index.set(key, existing); // pairs this message's end with the item
+      if (existing && key) state.index.set(key, existing);
       if (final || existing === undefined) setBashResult(item, message);
       return touch(item);
     }
@@ -949,8 +789,6 @@ function applyMessage(state, message, key, final, at = null) {
     case 'branchSummary':
       return upsertNote(state, key, 'branch', 'Branch summary', String(message.summary ?? ''), false);
     case 'compactionSummary': {
-      // A compaction in history (a journal, or omp's own answer for its context): how large the
-      // context was before and after it, and the summary.
       const item = upsert(state, key, () => compactionLine(null, 'done'));
       if (item.kind !== 'compaction') return unrecognised(state, 'compactionSummary (id clash)', message);
       item.tokensBefore = count(message.tokensBefore);
@@ -980,7 +818,6 @@ function applyUpdate(state, frame) {
   const sub = typeof event?.type === 'string' ? event.type : '';
   if (KNOWN_STREAM_NOOPS.has(sub)) return;
   const key = messageKey(frame);
-  // Without a key the update cannot be paired with its message: message_end shows it whole.
   if (key === null) return;
   const item = upsert(state, key, emptyAssistant);
   if (item.kind !== 'assistant') return unrecognised(state, `message_update ${sub}`, frame);
@@ -988,7 +825,6 @@ function applyUpdate(state, frame) {
   while (item.blocks.length < at) item.blocks.push({ kind: 'text', text: '' });
   const current = item.blocks[at];
   switch (sub) {
-    // A pre-filled message_start may already hold this block: *_start resets it.
     case 'text_start':
       item.blocks[at] = { kind: 'text', text: '' };
       break;
@@ -1008,7 +844,6 @@ function applyUpdate(state, frame) {
       item.blocks[at] = { kind: 'thinking', text: String(event.content ?? ''), redacted: false };
       break;
     case 'toolcall_start': {
-      // Under the `delta` filter the start carries the call opened (its id and name, no arguments yet).
       const opened = event.block?.type === 'toolCall' ? toBlock(event.block) : null;
       const prev = opened?.kind === 'toolCall' ? opened : current?.kind === 'toolCall' ? current : null;
       item.blocks[at] = { kind: 'toolCall', id: prev?.id ?? null, name: prev?.name ?? '', args: null, argsText: '', intent: prev?.intent ?? null };
@@ -1032,13 +867,7 @@ function applyUpdate(state, frame) {
   touch(item);
 }
 
-/**
- * Seeds a session started from a journal with its earlier history, which omp does not
- * stream: the daemon asks for it (`get_messages`) once, before the session is ready, so it
- * goes ahead of the notes the new process has produced and nothing of the conversation
- * can come first.
- * @param {Transcript} state @param {any[]} messages
- */
+/** @param {Transcript} state @param {any[]} messages */
 function seed(state, messages) {
   const live = state.items;
   state.items = [];
@@ -1047,9 +876,6 @@ function seed(state, messages) {
 }
 
 /**
- * Shows a conversation read from its journal while no omp holds it (daemon/conversation.js):
- * its messages as `get_messages` would seed them, and what the journal says of the session,
- * the model as `provider/id`; an Antigravity conversation's ACP messages (`entries`) as they came.
  * @param {Transcript} state
  * @param {{ messages: any[], title: string | null, model: string | null, thinkingLevel: string | null, entries?: AcpEntry[] }} conversation
  */
@@ -1065,20 +891,12 @@ export function seedConversation(state, { messages, title, model, thinkingLevel,
   };
 }
 
-/**
- * Adds a journal's messages from the `from`-th on, as a conversation no window's omp holds grows
- * (a subagent's: widgets/subagent.js), each keyed by where it is in the conversation, as `seed`
- * keys them, so a message read again is the same item. Each comes with its own time, so the
- * background jobs it starts and ends are followed as live ones are.
- * @param {Transcript} state @param {any[]} messages @param {number} from
- */
+/** @param {Transcript} state @param {any[]} messages @param {number} from */
 export function appendMessages(state, messages, from) {
   messages.forEach((message, i) => applyMessage(state, message, `seed:${from + i}`, true, typeof message?.timestamp === 'number' ? message.timestamp : null));
 }
 
 /**
- * Marks tool call `toolCallId` as under way since `startedAt`, as `tool_execution_start` does
- * live: a journal records a call's start apart from its messages (`appendMessages`).
  * @param {Transcript} state
  * @param {{ toolCallId: string, toolName: string, intent: string | null, startedAt: number | null }} start
  */
@@ -1086,12 +904,7 @@ export function startTool(state, { toolCallId, toolName, intent, startedAt }) {
   applyFrame(state, { type: 'tool_execution_start', toolCallId, toolName, ...(intent === null ? {} : { intent }) }, startedAt ?? Date.now());
 }
 
-/**
- * Replaces the transcript with the conversation omp has after a rewind (`branch`), in every
- * window alike. Each rewind's items get keys of their own, so none clashes with an earlier
- * seed's; the cost spent so far stays as it was, rewound turns included.
- * @param {Transcript} state @param {any[]} messages
- */
+/** @param {Transcript} state @param {any[]} messages */
 function reseed(state, messages) {
   const cost = state.cost;
   state.rewound = false;
@@ -1099,18 +912,12 @@ function reseed(state, messages) {
   state.items = [];
   state.index.clear();
   state.toolOwner.clear();
-  // Replayed replies were counted as they came: counted again here, then dropped.
   state.cost = emptyTally();
   messages.forEach((message, i) => applyMessage(state, message, `rewind${state.rewinds}:${i}`, true));
   state.cost = cost;
 }
 
-// ── Tools ───────────────────────────────────────────────
-
-/**
- * @param {Transcript} state @param {unknown} id @param {unknown} name
- * @returns {ToolRun | null}
- */
+/** @param {Transcript} state @param {unknown} id @param {unknown} name @returns {ToolRun | null} */
 function ensureTool(state, id, name) {
   if (typeof id !== 'string' || !id) return null;
   let run = state.tools.get(id);
@@ -1121,20 +928,13 @@ function ensureTool(state, id, name) {
     run.name = name;
   }
   if (!state.toolOwner.has(id)) {
-    // No assistant message mentions this call (yet): give it a card of its own.
     const item = push(state, { kind: 'tool', toolCallId: id });
     state.toolOwner.set(id, item.key);
   }
   return run;
 }
 
-/**
- * The jobs a tool result tells of: those its call started (they went on in the background),
- * parked subagents a message set going again (a `write` to `agent://`), and those it reports ended (a `wait`'s `jobs`, or a read or write of `proc://`'s, such as a
- * job cancelled). Which job a call was handed off to is kept whenever it was (`handoff`); that
- * it runs now (`state.jobs`) only live.
- * @param {Transcript} state @param {ToolRun} run @param {any} details @param {number | null} at
- */
+/** @param {Transcript} state @param {ToolRun} run @param {any} details @param {number | null} at */
 function noteJobs(state, run, details, at) {
   const job = details?.async;
   if (job?.state === 'running' && typeof job.jobId === 'string') {
@@ -1142,7 +942,6 @@ function noteJobs(state, run, details, at) {
     state.handoffs.set(job.jobId, run.id);
   }
   if (at !== null && job?.state === 'running' && typeof job.jobId === 'string') {
-    // A call starting several names only the first here, and all of them in `progress`; its intent is theirs together.
     const spawned = Array.isArray(details.progress) ? details.progress.map((/** @type {any} */ p) => p?.id).filter((/** @type {unknown} */ id) => typeof id === 'string') : [];
     const several = spawned.length > 1;
     for (const id of several ? spawned : [job.jobId]) {
@@ -1159,18 +958,9 @@ function noteJobs(state, run, details, at) {
   endJobs(state, details?.jobs ?? details?.proc?.jobs, true);
 }
 
-/** omp's states for a job that has ended (`details.async.state`). */
 const JOB_ENDED = new Set(['completed', 'failed', 'cancelled']);
 
-/**
- * Ends the jobs call `run` was handed off to when its progress says its job ended
- * (`details.async` in an ended state): omp's last progress frame for a handed-off call, which
- * comes however the job ended. It is the only word of a job cancelled from a shell
- * (`> proc://<job>/kill` inside a `bash` command), which no `async-result` delivers and whose
- * call's result names no `proc` jobs, so without it such a job would show running for good.
- * Every job the call started ends with it (a `task` starting several names only the first).
- * @param {Transcript} state @param {ToolRun} run @param {any} job
- */
+/** @param {Transcript} state @param {ToolRun} run @param {any} job */
 function endHandedOff(state, run, job) {
   if (!JOB_ENDED.has(job?.state) || typeof job.jobId !== 'string') return;
   const ended = [{ jobId: job.jobId, status: job.state }];
@@ -1178,18 +968,13 @@ function endHandedOff(state, run, job) {
   endJobs(state, ended, false, run.output);
 }
 
-/** The names a task call gave its subagents (`tasks[].name`). @param {unknown} args @returns {string[]} */
+/** @param {unknown} args @returns {string[]} */
 export function taskNames(args) {
   const tasks = /** @type {any} */ (args)?.tasks;
   return Array.isArray(tasks) ? tasks.map((/** @type {any} */ t) => t?.name).filter((/** @type {unknown} */ name) => typeof name === 'string' && name !== '') : [];
 }
 
-/**
- * Whether agent `id` is a subagent this conversation's task calls started (named by its task
- * call or its job, or in full under the subagent that started it: `<its id>.<name>`). A message
- * also wakes a peer, another conversation's agent (`agent://<pid>`), which runs in an omp of its own.
- * @param {Transcript} state @param {string} id
- */
+/** @param {Transcript} state @param {string} id */
 function startedHere(state, id) {
   for (const run of state.tools.values()) {
     if (run.name !== 'task') continue;
@@ -1199,15 +984,10 @@ function startedHere(state, id) {
 }
 
 /**
- * Forgets the jobs `jobs` (omp's job records) reports as ended: every one listed, or with
- * `byStatus` only those whose status is no longer `running`. A subagent's record also names
- * its agent (`agentId`, or `agentUrlId` in a `wait`'s or `proc://`'s), which is how a subagent
- * a message revived is known here: omp runs the revival as a job of its own (`<agent>-2`).
- * The call each was handed off from keeps how it ended and what it printed: the record's own
- * `resultText` (a `wait`'s), else `delivered`, the message that brought it (an `async-result`).
- * omp names a job from its command (`sh-1`, `bun-test`; on 19.4.0 `bg_1`), and a woken
- * conversation may name one again, so a job is its call's only until it is reported ended.
- * @param {Transcript} state @param {unknown} jobs @param {boolean} byStatus @param {string | null} [delivered]
+ * @param {Transcript} state
+ * @param {unknown} jobs
+ * @param {boolean} byStatus
+ * @param {string | null} [delivered]
  */
 function endJobs(state, jobs, byStatus, delivered = null) {
   if (!Array.isArray(jobs)) return;
@@ -1223,10 +1003,10 @@ function endJobs(state, jobs, byStatus, delivered = null) {
   }
 }
 
-/** A message omp wrote for the agent, without the `<system-notice>` tags it wraps one in. @param {string} text */
+/** @param {string} text */
 const withoutNotice = (text) => text.replace(/^<system-notice>\n?/, '').replace(/\n?<\/system-notice>\s*$/, '');
 
-/** A shell call's command, else nothing. @param {unknown} args @returns {string | null} */
+/** @param {unknown} args @returns {string | null} */
 const argsSummaryText = (args) => {
   const command = /** @type {any} */ (args)?.command;
   return typeof command === 'string' && command ? command : null;
@@ -1247,7 +1027,6 @@ function registerToolCalls(state, item) {
     }
     const owner = state.toolOwner.get(block.id);
     if (owner !== item.key) {
-      // The call was seen before its assistant message: retire the standalone card.
       if (owner) removeItem(state, owner);
       state.toolOwner.set(block.id, item.key);
     }
@@ -1260,8 +1039,6 @@ function touchTool(state, id) {
   const item = owner ? state.index.get(owner) : undefined;
   if (item) touch(item);
 }
-
-// ── Helpers ─────────────────────────────────────────────
 
 /** @param {any} c @returns {Block} */
 function toBlock(c) {
@@ -1282,7 +1059,6 @@ function toBlock(c) {
         intent: typeof c.intent === 'string' ? c.intent : null,
       };
     default:
-      // image, fallback, anthropicServerTool and anything newer: shown collapsed, raw.
       return { kind: 'other', type: String(c?.type ?? 'unknown'), raw: c };
   }
 }
@@ -1302,7 +1078,7 @@ function slashCommand(c) {
   };
 }
 
-/** Text of a message `content` (a string or content blocks). @param {unknown} content @returns {string} */
+/** @param {unknown} content @returns {string} */
 export function contentText(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -1322,7 +1098,9 @@ function levelOf(level) {
 }
 
 /**
- * @param {Transcript} state @param {DistributiveOmit<Item, 'key' | 'rev'>} body @param {string | null} [key]
+ * @param {Transcript} state
+ * @param {DistributiveOmit<Item, 'key' | 'rev'>} body
+ * @param {string | null} [key]
  * @returns {Item}
  */
 function push(state, body, key = null) {
@@ -1333,7 +1111,9 @@ function push(state, body, key = null) {
 }
 
 /**
- * @param {Transcript} state @param {string | null} key @param {() => DistributiveOmit<Item, 'key' | 'rev'>} make
+ * @param {Transcript} state
+ * @param {string | null} key
+ * @param {() => DistributiveOmit<Item, 'key' | 'rev'>} make
  * @returns {Item}
  */
 function upsert(state, key, make) {
@@ -1353,7 +1133,10 @@ function touch(item) {
 }
 
 /**
- * @param {Transcript} state @param {NoteLevel} level @param {string} source @param {string} text
+ * @param {Transcript} state
+ * @param {NoteLevel} level
+ * @param {string} source
+ * @param {string} text
  * @param {string | null} [detail]
  */
 function note(state, level, source, text, detail = null) {
@@ -1361,9 +1144,12 @@ function note(state, level, source, text, detail = null) {
 }
 
 /**
- * A muted note for a message that is context, not conversation.
- * @param {Transcript} state @param {string | null} key @param {string} source
- * @param {string} text @param {string | null} detail @param {boolean} hidden
+ * @param {Transcript} state
+ * @param {string | null} key
+ * @param {string} source
+ * @param {string} text
+ * @param {string | null} detail
+ * @param {boolean} hidden
  */
 function upsertNote(state, key, source, text, detail, hidden) {
   const item = upsert(state, key, () => ({ kind: 'note', level: 'muted', source, text, detail, hidden }));
@@ -1372,7 +1158,7 @@ function upsertNote(state, key, source, text, detail, hidden) {
   touch(item);
 }
 
-/** stderr lines in a row share one note. @param {Transcript} state @param {string} line */
+/** @param {Transcript} state @param {string} line */
 function addStderr(state, line) {
   const last = state.items.at(-1);
   if (last?.kind === 'note' && last.source === 'stderr') {
@@ -1388,7 +1174,10 @@ function unrecognised(state, label, frame) {
   push(state, { kind: 'unrecognised', label, raw: json(frame) });
 }
 
-/** @template T @template {PropertyKey} K @typedef {T extends unknown ? Omit<T, K> : never} DistributiveOmit */
+/**
+ * @template T
+ * @template {PropertyKey} K
+ * @typedef {T extends unknown ? Omit<T, K> : never} DistributiveOmit
+ */
 
-// For agy/transcript.js, which makes the same items from Antigravity's messages.
 export { push as pushItem, touch as touchItem, unrecognised as addUnrecognised, upsertNote, ensureTool, touchTool };

@@ -1,13 +1,17 @@
-import { test } from 'bun:test';
+import { mock, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { Encrypter } from 'age-encryption';
+import * as ageModule from 'age-encryption';
 import { createBackups } from '../daemon/backup.js';
 import { recover } from '../daemon/backup-restore.js';
 import { loadSchedule } from '../daemon/schedule.js';
+
+// age's default scrypt work factor takes ~1s per backup; archive format is unchanged.
+class Encrypter extends ageModule.Encrypter { constructor() { super(); this.setScryptWorkFactor(10); } }
+mock.module('age-encryption', () => ({ ...ageModule, Encrypter }));
 
 /** @param {string} home */
 const places = home => ({home, state:join(home, 'state'), agent:join(home, 'agent'), claude:join(home, 'claude'), sessions:join(home, 'agent/sessions')});
@@ -64,7 +68,6 @@ test('age backup verifies before writing, moves a project without changing histo
     await assert.rejects(importer.command('inspect', {id, browser, passphrase:'incorrect'}), /decrypt/);
     const inspected = await importer.command('inspect', {id, browser, passphrase});
     assert.ok('projects' in inspected && inspected.projects?.some(p => p.from === cwd));
-    // A different browser after a restart sees the archive’s own details, including shared files.
     const reopened = await createBackups({ ...options, roots:src, version:'0.3.0' });
     const inventory = await reopened.command('inventory', {browser:{}});
     assert.ok('lastExport' in inventory);
@@ -215,8 +218,7 @@ test('an active backup of a now-archived journal cannot silently wake it or spli
   }
 }, 20000);
 
-/** A backup as a sender of their choosing would make it: any manifest, any members.
- * @param {string} dir @param {ReturnType<typeof places>} roots @param {{path:string, group:string, data:string, size?:number}[]} files @param {string} passphrase */
+/** @param {string} dir @param {ReturnType<typeof places>} roots @param {{path:string, group:string, data:string, size?:number}[]} files @param {string} passphrase */
 async function craft(dir, roots, files, passphrase) {
   const copy = await mkdtemp(join(dir, 'craft-'));
   const groups = [...new Set(files.map(f => f.group)), ...files.some(f => f.group === 'sessions') ? ['blobs'] : []];
@@ -255,12 +257,10 @@ test('a crafted backup cannot plant project configuration among a conversation�
     // omp's local:// folder takes any name, so no journal may start its agent there.
     const local = await craft(dir, roots, [journal(join(folder, 'local')), { path:'sessions/-p/x/local/mcp.json', group:'sessions', data:server }], passphrase);
     await assert.rejects(inspect(local), /folder of Cockpit’s or omp’s own files/);
-    // Nor through a header Cockpit reads but the check would not: `~/…`, or one past the first lines.
     const tilde = await craft(dir, roots, [journal('~/agent/sessions/-p/x/local')], passphrase);
     await assert.rejects(inspect(tilde), /absolute working directory/);
     const late = { path:'sessions/-p/x.jsonl', group:'sessions', data:`{"type":"title"}\n{"type":"message"}\n${journal(join(folder, 'local')).data}` };
     await assert.rejects(inspect(await craft(dir, roots, [late], passphrase)), /session header/);
-    // A window a restored workspace opens there would start omp or a shell there too.
     const terminal = { kind:'leaf', id:'t', widget:'terminal', params:{ startIn:'~/agent/sessions/-p/x/local' } };
     const workspaces = { path:'state/workspaces.json', group:'workspaces', data:JSON.stringify({ version:2, workspaces:[{ id:'ws_00000000', name:'Main', rev:0, tree:terminal }] }) };
     await assert.rejects(inspect(await craft(dir, roots, [workspaces], passphrase)), /opens a window/);

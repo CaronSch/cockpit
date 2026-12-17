@@ -1,15 +1,4 @@
-/**
- * Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form);
- * each one answers through a single `respond(payload)` call. Their text fields suggest
- * paths after `@` as the message box does.
- *
- * A dialog is a card set like the message box under it, saying what the agent waits for
- * ("Needs your answer", "Needs your approval") over its question. A choice's options are quiet
- * rows, numbered: in the dialog, 1–9 pick one, ↑ and ↓ move between them, and Esc dismisses
- * the dialog (as Dismiss at its foot does). A form (the `ask` tool's question, form-view.js) is
- * drawn whole and sent with Submit (or ⌘↵/Ctrl+↵); Esc does not dismiss one, since that would
- * throw away every answer typed into it and cut the agent's turn short.
- */
+/** Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form). */
 import { button, el } from '../ui/dom.js';
 import { withMentions } from './file-suggest.js';
 import { renderForm } from './form-view.js';
@@ -17,14 +6,14 @@ import { askAnswers } from './transcript.js';
 /** @import { Dialog } from './transcript.js' */
 /** @import { ListDir } from './file-suggest.js' */
 
-/** The fields of an `extension_ui_response` after `type` and `id`. @typedef {Record<string, unknown>} UiPayload */
+/** @typedef {Record<string, unknown>} UiPayload */
 
 let uid = 0;
 
 /**
- * @param {Dialog} dialog @param {(payload: UiPayload) => void} respond
- * @param {{ listDir?: ListDir, cwd?: string | null }} [options] `listDir` lists the folders `@` paths name (without
- *   it none are suggested); `cwd` is the session's folder, which a form's pictures may name files in
+ * @param {Dialog} dialog
+ * @param {(payload: UiPayload) => void} respond
+ * @param {{ listDir?: ListDir, cwd?: string | null }} [options]
  * @returns {HTMLElement}
  */
 export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
@@ -35,8 +24,7 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
   node.setAttribute('aria-label', title ?? kicker);
   const actions = el('div', 'omp-dialog-actions');
   const dismiss = () => respond({ cancelled: true });
-  // In its top-right corner, so a choice (its options its answers) needs no foot.
-  const cancel = button('omp-dialog-dismiss', 'Dismiss', dismiss);
+  const cancel = button('btn btn-quiet omp-dialog-dismiss', 'Dismiss', dismiss);
   const esc = el('kbd', 'omp-dialog-key', 'Esc');
   esc.setAttribute('aria-hidden', 'true');
   if (dialog.method !== 'form') cancel.append(esc);
@@ -47,7 +35,7 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
   head.append(said, cancel);
   node.append(head);
   node.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || dialog.method === 'form') return; // a suggestion list closed by it
+    if (e.key !== 'Escape' || e.defaultPrevented || dialog.method === 'form') return;
     e.preventDefault();
     e.stopPropagation();
     dismiss();
@@ -57,7 +45,6 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
     case 'select': {
       const options = Array.isArray(dialog.options) ? dialog.options : [];
       const details = Array.isArray(dialog.optionDetails) ? dialog.optionDetails : [];
-      // What answering lets the agent do, where the request shows it (an edit's diff).
       if (typeof dialog.detail === 'string' && dialog.detail) node.append(el('pre', 'omp-pre omp-dialog-detail', dialog.detail));
       const list = el('div', 'omp-options');
       /** @type {HTMLButtonElement[]} */
@@ -90,20 +77,20 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
       break;
     }
     case 'input': {
-      const input = el('input', 'omp-field');
+      const input = el('input', 'field');
       input.type = 'text';
       input.placeholder = typeof dialog.placeholder === 'string' ? dialog.placeholder : '';
       const submit = () => respond({ value: input.value });
       const field = withMentions(input, listDir);
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented) submit(); // not when it took a suggestion
+        if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented) submit();
       });
       node.append(field);
       actions.append(button('btn btn-accent', 'Submit', submit));
       break;
     }
     case 'editor': {
-      const area = el('textarea', 'omp-field');
+      const area = el('textarea', 'field');
       area.rows = 6;
       area.value = typeof dialog.prefill === 'string' ? dialog.prefill : '';
       node.append(withMentions(area, listDir));
@@ -138,7 +125,6 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
   const foot = el('div', 'omp-dialog-foot');
   if (typeof dialog.timeout === 'number') {
     const seconds = Math.round(dialog.timeout / 1000);
-    // A form timing out is sent as the agent preselected it (omp's rpc docs).
     foot.append(el('span', 'omp-dialog-timeout', dialog.method === 'form' ? `Sends the preselected answers after ${seconds} s` : `Times out after ${seconds} s`));
   }
   if (actions.childElementCount) foot.append(actions);
@@ -146,7 +132,7 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
   return node;
 }
 
-/** The number that picks option `i` (1 for the first), as a key in its row. @param {number} i */
+/** @param {number} i */
 function numberKey(i) {
   const key = el('kbd', 'omp-option-key', String(i + 1));
   key.setAttribute('aria-hidden', 'true');
@@ -168,7 +154,7 @@ function askQuestion(q, pick, listDir) {
   const group = `omp-ask-${++uid}`;
   /** @type {HTMLInputElement[]} */
   const inputs = [];
-  const custom = el('input', 'omp-field');
+  const custom = el('input', 'field');
   (q.options ?? []).forEach((option, i) => {
     const row = el('label', 'omp-choice');
     const input = el('input');

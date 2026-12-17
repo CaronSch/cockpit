@@ -25,7 +25,6 @@ describe('workspaces on disk', () => {
     assert.deepEqual(widgets(migrated), ['omp', 'scratchpad', 'file']);
     assert.equal(new Set(migrated.all().map((w) => w.name)).size, 3, 'each named apart');
 
-    // Changed since, then read again: the migration does not run twice.
     const [first] = migrated.all();
     assert.equal(migrated.save(first.id, leaf('w_00000009', 'terminal'), first.rev).ok, true);
     await Bun.sleep(50);

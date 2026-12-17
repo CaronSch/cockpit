@@ -1,59 +1,33 @@
-/**
- * Memory: what agents learn about each project, for the next agent there. An omp
- * extension in the package the daemon gives every omp while memory is on (`-e daemon/memory`,
- * settings.js `memory`, passed to it as `COCKPIT_MEMORY`): the main agent's system prompt gets the
- * project's memory folder, how to keep it, and its `MEMORY.md` index, on any model. Subagents get
- * none of it.
- *
- * One folder per project, in Claude Code's format and under its key: the repository's main
- * checkout (worktrees share it) with every character but letters and digits made `-` (Claude Code
- * also shortens a key past 200 characters, which this does not). In Cockpit's own store it is
- * `<state>/memory/<key>/` (`COCKPIT_STATE_DIR`); shared with Claude Code it is Claude Code's own,
- * `<config>/projects/<key>/memory/` (`CLAUDE_CONFIG_DIR` or `~/.claude`), which Claude Code's
- * sessions read and write too. Only the index's first 200 lines or 25,000 bytes load, as in Claude
- * Code, snapshotted once per session so an edit mid-session leaves the prompt cache alone.
- *
- * Its size check is Claude Code's too: when a tool call that names `MEMORY.md` changed it (it is
- * measured just before the call and after it, so another conversation's write earns this one
- * nothing), an index near or past what loads earns the agent a note beside that call's result
- * (omp's `tool_result` `additionalContext`) asking it to tidy the index, or past it by much, to
- * offer its user the cleanup skill beside this file (`skills/cockpit-memory-cleanup/`). A session
- * that starts past the limit is told so in its prompt, the skill named.
- */
+/** Memory: what agents learn about each project, for the next agent there — injected into the main agent's system prompt. */
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { claudeKey, projectOf } from '../projects.js';
 
-/** What of `MEMORY.md` loads at a session's start, in Claude Code and here: its first lines, up to so many bytes. */
+/** Claude Code's load limits for `MEMORY.md`. */
 const MAX_LINES = 200;
 const MAX_BYTES = 25_000;
-/** Past this share of either limit, the index is near it. */
 const NEAR = 0.8;
 
-/** Whether memory is Claude Code's own, shared live with it, rather than Cockpit's. */
 const CLAUDE = process.env.COCKPIT_MEMORY === 'claude';
 const HEADING = CLAUDE ? '# Persistent memory (shared with Claude Code)' : '# Persistent memory';
 const CLEANUP_SKILL = 'cockpit-memory-cleanup';
 
-/** The memory folder of project `root`, in the store in use. @param {string} root */
+/** @param {string} root */
 function memoryDir(root) {
   const key = claudeKey(root);
   if (CLAUDE) return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', key, 'memory');
   return join(process.env.COCKPIT_STATE_DIR || join(homedir(), '.cockpit'), 'memory', key);
 }
 
-/** The part of the index that loads, and whether that is less than all of it. @param {string} text */
+/** @param {string} text */
 function loaded(text) {
   let body = text.split('\n').slice(0, MAX_LINES).join('\n');
   while (Buffer.byteLength(body) > MAX_BYTES) body = body.slice(0, body.lastIndexOf('\n'));
   return { body, cut: body.length < text.trimEnd().length };
 }
 
-/**
- * What an agent that just changed the index is told, or null while it is well within what loads.
- * @param {string} text the index
- */
+/** @param {string} text */
 function indexNote(text) {
   const lines = text.trimEnd().split('\n').length;
   const bytes = Buffer.byteLength(text);
@@ -67,7 +41,7 @@ function indexNote(text) {
   return `${size} The entries past that are not loaded, and it is too far over to fix in passing. Tell your user, and offer to run the ${CLEANUP_SKILL} skill, which consolidates the memory on a copy for them to approve.`;
 }
 
-/** The block the main agent's system prompt gets. @param {string} dir @param {string | null} index */
+/** @param {string} dir @param {string | null} index */
 function block(dir, index) {
   const { body, cut } = index === null ? { body: '(empty: no memories yet)', cut: false } : loaded(index);
   return [
@@ -85,14 +59,14 @@ function block(dir, index) {
   ].join('\n');
 }
 
-/** How the index stands now, to tell a change from none; null while there is none. @param {string} index */
+/** @param {string} index */
 const markOf = (index) => stat(index).then((s) => `${s.size}:${s.mtimeMs}`, () => null);
 
-/** @param {any} pi omp's extension API */
+/** @param {any} pi */
 export default function projectMemory(pi) {
-  /** This session's memory: the index and the block its prompt got. @type {Promise<{ index: string, block: string }> | undefined} */
+  /** Snapshotted once per session so mid-session edits leave the prompt cache alone. @type {Promise<{ index: string, block: string }> | undefined} */
   let memory;
-  /** How the index stood just before each call that names it, by call. @type {Map<string, string | null>} */
+  /** Keyed by tool call so another conversation's write earns no note. @type {Map<string, string | null>} */
   const before = new Map();
   const reset = () => (memory = undefined);
   pi.on('session_switch', reset);

@@ -1,22 +1,4 @@
-/**
- * The scheduled runs of a conversation, or of every conversation: the prompts its agent
- * scheduled that are still to come, then each run already sent, the newest first, with what the
- * agent answered. Opened from the agent window's Scheduled line, or from the palette (every
- * conversation).
- *
- * A notify run (its user asked for what it produces: a daily report, a reminder) is highlighted,
- * as its chat shows it in full; a quiet run (a check the agent scheduled for itself) is folded
- * away in its chat and read here, and carries a dot until it is seen. The runs are read from the
- * daemon (`scheduledRuns`) as the window opens and whenever what is scheduled changes: their
- * text never rides the event stream. Whatever of its scope has ended unseen is marked seen
- * (`seeRuns`), which clears the agent window's ◷ count, while its user is looking: the window
- * shown, the page in front and focused. A run's Show in chat shows its
- * conversation in an agent window, as a Sessions row does.
- *
- * Params (persisted with the layout): `sessionFile`, the journal of the conversation whose runs
- * it shows (null: every conversation's), and `name`, that conversation's name, which names the
- * window.
- */
+/** The scheduled runs of a conversation, or of every conversation. */
 import { button, el } from '../ui/dom.js';
 import { bellIcon } from '../ui/icons.js';
 import { tildeHome } from '../ui/format.js';
@@ -30,9 +12,7 @@ import { linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 /** @import { PastSession, ScheduledRun } from '../../daemon/wire.js' */
 /** @import { Listed } from '../sessions/running.js' */
 
-/** How often "3h ago" is said again while nothing changes. */
 const TICK_MS = 30_000;
-/** An answer longer than this, in lines or characters, is clipped until its user asks for more. */
 const CLIP_LINES = 6;
 const CLIP_CHARS = 480;
 
@@ -56,29 +36,29 @@ function createRunsWindow(body, ctx, daemon) {
   const root = el('div', 'runs');
   const coming = el('section', 'runs-coming');
   const comingList = el('ul', 'runs-tasks');
-  coming.append(el('h2', 'omp-label runs-heading', 'Coming up'), comingList);
+  coming.append(el('h2', 'section-title', 'Coming up'), comingList);
   const past = el('section', 'runs-past');
   const pastList = el('ol', 'runs-list');
-  const empty = el('p', 'omp-muted runs-empty', 'Nothing has run yet. The checks agents schedule for themselves, and the prompts you asked them for, show here once they run.');
-  past.append(el('h2', 'omp-label runs-heading', 'Runs'), empty, pastList);
+  const empty = el('p', 'empty-note', 'Nothing has run yet. The checks agents schedule for themselves, and the prompts you asked them for, show here once they run.');
+  past.append(el('h2', 'section-title', 'Runs'), empty, pastList);
   root.append(coming, past);
   body.append(root);
 
-  const allBtn = button('omp-tool-btn', 'All conversations', () => ctx.setParams({ sessionFile: null, name: null }));
+  const allBtn = button('btn btn-quiet', 'All conversations', () => ctx.setParams({ sessionFile: null, name: null }));
   ctx.headActions.append(allBtn);
 
-  /** The conversations the daemon lists, to name a run's and show it. @type {PastSession[]} */
+  /** @type {PastSession[]} */
   let sessions = [];
   let historySeq = 0;
-  /** The runs in scope, oldest first, as last read; and the scope they were read for. @type {ScheduledRun[]} */
+  /** @type {ScheduledRun[]} */
   let runs = [];
   let runsScope = /** @type {string | null | undefined} */ (undefined);
   let runsSeq = 0;
   let home = '';
   let comingKey = '';
-  /** Each run's card, and what it was drawn from, by run id. @type {Map<string, { node: HTMLElement, key: string }>} */
+  /** @type {Map<string, { node: HTMLElement, key: string }>} */
   const cards = new Map();
-  /** The runs whose whole answer is shown, by id. @type {Set<string>} */
+  /** @type {Set<string>} */
   const expanded = new Set();
   let destroyed = false;
 
@@ -89,13 +69,11 @@ function createRunsWindow(body, ctx, daemon) {
       if (seq !== historySeq || destroyed) return;
       sessions = next;
     } catch {
-      // Unlisted, a run is named by its directory and still shown in chat by its journal.
       return;
     }
     draw();
   }
 
-  /** Reads the runs in scope again, then draws them and marks what its user now sees. */
   async function loadRuns() {
     const seq = ++runsSeq;
     const scope = scopeOf();
@@ -105,20 +83,19 @@ function createRunsWindow(body, ctx, daemon) {
       runs = next;
       runsScope = scope;
     } catch {
-      // Signed out, or the daemon gone: the runs come back with the next change it tells of.
       return;
     }
     draw();
     see();
   }
 
-  /** The conversation a run went to, if listed, and what it is called. @param {ScheduledRun} run @param {Listed[]} conversations */
+  /** @param {ScheduledRun} run @param {Listed[]} conversations */
   const named = (run, conversations) => {
     const c = conversationOf(run.target, conversations);
     return c ? { c, name: listedName(c, c.meta && daemon.activity(c.meta.id)) } : null;
   };
 
-  /** Shows the run's conversation in an agent window, as a Sessions row does. @param {ScheduledRun} run */
+  /** @param {ScheduledRun} run */
   function show(run) {
     const found = named(run, listConversations(sessions, daemon.sessions(), { directory: null }));
     const params = found
@@ -127,7 +104,6 @@ function createRunsWindow(body, ctx, daemon) {
     ctx.showInTab('omp', params, conversationMatch(params));
   }
 
-  /** Marks what of the scope has ended unseen as seen, while its user is looking at the window. */
   function see() {
     if (!ctx.shown || document.visibilityState !== 'visible' || !document.hasFocus() || runsScope !== scopeOf()) return;
     if (runs.some((r) => !r.seen && r.endedAt !== null)) daemon.seeRuns(runsScope).catch(() => {});
@@ -142,7 +118,7 @@ function createRunsWindow(body, ctx, daemon) {
     drawRuns(scope, now);
   }
 
-  /** The prompts still to come in scope, the soonest first: a click opens one to read and edit. @param {string | null} scope @param {number} now */
+  /** @param {string | null} scope @param {number} now */
   function drawComing(scope, now) {
     const tasks = daemon
       .schedule()
@@ -156,7 +132,7 @@ function createRunsWindow(body, ctx, daemon) {
     comingList.replaceChildren(
       ...tasks.map((t, i) => {
         const row = rows[i];
-        const open = button('runs-task');
+        const open = button('list-row runs-task');
         open.append(el('span', 'runs-when', row.when));
         if (row.notify) open.append(bellIcon());
         if (row.every) open.append(el('span', 'runs-mark', `every ${row.every}`));
@@ -170,7 +146,7 @@ function createRunsWindow(body, ctx, daemon) {
     );
   }
 
-  /** The runs sent in scope, the newest first: a card each, made again only when what it shows changed. @param {string | null} scope @param {number} now */
+  /** @param {string | null} scope @param {number} now */
   function drawRuns(scope, now) {
     const shownRuns = runsScope === scope ? runs.toReversed() : [];
     const conversations = scope === null ? listConversations(sessions, daemon.sessions(), { directory: null }) : [];
@@ -199,8 +175,6 @@ function createRunsWindow(body, ctx, daemon) {
   }
 
   /**
-   * One run: when it was sent and how, the conversation it went to (every conversation's), its
-   * prompt (its title, the whole prompt a click away) and its answer.
    * @param {{ sent: string, state: string | null, unseen: boolean, open: boolean, where: string | null, run: ScheduledRun }} shown
    */
   function card({ sent, state, unseen, open, where, run }) {
@@ -214,7 +188,7 @@ function createRunsWindow(body, ctx, daemon) {
     head.append(el('span', 'runs-when', sent), el('span', `runs-mark${run.notify ? ' is-notify' : ''}`, run.notify ? 'notify' : 'quiet'));
     if (run.failed) head.append(el('span', 'runs-mark is-failed', 'failed'));
     if (state) head.append(el('span', 'omp-muted runs-state', state));
-    head.append(button('omp-tool-btn runs-show', 'Show in chat', () => show(run)));
+    head.append(button('btn btn-quiet runs-show', 'Show in chat', () => show(run)));
     node.append(head);
     if (where !== null) node.append(el('div', 'runs-where', where));
 
@@ -228,11 +202,11 @@ function createRunsWindow(body, ctx, daemon) {
 
     if (run.answer) {
       const answer = el('div', `omp-md runs-answer${open ? '' : ' is-clipped'}`);
-      answer.append(renderMarkdown(run.answer, { dataFiles: true })); // the agent's answer: its charts may read files (omp/visuals.js)
+      answer.append(renderMarkdown(run.answer, { dataFiles: true }));
       node.append(answer);
       if (run.answer.split('\n').length > CLIP_LINES || run.answer.length > CLIP_CHARS) {
         node.append(
-          button('omp-tool-btn runs-more', open ? 'less' : 'more', () => {
+          button('btn btn-quiet runs-more', open ? 'less' : 'more', () => {
             if (expanded.has(run.id)) expanded.delete(run.id);
             else expanded.add(run.id);
             draw();
@@ -256,12 +230,9 @@ function createRunsWindow(body, ctx, daemon) {
   });
   const offHistory = daemon.onHistory(() => void loadHistory());
   const offSessions = daemon.onSessions(draw);
-  // Signed in, or the daemon back: the conversations are listed again; the runs are read again
-  // on the `schedule` the daemon sends with its hello.
   const offStatus = daemon.onStatus((s) => {
     if (s === 'open') void loadHistory();
   });
-  // Its user coming back to the page sees what ended while they were away.
   window.addEventListener('focus', see);
   document.addEventListener('visibilitychange', see);
   const tick = setInterval(draw, TICK_MS);

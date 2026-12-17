@@ -1,26 +1,4 @@
-/**
- * A prompt an agent scheduled for its conversation (daemon/schedule.js), to read whole and edit
- * before it runs: its text, the date and time it runs at, whether its run notifies its user, and
- * whether it repeats. Opened from its chip in an agent window's Scheduled line (a click shows it as
- * a tab, a drag places it), or from the palette, which lists every scheduled prompt, the soonest
- * first, a bell on those that notify and how often those that repeat do, to pick one.
- *
- * Edits are saved with Save (or Cmd/Ctrl+S, Cmd/Ctrl+Enter), never by themselves, as a file
- * window's are; Revert drops them, Delete removes the prompt (it never runs). A save goes to the
- * daemon (`PATCH /api/schedule/:id`), which tells every page, so the Timeline window and the
- * agent window's Scheduled line show it at once; saved, the prompt is no longer marked missed or
- * failed. A prompt changed elsewhere meanwhile (the Timeline's own editor) shows here too, in
- * the fields their user has not edited. Once it has run, or was removed, the window says so and
- * keeps its last text to read.
- *
- * Notify me, beside the time, is a switch saved as it flips, not an edit: on, the run shows in
- * full in its chat and marks the conversation unread, as the user asked for (a daily report, a
- * reminder); off, a quiet run, a check the agent set itself, is folded away in its chat and marks
- * nothing unread. A prompt that repeats says how often; Delete stops it.
- *
- * Params (persisted with the layout): `id`, the scheduled prompt (null: the list), and `name`,
- * the start of its prompt, which names the window.
- */
+/** A prompt an agent scheduled for its conversation (daemon/schedule.js), to read whole and edit before it runs. */
 import { button, el, setText } from '../ui/dom.js';
 import { bellIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
@@ -31,7 +9,6 @@ import { duration, toLocalInput, whenLabel } from '../timeline/time.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ScheduledTask } from '../../daemon/wire.js' */
 
-/** How often "in 25 min" is said again while nothing changes. */
 const TICK_MS = 30_000;
 
 export default {
@@ -54,13 +31,13 @@ function createScheduledWindow(body, ctx, daemon) {
   const root = el('div', 'sched');
   const editor = el('div', 'sched-editor');
   const head = el('div', 'sched-head');
-  const when = el('input', 'omp-field sched-when');
+  const when = el('input', 'field sched-when');
   when.type = 'datetime-local';
   when.setAttribute('aria-label', 'Runs at');
   const dueEl = el('span', 'omp-muted sched-due');
   const statusEl = el('span', 'omp-muted sched-status');
   statusEl.setAttribute('role', 'status');
-  const notifyBox = el('input');
+  const notifyBox = el('input', 'switch');
   notifyBox.type = 'checkbox';
   const notifyEl = el('label', 'sched-notify');
   notifyEl.append(notifyBox, 'Notify me');
@@ -76,23 +53,22 @@ function createScheduledWindow(body, ctx, daemon) {
   body.append(root);
   tabIndent(root);
 
-  const saveBtn = button('omp-tool-btn', 'Save', () => void save());
-  const revertBtn = button('omp-tool-btn', 'Revert', revert);
-  const deleteBtn = button('omp-tool-btn', 'Delete', () => void remove());
-  const allBtn = button('omp-tool-btn', 'All scheduled', () => ctx.setParams({ id: null, name: null }));
+  const saveBtn = button('btn btn-quiet', 'Save', () => void save());
+  const revertBtn = button('btn btn-quiet', 'Revert', revert);
+  const deleteBtn = button('btn btn-quiet', 'Delete', () => void remove());
+  const allBtn = button('btn btn-quiet', 'All scheduled', () => ctx.setParams({ id: null, name: null }));
   ctx.headActions.append(saveBtn, revertBtn, deleteBtn, allBtn);
 
-  /** The prompt the fields are for. @type {string | null} */
+  /** @type {string | null} */
   let shownId = null;
-  /** It as the daemon has it; null once it is not scheduled (it ran, or was removed). @type {ScheduledTask | null} */
+  /** @type {ScheduledTask | null} */
   let task = null;
-  /** What the fields were last set from, so what differs is the user's edit; null until the prompt was seen. @type {{ prompt: string, when: string } | null} */
+  /** @type {{ prompt: string, when: string } | null} */
   let base = null;
   let saving = false;
   let removing = false;
-  /** Whether Notify me is being saved. */
   let switching = false;
-  /** Why the last save or delete failed, until the next edit or try. @type {string | null} */
+  /** @type {string | null} */
   let failure = null;
   let home = '';
   let listKey = '';
@@ -100,7 +76,6 @@ function createScheduledWindow(body, ctx, daemon) {
 
   const edited = () => base !== null && (text.value !== base.prompt || when.value !== base.when);
 
-  /** Takes the prompt as the daemon now has it: a field its user has not edited shows the new value, an edited one keeps the edit. */
   function sync() {
     const id = idOf();
     if (id !== shownId) {
@@ -126,7 +101,6 @@ function createScheduledWindow(body, ctx, daemon) {
     const patch = {};
     const sent = text.value;
     if (sent !== base.prompt) patch.prompt = sent;
-    // Unchanged, the prompt keeps its exact time: the field holds it only to the minute.
     if (when.value !== base.when) {
       const at = new Date(when.value).getTime();
       if (!Number.isFinite(at)) {
@@ -141,7 +115,6 @@ function createScheduledWindow(body, ctx, daemon) {
     try {
       const saved = await daemon.editScheduled(id, patch);
       if (shownId === id) {
-        // What was typed during the save is still an edit, now of what was saved (the prompt trimmed).
         if (text.value === sent) text.value = saved.prompt;
         base = { prompt: saved.prompt, when: toLocalInput(saved.dueAt) };
         task = saved;
@@ -162,7 +135,7 @@ function createScheduledWindow(body, ctx, daemon) {
     draw();
   }
 
-  /** Saves a flip of Notify me at once, apart from the text's edits. @param {{ notify: boolean }} patch */
+  /** @param {{ notify: boolean }} patch */
   async function change(patch) {
     const id = shownId;
     if (!id || !task || switching) return;
@@ -196,7 +169,7 @@ function createScheduledWindow(body, ctx, daemon) {
     if (!destroyed) sync();
   }
 
-  /** When `task` runs, and what became of it before: said under the time. @param {ScheduledTask} task @param {number} now */
+  /** @param {ScheduledTask} task @param {number} now */
   function notes(task, now) {
     if (task.paused) return 'Paused after restore. Review the prompt, then choose a new time and save to resume it.';
     /** @type {string[]} */
@@ -206,7 +179,7 @@ function createScheduledWindow(body, ctx, daemon) {
     return said.join(' ');
   }
 
-  /** What Notify me means for `task`'s run, and how often it repeats. @param {ScheduledTask} task */
+  /** @param {ScheduledTask} task */
   function about(task) {
     const shows = daemon.inMainChat(task.target.sessionFile)
       ? 'Its chat shows every scheduled run in full.'
@@ -239,7 +212,6 @@ function createScheduledWindow(body, ctx, daemon) {
     aboutEl.hidden = !task;
     if (task) setText(aboutEl, about(task));
     const now = Date.now();
-    // Until the daemon has said what is scheduled (the page just opened), nothing is known of it.
     const gone = !task && daemon.status() === 'open';
     setText(dueEl, !task ? '' : task.paused ? 'paused' : task.dueAt > now ? `in ${duration(task.dueAt - now)}` : 'due now');
     noteEl.className = `sched-note${task?.error ? ' is-failed' : ''}`;
@@ -249,7 +221,6 @@ function createScheduledWindow(body, ctx, daemon) {
     setText(statusEl, saving || switching ? 'Saving…' : removing ? 'Deleting…' : (failure ?? (changed ? 'Unsaved edits' : '')));
   }
 
-  /** Every scheduled prompt, the soonest first: a click shows one here. */
   function drawList() {
     const now = Date.now();
     const tasks = daemon.schedule().toSorted((a, b) => a.dueAt - b.dueAt);
@@ -266,12 +237,12 @@ function createScheduledWindow(body, ctx, daemon) {
     if (key === listKey) return;
     listKey = key;
     /** @type {HTMLElement[]} */
-    const parts = [el('h2', 'sched-title', 'Scheduled prompts')];
-    if (!rows.length) parts.push(el('p', 'omp-muted', 'Nothing scheduled. An agent schedules a prompt for its own conversation when asked for something later, or to check on a build, a deploy or a review.'));
+    const parts = [el('h2', 'section-title', 'Scheduled prompts')];
+    if (!rows.length) parts.push(el('p', 'empty-note', 'Nothing scheduled. An agent schedules a prompt for its own conversation when asked for something later, or to check on a build, a deploy or a review.'));
     else {
       const items = el('ul', 'sched-items');
       for (const row of rows) {
-        const open = button('sched-item', undefined, () => ctx.setParams({ id: row.id, name: row.name }));
+        const open = button('list-row', undefined, () => ctx.setParams({ id: row.id, name: row.name }));
         const meta = el('span', 'sched-item-meta');
         meta.append(el('span', 'sched-item-when', row.missed ? `missed · ${row.when}` : row.when));
         if (row.every) meta.append(el('span', 'sched-item-every', `every ${row.every}`));
@@ -316,7 +287,6 @@ function createScheduledWindow(body, ctx, daemon) {
     })
     .catch(() => {});
   const offSchedule = daemon.onSchedule(sync);
-  // Signed in, or the daemon back: what is scheduled is known (again).
   const offStatus = daemon.onStatus(sync);
   const tick = setInterval(draw, TICK_MS);
   sync();

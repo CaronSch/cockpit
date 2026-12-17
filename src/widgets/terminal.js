@@ -1,19 +1,4 @@
-/**
- * A terminal: the user's login shell in a directory, shown as a terminal app shows it (xterm.js).
- * It lives in its window: closing the window ends it, as a terminal app's tab; the daemon runs it
- * (daemon/terminals.js) so a reload, or the browser closed and opened again, finds it running.
- *
- * Params (persisted with the layout): `terminal` (the id of the shell shown), `cwd` (its
- * directory) and `startIn` (a directory to start a shell in at once, as the + after the window's
- * title asks for). Without a terminal, the window offers to start one. A reload, or another
- * window given the same id, shows the same shell with what it printed (its scrollback). A shell
- * ends when it exits (`exit`, Ctrl+D) or its window is closed (unless another window of this
- * screen shows it); a window whose shell ended (an `exit`, a daemon restart) says so, and offers
- * a new one.
- *
- * Keys typed in the terminal go to the shell, the app's shortcuts with Ctrl too (Ctrl+K is the
- * shell's); those with Cmd stay the app's and the browser's (Cmd+K, Cmd+C, Cmd+V).
- */
+/** A terminal: the user's login shell in a directory, shown as a terminal app shows it (xterm.js). */
 import { button, el } from '../ui/dom.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { onZoom } from '../ui/zoom.js';
@@ -24,8 +9,6 @@ import { getDaemon } from '../daemon/client.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ITheme, Terminal } from '@xterm/xterm' */
 /**
- * What `fitSize` reads of xterm.js's internals: the size of a cell as drawn, which xterm.js does
- * not expose. Its own fit addon reads the same.
  * @typedef {{ _core?: { _renderService?: { dimensions?: { css: { cell: { width: number, height: number } } } } } }} XtermInternals
  */
 
@@ -34,7 +17,7 @@ export default {
   title: 'Terminal',
   glyph: '❯',
   description: 'A shell in a directory; closing its window ends it',
-  /** The + after its title: another terminal beside it, started in the same directory. @param {LeafParams} params */
+  /** @param {LeafParams} params */
   newTab: (params) => ({ startIn: typeof params.cwd === 'string' ? params.cwd : null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
@@ -43,17 +26,10 @@ export default {
   },
 };
 
-/** How many lines a terminal keeps above its screen. */
 const SCROLLBACK_LINES = 5000;
-/** The size a shell starts at when its window cannot be measured, as a terminal app's default. */
 const FALLBACK_SIZE = Object.freeze({ cols: 80, rows: 24 });
 
-/**
- * A terminal as a window draws one in `screen`: the code font at `screen`'s text size, once that
- * font is in (or its cells are measured from the fallback font's), in the app's colours.
- * @param {typeof Terminal} XTerm xterm.js's terminal class @param {HTMLElement} screen
- * @returns {Promise<Terminal>}
- */
+/** @param {typeof Terminal} XTerm @param {HTMLElement} screen @returns {Promise<Terminal>} */
 async function xtermIn(XTerm, screen) {
   const fontFamily = getComputedStyle(document.documentElement).getPropertyValue('--font-code').trim();
   const fontSize = parseFloat(getComputedStyle(screen).fontSize);
@@ -61,13 +37,7 @@ async function xtermIn(XTerm, screen) {
   return new XTerm({ fontFamily, fontSize, theme: appTheme(), cursorBlink: true, scrollback: SCROLLBACK_LINES });
 }
 
-/**
- * The columns and rows `t` fits in its element's parent, as xterm.js's fit addon (MIT) works them
- * out: the parent's size less the element's padding and the scrollbar, in whole cells. Null until
- * `t` is open and drawn. After an xterm.js upgrade, check the terminal still fills its window: the
- * cell size is read from xterm.js's internals (`XtermInternals`), which an upgrade may move.
- * @param {Terminal} t
- */
+/** @param {Terminal} t */
 function fitSize(t) {
   const parent = t.element?.parentElement;
   const cell = /** @type {XtermInternals} */ (/** @type {unknown} */ (t))._core?._renderService?.dimensions?.css.cell;
@@ -81,7 +51,7 @@ function fitSize(t) {
   return { cols: Math.max(2, Math.floor(width / cell.width)), rows: Math.max(1, Math.floor(height / cell.height)) };
 }
 
-/** xterm.js and its stylesheet, loaded once, when a terminal is first shown. @type {Promise<typeof Terminal> | null} */
+/** @type {Promise<typeof Terminal> | null} */
 let xterm = null;
 function loadXterm() {
   xterm ??= (async () => {
@@ -96,16 +66,11 @@ function loadXterm() {
     const [{ Terminal }] = await Promise.all([import('@xterm/xterm'), styled]);
     return Terminal;
   })();
-  // A failure is not kept: the next terminal shown tries again.
   xterm.catch(() => (xterm = null));
   return xterm;
 }
 
-/**
- * A CSS colour as xterm.js reads one (`#rrggbbaa`): the tokens are `oklch()` and `color-mix()`,
- * which it only reads when opaque, so the browser draws each and reads it back.
- * @param {CanvasRenderingContext2D} ctx @param {string} css
- */
+/** @param {CanvasRenderingContext2D} ctx @param {string} css */
 function hexColor(ctx, css) {
   ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = css;
@@ -113,7 +78,7 @@ function hexColor(ctx, css) {
   return `#${[...ctx.getImageData(0, 0, 1, 1).data].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** The app's colours as a terminal theme: its surface and text, the accent for the cursor and selection, and the ANSI colours from its own. @returns {ITheme} */
+/** @returns {ITheme} */
 function appTheme() {
   const canvas = el('canvas');
   canvas.width = canvas.height = 1;
@@ -157,11 +122,10 @@ function createTerminalWindow(body, ctx, daemon) {
   });
   const root = el('div', 'term');
   body.append(root);
-  /** The view shown: its key, what ends it, and what it does as the window is shown again. @type {{ key: string, destroy: () => void, shown: () => void } | null} */
+  /** @type {{ key: string, destroy: () => void, shown: () => void } | null} */
   let view = null;
-  /** Whether the next terminal shown takes the focus: it was just started here. */
   let focusNext = false;
-  /** Why the last start failed, shown on the form it falls back to. @type {string | null} */
+  /** @type {string | null} */
   let failed = null;
   /** @type {string | null} */
   let home = null;
@@ -173,7 +137,10 @@ function createTerminalWindow(body, ctx, daemon) {
     })
     .catch(() => {});
 
-  /** Shows the view `key` names, built by `build` unless it is the one shown. @param {string} key @param {() => { root: HTMLElement, destroy?: () => void, shown?: () => void }} build */
+  /**
+   * @param {string} key
+   * @param {() => { root: HTMLElement, destroy?: () => void, shown?: () => void }} build
+   */
   function show(key, build) {
     if (view?.key === key) return;
     view?.destroy();
@@ -182,7 +149,7 @@ function createTerminalWindow(body, ctx, daemon) {
     root.replaceChildren(next.root);
   }
 
-  /** Starts a shell in `dir`, at the size this window draws it at, and shows it here. @param {string} dir */
+  /** @param {string} dir */
   async function start(dir) {
     const { cols, rows } = await measure().catch(() => FALLBACK_SIZE);
     const terminal = await daemon.startTerminal({ cwd: dir, cols, rows });
@@ -190,12 +157,6 @@ function createTerminalWindow(body, ctx, daemon) {
     ctx.setParams({ terminal: terminal.id, cwd: terminal.cwd, startIn: null });
   }
 
-  /**
-   * The size a terminal is drawn at in this window, measured by laying one out unseen where the
-   * terminal will be: a shell started at another size draws its first prompt for that one (zsh's
-   * end-of-line `%` is left showing in a wider window), before the window's resize reaches it.
-   * `FALLBACK_SIZE` when the window has no size (a tab behind another).
-   */
   async function measure() {
     const Terminal = await loadXterm();
     const probe = el('div', 'term-view term-probe');
@@ -235,7 +196,6 @@ function createTerminalWindow(body, ctx, daemon) {
   /** @param {string} status */
   function statusView(status) {
     if (status === 'connecting') {
-      // As the agent window says it: the spinner it shows while it works, then what it waits on.
       const waiting = el('p', 'term-note omp-waiting');
       waiting.append(el('span', 'omp-spin'), 'Connecting…');
       return { root: waiting };
@@ -247,12 +207,10 @@ function createTerminalWindow(body, ctx, daemon) {
     return { root: el('p', 'term-note omp-error', text) };
   }
 
-  /** The form to start a shell: a directory, or one of the recent ones. */
   function setupView() {
     const form = directoryForm({
       daemon,
-      title: 'Start a shell',
-      startLabel: 'Start shell',
+      title: 'Where should the shell run?',
       recentLabel: (dir) => `Start a shell in ${dir}`,
       cwd: params().cwd,
       start,
@@ -264,7 +222,7 @@ function createTerminalWindow(body, ctx, daemon) {
     return { root: box };
   }
 
-  /** Terminal `id`, live: what it prints, what is typed into it, its size following the window's. @param {string} id */
+  /** @param {string} id */
   function terminalView(id) {
     const box = el('div', 'term-view');
     const screen = el('div', 'term-screen');
@@ -272,28 +230,21 @@ function createTerminalWindow(body, ctx, daemon) {
     ended.hidden = true;
     ended.append(
       el('p', 'term-note', 'This shell has ended.'),
-      button('omp-tool-btn', 'New shell here', () => {
+      button('btn btn-quiet', 'New shell here', () => {
         const { cwd } = params();
         ctx.setParams({ terminal: null, startIn: cwd });
       }),
-      button('omp-tool-btn', 'Another directory', () => ctx.setParams({ terminal: null, startIn: null })),
+      button('btn btn-quiet', 'Another directory', () => ctx.setParams({ terminal: null, startIn: null })),
     );
     box.append(screen, ended);
 
     /** @type {Terminal | null} */
     let term = null;
     let destroyed = false;
-    /**
-     * Whether the scrollback is being written: the answers xterm.js gives to the queries in it
-     * (where is the cursor, which terminal is this) were given when they were asked, and what
-     * the shell prints meanwhile (`held`) follows it. `replays` counts them, so a newer one (a
-     * reconnect) stops an older one.
-     */
     let replaying = false;
     let replays = 0;
     /** @type {string[]} */
     let held = [];
-    /** The size last sent to the daemon, as `cols x rows`; empty to send it again. */
     let sent = '';
     /** @type {Array<() => void>} */
     const cleanup = [];
@@ -307,9 +258,7 @@ function createTerminalWindow(body, ctx, daemon) {
     cleanup.push(daemon.onTerminals(drawEnded), daemon.onStatus(drawEnded));
     drawEnded();
 
-    /** Fits the terminal to the window and, when that changed it, tells the daemon. */
     function fitToWindow() {
-      // A tab behind another has no size, and asking for one lays out its hidden content.
       if (!ctx.shown || !term || replaying || !screen.clientWidth || !screen.clientHeight) return;
       const size = fitSize(term);
       if (!size || !(size.cols > 0) || !(size.rows > 0)) return;
@@ -343,8 +292,6 @@ function createTerminalWindow(body, ctx, daemon) {
               else t.write(event.data);
               return;
             }
-            // What it printed so far, from the top, each part at the size it was printed at, as a
-            // window showing it all along has it; then this window's size.
             const replay = ++replays;
             replaying = true;
             held = [];
@@ -380,18 +327,15 @@ function createTerminalWindow(body, ctx, daemon) {
         if (!destroyed) screen.replaceChildren(el('p', 'term-note omp-error', `The terminal could not load: ${errorMessage(err)}`));
       });
 
-    // Keys go to the shell, not to the app's shortcuts, except those with Cmd.
     screen.addEventListener('keydown', (e) => {
       if (!e.metaKey) e.stopPropagation();
     });
-    // A click anywhere in the window types into the terminal, as in a terminal app.
     box.addEventListener('click', (e) => {
       if (!(e.target instanceof Element && e.target.closest('button'))) term?.focus();
     });
 
     return {
       root: box,
-      // Its size may have changed while it was behind another tab.
       shown: scheduleFit,
       destroy() {
         destroyed = true;
@@ -410,7 +354,7 @@ function createTerminalWindow(body, ctx, daemon) {
       const id = ctx.params.terminal;
       if (typeof id !== 'string' || !id) return;
       const showing = ctx.screen.get().windows.filter((w) => w.widget === 'terminal' && w.params?.terminal === id);
-      if (showing.length <= 1) daemon.endTerminal(id).catch(() => {}); // this window alone
+      if (showing.length <= 1) daemon.endTerminal(id).catch(() => {});
     },
     destroy() {
       offStatus();

@@ -1,19 +1,7 @@
-/**
- * Connectors: which MCP servers, skills and omp settings the agents of each project load, in a window floating over the workbench, opened from the top bar.
- *
- * A project picker (All projects first, then the projects of the history, most recently active
- * first), a filter, and three sections: MCP servers, Skills, and Other settings (omp's booleans,
- * collapsed). Each row has a switch showing the value in force, where it comes from (all
- * projects, this project, omp's config), who chose it and when, and, for a project, how often
- * its agents used it. A switch in a project sets that project's choice, in All projects the
- * choice for every project; Reset takes a choice back. What omp's own config turns off stays off.
- * Suggest settings asks a model to read the project's history (daemon/connectors.js) and lists
- * what it would change, each with its reason; Apply makes them the project's choices.
- *
- * A modal <dialog>, as Stats is: Esc or a click outside closes it.
- */
-import { button, el } from './dom.js';
-import { crossIcon, plugIcon } from './icons.js';
+/** Connectors. */
+import { button, el, iconButton } from './dom.js';
+import { dialogFrame } from './dialog.js';
+import { plugIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
 import { counted } from '../stats/derive.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -24,7 +12,7 @@ const ALL_PROJECTS = '';
 /** @param {number} at */
 const shortDate = (at) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-/** Where an item's value comes from, and who chose it, as a row says it. @param {ConnectorItem} item */
+/** @param {ConnectorItem} item */
 function origin(item) {
   if (item.ompOff) return "off in omp's config";
   const choice = item.from === 'project' ? item.here : item.from === 'all' ? item.all : null;
@@ -32,34 +20,17 @@ function origin(item) {
   return choice ? `${where} · ${choice.by}, ${shortDate(choice.at)}` : where;
 }
 
-/**
- * @param {{ daemon: DaemonClient }} options
- * @returns {{ root: HTMLButtonElement }} the top bar's Connectors button
- */
+/** @param {{ daemon: DaemonClient }} options @returns {{ root: HTMLButtonElement }} */
 export function createConnectors({ daemon }) {
-  const open = button('topbar-btn connectors-open', undefined, () => toggle());
-  open.append(plugIcon());
-  open.setAttribute('aria-label', 'Connectors');
-
-  const dialog = el('dialog', 'connectors');
-  dialog.setAttribute('aria-label', 'Connectors');
-  const titles = el('div', 'connectors-titles');
-  titles.append(el('h2', 'connectors-title', 'Connectors'), el('span', 'connectors-tagline', 'What your agents load, per project'));
-  const status = el('span', 'connectors-status');
-  status.setAttribute('aria-live', 'polite');
-  const close = button('connectors-close', undefined, () => dialog.close());
-  close.append(crossIcon());
-  close.setAttribute('aria-label', 'Close');
-  const head = el('header', 'connectors-head');
-  head.append(titles, status, close);
-
-  const picker = el('select', 'connectors-project');
+  const open = iconButton(plugIcon(), 'Connectors', () => toggle());
+  const { dialog, status, body } = dialogFrame('Connectors', { className: 'connectors', detail: 'What your agents load, per project' });
+  const picker = el('select', 'field connectors-project');
   picker.setAttribute('aria-label', 'Project');
   picker.addEventListener('change', () => {
     suggestion = null;
     void load();
   });
-  const filter = el('input', 'connectors-filter');
+  const filter = el('input', 'field connectors-filter');
   filter.type = 'search';
   filter.placeholder = 'Filter';
   filter.setAttribute('aria-label', 'Filter');
@@ -68,22 +39,19 @@ export function createConnectors({ daemon }) {
   const bar = el('div', 'connectors-bar');
   bar.append(picker, filter, suggest);
   const note = el('p', 'connectors-note', 'Running agents keep what they started with: an agent takes a change when it next starts or wakes.');
-  const body = el('div', 'connectors-body');
-  dialog.append(head, bar, note, body);
+  body.before(bar, note);
   document.body.append(dialog);
 
   /** @type {ConnectorsView | null} */
   let view = null;
-  /** The proposals shown for the project shown, or why there are none yet. @type {{ project: string, proposals: ConnectorProposal[] | null, error: string | null } | null} */
+  /** @type {{ project: string, proposals: ConnectorProposal[] | null, error: string | null } | null} */
   let suggestion = null;
   /** @type {string | null} */
   let home = null;
-  /** Settings' section open: kept across redraws. */
   let settingsOpen = false;
   let seq = 0;
 
   const shown = () => (picker.value === ALL_PROJECTS ? null : picker.value);
-  // An agent's `connectors enable`, or another page, changes the choices: an open window shows it.
   daemon.onConnectors(() => dialog.open && void load());
 
   function toggle() {
@@ -117,9 +85,9 @@ export function createConnectors({ daemon }) {
   }
 
   /**
-   * Changes the choices of `project` (null: every project's), the one the row or suggestion was
-   * drawn for. The daemon tells every open page (`onConnectors`), which reads its view again.
-   * @param {string | null} project @param {Array<{ kind: ConnectorKind, name: string, on: boolean | null }>} changes @param {{ suggested?: boolean }} [options]
+   * @param {string | null} project
+   * @param {Array<{ kind: ConnectorKind, name: string, on: boolean | null }>} changes
+   * @param {{ suggested?: boolean }} [options]
    */
   async function change(project, changes, options) {
     try {
@@ -146,7 +114,7 @@ export function createConnectors({ daemon }) {
     if (view) render(view);
   }
 
-  /** The suggestion panel for the project shown, if one was asked for. @param {ConnectorsView} current */
+  /** @param {ConnectorsView} current */
   function suggestionPanel(current) {
     if (!suggestion || suggestion.project !== current.project) return null;
     const panel = el('section', 'connectors-suggestion');
@@ -178,10 +146,10 @@ export function createConnectors({ daemon }) {
     return panel;
   }
 
-  /** A row of the view of `project` (null: all projects). @param {ConnectorItem} item @param {string | null} project */
+  /** @param {ConnectorItem} item @param {string | null} project */
   function row(item, project) {
     const line = el('div', `connectors-row${item.ompOff ? ' is-locked' : ''}`);
-    const box = el('input', 'connectors-switch');
+    const box = el('input', 'switch');
     box.type = 'checkbox';
     box.setAttribute('role', 'switch');
     box.setAttribute('aria-label', item.name);
@@ -253,11 +221,6 @@ export function createConnectors({ daemon }) {
     );
     body.scrollTop = scroll;
   }
-
-  // A click on the backdrop lands on the dialog itself, outside its box.
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
-  });
 
   return { root: open };
 }

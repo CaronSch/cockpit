@@ -1,4 +1,4 @@
-/* pull request window: a GitHub pull request, its conversation and changes, and the review written for the agent. */
+/* Pull request window. */
 
 .widget-body:has(> .gh) {
   padding: 0;
@@ -17,7 +17,6 @@
   display: none !important;
 }
 
-/* ── picking one ── */
 .gh-pick {
   display: flex;
   flex-direction: column;
@@ -26,7 +25,7 @@
   overflow: auto;
 }
 
-.gh-pick .omp-row > .omp-field {
+.gh-pick .omp-row > .field {
   flex: 1;
   min-width: 0;
 }
@@ -38,22 +37,11 @@
 }
 
 .gh-pick-item {
-  display: flex;
+  flex-direction: row;
   align-items: baseline;
   gap: var(--space-2);
   padding: 4px 6px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--color-text);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-
-.gh-pick-item:hover,
-.gh-pick-item:focus-visible {
-  background: var(--color-hover);
+  font-size: var(--text-xs);
 }
 
 .gh-pick-title {
@@ -64,8 +52,6 @@
   white-space: nowrap;
 }
 
-/* Open pull requests and drafts are the ones to act on: merged and closed ones recede, until
-   pointed at. */
 .gh-pick-item:is(.is-merged, .is-closed) {
   opacity: 0.5;
 }
@@ -90,36 +76,14 @@
   display: none;
 }
 
-.gh-filter {
-  height: 28px;
-  min-width: 0;
-  padding: 0 22px 0 8px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
-  appearance: none;
-  background:
-    linear-gradient(45deg, transparent 50%, var(--color-text-faint) 50%) calc(100% - 12px) 55% / 4px 4px no-repeat,
-    linear-gradient(135deg, var(--color-text-faint) 50%, transparent 50%) calc(100% - 8px) 55% / 4px 4px no-repeat;
-  color: var(--color-text-dim);
-  font: inherit;
-  cursor: pointer;
-}
-
-.gh-filter option {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-}
-
 .gh-number {
   flex: none;
   color: var(--color-accent);
   font-weight: 600;
 }
 
-/* ── reviewing one ── */
 .gh-review-pane {
-  position: relative; /* the selection popup is placed inside it */
-  flex: 1;
+  position: relative;  flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -192,17 +156,6 @@
   border-bottom: 1px solid var(--color-line);
 }
 
-.gh-tab {
-  padding: 3px 10px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--color-text-dim);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
-  cursor: pointer;
-}
-
-.gh-tab:hover,
 .gh-tab[aria-selected='true'] {
   background: var(--color-hover);
   color: var(--color-text);
@@ -266,7 +219,6 @@
   margin-bottom: 0;
 }
 
-/* ── the diff ── */
 .gh-file {
   margin-bottom: var(--space-3);
   border: 1px solid var(--color-line);
@@ -324,7 +276,6 @@
   background: color-mix(in oklch, var(--color-danger) 14%, transparent);
 }
 
-/* Line numbers and signs are never part of a highlighted quote. */
 .gh-gutter {
   padding-right: 4px;
   color: var(--color-text-faint);
@@ -370,7 +321,6 @@
   font-size: var(--text-xs);
 }
 
-/* ── the review for the agent ── */
 .gh-tray {
   flex: none;
   display: flex;
@@ -380,7 +330,6 @@
   border-top: 1px solid var(--color-line);
 }
 
-/* Scrolls when long; its padding keeps each card's × (over its corner) inside it. */
 .gh-notes {
   display: flex;
   flex-direction: column;
@@ -390,9 +339,17 @@
   padding: 6px 6px 0 0;
 }
 
-/* A question's quote bar in its own colour (the bar: omp.css, as the message box's comments). */
+.gh-note-card {
+  display: flex;
+  align-items: flex-start;
+  border: 1px solid var(--color-line);
+  border-left: 2px solid var(--color-accent);
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+}
+
 .gh-note-card.is-question {
-  --quote-bar: var(--color-ask);
+  border-left-color: var(--color-ask);
 }
 
 .gh-note-body {
@@ -425,10 +382,6 @@
   overflow-wrap: anywhere;
 }
 
-.gh-note {
-  resize: vertical;
-}
-
 .gh-send {
   align-items: baseline;
 }
@@ -446,7 +399,6 @@
   font-size: var(--text-xs);
 }
 
-/* Pull requests named in text that drags them out as windows (github/pull-window.js). */
 .omp-transcript .md-pr-ref,
 .gh-content .md-pr-ref {
   text-decoration: underline dotted;

@@ -1,4 +1,4 @@
-/* plan window: an agent's plan for a large task, its steps and its decisions, live. */
+/* Plan window. */
 
 .widget-body:has(> .plan) {
   padding: 0;
@@ -83,17 +83,11 @@
   text-transform: uppercase;
 }
 
-.plan-empty,
 .plan-error {
   margin: 0;
-  color: var(--color-text-faint);
-}
-
-.plan-error {
   color: var(--color-danger);
 }
 
-/* Steps: the agent's todo list, a tree as omp's own TUI draws it. */
 .plan-phases,
 .plan-tasks,
 .plan-log,
@@ -177,7 +171,6 @@
   }
 }
 
-/* Decisions, the newest first: what was chosen, then why, quieter. */
 .plan-entry {
   padding: var(--space-2) 0;
 }
@@ -233,29 +226,8 @@
   border-left: 2px solid var(--color-line-strong);
 }
 
-/* The list of plans, from the palette. */
 .plan-list {
   margin-top: var(--space-2);
-}
-
-.plan-list-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-m);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.plan-list-item:hover,
-.plan-list-item:focus-visible {
-  background: var(--color-hover);
 }
 
 .plan-list-title {

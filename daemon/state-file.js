@@ -1,15 +1,8 @@
-/**
- * A value the daemon keeps in one small JSON file in the state directory (unread marks, pins,
- * settings): read once as the daemon starts, written whole after every change
- * (write-then-rename, one write at a time, so a crash mid-write leaves the old value, never
- * half of the new one), and every change heard by its subscribers. A file that cannot be read
- * as one stops the daemon from starting, naming the file, rather than being replaced.
- */
+/** A value the daemon keeps in one small JSON file in the state directory, written whole via write-then-rename. */
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 
-// Reuse the startup readers for backups: installing even one unreadable top-level store would
-// prevent the next daemon from starting. Per-conversation stores are opened lazily, not retained.
+// Startup readers validate backups: one unreadable store would prevent the next daemon from starting.
 /** @type {Map<string, (data:any) => unknown>} */
 const readers = new Map();
 /** @type {Set<Promise<unknown>>} */
@@ -26,7 +19,7 @@ export function trackStateFiles(dir, conversations) {
       const read = readers.get(file);
       if (read ? read(data) === null : !conversations[basename(dirname(file))]?.(data)) throw new Error(`Incompatible state file: ${file}`);
     },
-    /** No cached store from this daemon may overwrite a restore. Only called before a restart. */
+    /** No cached store from this daemon may overwrite a restore. */
     async freeze() {
       frozen = true;
       await Promise.all(pending);
@@ -34,12 +27,7 @@ export function trackStateFiles(dir, conversations) {
   };
 }
 
-/**
- * @template T
- * @param {{ file: string, what: string, initial: T, read: (data: any) => T | null, write: (value: T) => object }} options
- *   `what` names the kind of file in the error ("an unread file"); `read` takes the parsed
- *   file (untrusted JSON) to the value, or null if it is not one; `write` the value to the file's JSON
- */
+/** @template T @param {{ file: string, what: string, initial: T, read: (data: any) => T | null, write: (value: T) => object }} options */
 export async function loadStateFile({ file, what, initial, read, write }) {
   if (tracked && dirname(resolve(file)) === tracked) readers.set(resolve(file), read);
   let value = initial;
@@ -70,15 +58,12 @@ export async function loadStateFile({ file, what, initial, read, write }) {
   return {
     /** @returns {T} */
     get: () => value,
-    /**
-     * Keeps `next` (nothing changes if it is the value kept); resolves once it is written.
-     * @param {T} next
-     */
+    /** @param {T} next */
     set(next) {
       if (frozen || next === value) return queue;
       value = next;
       for (const fn of listeners) fn(value);
-      // Each write stores the value as it is when it runs, so the last one leaves the newest.
+      // Each write stores the value current when it runs, so the last one leaves the newest.
       queue = queue.then(store).catch((err) => console.error(`[daemon] could not save ${file}:`, err));
       if (tracked) {
         const writing = queue;
@@ -87,7 +72,7 @@ export async function loadStateFile({ file, what, initial, read, write }) {
       }
       return queue;
     },
-    /** Hears every change, with the whole value. @param {(value: T) => void} fn */
+    /** @param {(value: T) => void} fn */
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

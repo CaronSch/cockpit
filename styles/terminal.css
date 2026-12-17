@@ -1,5 +1,4 @@
-/* terminal window: a shell (xterm.js, themed from the tokens in src/widgets/terminal.js), the form
-   that starts one, and the shells running. */
+/* Terminal window. */
 
 .widget-body:has(> .term) {
   padding: 0;
@@ -15,7 +14,6 @@
   font-size: var(--text-sm);
 }
 
-/* A terminal laid out unseen where the real one will be, to measure the size to start its shell at. */
 .term-probe {
   position: absolute;
   inset: 0;
@@ -30,7 +28,6 @@
   text-align: center;
 }
 
-/* ── Starting one ───────────────────────────────────── */
 .term-setup {
   display: flex;
   flex-direction: column;
@@ -44,7 +41,6 @@
   margin: 0;
 }
 
-/* ── The terminal ───────────────────────────────────── */
 .term-view {
   flex: 1;
   min-height: 0;
@@ -52,8 +48,6 @@
   flex-direction: column;
 }
 
-/* xterm.js fits its rows and columns to this box, inside its padding; while the box shrinks
-   ahead of it (a frame later), it is clipped. */
 .term-screen {
   flex: 1;
   min-height: 0;

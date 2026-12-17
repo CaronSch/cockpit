@@ -10,13 +10,9 @@ const ADDRESS = '100.101.102.103';
 const OTHER = '100.101.102.104';
 const NAME = 'mac.example.ts.net';
 
-/** A directory of the test's own. */
 const scratch = () => mkdtemp(join(tmpdir(), 'phone-tls-'));
 
-/**
- * Runs openssl, which checks the CA's name constraints where Bun's TLS client cannot.
- * @param {...string} args @returns {Promise<{ code: number, out: string }>}
- */
+/** Uses openssl because Bun's TLS client cannot check name constraints. @param {...string} args @returns {Promise<{ code: number, out: string }>} */
 async function openssl(...args) {
   const proc = Bun.spawn(['openssl', ...args], { stdout: 'pipe', stderr: 'pipe' });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);

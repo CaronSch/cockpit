@@ -1,18 +1,6 @@
-/**
- * Spotlight: a floating search over every conversation, as macOS's. ⌘K (Ctrl+K) or the top
- * bar's Search opens it over whatever is on screen; typing finds conversations by what was
- * asked and answered in them (the daemon's search, daemon/search.js, which keeps those that
- * match well): those whose name matches first, then those matched in what was said, each with
- * the passage that matched and the most recently active first; with nothing typed it lists the
- * latest. Ask (or ⌘Enter, Ctrl+Enter elsewhere)
- * hands what is typed to an agent instead (daemon/ask.js), which reads the conversations and
- * answers in a few sentences, shown above the conversations it names. ↑/↓ pick one, Enter (or a
- * click) shows it in the agent window this screen used last, as a click in Sessions does, and
- * Esc (or a click outside) closes it.
- *
- * It is a modal <dialog>: the browser keeps the focus in it and gives it Esc.
- */
-import { button, el } from './dom.js';
+/** Spotlight: a floating search over every conversation, as macOS's, opened with ⌘K (Ctrl+K) or the top bar's Search. */
+import { button, el, iconButton } from './dom.js';
+import { crossIcon, searchIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
 import { displayTitle, relativeTime } from '../sessions/order.js';
 import { isRunning, showConversation } from '../sessions/running.js';
@@ -20,28 +8,33 @@ import { mentions, snippetLine } from '../sessions/snippet.js';
 import { renderMarkdown } from '../omp/markdown-dom.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { PastSession } from '../../daemon/wire.js' */
+/** @import { AskState } from '../../daemon/ask.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 
 const SEARCH_DEBOUNCE_MS = 120;
-/** How many conversations it lists: the latest with nothing typed, else the latest of the best matches. */
 const RECENT = 8;
 const FOUND = 30;
 
+/** @param {number} from @param {number} to */
+const clock = (from, to) => {
+  const s = Math.max(0, Math.round((to - from) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
 /**
- * @param {{ daemon: DaemonClient, show: (params: LeafParams) => void }} options
- * @returns {{ root: HTMLButtonElement }} the top bar's Search button
+ * @param {{ daemon: DaemonClient, show: (params: LeafParams) => void, notifications: () => boolean }} options
+ * @returns {{ root: HTMLButtonElement }}
  */
-export function createSpotlight({ daemon, show }) {
+export function createSpotlight({ daemon, show, notifications }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const open = button('btn spotlight-open', undefined, () => toggle());
-  open.append(el('span', '', 'Search'), el('kbd', 'spotlight-key', mac ? '⌘K' : 'Ctrl+K'));
-  open.setAttribute('aria-label', 'Search');
+  const open = button('topbar-search', undefined, () => toggle());
+  const openText = el('span', 'topbar-search-text');
+  open.append(searchIcon(), openText, el('kbd', 'topbar-search-key', mac ? '⌘K' : 'Ctrl+K'));
   open.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
 
-  const dialog = el('dialog', 'spotlight');
+  const dialog = el('dialog', 'dialog spotlight');
   dialog.setAttribute('aria-label', 'Search conversations');
-  // Plain text, not a search field: in one, Esc clears the text before the dialog hears it.
-  const input = el('input', 'spotlight-input');
+  const input = el('input', 'field spotlight-input');
   input.type = 'text';
   input.autocomplete = 'off';
   input.spellcheck = false;
@@ -53,69 +46,75 @@ export function createSpotlight({ daemon, show }) {
   const askBtn = button('btn spotlight-ask', 'Ask', () => void ask());
   const bar = el('div', 'spotlight-bar');
   bar.append(input, askBtn);
-  // The agent's answer, above the conversations it names.
-  const answer = el('div', 'spotlight-answer omp-md');
-  answer.setAttribute('aria-live', 'polite');
-  answer.hidden = true;
+  const card = el('section', 'spotlight-asked');
+  card.setAttribute('aria-live', 'polite');
   const list = el('ul', 'spotlight-results');
   list.id = 'spotlight-results';
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', 'Conversations');
   const status = el('p', 'spotlight-status');
-  dialog.append(bar, answer, list, status);
+  dialog.append(bar, card, list, status);
   document.body.append(dialog);
 
   /** @type {PastSession[]} */
   let found = [];
-  /** How many of `found`, first, matched by their name, while they are a search's; null otherwise. @type {number | null} */
-  let named = null;
+  /** @type {{ head: string, named: number | null } | null} */
+  let groups = null;
   let picked = 0;
   let seq = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  let ticking;
   /** @type {string | null} */
   let home = null;
+  /** @type {{ id: number, ended: boolean } | null} */
+  let drawn = null;
 
   function toggle() {
     if (dialog.open) return dialog.close();
     dialog.showModal();
     input.select();
     if (home === null) daemon.config().then((c) => ((home = c.home), draw()), () => {});
+    drawAsk();
     void search();
   }
 
   async function search() {
     const query = input.value.trim();
     const mine = ++seq;
-    answer.hidden = true;
+    const asked = daemon.ask();
+    if (!query && asked) {
+      found = asked.sessions;
+      groups = found.length ? { head: 'Named in the answer', named: null } : null;
+      picked = 0;
+      status.textContent = '';
+      return draw();
+    }
     try {
       const sessions = await daemon.history(query);
       if (mine !== seq) return;
-      // The daemon lists a search best first (the weak matches left out), and everything else
-      // unordered: the best matches, or the latest conversations, most recently active first here,
-      // a search's matched by their name before those matched in what was said.
       const latestFirst = (/** @type {PastSession[]} */ list) => list.sort((a, b) => b.modifiedAt - a.modifiedAt);
       if (query) {
         const best = sessions.slice(0, FOUND);
         const byName = best.filter((s) => mentions(displayTitle(s), s.match?.terms ?? []));
         found = [...latestFirst(byName), ...latestFirst(best.filter((s) => !byName.includes(s)))];
-        named = byName.length;
+        groups = { head: '', named: byName.length };
       } else {
         found = latestFirst(sessions).slice(0, RECENT);
-        named = null;
+        groups = null;
       }
       picked = 0;
       status.textContent = found.length ? '' : query ? 'Nothing found.' : 'No conversations yet.';
     } catch (err) {
       if (mine !== seq) return;
       found = [];
-      named = null;
+      groups = null;
       status.textContent = `Could not search: ${errorMessage(err)}`;
     }
     draw();
   }
 
-  /** Hands what is typed to an agent, and shows its answer above the conversations it names. */
   async function ask() {
     const question = input.value.trim();
     if (!question) {
@@ -123,28 +122,86 @@ export function createSpotlight({ daemon, show }) {
       return input.focus();
     }
     clearTimeout(timer);
-    const mine = ++seq;
-    answer.hidden = true;
+    ++seq;
     found = [];
-    named = null;
+    groups = null;
+    status.textContent = '';
     draw();
-    status.textContent = 'Asking an agent: it reads your conversations, which can take a minute…';
     try {
-      const result = await daemon.ask(question);
-      if (mine !== seq) return;
-      answer.replaceChildren(renderMarkdown(result.answer || 'The agent gave no answer.'));
-      answer.hidden = false;
-      found = result.sessions;
-      picked = 0;
-      status.textContent = '';
+      await daemon.startAsk(question);
+      input.value = '';
     } catch (err) {
-      if (mine !== seq) return;
       status.textContent = `Could not ask: ${errorMessage(err)}`;
     }
-    draw();
   }
 
-  /** A heading over one group of a search's conversations. @param {string} text */
+  function drawAsk() {
+    const asked = daemon.ask();
+    card.hidden = !asked;
+    clearInterval(ticking);
+    if (!asked) return card.replaceChildren();
+    const asking = asked.endedAt === null;
+    const when = el('span', 'spotlight-asked-when');
+    const tick = () => (when.textContent = asking ? clock(asked.startedAt, Date.now()) : relativeTime(/** @type {number} */ (asked.endedAt), Date.now()));
+    tick();
+    if (asking && dialog.open) ticking = setInterval(tick, 1000);
+    const dismiss = iconButton(crossIcon(), asking ? 'Stop asking' : 'Dismiss the answer', () => void daemon.dismissAsk().catch(() => {}));
+    const head = el('div', 'spotlight-asked-head');
+    head.append(...(asking ? [el('span', 'omp-spin')] : []), el('span', 'spotlight-asked-question', asked.question), when, dismiss);
+    card.classList.toggle('is-asking', asking);
+    card.classList.toggle('is-failed', asked.error !== null);
+    if (asking) {
+      const steps = el('ol', 'spotlight-steps');
+      const shown = asked.steps.length ? asked.steps : ['Reading the list of conversations'];
+      steps.append(...shown.map((text, i) => el('li', i === shown.length - 1 ? 'is-latest' : '', text)));
+      const count = asked.stepCount > shown.length ? [el('p', 'spotlight-steps-count', `${asked.stepCount} steps so far`)] : [];
+      card.replaceChildren(head, steps, ...count);
+    } else if (asked.error !== null) {
+      card.replaceChildren(head, el('p', 'spotlight-asked-error', `Could not answer: ${asked.error}`));
+    } else {
+      const answer = el('div', 'spotlight-answer omp-md');
+      answer.append(renderMarkdown(asked.answer || 'The agent gave no answer.'));
+      card.replaceChildren(head, answer);
+    }
+    if (!asking && !asked.seen && dialog.open && document.visibilityState === 'visible') void daemon.askSeen().catch(() => {});
+  }
+
+  function drawButton() {
+    const asked = daemon.ask();
+    const asking = asked !== null && asked.endedAt === null;
+    const ready = asked !== null && !asking && !asked.seen;
+    open.classList.toggle('is-asking', asking);
+    open.classList.toggle('is-ready', ready);
+    open.classList.toggle('is-failed', ready && asked?.error !== null);
+    openText.textContent = asking ? 'Asking…' : ready ? (asked.error !== null ? 'Ask failed' : 'Answer ready') : 'Search';
+    open.setAttribute('aria-label', asking ? 'Search: an agent is answering your question' : ready ? 'Search: the answer to your question is ready' : 'Search');
+  }
+
+  /** @param {AskState | null} asked */
+  function tell(asked) {
+    const landed = asked !== null && asked.endedAt !== null && drawn?.id === asked.id && !drawn.ended;
+    drawn = asked && { id: asked.id, ended: asked.endedAt !== null };
+    if (!landed || (dialog.open && document.visibilityState === 'visible') || !notifications()) return;
+    const note = new Notification(asked.error !== null ? 'Ask failed' : 'Answer ready', { body: asked.question, tag: 'cockpit-ask' });
+    note.onclick = () => {
+      window.focus();
+      if (!dialog.open) toggle();
+      note.close();
+    };
+  }
+
+  daemon.onAsk(() => {
+    const asked = daemon.ask();
+    tell(asked);
+    drawButton();
+    if (!dialog.open) return;
+    drawAsk();
+    if (!input.value.trim()) void search();
+  });
+  tell(daemon.ask());
+  drawButton();
+
+  /** @param {string} text */
   const groupHead = (text) => {
     const head = el('li', 'spotlight-group', text);
     head.setAttribute('role', 'presentation');
@@ -166,10 +223,12 @@ export function createSpotlight({ daemon, show }) {
       row.addEventListener('pointermove', () => pick(i));
       return row;
     });
-    // A search's conversations in two groups, each under its heading: by name, then by what was said.
-    if (named !== null && found.length) {
-      if (named < found.length) rows.splice(named, 0, groupHead('In the conversation'));
-      if (named > 0) rows.unshift(groupHead('In the name'));
+    if (groups && found.length) {
+      const { named } = groups;
+      if (named !== null) {
+        if (named < found.length) rows.splice(named, 0, groupHead('In the conversation'));
+        if (named > 0) rows.unshift(groupHead('In the name'));
+      } else rows.unshift(groupHead(groups.head));
     }
     list.replaceChildren(...rows);
     if (found.length) input.setAttribute('aria-activedescendant', `spotlight-item-${picked}`);
@@ -186,7 +245,7 @@ export function createSpotlight({ daemon, show }) {
     rows[picked]?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** Shows `s` where Sessions would (unread until its user comes into its window), and closes. @param {PastSession} s */
+  /** @param {PastSession} s */
   function choose(s) {
     const meta = daemon.sessions().find((m) => isRunning(m) && m.sessionFile === s.file) ?? null;
     show(showConversation({ file: s.file, meta, cwd: s.cwd, name: displayTitle(s) }));
@@ -210,10 +269,10 @@ export function createSpotlight({ daemon, show }) {
       choose(found[picked]);
     }
   });
-  // A click on the backdrop lands on the dialog itself, outside its box.
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close();
   });
+  dialog.addEventListener('close', () => clearInterval(ticking));
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();

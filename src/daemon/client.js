@@ -1,47 +1,4 @@
-/**
- * Browser side of the daemon connection: one event stream per page, shared by every widget.
- *
- * Widgets subscribe per session and first receive everything still needed of it (see
- * omp/event-log.js), so a window mounted late (or after a reload) renders the same history as
- * one that was open all along. When the daemon restarts, its sessions are gone: buffers are cleared and
- * `onReset` listeners fire before any event from the new daemon is delivered.
- *
- * It keeps which conversations are unread (daemon/unread.js), pinned (daemon/pins.js), forked from which (daemon/forks.js) and recapped how (daemon/recaps.js), the daemon's settings
- * (daemon/settings.js), its Bugbot watches (daemon/bugbot.js), the prompts agents scheduled (daemon/schedule.js), the problems they reported (daemon/problems.js), Telegram (daemon/telegram.js), how each awake session is doing (`activity`) and whether
- * Phone access is on (`remote`), as the daemon last said: every window reads them here, so all of
- * them, and every page, agree. So are the decision reviews (daemon/decisions.js), plans (daemon/plans.js) and annotations (daemon/annotations.js) of the conversations windows show,
- * asked for when a window first shows one, and again after a reconnect.
- *
- * A scoped client (the phone's, `useScopedDaemon`) hears only the sessions its windows subscribed
- * to since the page loaded, besides every session's status: subscribing to another reopens the
- * stream with how far it got in each (`?follow=<id>:<seq>,…`), so the daemon sends only what
- * is new to it, and nothing is delivered twice.
- *
- * `replayed` tells events the daemon replays on (re)connecting, which happened before this
- * page heard of them, from those happening now: the replay is everything up to the `hello`'s
- * seq. While a replay is still arriving (the `hello` says how many events it holds), `replaying`
- * is true, and `afterReplay` waits for its end, so a window draws a conversation once instead
- * of typing it out again event by event. A session event too large for the stream (a resumed
- * conversation's history) comes as a stub (`large`) and is read over HTTP; its session's events
- * after it wait for it, so each session's still arrive in order, and the replay is in once it is.
- *
- * It also tracks the UI files' version (see daemon/ui-files.js): the first one the daemon
- * reports is the code this page loaded, and `onUiChange` hears when the files served stop
- * being, or become again, those; whether Cockpit's checkout is behind the newest `main`
- * (`update`, daemon/updates.js); which measured thresholds in RISKS.md are crossed (`risks`,
- * daemon/risks.js); and the improvement hints to offer, with the catalog `/improve` reads
- * (`improvements`, daemon/improvements.js), as the daemon last said.
- *
- * Terminals (daemon/terminals.js) come on the same stream: every page hears which are running,
- * and the output of those its windows watch. Watching one has the daemon send its scrollback
- * first (`replay`), on this connection; a new connection (a reconnect, a daemon restart) watches
- * them again. What is typed into a terminal is sent one request at a time, keystrokes typed
- * meanwhile together, so it arrives in order.
- *
- * So does news of the subagents its windows watch (daemon/subagents.js): the daemon tells this
- * connection each time a watched subagent's journal changes, and once as watching starts (again
- * on a new connection); the window then reads what is new over HTTP.
- */
+/** Browser side of the daemon connection: one event stream per page, shared by every widget. */
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
 /** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
@@ -56,6 +13,7 @@ import { setModelRates } from '../omp/spend.js';
 /** @import { Reviews } from '../omp/decisions.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
 /** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
+/** @import { AskState } from '../../daemon/ask.js' */
 /** @import { ModelRateBook } from '../../daemon/model-rates.js' */
 /** @import { Plan, PlanSummary } from '../../daemon/plans.js' */
 /** @import { StatsReport } from '../../daemon/stats.js' */
@@ -125,7 +83,11 @@ export class DaemonError extends Error {
  *   onSettings(fn: () => void): () => void,
  *   changeSettings(patch: Partial<DaemonSettings>): Promise<void>,
  *   history(query?: string, options?: { archived?: boolean }): Promise<PastSession[]>,
- *   ask(question: string): Promise<{ answer: string, sessions: PastSession[] }>,
+ *   ask(): AskState | null,
+ *   onAsk(fn: () => void): () => void,
+ *   startAsk(question: string): Promise<AskState>,
+ *   dismissAsk(): Promise<void>,
+ *   askSeen(): Promise<void>,
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
  *   conversation(file: string): Promise<Conversation>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
@@ -255,13 +217,9 @@ export class DaemonError extends Error {
  * }} DaemonClient
  */
 
-/** The browser globals the client uses, injectable for tests. @typedef {{ fetch: (path: string, init?: RequestInit) => Promise<Response>, EventSource: typeof EventSource, setTimeout: typeof setTimeout }} ClientEnv */
+/** Injectable for tests. @typedef {{ fetch: (path: string, init?: RequestInit) => Promise<Response>, EventSource: typeof EventSource, setTimeout: typeof setTimeout }} ClientEnv */
 
-/**
- * @param {Partial<ClientEnv>} [env]
- * @param {{ scoped?: boolean }} [options] scoped: hear only the sessions subscribed to (see above)
- * @returns {DaemonClient}
- */
+/** @param {Partial<ClientEnv>} [env] @param {{ scoped?: boolean }} [options] @returns {DaemonClient} */
 function createDaemonClient(env = {}, { scoped = false } = {}) {
   const { fetch: doFetch, EventSource: Source, setTimeout: later } = {
     fetch: globalThis.fetch.bind(globalThis),
@@ -274,20 +232,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let status = 'connecting';
   /** @type {string | null} */
   let bootId = null;
-  /** The newest event's seq when this connection opened: the events up to it are a replay. */
   let replayedTo = 0;
-  /** How many events of the replay this connection opened with are still to come. */
   let replayLeft = 0;
-  /** How many connections have opened (`hello`s heard): which one a replayed event belongs to. */
   let connections = 0;
-  /** Called once the replay is in. @type {Set<() => void>} */
+  /** @type {Set<() => void>} */
   const replayWaiters = new Set();
   function replayDone() {
     const waiting = [...replayWaiters];
     replayWaiters.clear();
     for (const fn of waiting) fn();
   }
-  /** Counts one replayed event in; the last one calls those waiting for the replay. */
   function replayArrived() {
     if (replayLeft > 0 && --replayLeft === 0) replayDone();
   }
@@ -297,15 +251,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const metas = new Map();
   /** @type {Map<string, Set<(event: SessionEvent) => void>>} */
   const subscribers = new Map();
-  /**
-   * Scoped: the sessions followed, each with the seq of the last of its events received (0
-   * before any): where the stream picks it up when reopened. Never shrinks before a reload.
-   * @type {Map<string, number>}
-   */
+  /** @type {Map<string, number>} */
   const cursors = new Map();
-  /** The stream open now, if any. @type {EventSource | null} */
+  /** @type {EventSource | null} */
   let source = null;
-  /** A reopen is due at the end of this task, for the sessions subscribed to in it. */
   let reopening = false;
   /** @type {Set<(status: ConnectionStatus) => void>} */
   const statusListeners = new Set();
@@ -338,7 +287,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     pinned = new Set(ids);
     for (const fn of pinsListeners) fn();
   };
-  /** Every workspace, as the daemon last said; null until it has. @type {readonly Workspace[] | null} */
+  /** @type {readonly Workspace[] | null} */
   let workspaces = null;
   /** @type {Set<() => void>} */
   const workspacesListeners = new Set();
@@ -347,7 +296,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     workspaces = all;
     for (const fn of workspacesListeners) fn();
   };
-  /** The workspace each conversation was started in, by omp id (daemon/origins.js). @type {Origins} */
+  /** @type {Origins} */
   let origins = {};
   /** @type {Set<() => void>} */
   const originsListeners = new Set();
@@ -365,7 +314,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     forks = next;
     for (const fn of forksListeners) fn();
   };
-  /** Every conversation's recap, by omp id (daemon/recaps.js). @type {Recaps} */
+  /** @type {Recaps} */
   let recaps = {};
   /** @type {Set<() => void>} */
   const recapsListeners = new Set();
@@ -374,14 +323,23 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     recaps = next;
     for (const fn of recapsListeners) fn();
   };
+  /** @type {AskState | null} */
+  let asked = null;
+  /** @type {Set<() => void>} */
+  const askListeners = new Set();
+  /** @param {AskState | null} next */
+  const setAsked = (next) => {
+    asked = next;
+    for (const fn of askListeners) fn();
+  };
   /** @type {Set<() => void>} */
   const ratesListeners = new Set();
-  /** The token prices of models omp records at no cost (daemon/model-rates.js), for omp/spend.js. @param {ModelRateBook} next */
+  /** @param {ModelRateBook} next */
   const setRates = (next) => {
     setModelRates(next);
     for (const fn of ratesListeners) fn();
   };
-  /** Null until the daemon first says. @type {DaemonSettings | null} */
+  /** @type {DaemonSettings | null} */
   let settings = null;
   /** @type {Set<() => void>} */
   const settingsListeners = new Set();
@@ -412,9 +370,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let problems = [];
   /** @type {Set<() => void>} */
   const problemListeners = new Set();
-  /** Hear a change to the connector choices (connectors.js). @type {Set<() => void>} */
+  /** @type {Set<() => void>} */
   const connectorListeners = new Set();
-  /** Hear a change to the account choices, or an account signed out (accounts.js). @type {Set<() => void>} */
+  /** @type {Set<() => void>} */
   const accountListeners = new Set();
   /** @param {readonly ProblemReport[]} next */
   const setProblems = (next) => {
@@ -439,36 +397,36 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     login = next;
     for (const fn of loginListeners) fn();
   };
-  /** The decision reviews of the conversations asked about, by omp id. @type {Map<string, Reviews>} */
+  /** @type {Map<string, Reviews>} */
   const decisions = new Map();
-  /** Conversations whose reviews are being asked for. @type {Set<string>} */
+  /** @type {Set<string>} */
   const askingDecisions = new Set();
   /** @type {Set<() => void>} */
   const decisionsListeners = new Set();
   const decisionsChanged = () => {
     for (const fn of decisionsListeners) fn();
   };
-  /** The kept `/btw` side questions of the conversations asked about, by omp id. @type {Map<string, Aside[]>} */
+  /** @type {Map<string, Aside[]>} */
   const asides = new Map();
-  /** Conversations whose side questions are being asked for. @type {Set<string>} */
+  /** @type {Set<string>} */
   const askingAsides = new Set();
   /** @type {Set<() => void>} */
   const asidesListeners = new Set();
   const asidesChanged = () => {
     for (const fn of asidesListeners) fn();
   };
-  /** The plans of the conversations asked about, by omp id (null: none). @type {Map<string, Plan | null>} */
+  /** @type {Map<string, Plan | null>} */
   const plans = new Map();
-  /** Conversations whose plans are being asked for. @type {Set<string>} */
+  /** @type {Set<string>} */
   const askingPlans = new Set();
   /** @type {Set<() => void>} */
   const plansListeners = new Set();
   const plansChanged = () => {
     for (const fn of plansListeners) fn();
   };
-  /** The annotations of the conversations asked about, by omp id. @type {Map<string, Annotation[]>} */
+  /** @type {Map<string, Annotation[]>} */
   const annotations = new Map();
-  /** Conversations whose annotations are being asked for. @type {Set<string>} */
+  /** @type {Set<string>} */
   const askingAnnotations = new Set();
   /** @type {Set<() => void>} */
   const annotationsListeners = new Set();
@@ -477,20 +435,20 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   };
   /** @type {Set<(outdated: boolean) => void>} */
   const uiListeners = new Set();
-  /** The UI version this page loaded: the first one heard. @type {string | null} */
+  /** @type {string | null} */
   let loadedUi = null;
-  /** The UI version served, as last heard. @type {string | null} */
+  /** @type {string | null} */
   let servedUi = null;
   /** @type {Promise<DaemonConfig> | null} */
   let config = null;
-  /** How each awake session is doing, by session id. @type {Map<string, SessionActivity>} */
+  /** @type {Map<string, SessionActivity>} */
   let activities = new Map();
   /** @type {Set<() => void>} */
   const activityListeners = new Set();
   const activityChanged = () => {
     for (const fn of activityListeners) fn();
   };
-  /** Null until the daemon first says. @type {RemoteState | null} */
+  /** @type {RemoteState | null} */
   let remote = null;
   /** @type {Set<() => void>} */
   const remoteListeners = new Set();
@@ -499,7 +457,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     remote = next;
     for (const fn of remoteListeners) fn();
   };
-  /** Null while unknown. @type {UpdateState | null} */
+  /** @type {UpdateState | null} */
   let update = null;
   /** @type {Set<() => void>} */
   const updateListeners = new Set();
@@ -508,7 +466,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     update = next;
     for (const fn of updateListeners) fn();
   };
-  /** The measured thresholds in RISKS.md that are crossed. @type {readonly RiskNotice[]} */
+  /** @type {readonly RiskNotice[]} */
   let risks = [];
   /** @type {Set<() => void>} */
   const riskListeners = new Set();
@@ -517,7 +475,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     risks = next;
     for (const fn of riskListeners) fn();
   };
-  /** The improvement hints and catalog. @type {ImprovementsView} */
+  /** @type {ImprovementsView} */
   let improvements = { hints: [], catalog: [] };
   /** @type {Set<() => void>} */
   const improvementListeners = new Set();
@@ -526,7 +484,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     improvements = next;
     for (const fn of improvementListeners) fn();
   };
-  /** The terminals running, as the daemon last said. @type {readonly TerminalInfo[]} */
+  /** @type {readonly TerminalInfo[]} */
   let terminals = [];
   /** @type {Set<() => void>} */
   const terminalsListeners = new Set();
@@ -535,26 +493,25 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     terminals = next;
     for (const fn of terminalsListeners) fn();
   };
-  /** What the stream open now is called, for watching terminals on it (`hello`'s `stream`). @type {string | null} */
+  /** @type {string | null} */
   let streamId = null;
-  /** The windows showing each terminal: they hear its output. @type {Map<string, Set<(event: TerminalEvent) => void>>} */
+  /** @type {Map<string, Set<(event: TerminalEvent) => void>>} */
   const terminalViewers = new Map();
-  /** What is waiting to be typed into each terminal, in pieces of one kind (`binary` or not). @type {Map<string, Array<{ data: string, binary: boolean }>>} */
+  /** @type {Map<string, Array<{ data: string, binary: boolean }>>} */
   const typing = new Map();
   const terminalPath = (/** @type {string} */ id) => `/api/terminals/${encodeURIComponent(id)}`;
-  /** The windows showing each subagent, by its journal: they hear when it changed. @type {Map<string, Set<() => void>>} */
+  /** @type {Map<string, Set<() => void>>} */
   const subagentViewers = new Map();
   const subagentWatchers = (/** @type {string} */ file) => `/api/subagent/watchers/${streamId}?file=${encodeURIComponent(file)}`;
-  /** Has the daemon tell this page's stream when subagent journal `file` changes, and once now. @param {string} file */
+  /** @param {string} file */
   function watchSubagentOn(file) {
     if (streamId) request(subagentWatchers(file), { method: 'PUT' }).catch(() => {});
   }
-  /** Has the daemon send terminal `id`'s scrollback, then its output, on this page's stream. @param {string} id */
+  /** @param {string} id */
   function watchOn(id) {
-    // A terminal that has ended is not watched (404): the list tells its windows so.
     if (streamId) request(`${terminalPath(id)}/watchers/${streamId}`, { method: 'PUT' }).catch(() => {});
   }
-  /** Sends what waits to be typed into `id`, one request at a time, until nothing does. @param {string} id @param {Array<{ data: string, binary: boolean }>} queue */
+  /** @param {string} id @param {Array<{ data: string, binary: boolean }>} queue */
   async function sendTyping(id, queue) {
     for (let next = queue[0]; next; next = queue[0]) {
       await request(`${terminalPath(id)}/input`, { method: 'POST', body: JSON.stringify(next) }).catch(() => {});
@@ -589,13 +546,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       behind.clear();
       metas.clear();
       config = null;
-      // The new daemon's seqs start over.
       for (const id of cursors.keys()) cursors.set(id, 0);
       for (const fn of resetListeners) fn();
     }
     bootId = hello.bootId;
     replayedTo = hello.seq;
-    // A daemon from before `replay` says nothing: nothing to wait for.
     replayLeft = hello.replay > 0 ? hello.replay : 0;
     if (replayLeft === 0) replayDone();
     for (const meta of hello.sessions) metas.set(meta.id, meta);
@@ -604,15 +559,13 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setTerminals(hello.terminals);
     setStatus('open');
     sessionsChanged();
-    // A daemon from before unread starts says nothing: each starts with its last news.
     setUnread(hello.unread, hello.unreadFrom ?? hello.unread);
     setPins(hello.pinned);
-    // A daemon from before workspaces were named layouts says nothing: keep what was loaded.
     if (hello.workspaces) setWorkspaces(hello.workspaces);
     setOrigins(hello.origins ?? {});
     setForks(hello.forks);
-    // A daemon from before recaps says nothing: none known.
     setRecaps(hello.recaps ?? {});
+    setAsked(hello.ask ?? null);
     setRates(hello.modelRates ?? {});
     setSettings(hello.settings);
     setWatches(hello.bugbot);
@@ -623,13 +576,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     activities = new Map(Object.entries(hello.activity));
     activityChanged();
     setRemote(hello.remote);
-    // A daemon from before updates.js says nothing: no update known.
     setUpdate(hello.update ?? null);
-    // Nor one from before risks.js: none crossed.
     setRisks(hello.risks ?? []);
-    // Nor one from before improvements.js: nothing to offer.
     setImprovements(hello.improvements ?? { hints: [], catalog: [] });
-    // Changes made while this page was away were not heard: ask again.
     decisions.clear();
     decisionsChanged();
     asides.clear();
@@ -638,8 +587,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     plansChanged();
     annotations.clear();
     annotationsChanged();
-    // A new connection: the terminals shown are watched on it, from their scrollback again, and
-    // the subagents shown, each read again.
     for (const id of terminalViewers.keys()) watchOn(id);
     for (const file of subagentViewers.keys()) watchSubagentOn(file);
   }
@@ -661,6 +608,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'origins') return setOrigins(event.origins);
     if (event.kind === 'forks') return setForks(event.forks);
     if (event.kind === 'recap') return setRecaps({ ...recaps, [event.ompId]: event.state });
+    if (event.kind === 'ask') return setAsked(event.state);
     if (event.kind === 'model-rates') return setRates(event.rates);
     if (event.kind === 'settings') return setSettings(event.settings);
     if (event.kind === 'bugbot') return setWatches(event.watches);
@@ -712,24 +660,18 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     deliver(event);
   }
 
-  /**
-   * Per session, the end of the chain of its events still on their way: one the stream sent as
-   * a stub (`large`, read from the daemon), and those that came after it, delivered in order.
-   * @type {Map<string, Promise<void>>}
-   */
+  /** @type {Map<string, Promise<void>>} */
   const behind = new Map();
 
-  /** Delivers `event` in its session's order, once the stub ahead of it (or it) is read. @param {LargeEvent | SessionEvent} event */
+  /** @param {LargeEvent | SessionEvent} event */
   function hold(event) {
     const { session } = event;
     const boot = bootId;
     const connection = connections;
-    // Gone from the log (its session ended, which a later event says): nothing to deliver.
     /** @type {Promise<SessionEvent | null>} */
     const read = event.kind === 'large' ? request(`/api/events/${event.seq}`).catch(() => null) : Promise.resolve(event);
     const done = (behind.get(session) ?? Promise.resolve()).then(async () => {
       const got = await read;
-      // Only the connection whose replay it was in counts it; a new daemon's log is another.
       if (connections === connection) replayArrived();
       if (got && bootId === boot) deliver(got);
     });
@@ -742,7 +684,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   /** @param {SessionEvent} event */
   function deliver(event) {
     const cursor = cursors.get(event.session);
-    // Scoped, a reopened stream may repeat what the last one delivered.
     if (cursor !== undefined) {
       if (event.seq <= cursor) return;
       cursors.set(event.session, event.seq);
@@ -751,7 +692,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       metas.set(event.session, event.meta);
       sessionsChanged();
     }
-    // Scoped, only a followed session's events are kept: the others' come for their status alone.
     if (scoped && cursor === undefined) return;
     let buffer = buffers.get(event.session);
     if (!buffer) buffers.set(event.session, (buffer = []));
@@ -760,7 +700,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     for (const fn of subscribers.get(event.session) ?? []) fn(event);
   }
 
-  /** The stream's address: scoped, with each followed session and how far it got. */
   const streamUrl = () =>
     scoped ? `/api/stream?follow=${[...cursors].map(([id, seq]) => `${encodeURIComponent(id)}:${seq}`).join(',')}` : '/api/stream';
 
@@ -774,12 +713,12 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
         setStatus('down');
         later(connect, RECONNECT_MS);
       } else {
-        setStatus('down'); // the browser reconnects by itself, resuming after the last event id
+        setStatus('down');
       }
     };
   }
 
-  /** Scoped: follows `session` from its start, reopening the stream once for all those subscribed to in this task. @param {string} session */
+  /** @param {string} session */
   function addFollowed(session) {
     if (cursors.has(session)) return;
     cursors.set(session, 0);
@@ -787,7 +726,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     reopening = true;
     queueMicrotask(() => {
       reopening = false;
-      // No stream yet (or between retries): the next one opens with every session followed.
       if (!source) return;
       source.close();
       open();
@@ -795,7 +733,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   }
 
   async function connect() {
-    // EventSource cannot report an HTTP status, so probe authentication first.
     try {
       const res = await doFetch('/api/config');
       if (res.status === 401 || res.status === 403) return setStatus('unauthorized');
@@ -807,10 +744,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     open();
   }
 
-  /** The daemon's JSON answer, or null when it has none. @param {Response} res @returns {Promise<any>} */
+  /** @param {Response} res @returns {Promise<any>} */
   const readJson = (res) => res.json().catch(() => null);
 
-  /** `body`, unless the daemon answered with an error: that throws. @param {Response} res @param {any} body */
+  /** @param {Response} res @param {any} body */
   function check(res, body) {
     if (!res.ok) throw new DaemonError(res.status, body?.error ?? `daemon answered ${res.status}`);
     return body;
@@ -826,7 +763,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     return check(res, await readJson(res));
   }
 
-  /** Posts a file as the raw body; the daemon answers with where it stored it. @param {string} path @param {Blob} file @param {string} name @returns {Promise<string>} */
+  /** @param {string} path @param {Blob} file @param {string} name @returns {Promise<string>} */
   async function upload(path, file, name) {
     const res = await doFetch(path, {
       method: 'POST',
@@ -837,9 +774,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   }
 
   /**
-   * PUTs `payload` as JSON: the daemon's answer, or `{ conflict }` when it refused the save
-   * as made from an older version (409).
-   * @param {string} path @param {unknown} payload @param {boolean} keepalive
+   * @param {string} path
+   * @param {unknown} payload
+   * @param {boolean} keepalive
    * @returns {Promise<{ answer: any } | { conflict: any }>}
    */
   async function save(path, payload, keepalive) {
@@ -848,7 +785,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body,
-      // Browsers refuse keepalive bodies over 64 KiB outright; a plain request may still land.
       keepalive: keepalive && new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES,
     });
     const answer = await readJson(res);
@@ -874,11 +810,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     return () => set.delete(fn);
   }
 
-  /**
-   * omp's answer to the command the daemon accepted as `id`. It arrives on the stream like
-   * every frame, possibly already; the request fails if omp or the daemon goes away first.
-   * @param {string} session @param {string} id @returns {Promise<RpcResponse>}
-   */
+  /** @param {string} session @param {string} id @returns {Promise<RpcResponse>} */
   function streamedResponse(session, id) {
     return new Promise((resolve, reject) => {
       let done = false;
@@ -900,7 +832,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
           finish(() => reject(new DaemonError(409, 'the agent exited before answering')));
         }
       });
-      if (done) stop(); // settled during the synchronous replay, before `stop` was assigned
+      if (done) stop();
     });
   }
 
@@ -933,9 +865,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       historyListeners.add(fn);
       return () => historyListeners.delete(fn);
     },
-    /** When conversation `ompId` became unread (daemon time), or null while it is read. */
     unreadSince: (ompId) => (ompId !== null && Object.hasOwn(unread, ompId) ? unread[ompId] : null),
-    /** When conversation `ompId`'s unread news began (daemon time), or null while it is read. */
     unreadFrom: (ompId) => (ompId !== null && Object.hasOwn(unreadFrom, ompId) ? unreadFrom[ompId] : null),
     onUnread(fn) {
       unreadListeners.add(fn);
@@ -947,7 +877,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async markUnread(ompId) {
       await request(unreadPath(ompId), { method: 'PUT' });
     },
-    /** Whether conversation `ompId` is pinned to the top of the Sessions list. */
     isPinned: (ompId) => ompId !== null && pinned.has(ompId),
     onPins(fn) {
       pinsListeners.add(fn);
@@ -956,13 +885,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async pin(ompId, on) {
       await request(`/api/pins/${encodeURIComponent(ompId)}`, { method: on ? 'PUT' : 'DELETE' });
     },
-    /** Which conversation each fork came from, by omp id (daemon/forks.js). */
     forks: () => forks,
     onForks(fn) {
       forksListeners.add(fn);
       return () => forksListeners.delete(fn);
     },
-    /** How conversation `ompId` was last recapped, or null if it never was. */
     recap: (ompId) => (ompId !== null && Object.hasOwn(recaps, ompId) ? recaps[ompId] : null),
     onRecaps(fn) {
       recapsListeners.add(fn);
@@ -971,19 +898,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async requestRecap(ompId, file) {
       await request(`/api/recaps/${encodeURIComponent(ompId)}`, { method: 'POST', body: JSON.stringify({ file }) });
     },
-    /** Hears that rates were looked up: spend priced at nothing so far may now have a price. */
     onModelRates(fn) {
       ratesListeners.add(fn);
       return () => ratesListeners.delete(fn);
     },
-    /** Conversation `ompId`'s decision reviews; null until the daemon has said (asking it, if no one has). */
     decisions(ompId) {
       if (ompId === null) return null;
       const known = decisions.get(ompId);
       if (known || askingDecisions.has(ompId) || status !== 'open') return known ?? null;
       askingDecisions.add(ompId);
       request(`/api/decisions/${encodeURIComponent(ompId)}`)
-        // News heard meanwhile is newer than this answer. One that failed is not asked again until a reconnect.
         .then((body) => !decisions.has(ompId) && decisions.set(ompId, body.reviews))
         .catch(() => !decisions.has(ompId) && decisions.set(ompId, {}))
         .finally(() => {
@@ -996,14 +920,12 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       decisionsListeners.add(fn);
       return () => decisionsListeners.delete(fn);
     },
-    /** Conversation `ompId`'s kept `/btw` side questions; null until the daemon has said (asking it, if no one has). */
     asides(ompId) {
       if (ompId === null) return null;
       const known = asides.get(ompId);
       if (known || askingAsides.has(ompId) || status !== 'open') return known ?? null;
       askingAsides.add(ompId);
       request(`/api/asides/${encodeURIComponent(ompId)}`)
-        // News heard meanwhile is newer than this answer. One that failed is not asked again until a reconnect.
         .then((body) => !asides.has(ompId) && asides.set(ompId, body.asides))
         .catch(() => !asides.has(ompId) && asides.set(ompId, []))
         .finally(() => {
@@ -1016,14 +938,12 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       asidesListeners.add(fn);
       return () => asidesListeners.delete(fn);
     },
-    /** Conversation `ompId`'s plan (null: it has none); undefined until the daemon has said (asking it, if no one has). */
     plan(ompId) {
       if (ompId === null) return null;
       if (plans.has(ompId)) return plans.get(ompId);
       if (askingPlans.has(ompId) || status !== 'open') return undefined;
       askingPlans.add(ompId);
       request(`/api/plans/${encodeURIComponent(ompId)}`)
-        // News heard meanwhile is newer than this answer. One that failed is not asked again until a reconnect.
         .then((body) => !plans.has(ompId) && plans.set(ompId, body.plan))
         .catch(() => !plans.has(ompId) && plans.set(ompId, null))
         .finally(() => {
@@ -1037,14 +957,12 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return () => plansListeners.delete(fn);
     },
     plans: async () => (await request('/api/plans')).plans,
-    /** Conversation `ompId`'s annotations; null until the daemon has said (asking it, if no one has). */
     annotations(ompId) {
       if (ompId === null) return null;
       const known = annotations.get(ompId);
       if (known || askingAnnotations.has(ompId) || status !== 'open') return known ?? null;
       askingAnnotations.add(ompId);
       request(annotationsPath(ompId))
-        // News heard meanwhile is newer than this answer. One that failed is not asked again until a reconnect.
         .then((body) => !annotations.has(ompId) && annotations.set(ompId, body.annotations))
         .catch(() => !annotations.has(ompId) && annotations.set(ompId, []))
         .finally(() => {
@@ -1079,14 +997,24 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       const body = await request(`/api/history${params.size ? `?${params}` : ''}`);
       return body.sessions;
     },
-    ask: (question) => request('/api/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+    ask: () => asked,
+    onAsk(fn) {
+      askListeners.add(fn);
+      return () => askListeners.delete(fn);
+    },
+    startAsk: (question) => request('/api/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+    async dismissAsk() {
+      await request('/api/ask', { method: 'DELETE' });
+    },
+    async askSeen() {
+      await request('/api/ask/seen', { method: 'POST' });
+    },
     async suggestReply(prompts, reply) {
       const body = await request('/api/reply-suggestion', { method: 'POST', body: JSON.stringify({ prompts, reply }) });
       return body.text;
     },
     conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}`),
     subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
-    /** Has `fn` hear when subagent journal `file` changed: once as it starts, then with each change; again after a reconnect, or when another window of this page starts watching it. */
     watchSubagent(file, fn) {
       let viewers = subagentViewers.get(file);
       if (!viewers) subagentViewers.set(file, (viewers = new Set()));
@@ -1155,13 +1083,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async moveWindow(workspace, leaf) {
       await request(`${workspacePath(workspace)}/windows`, { method: 'POST', body: JSON.stringify({ leaf }) });
     },
-    /** The version of the UI files this page runs (daemon/ui-files.js), null until the daemon has said. */
     uiVersion: () => loadedUi,
     onUiChange(fn) {
       uiListeners.add(fn);
       return () => uiListeners.delete(fn);
     },
-    /** Asks which UI version is served now: files can change under a running daemon. */
     async checkUi() {
       const body = await request('/api/ui').catch(() => null);
       noteUi(body?.version);
@@ -1176,7 +1102,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       riskListeners.add(fn);
       return () => riskListeners.delete(fn);
     },
-    /** Dismisses the risk notices shown, until what they measured moves on: the daemon says so with `risks`. */
     async dismissRisks() {
       await request('/api/risks/dismissed', { method: 'POST' });
     },
@@ -1185,26 +1110,22 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       improvementListeners.add(fn);
       return () => improvementListeners.delete(fn);
     },
-    /** What the user did with an improvement hint: the daemon says what is offered now with `improvements`. */
     async answerImprovement(id, action) {
       await request(`/api/improvements/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action }) });
     },
-    /** Has the daemon count again what the checkout lacks: a `git pull` made by hand ends the offer. */
     async checkUpdate() {
       const body = await request('/api/update').catch(() => null);
       if (body && 'update' in body) setUpdate(body.update);
     },
-    /** Takes the update: the daemon fast-forwards to the newest `main` and restarts (`onReset` follows). */
     async applyUpdate() {
       await request('/api/update', { method: 'POST' });
     },
-    /** Has the daemon take the update the first time no agent is at work (`on`), or not. @param {boolean} on */
+    /** @param {boolean} on */
     async scheduleUpdate(on) {
       const body = await request('/api/update/scheduled', { method: on ? 'PUT' : 'DELETE' });
       if (body && 'update' in body) setUpdate(body.update);
     },
     config() {
-      // Fixed for the daemon's lifetime: asked once, and again after a failure or a restart.
       config ??= request('/api/config').catch((err) => {
         config = null;
         throw err;
@@ -1240,7 +1161,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async createSession({ cwd, resume, fork, prompt, workspace, harness }) {
       const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness }) });
-      // The stream may have told of the session already, and newer: its answer is the oldest news.
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
         sessionsChanged();
@@ -1263,7 +1183,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async respondUi(session, response) {
       await request(`${sessionPath(session)}/ui`, { method: 'POST', body: JSON.stringify(response) });
     },
-    // A folder is found relative to home, as a new session's directory is.
     listFiles: (dir) => request(`/api/files?dir=${encodeURIComponent(dir)}`),
     textFile: (path) => request(`/api/text?path=${encodeURIComponent(path)}`),
     wikiTarget: (target, from) => request(`/api/wiki?${new URLSearchParams({ target, from })}`),
@@ -1357,7 +1276,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       loginListeners.add(fn);
       return () => loginListeners.delete(fn);
     },
-    // The login's output and end arrive on the stream, for every page.
     async startLogin(provider) {
       await request('/api/setup/login', { method: 'POST', body: JSON.stringify(provider ? { provider } : {}) });
     },
@@ -1367,7 +1285,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async cancelLogin() {
       await request('/api/setup/login', { method: 'DELETE' });
     },
-    /** How awake session `session` is doing, or null when the daemon tells of none (it is asleep, or not heard of yet). */
     activity: (session) => activities.get(session) ?? null,
     onActivity(fn) {
       activityListeners.add(fn);
@@ -1378,7 +1295,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       remoteListeners.add(fn);
       return () => remoteListeners.delete(fn);
     },
-    // Answered on the Mac's own (loopback) address only, as the three below: it carries the sign-in QR code.
     remoteInfo: () => request('/api/remote'),
     phoneDevices: async () => (await request('/api/remote/devices')).devices,
     async sendCertificate(to) {
@@ -1408,7 +1324,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async endTerminal(id) {
       await request(terminalPath(id), { method: 'DELETE' });
     },
-    /** Has `fn` hear terminal `id`'s output: its scrollback first (`replay`), then as it comes; again from the scrollback after a reconnect, or when another window of this page starts watching it. */
     watchTerminal(id, fn) {
       let viewers = terminalViewers.get(id);
       if (!viewers) terminalViewers.set(id, (viewers = new Set()));
@@ -1424,7 +1339,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     typeInto(id, data, binary = false) {
       let queue = typing.get(id);
       if (!queue) typing.set(id, (queue = []));
-      // The first piece is on its way: what is typed meanwhile joins the next one.
       const last = queue.length > 1 ? queue[queue.length - 1] : undefined;
       if (last && last.binary === binary) last.data += data;
       else queue.push({ data, binary });
@@ -1439,14 +1353,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
 /** @type {DaemonClient | null} */
 let shared = null;
 
-/** The page's one connection, opened on first use. */
 export const getDaemon = () => (shared ??= createDaemonClient());
 
-/**
- * Makes the page's one connection a scoped one (the phone's), its requests through `env` (the
- * phone's lock, src/phone-lock.js): call before anything uses `getDaemon`.
- * @param {Partial<ClientEnv>} env
- */
+/** @param {Partial<ClientEnv>} env */
 export function useScopedDaemon(env) {
   if (shared) throw new Error('the page’s daemon connection is already open');
   shared = createDaemonClient(env, { scoped: true });

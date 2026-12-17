@@ -104,7 +104,7 @@ flowchart LR
     every `session/new` and `session/resume`; otherwise none);
   - its quirks (agy's `name`/`args` on tool calls, its `messageId`).
 
-  Profiles are built in (`agy`) or added by the user in Config: a name, an argument array, and a
+  Profiles are built in (`agy`) or added by the user in Settings: a name, an argument array, and a
   base, `agy` or `generic`, from slice 1. A user profile with base `agy` (a wrapper around `agy`)
   runs with the `agy` profile's reducer quirks, instruction channel and mode mapping from its first
   conversation; base `generic` has none of them. A profile's command comes only from the user,
@@ -150,7 +150,7 @@ Shippable alone; changes no omp behaviour.
    session plus an `agy` profile. The agy-specific fields in `src/agy/transcript.js` move behind
    the profile, and the reducer becomes `src/acp/transcript.js`.
 2. **"Any ACP command".**
-   - Config's harness list holds the built-in profiles and the user's own (a name and an argument
+   - Settings' harness list holds the built-in profiles and the user's own (a name and an argument
      array). The Agent window's start screen lists those installed.
    - A user profile's conversation gets an id Cockpit makes (a UUID), which names its journal and
      its unread marks, pins and recaps. The harness's own session id is kept in the journal's
@@ -199,7 +199,7 @@ Shippable alone; changes no omp behaviour.
 ## Slice 2: agents
 
 **The `agents` tool.** omp holds it as a host tool; an ACP lead gets the same actions over MCP in
-slice 4. It is offered only while Config's *Agents* switch is on, off by default. Its actions:
+slice 4. It is offered only while Settings' *Agents* switch is on, off by default. Its actions:
 
 | Action   | Arguments                                         | Returns |
 | -------- | ------------------------------------------------- | ------- |
@@ -309,7 +309,7 @@ schedules are restored paused.
     - It is presentation, not authentication: an injected instruction can still sway the
       worker's choice. The defaults and what cannot be quieted bound that.
 
-**Limits** (Config, with these defaults):
+**Limits** (Settings, with these defaults):
 - **Depth 1:** conversations `agents` starts never get `agents` themselves.
 - **Launch settings are chosen per conversation, not per directory.** `launchWith` takes the
   conversation's link, and a worker is launched, woken and compared (`launchKey`) as a worker, for
@@ -341,7 +341,7 @@ schedules are restored paused.
   default, a worker gets the project memory read only (its index and topic files, with no
   instructions to change memories; omp workers too, through their worker launch, which tells the
   memory extension to stay read only): it reports durable findings back and the lead persists
-  them. An opt-in Config switch (off by default) lets workers write memory.
+  them. An opt-in Settings switch (off by default) lets workers write memory.
 
 **Permission requests from a child.** The owner chose that the parent answers. Bounded:
 1. The dialog shows in the child's window from the start, and the first answer wins
@@ -381,7 +381,7 @@ schedules are restored paused.
    after 5 minutes, the request goes to the user: unread, with a notification.
 7. The transcript shows who answered: "answered by agent ‹parent›" or "answered by you".
 
-**The per-harness switch** (Config, one per profile, off by default). It adds Cockpit's worker
+**The per-harness switch** (Settings, one per profile, off by default). It adds Cockpit's worker
 instructions and the project memory index through the profile's instruction channel:
 - the instructions say the final answer returns to whoever asked, and how to end it with the
   `cockpit:` line that says whether the user and the lead should hear of it;
@@ -421,7 +421,7 @@ instructions and the project memory index through the profile's instruction chan
     spend count under an `agents` feature, as subagents' do.
 - **The agent window's folded runs** name a folded worker answer as one (the conversation it
   came from), not as a "Quiet check" with a clock (`src/omp/items-view.js` `renderRuns`).
-- **Browser.** Each harness uses its own. Config's browser choice is labelled "omp only". agy's
+- **Browser.** Each harness uses its own. Settings' browser choice is labelled "omp only". agy's
   browser is probed (does it drive the user's own Chrome?) and the answer written in `RISKS.md`
   before the docs claim anything.
 - **Telegram and the phone.** The phone page mounts the same Agent widget, so a worker is
@@ -500,7 +500,7 @@ entries use slice 3's handoff; if slice 4 ships first, it brings handoff with it
   adapter and MCP's. The server is named `cockpit`, tool names bare. Descriptions say nothing
   omp-only. The daemon knows the caller from the bearer secret, as it knows omp's from its
   session.
-- **Who gets it.** A conversation of a profile with *May lead* on (Config, per profile, off by
+- **Who gets it.** A conversation of a profile with *May lead* on (Settings, per profile, off by
   default), started by the user, gets all of it. A worker started by `agents` never does.
 - **The `agy` base** gives a wrapper agy's instruction channel
   (`_meta.antigravity.systemPrompt.append`) and mode mapping (slice 1's profile base).
@@ -590,8 +590,8 @@ it has:
   (`RISKS.md`). The bounds on parent approvals are policy, and the transcript says who answered.
 - **Spend and provider crossing.** Workers spend on other providers' accounts, and a
   conversation's text moves between providers: to a worker, back to the lead, and through the
-  helpers. Config says so when *Agents* or a harness switch is turned on.
-- **A profile's command is the user's**, set in Config. No tool call can name a command.
+  helpers. Settings says so when *Agents* or a harness switch is turned on.
+- **A profile's command is the user's**, set in Settings. No tool call can name a command.
 - **Every fact keeps its source:** `harness` for what the harness said, `cockpit` for the
   daemon's `!` runs, and "agent ‹id›" for what one agent sent or answered for another.
 
@@ -614,14 +614,14 @@ it has:
 Taken on 2026-12-17, after the council:
 1. **Cross-provider helpers stay on for every harness.** Recaps, decision reviews, suggested
    replies, Spotlight's Ask, and slice 3's `/btw` read non-omp conversations on omp's models, as
-   today. Config says so where *Agents* and the harness switches are turned on.
+   today. Settings says so where *Agents* and the harness switches are turned on.
 2. **Workers read project memory only by default; the lead persists it.** Workers (omp and ACP
    with its switch on) get the memory index read only, with no instructions to change memories,
-   and report durable findings back to the lead to save. An opt-in Config switch (off by default)
+   and report durable findings back to the lead to save. An opt-in Settings switch (off by default)
    lets workers write memory. User-started sessions and scheduled runs keep writing memory as
    today.
 3. **Default limits:** 3 live children per parent, 6 in all, a hop cap of 8, and a 5-minute
-   approval timeout, all editable in Config.
+   approval timeout, all editable in Settings.
 4. **omp stays required.** Setup still needs omp and a signed-in provider before a first agent.
 5. **Neon leads through Antigravity.** The owner's lead model is Gemini 4 Neon, reached only
    through a wrapper around `agy`, never as an omp model. So an ACP session may lead (slice 4,
@@ -717,7 +717,7 @@ Taken on 2026-12-17, after the council:
   is restored on resume uncapped.
 - **Round 13** confirmed them: Claude Opus 10/10, GPT Astra 10/10.
 - **After round 13**, the owner revised decision 2: workers are read only for project memory by
-  default (the lead persists durable findings), with an opt-in Config switch to allow worker
+  default (the lead persists durable findings), with an opt-in Settings switch to allow worker
   writes.
 - **Round 14**, on a lead setting its worker's mode: Claude Opus 8/10, GPT Astra 8/10. Fixed
   after it:

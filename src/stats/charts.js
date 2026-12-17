@@ -1,20 +1,19 @@
-/**
- * Charts for the Stats window (ui/stats.js): columns (stacked or not), bars, a donut, a gauge, a calendar and a punch card, drawn as SVG or plain boxes in the theme's colours; nothing pops up, so each chart's card names what the pointer is on in its caption.
- *
- * Series take the classes `stats-s0` to `stats-s6` and calendar cells `stats-l0` to `stats-l4`
- * (styles/stats.css colours them). A mark the pointer can name carries `data-i`, its index.
- */
+/** Charts for the Stats window (ui/stats.js). */
 import { el, svg } from '../ui/dom.js';
 
-/** Says what the pointer is on, or null as it leaves: the card's caption. @typedef {(text: string | null) => void} Say */
-/** `series`: its colour (`stats-s<n>`), else its place among the slices. @typedef {{ label: string, value: number, series?: number }} Slice */
+/** @typedef {(text: string | null) => void} Say */
+/** @typedef {{ label: string, value: number, series?: number }} Slice */
 
 /** @param {number[]} values */
 const total = (values) => values.reduce((a, b) => a + b, 0);
 
 /**
- * Has the marks in `node` (those with `data-i`) say what they are while pointed at.
- * @template {Element} E @param {E} node @param {(i: number) => string} describe @param {Say} say @param {(i: number) => void} [select] @returns {E}
+ * @template {Element} E
+ * @param {E} node
+ * @param {(i: number) => string} describe
+ * @param {Say} say
+ * @param {(i: number) => void} [select]
+ * @returns {E}
  */
 function pointable(node, describe, say, select) {
   const markFor = (/** @type {Event} */ event) => event.target instanceof Element ? event.target.closest('[data-i]') : null;
@@ -30,11 +29,7 @@ function pointable(node, describe, say, select) {
   return node;
 }
 
-/**
- * A chart in a card: its title, a caption naming what the pointer is on (`rest` otherwise), and
- * what `draw` makes, given that caption to speak through.
- * @param {string} title @param {string} rest @param {(say: Say) => Element} draw
- */
+/** @param {string} title @param {string} rest @param {(say: Say) => Element} draw */
 export function card(title, rest, draw) {
   const caption = el('span', 'stats-caption', rest);
   const figure = el('figure', 'stats-chart');
@@ -45,9 +40,10 @@ export function card(title, rest, draw) {
 }
 
 /**
- * Columns, left to right, each a stack of its series' values (one value: plain columns), scaled to
- * the tallest; the chart stretches to its box.
- * @param {number[][]} stacks @param {(i: number) => string} describe @param {Say} say @param {(i: number) => void} [select]
+ * @param {number[][]} stacks
+ * @param {(i: number) => string} describe
+ * @param {Say} say
+ * @param {(i: number) => void} [select]
  */
 export function columns(stacks, describe, say, select) {
   const height = 100;
@@ -69,9 +65,8 @@ export function columns(stacks, describe, say, select) {
 }
 
 /**
- * Bars across, longest first as given, each with its label and value; `part` (0–1) marks a share
- * of a bar apart (the calls that failed, say).
- * @param {Array<{ label: string, value: number, part?: number, note?: string }>} items @param {(value: number) => string} format
+ * @param {Array<{ label: string, value: number, part?: number, note?: string }>} items
+ * @param {(value: number) => string} format
  */
 export function bars(items, format) {
   const max = Math.max(1e-9, ...items.map((item) => item.value));
@@ -89,15 +84,10 @@ export function bars(items, format) {
   return list;
 }
 
-/**
- * A donut of `slices` with its legend, each slice in its series' colour (the last, `stats-s6`, for
- * what is left over), its share said in the legend and in the caption as it is pointed at.
- * @param {Slice[]} slices @param {(value: number) => string} format @param {Say} say
- */
+/** @param {Slice[]} slices @param {(value: number) => string} format @param {Say} say */
 export function donut(slices, format, say) {
   const sum = Math.max(1e-9, total(slices.map((s) => s.value)));
   const box = el('div', 'stats-donut');
-  // r = 100 / 2π: the circle's length is 100, so a share is its dash.
   const ring = svg('svg', { viewBox: '0 0 42 42', 'aria-hidden': 'true' });
   ring.append(svg('circle', { class: 'stats-donut-track', cx: '21', cy: '21', r: '15.9155' }));
   let start = 0;
@@ -118,7 +108,7 @@ export function donut(slices, format, say) {
   return box;
 }
 
-/** A half ring filled to `score` of 100, the score in its middle. @param {number} score */
+/** @param {number} score */
 export function gauge(score) {
   const box = el('div', 'stats-gauge');
   const arc = 'M 6 46 A 40 40 0 0 1 86 46';
@@ -129,10 +119,10 @@ export function gauge(score) {
 }
 
 /**
- * A calendar of the days given, a column per week (Monday on top), the latest on the right, each
- * day shaded by its count among the others (four steps), months named over their first week.
- * @param {string[]} days local days (`YYYY-MM-DD`), oldest first, starting on a Monday
- * @param {(day: string) => number} count @param {(i: number) => string} describe @param {Say} say
+ * @param {string[]} days
+ * @param {(day: string) => number} count
+ * @param {(i: number) => string} describe
+ * @param {Say} say
  */
 export function calendar(days, count, describe, say) {
   const weeks = Math.ceil(days.length / 7);
@@ -140,7 +130,7 @@ export function calendar(days, count, describe, say) {
   const chart = svg('svg', { class: 'stats-calendar', viewBox: `0 0 ${weeks * 12} ${top + 7 * 12}`, 'aria-hidden': 'true' });
   const counts = days.map(count);
   const sorted = counts.filter((n) => n > 0).sort((a, b) => a - b);
-  /** The count at quantile `q` of the days with any. @param {number} q */
+  /** @param {number} q */
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
   const steps = [at(0.25), at(0.5), at(0.75)];
   let month = '';
@@ -159,13 +149,9 @@ export function calendar(days, count, describe, say) {
   return pointable(chart, describe, say);
 }
 
-/** Weekdays as the punch card names its rows, Monday first. */
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-/**
- * A week's hours, Monday on top and midnight on the left, each a dot sized by its count.
- * @param {number[]} hours 168 counts, Monday 0:00 first @param {(i: number) => string} describe @param {Say} say
- */
+/** @param {number[]} hours @param {(i: number) => string} describe @param {Say} say */
 export function punchcard(hours, describe, say) {
   const left = 24;
   const max = Math.max(1, ...hours);

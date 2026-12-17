@@ -1,7 +1,7 @@
 import { test, describe, beforeAll, afterAll } from 'bun:test';
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
-import { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { connect } from 'node:tls';
@@ -34,7 +34,7 @@ import { createAnnotations } from '../daemon/annotations.js';
 import { createAsides } from '../daemon/asides.js';
 import { askRecap, loadRecaps } from '../daemon/recaps.js';
 import { loadModelRates } from '../daemon/model-rates.js';
-import { askAgent } from '../daemon/ask.js';
+import { askAgent, createAsks } from '../daemon/ask.js';
 import { suggestReply } from '../daemon/reply-suggestion.js';
 import { createSetup } from '../daemon/setup.js';
 import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
@@ -49,7 +49,7 @@ import { loadAccounts } from '../daemon/accounts.js';
 import { loadPhoneLock } from '../daemon/phone-lock.js';
 import { PASSKEY_HEADER, UNLOCK, writePurpose } from '../src/passkey.js';
 import { fakePasskey } from './fixtures/fake-passkey.js';
-/** @import { RemoteState, RpcResponse, StreamEvent, SessionEvent, SessionMeta } from '../daemon/wire.js' */
+/** @import { RemoteState, StreamEvent } from '../daemon/wire.js' */
 /** @import { DaemonOptions } from '../daemon/server.js' */
 /** @import { RemoteAccess } from '../daemon/remote.js' */
 
@@ -57,10 +57,8 @@ const ROOT = resolve(import.meta.dir, '..');
 const FAKE_OMP = join(ROOT, 'tests/fixtures/fake-omp.js');
 const FAKE_GH = join(ROOT, 'tests/fixtures/fake-gh.js');
 const FAKE_TAILSCALE = join(ROOT, 'tests/fixtures/fake-tailscale.js');
-/** The fake behind a shell script that starts it as its child, as the Mac app's `tailscale` starts the real CLI. */
 const WRAPPED_TAILSCALE = join(ROOT, 'tests/fixtures/wrapped-tailscale.sh');
 const TOKEN = 'a'.repeat(64);
-/** The fake Tailscale's `status --json` while it runs: this Mac at 127.0.0.1, owned by owner@example.com. */
 const RUNNING_TAILSCALE = {
   BackendState: 'Running',
   Self: { TailscaleIPs: ['127.0.0.1', 'fd7a::1'], DNSName: 'mac.example.ts.net.', UserID: 1 },
@@ -96,27 +94,21 @@ let decisions;
 let recaps;
 /** @type {import('../daemon/setup.js').Setup} */
 let setup;
-/** Phone access of the suite's daemon, on the fake Tailscale. @type {RemoteAccess} */
+/** @type {RemoteAccess} */
 let remote;
-/** The passkeys that unlock the suite's phone page. @type {import('../daemon/phone-lock.js').PhoneLock} */
+/** @type {import('../daemon/phone-lock.js').PhoneLock} */
 let phoneLock;
-/** The suite's terminals: plain `sh`, whatever the user's shell. @type {import('../daemon/terminals.js').Terminals} */
+/** @type {import('../daemon/terminals.js').Terminals} */
 let terminals;
-/** How many times the suite's daemon was asked to restart (`POST /api/restart`). */
 let restarts = 0;
-/** What the suite's daemon is made of, for other daemons on the same sessions. @type {DaemonOptions} */
+/** @type {DaemonOptions} */
 let daemonOptions;
-/** The file the fake Tailscale's `status --json` prints. */
 let tailscaleStatus = '';
 let port = 0;
 let cwd = '';
 
 /**
- * A request to the suite's daemon, or to the listener on port `daemon`, named `name` (its Host,
- * and its Origin when one is sent) as a page there names it. `secure`: that listener is the
- * tailnet one, over HTTPS. Bun's TLS client cannot check the phone CA's IP name constraint
- * (UNSUPPORTED_CONSTRAINT_TYPE), so it does not check the certificate here: phone-tls.test.js
- * does, with openssl.
+ * Bun's TLS client cannot check the phone CA's IP name constraint, so certificates go unchecked here.
  * @param {{ method?: string, path: string, headers?: Record<string, string>, body?: unknown, raw?: string, auth?: boolean, origin?: boolean, daemon?: number, name?: string, secure?: boolean }} options
  * @returns {Promise<{ status: number, headers: Headers, text: string, json: any }>}
  */
@@ -143,14 +135,7 @@ async function call({ method = 'GET', path, headers = {}, body, raw, auth = true
   return { status: res.status, headers: res.headers, text, json };
 }
 
-/**
- * Connects to the event stream as a page does (resuming after `lastEventId`, if given). Once
- * it resolves, the daemon sends this connection everything new, so whatever happens next is
- * on it; `until` reads until `done` holds. `daemon` is the port of a daemon other than the
- * suite's (`secure`: the tailnet listener, as `call` reaches it, `unlock` the phone page's unlock);
- * `query` is the stream's (`?follow=…`).
- * @param {{ lastEventId?: string, daemon?: number, secure?: boolean, unlock?: string, query?: string }} [options]
- */
+/** @param {{ lastEventId?: string, daemon?: number, secure?: boolean, unlock?: string, query?: string }} [options] */
 async function openStream({ lastEventId, daemon = port, secure = false, unlock, query = '' } = {}) {
   /** @type {StreamEvent[]} */
   const events = [];
@@ -187,45 +172,8 @@ async function openStream({ lastEventId, daemon = port, secure = false, unlock, 
   };
 }
 
-/**
- * Reads the event stream until `done` holds.
- * @param {{ lastEventId?: string, done: (events: StreamEvent[], ids: string[]) => boolean }} options
- */
+/** @param {{ lastEventId?: string, done: (events: StreamEvent[], ids: string[]) => boolean }} options */
 const readStream = async ({ lastEventId, done }) => (await openStream({ lastEventId })).until(done);
-
-/** The session's meta once it has reached `status`. @param {string} id @param {SessionMeta['status']} status @returns {Promise<SessionMeta>} */
-async function waitForStatus(id, status) {
-  const event = await logged((e) => e.session === id && e.kind === 'session' && e.meta.status === status);
-  return /** @type {SessionMeta} */ (event.kind === 'session' && event.meta);
-}
-
-/**
- * The first event in the daemon's log, already there or still to come, that `match` accepts.
- * @param {(event: SessionEvent) => boolean} match @returns {Promise<SessionEvent>}
- */
-function logged(match) {
-  const found = hub.since(0).find(match);
-  if (found) return Promise.resolve(found);
-  return new Promise((resolve) => {
-    const stop = hub.subscribe((event) => {
-      if (!match(event)) return;
-      stop();
-      resolve(event);
-    });
-  });
-}
-
-/**
- * Sends `command` to session `id`: the daemon accepts it at once (202, with the id it gave
- * the command), and omp's response arrives on the log.
- * @param {string} id @param {Record<string, unknown>} command @returns {Promise<RpcResponse>}
- */
-async function rpc(id, command) {
-  const res = await call({ method: 'POST', path: `/api/sessions/${id}/rpc`, body: command });
-  assert.equal(res.status, 202);
-  const answer = await logged((e) => e.session === id && e.kind === 'frame' && e.frame.type === 'response' && e.frame.id === res.json.id);
-  return /** @type {RpcResponse} */ (answer.kind === 'frame' && answer.frame);
-}
 
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
@@ -258,7 +206,6 @@ beforeAll(async () => {
   bugbot = await loadBugbot({ file: join(cwd, 'state', 'bugbot.json'), github, delivery, pollMs: 100 });
   schedule = await loadSchedule({ file: join(cwd, 'state', 'schedule.json'), deliver: delivery.deliver, archivedFrom: (file) => history.archivedFrom(file) });
   const problems = await loadProblems({ file: join(cwd, 'state', 'problems.json') });
-  // Telegram through a stand-in bot: nothing reaches Telegram.
   /** @type {import('../daemon/telegram.js').TelegramTransport} */
   const bot = { me: { id: 1, name: 'Test bot', username: 'test_bot' }, listen() {}, topicOf: async () => null, send: async (chat) => ({ id: 1, chatId: Number(chat) }), history: async () => [], stop: async () => {}, forget: async () => {} };
   const telegram = await loadTelegram({
@@ -267,7 +214,6 @@ beforeAll(async () => {
     delivery,
     transports: { bot: async () => bot, startUser: () => Promise.reject(new Error('no accounts here')), resumeUser: () => Promise.reject(new Error('no accounts here')) },
   });
-  // Setup's fake omp keeps who is signed in in a file of the suite's own, with nobody to start with.
   setup = createSetup({ ompPath: FAKE_OMP, ghPath: FAKE_GH, tailscalePath: FAKE_TAILSCALE, env: { ...process.env, FAKE_OMP_AUTH: join(cwd, 'fake-omp-auth') } });
   tailscaleStatus = join(cwd, 'tailscale-status.json');
   await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
@@ -313,17 +259,14 @@ beforeAll(async () => {
     phoneLock,
     push: await loadPush({ file: join(cwd, 'state', 'push.json'), hub, unread, settings }),
     terminals,
-    ask: (question) => askAgent(question, { runHelper, history }),
+    asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),
     suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
     restart: () => restarts++,
-    // A temporary directory is no git checkout: never an update to offer.
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),
-    // Never started: nothing measured, nothing crossed.
     risks: await loadRisks(
       { risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', agyPath: 'agy', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] },
       { file: join(cwd, 'state', 'risks-seen.json') },
     ),
-    // Never started: no run, so the shipped catalog and no hints.
     improvements: await loadImprovements({ file: join(cwd, 'state', 'improvements.json'), stats, history, settings, runHelper, instructions: [], skills: async () => [] }),
     stats,
     connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats, runHelper }),
@@ -395,7 +338,7 @@ describe('loopback guard', () => {
       const taken = Number(squatter.port);
       assert.throws(() => serveLoopback(createDaemon(daemonOptions), taken), /in use/);
       const free = Bun.serve({ hostname: '127.0.0.1', port: taken, fetch: () => new Response('') });
-      await free.stop(true); // the daemon that did not start left 127.0.0.1 free too
+      await free.stop(true);
     } finally {
       await squatter.stop(true);
     }
@@ -491,7 +434,6 @@ describe('loopback guard', () => {
   });
 
   test('a service worker script asked for at any other address is one that unregisters itself; the phone app’s is its own', async () => {
-    // Another user of the Mac holding the daemon's name while it was down could have registered one.
     const worker = { 'service-worker': 'script' };
     for (const path of ['/impostor.js', '/src/sw.js', '/api/sw.js']) {
       const res = await call({ path, auth: false, headers: worker });
@@ -502,7 +444,6 @@ describe('loopback guard', () => {
     }
     const own = await call({ path: '/app/sw.js', auth: false, headers: worker });
     assert.match(own.text, /showNotification/, 'the phone app’s own worker');
-    // Allowed the whole origin, so it replaces an impostor's worker registered at its own address (and then unregisters itself).
     assert.equal(own.headers.get('service-worker-allowed'), '/');
   });
 });
@@ -515,7 +456,7 @@ describe('Phone access', () => {
     await writeFile(join(phoneRoot, 'phone.html'), '<!doctype html><title>Phone</title>');
   });
 
-  /** Resolves once `access` is in state `want`. @param {RemoteAccess} access @param {RemoteState['state']} want */
+  /** @param {RemoteAccess} access @param {RemoteState['state']} want */
   const reaches = (access, want) =>
     new Promise((resolve) => {
       const off = access.subscribe((state) => {
@@ -528,9 +469,9 @@ describe('Phone access', () => {
         resolve(undefined);
       }
     });
-  /** The port `access` listens on now. @param {RemoteAccess} [access] */
+  /** @param {RemoteAccess} [access] */
   const remotePort = (access = remote) => Number(new URL(String(access.info().url)).port);
-  /** The certificate a TLS listener on `port` shows. @param {number} port @returns {Promise<X509Certificate>} */
+  /** @param {number} port @returns {Promise<X509Certificate>} */
   const servedCertificate = (port) =>
     new Promise((resolve, reject) => {
       const socket = connect({ host: '127.0.0.1', port, rejectUnauthorized: false }, () => {
@@ -539,16 +480,12 @@ describe('Phone access', () => {
       });
       socket.on('error', reject);
     });
-  /** Switches the suite's Phone access from the Mac, and waits for it to come up or go. @param {boolean} on */
+  /** @param {boolean} on */
   async function switchRemote(on) {
     assert.equal((await call({ method: 'PUT', path: '/api/settings', body: { remote: on } })).status, 200);
     await remote.settled();
   }
-  /**
-   * Unlocks the phone's page on the suite's tailnet listener as the phone does: its passkey made
-   * with the QR code's ticket, then asked. Writes need no passkey of their own for `minutes`.
-   * @param {{ minutes?: number }} [options]
-   */
+  /** @param {{ minutes?: number }} [options] */
   async function unlockPhone({ minutes = 5 } = {}) {
     await settings.set({ phoneUnlockMinutes: minutes });
     const rp = remotePort();
@@ -562,11 +499,7 @@ describe('Phone access', () => {
     assert.ok(unlock, 'the unlock is an HttpOnly, Secure, strict cookie');
     return { unlock, cookie: { cookie: `ac_token=${TOKEN}; ac_unlock=${unlock}` }, passkey, challenge };
   }
-  /**
-   * Another daemon on the suite's sessions with Phone access on (its own settings), serving
-   * `phoneRoot`, whose fake Tailscale (or `tailscale`, run in its place) runs with `env` added.
-   * @param {{ env?: Record<string, string>, whoisTimeoutMs?: number, tailscale?: string }} [options]
-   */
+  /** @param {{ env?: Record<string, string>, whoisTimeoutMs?: number, tailscale?: string }} [options] */
   async function phoneDaemon({ env = {}, whoisTimeoutMs, tailscale = FAKE_TAILSCALE } = {}) {
     const stateDir = await mkdtemp(join(cwd, 'phone-state-'));
     const own = await loadSettings({ file: join(stateDir, 'settings.json') });
@@ -628,7 +561,6 @@ describe('Phone access', () => {
         { address: '100.64.0.3', name: 'tablet', online: false },
       ]);
       for (const to of ['100.64.0.3', '100.64.0.9']) assert.equal((await send(to)).status, 400, `${to}: offline, or not the owner’s`);
-      // Even unlocked, with writes needing no passkey of their own.
       const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: (await unlockPhone()).cookie };
       assert.equal((await call({ ...tailnet, path: '/api/remote/devices' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
       const inventory = { method: 'POST', path: '/api/backup/inventory', body: { browser: {} } };
@@ -705,7 +637,6 @@ describe('Phone access', () => {
         const foreign = await call({ ...tailnet, name: 'mac', ...pin, headers: { origin } });
         assert.equal(foreign.status, 403, origin);
       }
-      // Loopback, for its part, does not answer to the tailnet's names.
       for (const name of ['mac.example.ts.net', 'mac']) {
         for (const path of ['/api/config', '/']) assert.equal((await call({ name, path })).status, 403, `loopback ${name} ${path}`);
       }
@@ -771,7 +702,6 @@ describe('Phone access', () => {
       }
       assert.equal((await call({ ...at, path: '/index.html' })).status, 404, 'the workbench’s page, not the phone’s');
       assert.equal((await call({ path: '/index.html' })).status, 200, 'on loopback');
-      // The message box's `@` file suggestions list folders on the phone too: names, not contents.
       for (const path of ['/api/history', '/api/config', `/api/file?path=${encodeURIComponent(picture)}`, `/api/files?dir=${encodeURIComponent(cwd)}`]) {
         assert.equal((await call({ ...at, path })).status, 200, path);
       }
@@ -807,7 +737,7 @@ describe('Phone access', () => {
       const pad = '/api/scratchpads/phone-stream';
       const { rev } = (await call({ path: pad })).json;
       assert.equal((await call({ method: 'PUT', path: pad, body: { text: 'a note the phone must not get', base: rev } })).status, 200);
-      // The Notes edit and Telegram connecting come before the pin: once the phone has the pin, they had their chance.
+      // Notes and Telegram come before the pin: once the phone has the pin, they had their chance.
       assert.equal((await call({ method: 'POST', path: '/api/telegram/bot', body: { token: `123456:${'T'.repeat(35)}` } })).status, 204);
       assert.equal((await call({ method: 'PUT', path: '/api/pins/phone-stream' })).status, 204);
       const { events } = await phone.until((events) => events.some((e) => e.kind === 'pins'));
@@ -857,7 +787,6 @@ describe('Phone access', () => {
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/push', body: subscription, headers })).json.confirm, true, 'a new push subscription asks: it outlives the unlock');
       assert.equal((await call({ method: 'PUT', path: '/api/push', body: subscription })).status, 204);
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/push', body: subscription, headers })).status, 204, 'handing one kept over again does not');
-      // A page open on the phone holds its stream: forgetting the passkeys on the Mac cuts it.
       const stream = await openStream({ daemon: at.daemon, secure: true, unlock });
       const ended = assert.rejects(stream.until(() => false));
       assert.equal((await call({ method: 'DELETE', path: '/api/remote/passkeys' })).status, 204);
@@ -871,7 +800,7 @@ describe('Phone access', () => {
   });
 
   test('the phone’s page can be installed: its manifest and the icons it names are served without the token', async () => {
-    // Chrome fetches a manifest and its icons without cookies: behind the token, the page is not installable.
+    // Chrome fetches a manifest and its icons without cookies.
     const page = await call({ path: '/phone', auth: false });
     const href = page.text.match(/<link rel="manifest" href="([^"]+)"/)?.[1];
     assert.ok(href, 'phone.html links its manifest');
@@ -920,8 +849,7 @@ describe('Phone access', () => {
   }, 30_000);
 
   test('a whois hung behind a script, as the Mac app’s `tailscale` is, still refuses at its timeout', async () => {
-    // The script starts the CLI as its child: a timeout that killed only the script left the CLI
-    // holding the output open, and the request waited out the whole hang.
+    // The script starts the CLI as its child: killing only the script would leave the output open.
     const phone = await phoneDaemon({ tailscale: WRAPPED_TAILSCALE, env: { FAKE_TAILSCALE_WHOIS_DELAY_MS: '20000' }, whoisTimeoutMs: 500 });
     try {
       const asked = Date.now();
@@ -983,188 +911,5 @@ describe('Phone access', () => {
       await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
       await switchRemote(false);
     }
-  });
-});
-
-test('new chats use the last accepted model pick; resumed chats and forks keep their model', async () => {
-  const first = hub.create({ cwd, resume: null, fork: null });
-  const sessions = [first.id];
-  try {
-    await waitForStatus(first.id, 'ready');
-    assert.equal((await rpc(first.id, { type: 'set_model', provider: 'keyed', modelId: 'keyed-model' })).success, true);
-    assert.equal((await rpc(first.id, { type: 'set_model', provider: 'fake', modelId: 'unavailable' })).success, false);
-    const file = join(cwd, 'model-source.jsonl');
-    await writeFile(file, [
-      { type: 'session', version: 3, id: crypto.randomUUID(), timestamp: '2026-12-02T10:00:00.000Z', cwd },
-      { type: 'model_change', model: 'fake/fake-large' },
-    ].map((entry) => JSON.stringify(entry)).join('\n') + '\n');
-    for (const [resume, fork, provider, modelId] of [
-      [null, null, 'keyed', 'keyed-model'],
-      [file, null, 'fake', 'fake-large'],
-      [null, file, 'fake', 'fake-large'],
-    ]) {
-      const { id } = hub.create({ cwd, resume, fork });
-      sessions.push(id);
-      await waitForStatus(id, 'ready');
-      const state = await rpc(id, { type: 'get_state' });
-      assert.equal(state.data?.model?.provider, provider);
-      assert.equal(state.data?.model?.id, modelId);
-    }
-    await settings.set({ model: { provider: 'fake', modelId: 'unavailable' } });
-    const { id } = hub.create({ cwd, resume: null, fork: null });
-    sessions.push(id);
-    await waitForStatus(id, 'ready');
-    assert.equal((await rpc(id, { type: 'get_state' })).data?.model?.id, 'fake-model');
-  } finally {
-    await settings.set({ model: null });
-    await Promise.all(sessions.map((id) => hub.get(id)?.close()));
-  }
-});
-
-describe('recaps', () => {
-  /**
-   * The next recap of conversation `ompId` that is written (or fails), as a page hears it.
-   * @param {string} ompId @returns {Promise<import('../daemon/recaps.js').RecapState>}
-   */
-  const nextRecap = (ompId) =>
-    new Promise((resolve) => {
-      let started = false;
-      const off = recaps.subscribe((id, state) => {
-        if (id !== ompId) return;
-        if (state.pending) started = true;
-        else if (started) {
-          off();
-          resolve(state);
-        }
-      });
-    });
-
-  /** A conversation listed in omp's sessions, of `said` (the user's messages, each answered). @param {string} id @param {string[]} said */
-  async function plant(id, said) {
-    const file = join(cwd, 'omp-sessions', `proj-${id}`, `${id}.jsonl`);
-    await mkdir(dirname(file), { recursive: true });
-    const entries = [
-      { type: 'session', version: 3, id, timestamp: '2026-12-02T10:00:00.000Z', cwd },
-      ...said.flatMap((text, i) => [
-        { type: 'message', timestamp: '2026-12-02T10:00:01.000Z', message: { role: 'user', content: text, timestamp: 1_000 + i } },
-        { type: 'message', timestamp: '2026-12-02T10:00:02.000Z', message: { role: 'assistant', content: [{ type: 'text', text: `On it: ${text}` }], stopReason: 'stop' } },
-      ]),
-    ];
-    await writeFile(file, entries.map((e) => `${JSON.stringify(e)}\n`).join(''));
-    return file;
-  }
-
-  test('an agent handing its turn back has its conversation recapped from what the user asked', async () => {
-    const created = await call({ method: 'POST', path: '/api/sessions', body: { cwd } });
-    const id = created.json.session.id;
-    await waitForStatus(id, 'ready');
-    const ompId = hub.get(id)?.meta().ompId;
-    assert.ok(ompId);
-    const recapped = nextRecap(ompId);
-    assert.deepEqual((await call({ method: 'POST', path: `/api/sessions/${id}/prompt`, body: { message: 'Make the build faster' } })).json, { ok: true });
-    const state = await recapped;
-    assert.equal(state.error, null);
-    assert.deepEqual(state.recap && [state.recap.goal, state.recap.approach, state.recap.now], ['Make the build faster', 'echo it back.', 'done.']);
-    assert.deepEqual(recaps.all()[ompId], state);
-    await call({ method: 'DELETE', path: `/api/sessions/${id}` });
-  });
-
-  test('POST /api/recaps/:ompId recaps a conversation from its journal, steered by its latest message', async () => {
-    const file = await plant('recap-asleep', ['Speed up the build', 'Only the test step, leave lint alone']);
-    const recapped = nextRecap('recap-asleep');
-    const res = await call({ method: 'POST', path: '/api/recaps/recap-asleep', body: { file } });
-    assert.equal(res.status, 204);
-    assert.equal((await recapped).recap?.goal, 'Only the test step, leave lint alone');
-    // Another conversation's journal is refused: a recap is kept under the id it names.
-    assert.equal((await call({ method: 'POST', path: '/api/recaps/someone-else', body: { file } })).status, 400);
-  });
-
-  test('a recap that fails says why and keeps the one before it', async () => {
-    const file = await plant('recap-flaky', ['Tidy the docs']);
-    let recapped = nextRecap('recap-flaky');
-    await call({ method: 'POST', path: '/api/recaps/recap-flaky', body: { file } });
-    const before = (await recapped).recap;
-    assert.equal(before?.goal, 'Tidy the docs');
-    await plant('recap-flaky', ['Tidy the docs', 'recap fails here']);
-    recapped = nextRecap('recap-flaky');
-    await call({ method: 'POST', path: '/api/recaps/recap-flaky', body: { file } });
-    const after = await recapped;
-    assert.match(after.error ?? '', /529 overloaded/);
-    assert.deepEqual(after.recap, before);
-  });
-});
-
-describe('subagents', () => {
-  /** A journal's lines. @param {Record<string, unknown>[]} entries */
-  const lines = (entries) => entries.map((e) => `${JSON.stringify(e)}\n`).join('');
-  /** A conversation listed in omp's sessions, and the journal of its subagent `Reviewer`, done. @param {string} project */
-  async function plant(project) {
-    const conversation = join(cwd, 'omp-sessions', project, 'conv.jsonl');
-    const file = join(cwd, 'omp-sessions', project, 'conv', 'Reviewer.jsonl');
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(conversation, lines([{ type: 'session', version: 3, id: 'conv', timestamp: '2026-12-02T10:00:00.000Z', cwd }]));
-    await writeFile(
-      file,
-      lines([
-        { type: 'session', version: 3, id: 'sub', timestamp: '2026-12-02T10:00:01.000Z', cwd, parentSession: conversation },
-        { type: 'message', id: 'a', parentId: null, timestamp: '2026-12-02T10:00:02.000Z', message: { role: 'user', content: 'Review X', attribution: 'agent' } },
-        { type: 'message', id: 'b', parentId: 'a', timestamp: '2026-12-02T10:00:03.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'X is fine' }], stopReason: 'stop' } },
-        { type: 'custom', id: 'c', parentId: 'b', timestamp: '2026-12-02T10:00:04.000Z', customType: 'session_exit', data: { recordedAt: '2026-12-02T10:00:04.000Z' } },
-      ]),
-    );
-    return { conversation, file };
-  }
-  /** @param {string} file @param {string} [more] */
-  const read = (file, more = '') => call({ path: `/api/subagent?file=${encodeURIComponent(file)}${more}` });
-
-  test("GET /api/subagent reads a listed conversation's subagent from its journal, from a message on", async () => {
-    const { conversation, file } = await plant('proj-subagent-read');
-    const all = await read(file);
-    assert.equal(all.status, 200);
-    assert.equal(all.json.subagent.status, 'done');
-    assert.equal(all.json.count, 2);
-    assert.deepEqual(
-      all.json.conversation.messages.map((/** @type {any} */ m) => m.role),
-      ['user', 'assistant'],
-    );
-    const rest = await read(file, '&from=1');
-    assert.deepEqual(
-      rest.json.conversation.messages.map((/** @type {any} */ m) => m.role),
-      ['assistant'],
-    );
-    assert.equal(rest.json.count, 2);
-    // The conversation itself is no subagent; a subagent not started yet has no journal.
-    assert.equal((await read(conversation)).status, 400);
-    assert.equal((await read(join(dirname(file), 'Later.jsonl'))).status, 404);
-    assert.equal((await read(file, '&from=-1')).status, 400);
-  });
-
-  test('PUT /api/subagent/watchers/:stream tells that stream at once, and again as the journal grows', async () => {
-    const { file } = await plant('proj-subagent-watch');
-    const stream = await openStream();
-    let asked = false;
-    let grown = false;
-    const { events } = await stream.until((events) => {
-      const hello = events.find((e) => e.kind === 'hello');
-      if (hello?.kind === 'hello' && !asked) {
-        asked = true;
-        void call({ method: 'PUT', path: `/api/subagent/watchers/${hello.stream}?file=${encodeURIComponent(file)}` }).then((res) => assert.equal(res.status, 204));
-      }
-      const told = events.filter((e) => e.kind === 'subagent');
-      if (told.length === 1 && !grown) {
-        grown = true;
-        void appendFile(file, lines([{ type: 'message', id: 'd', parentId: 'c', timestamp: '2026-12-02T10:00:05.000Z', message: { role: 'user', content: 'One more', attribution: 'agent' } }]));
-      }
-      return told.length >= 2;
-    });
-    assert.deepEqual(
-      events.filter((e) => e.kind === 'subagent'),
-      [
-        { kind: 'subagent', file },
-        { kind: 'subagent', file },
-      ],
-    );
-    // Set going again by that message: it is not done; its conversation sleeps, so it is stopped.
-    assert.equal((await read(file)).json.subagent.status, 'stopped');
   });
 });

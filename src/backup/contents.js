@@ -1,11 +1,14 @@
 /** Backup contents: category selection and sizes for export and restore, then the verified archive’s project paths, changes and conflict choices. */
 import { button, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
+import { askConfirm } from '../ui/dialog.js';
 import { getDaemon } from '../daemon/client.js';
 /** @import { BackupExport, BackupGroup, BackupPreview } from '../../daemon/backup.js' */
 /** @import { RestorePlan } from '../daemon/client.js' */
 /** @typedef {BackupPreview['changes'][number]} Change */
-/** @typedef {{ remap: Record<string, string>, groups?: string[], mode?: RestorePlan['mode'] }} PreviewOptions */
+/**
+ * @typedef {{ remap: Record<string, string>, groups?: string[], mode?: RestorePlan['mode'] }} PreviewOptions
+ */
 
 /** @param {number} bytes */
 export function size(bytes) {
@@ -20,7 +23,7 @@ export function row(...children) {
   return line;
 }
 
-/** Keep the DOM bounded even for years of journals. @template T @param {T[]} items @param {(item: T) => HTMLElement} render */
+/** @template T @param {T[]} items @param {(item: T) => HTMLElement} render */
 function pages(items, render) {
   const root = el('div', 'backup-stack');
   const list = el('div', 'backup-list');
@@ -126,7 +129,7 @@ function defaultChoice(change, plan) {
 function conflict(id, change, plan) {
   const { path, both } = change;
   const item = el('div', 'backup-stack');
-  const choice = el('select', 'omp-field');
+  const choice = el('select', 'field');
   choice.setAttribute('aria-label', `Resolve ${path}`);
   choice.add(new Option(`Default: ${defaultChoice(change, plan).toLowerCase()}`, ''));
   choice.add(new Option('Keep current', 'current'));
@@ -168,11 +171,16 @@ function conflict(id, change, plan) {
   return item;
 }
 
-/** @param {BackupPreview['projects']} projects @param {PreviewOptions['remap']} remap @param {(next: PreviewOptions['remap']) => void} apply @param {(dirty: boolean) => void} pending */
+/**
+ * @param {BackupPreview['projects']} projects
+ * @param {PreviewOptions['remap']} remap
+ * @param {(next: PreviewOptions['remap']) => void} apply
+ * @param {(dirty: boolean) => void} pending
+ */
 function directories(projects, remap, apply, pending) {
   const missing = projects.reduce((n, p) => n + Number(!p.exists), 0);
-  const from = el('input', 'omp-field');
-  const to = el('input', 'omp-field');
+  const from = el('input', 'field');
+  const to = el('input', 'field');
   from.placeholder = 'Original prefix';
   to.placeholder = 'New prefix';
   for (const input of [from, to]) {
@@ -219,7 +227,6 @@ function directories(projects, remap, apply, pending) {
 }
 
 /**
- * The archive has been verified. A change of paths requires a new preview; narrowing the selection or switching modes does not.
  * @param {BackupPreview} preview @param {PreviewOptions} options
  * @param {{ done: () => void, refresh: (options: PreviewOptions) => void, restore: (plan: RestorePlan) => void }} actions
  */
@@ -231,7 +238,7 @@ export function review(preview, options, actions) {
   const groups = categories(preview.groups, options.groups);
   /** @type {RestorePlan} */
   const plan = { groups: [], mode: options.mode ?? 'merge', choices: Object.create(null) };
-  const mode = el('select', 'omp-field');
+  const mode = el('select', 'field');
   mode.setAttribute('aria-label', 'Restore mode');
   mode.add(new Option('Merge', 'merge'));
   mode.add(new Option('Replace', 'replace'));
@@ -244,12 +251,12 @@ export function review(preview, options, actions) {
   const reviewBtn = button('btn btn-accent', 'Review restore', finish);
   const done = button('btn', 'Done without restoring', actions.done);
   /** @param {PreviewOptions['remap']} remap */
-  function refresh(remap) {
-    if (Object.keys(plan.choices).length && !window.confirm('Refreshing resets your conflict choices. Continue?')) return;
+  async function refresh(remap) {
+    if (Object.keys(plan.choices).length && !(await askConfirm('Refreshing resets your conflict choices.', 'Refresh'))) return;
     stale = reviewBtn.disabled = true;
     actions.refresh({ remap, groups: plan.groups, mode: plan.mode });
   }
-  const refreshBtn = button('btn', 'Refresh preview', () => refresh(options.remap));
+  const refreshBtn = button('btn', 'Refresh preview', () => void refresh(options.remap));
   const counts = new Map(preview.groups.map((g) => [g.id, { new: 0, same: 0, conflict: 0, remove: 0 }]));
   for (const change of preview.changes) {
     const count = counts.get(change.group);
@@ -311,7 +318,6 @@ export function review(preview, options, actions) {
     const labels = /** @type {const} */ ({ current: 'Keep current', both: 'Keep both', incoming: 'Use backup' });
     const removals = plan.mode === 'replace' ? ` · ${list.remove.length} to remove` : '';
     const affected = new Set([...list.new, ...list.remove].map(change => change.group));
-    // Agent setup and the skills omp learned (Memories) can run code or instruct every agent.
     /** @param {{path:string, group:string}} change */
     const runsCode = change => change.group === 'agent' || change.path.startsWith('agent/managed-skills/');
     let code = list.new.some(runsCode);

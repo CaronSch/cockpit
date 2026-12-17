@@ -1,16 +1,9 @@
-/**
- * Landing preview for drag & drop, plus the sash snap guide.
- *
- * Both layers cover the whole grid; the visible rect is carved out with
- * `clip-path: inset()`, which transitions without triggering layout. A drop into a window's
- * tabs also shows a caret in its head where the tab goes.
- */
+/** Landing preview for drag & drop, plus the sash snap guide. */
 
 /** @import { Axis } from '../layout/grid-model.js' */
 /** @import { Rect } from '../layout/compute-layout.js' */
 /** @typedef {ReturnType<typeof createDropIndicator>} DropIndicator */
 
-/** The windows' corner radius (`--radius-l`, tokens.css). */
 const RADIUS = 12;
 const BORDER = 2;
 const LABEL_OFFSET = 10;
@@ -26,7 +19,6 @@ const insetFor = (rect, bounds, pad) => {
 
 /** @param {HTMLElement} gridEl */
 export function createDropIndicator(gridEl) {
-  // Static markup from index.html: these elements always exist.
   const root = /** @type {HTMLElement} */ (gridEl.querySelector('.drop-indicator'));
   const edge = /** @type {HTMLElement} */ (root.querySelector('.drop-edge'));
   const fill = /** @type {HTMLElement} */ (root.querySelector('.drop-fill'));
@@ -36,13 +28,12 @@ export function createDropIndicator(gridEl) {
 
   let lastKey = '';
 
-  /** @param {Rect} rect @param {Rect} bounds @param {string} text @param {Rect | null} [tab] where a tab goes */
+  /** @param {Rect} rect @param {Rect} bounds @param {string} text @param {Rect | null} [tab] */
   function show(rect, bounds, text, tab = null) {
     const key = `${rect.x},${rect.y},${rect.w},${rect.h}|${text}|${tab ? `${tab.x},${tab.y},${tab.h}` : ''}`;
     if (key === lastKey) return;
     lastKey = key;
 
-    // First appearance should land in place, not sweep in from the full grid.
     const entering = !root.classList.contains('is-visible');
     root.classList.toggle('is-entering', entering);
 
@@ -66,7 +57,7 @@ export function createDropIndicator(gridEl) {
     root.classList.remove('is-visible');
   }
 
-  /** axis 'row' → vertical line at x; axis 'col' → horizontal line at y. @param {Axis} axis @param {number} pos */
+  /** @param {Axis} axis @param {number} pos */
   function showGuide(axis, pos) {
     guide.classList.toggle('is-vertical', axis === 'row');
     guide.style.transform = axis === 'row' ? `translate3d(${pos}px, 0, 0)` : `translate3d(0, ${pos}px, 0)`;

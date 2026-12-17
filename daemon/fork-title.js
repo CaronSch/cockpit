@@ -1,22 +1,9 @@
-/**
- * A fork's own title: omp copies the title of the conversation it forks, and its title model
- * names a conversation from its opening request, so left to omp a fork keeps its source's name
- * and two windows read the same. The first prompt sent in the fork says where it is going: a
- * small model turns it into a short title of its own, which the daemon gives the fork with
- * `/rename <title>` (forks.js). Without an answer, the prompt's first words are the title.
- *
- * Like the decision reviewer (decisions.js) it is a one-shot omp (`omp -p`) on omp's `smol`
- * role with thinking off, no tools and no session, reading the source's title and the prompt
- * only.
- */
+/** A fork's own title: omp copies the source title, so a small model names the fork from its first prompt. */
 import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 
-/** How long the title may take before the prompt's first words stand in for it. */
 const FORK_TITLE_TIMEOUT_MS = 60_000;
-/** Titles stay short enough for a window's top bar. */
 const MAX_TITLE_CHARS = 60;
-/** The prompt is all the model needs of a fork; a long paste adds nothing to its title. */
 const MAX_PROMPT_CHARS = 4000;
 
 const FORK_TITLE_SYSTEM_PROMPT =
@@ -26,25 +13,19 @@ const FORK_TITLE_SYSTEM_PROMPT =
   "It must differ from the original's title: name what is new in the fork, not the shared topic.";
 
 /**
- * What the title model reads: the source's title, then the fork's first prompt, with the `@`
- * mentions omp would attach files for defused.
+ * `@` mentions are defused so omp attaches no files.
  * @param {string} prompt @param {string | null} sourceTitle
  */
 const forkTitleInput = (prompt, sourceTitle) =>
   defuseMentions(`Original conversation's title: ${sourceTitle?.trim() || '(untitled)'}\n\nFirst message in the fork:\n${prompt.trim().slice(0, MAX_PROMPT_CHARS)}`);
 
-/** `text` on one line, cut to fit a top bar. @param {string} text */
+/** @param {string} text */
 function oneLine(text) {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > MAX_TITLE_CHARS ? `${line.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…` : line;
 }
 
-/**
- * The title in the model's answer: its first line that says something, without the wrapping
- * models add anyway (a `Title:` label, quotes, Markdown emphasis, a closing full stop, in any
- * order); null when there is none.
- * @param {string} answer
- */
+/** @param {string} answer */
 function parseForkTitle(answer) {
   const line = answer
     .split('\n')
@@ -59,12 +40,10 @@ function parseForkTitle(answer) {
   return title ? oneLine(title) : null;
 }
 
-/** The title when the model gives none: the prompt's first line, cut to fit. @param {string} prompt */
+/** @param {string} prompt */
 export const fallbackForkTitle = (prompt) => oneLine(prompt.trim().split('\n')[0] ?? '') || 'Fork';
 
 /**
- * A title for the fork whose first prompt is `prompt`: the small model's, else the prompt's
- * first words. Never rejects.
  * @param {string} prompt @param {string | null} sourceTitle
  * @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options
  * @returns {Promise<string>}

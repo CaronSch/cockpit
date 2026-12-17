@@ -1,5 +1,4 @@
-/* scheduled runs window: the prompts still to come, then each run sent with its answer, the
-   newest first (widgets/runs.js); notify runs on an accent edge, unseen quiet ones with a dot. */
+/* Scheduled runs window. */
 
 .widget-body:has(> .runs) {
   padding: 0;
@@ -18,11 +17,6 @@
   display: none;
 }
 
-.runs-heading {
-  display: block;
-  margin: 0 0 var(--space-1);
-}
-
 .runs-coming {
   margin-bottom: var(--space-3);
 }
@@ -35,23 +29,10 @@
 }
 
 .runs-task {
-  display: flex;
+  flex-direction: row;
   align-items: baseline;
   gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-m);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.runs-task:hover,
-.runs-task:focus-visible {
-  background: var(--color-hover);
+  padding-block: var(--space-1);
 }
 
 .runs-task-prompt {
@@ -78,7 +59,6 @@
   color: var(--color-accent);
 }
 
-/* A prompt whose run notifies its user: a small bell after when it runs. */
 .runs-task > .stroke-icon {
   flex: none;
   width: 11px;
@@ -88,10 +68,6 @@
 
 .runs-mark.is-failed {
   color: var(--color-danger);
-}
-
-.runs-empty {
-  font-size: var(--text-xs);
 }
 
 .runs-card {
@@ -107,7 +83,6 @@
   margin-top: var(--space-2);
 }
 
-/* A run its user asked for, as their chat shows it in full. */
 .runs-card.is-notify {
   border-color: transparent;
   box-shadow: inset 2px 0 0 var(--color-accent);

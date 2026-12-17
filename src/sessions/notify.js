@@ -1,24 +1,4 @@
-/**
- * Desktop notifications when an agent is done or needs its user, so a session can be left
- * running while the user is elsewhere: the moments that mark a conversation unread
- * (omp/activity.js), as they happen.
- *
- * Every awake session's events are followed. A notification waits
- * a moment after the event, and is shown only if the daemon marked the conversation unread for
- * it (a turn of quiet scheduled runs alone is not marked: daemon/hub.js), it is still unread then and
- * the user is not looking at it: an agent window the user is reading reads it at once (wherever
- * that window is, in this tab or another), which clears the mark. Events the daemon replays
- * on (re)connecting happened before this page heard of them, so they never notify. A
- * notification closes once its conversation is read, asleep by then or not; clicking it shows
- * the conversation as a click in Sessions does.
- *
- * Every open tab notifies, each under the conversation's omp id as its tag: the system keeps
- * one notification per tag, so tabs replace each other's (silently) rather than stack them.
- *
- * It is off until the user turns it on in the top bar's Config menu, which asks for the
- * browser's permission then (only from a click: never on load); the choice is kept per
- * browser.
- */
+/** Desktop notifications when an agent is done or needs its user. */
 import { readPref, writePref } from '../ui/prefs.js';
 import { tildeHome } from '../ui/format.js';
 import { alertOf, alertText, signalOf, waitsOnUser } from '../omp/activity.js';
@@ -31,37 +11,22 @@ import { conversationKey, follow, followedName, isRunning, noteEvent, showConver
 /** @import { Followed } from './running.js' */
 /** @typedef {ReturnType<typeof createNotifier>} Notifier */
 
-/** What a notification says (omp/activity.js), and `at`, the event's time, as the daemon marks the conversation unread for it. @typedef {AlertText & { at: number }} Alert */
+/** @typedef {AlertText & { at: number }} Alert */
 
-/** Where the choice is kept, per browser. */
 const NOTIFY_KEY = 'cockpit.notify';
-/** How long after the event a notification waits, so a window being read can read it first. */
 const SETTLE_MS = 1000;
 
-/**
- * What `event` calls for: nothing, unless it happens now (not replayed) and its agent hands
- * the turn back or stops to ask its user something.
- * @param {SessionEvent} event @param {boolean} replayed @returns {Alert | null}
- */
+/** @param {SessionEvent} event @param {boolean} replayed @returns {Alert | null} */
 function alertFor(event, replayed) {
   const signal = replayed ? null : signalOf(event);
   return signal && waitsOnUser(signal) ? { ...alertOf(signal, formQuestion), at: event.at } : null;
 }
 
-/**
- * Whether the user is looking at a conversation here: this tab is in front and focused, and
- * one of its agent windows shows it (`key`, as `conversationKey` names it).
- * @param {{ visible: boolean, focused: boolean, shown: ReadonlySet<string> }} page @param {string} key
- */
+/** @param {{ visible: boolean, focused: boolean, shown: ReadonlySet<string> }} page @param {string} key */
 export const watching = (page, key) => page.visible && page.focused && page.shown.has(key);
 
 /**
- * @param {{
- *   daemon: DaemonClient,
- *   shown: () => ReadonlySet<string>,
- *   show: (params: LeafParams) => void,
- * }} options `shown` lists the conversations this tab's agent windows show (sessions/links.js);
- * `show` shows one in the agent window used last.
+ * @param {{ daemon: DaemonClient, shown: () => ReadonlySet<string>, show: (params: LeafParams) => void, }} options `shown` lists the conversations this tab's agent windows show (sessions/links.js); `show` shows one in the agent window used last.
  */
 export function createNotifier({ daemon, shown, show }) {
   const supported = typeof Notification === 'function';
@@ -73,12 +38,13 @@ export function createNotifier({ daemon, shown, show }) {
     .then((c) => (home = c.home))
     .catch(() => {});
 
-  /** Each awake session followed, with the notification it is about to show. @type {Map<string, { followed: Followed, off: () => void, timer: ReturnType<typeof setTimeout> | null }>} */
+  /**
+   * @type {Map<string, { followed: Followed, off: () => void, timer: ReturnType<typeof setTimeout> | null }>}
+   */
   const sessions = new Map();
-  /** The notifications up, by conversation (omp id): they outlive the session, until read. @type {Map<string, Notification>} */
+  /** @type {Map<string, Notification>} */
   const notes = new Map();
 
-  /** Why notifications cannot be on in this browser, or null when they can. */
   const blocked = () =>
     !supported
       ? 'This browser cannot show notifications for this page (they need https or localhost)'
@@ -86,14 +52,9 @@ export function createNotifier({ daemon, shown, show }) {
         ? 'Blocked for this site: allow notifications in the browser’s site settings'
         : null;
 
-  /** Whether notifications are on: chosen, and allowed by the browser. */
   const active = () => on && supported && Notification.permission === 'granted';
 
-  /**
-   * Turns notifications on (asking the browser's permission the first time, so only from a
-   * click) or off, and says whether they are on now.
-   * @param {boolean} want
-   */
+  /** @param {boolean} want */
   async function set(want) {
     on = want && supported && (Notification.permission === 'granted' || (await Notification.requestPermission()) === 'granted');
     writePref(NOTIFY_KEY, on ? 'on' : null);
@@ -109,7 +70,6 @@ export function createNotifier({ daemon, shown, show }) {
     sessions.delete(id);
   }
 
-  /** Follows every awake session and lets go of the others. */
   function sync() {
     const awake = new Set(daemon.sessions().filter(isRunning).map((m) => m.id));
     for (const id of sessions.keys()) if (!awake.has(id)) forget(id);
@@ -137,7 +97,6 @@ export function createNotifier({ daemon, shown, show }) {
     const meta = daemon.meta(id);
     const ompId = meta?.ompId;
     if (!entry || !meta || !ompId || !on || Notification.permission !== 'granted') return;
-    // Read already, or not marked: a turn of quiet scheduled runs the daemon left read.
     if ((daemon.unreadSince(ompId) ?? -Infinity) < alert.at) return;
     const key = /** @type {string} */ (conversationKey({ sessionFile: meta.sessionFile, session: meta.id }));
     if (watching({ visible: document.visibilityState === 'visible', focused: document.hasFocus(), shown: shown() }, key)) return;
@@ -155,14 +114,12 @@ export function createNotifier({ daemon, shown, show }) {
     notes.set(ompId, note);
   }
 
-  /** Closes the notifications of conversations read since. */
   function closeRead() {
     for (const [ompId, note] of notes) if (daemon.unreadSince(ompId) === null) note.close();
   }
 
   const offSessions = daemon.onSessions(sync);
   const offUnread = daemon.onUnread(closeRead);
-  // A restarted daemon's sessions are new ones: let go of the old ones' events first.
   const offReset = daemon.onReset(() => {
     for (const id of [...sessions.keys()]) forget(id);
   });

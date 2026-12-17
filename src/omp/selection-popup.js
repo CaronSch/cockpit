@@ -1,25 +1,4 @@
-/**
- * Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons
- * appear at the end of the selection; C and A press them while they show. A selection dragged
- * with the pointer snaps out to whole words when it is let go, so a rough drag quotes clean text.
- * Either button opens a box in the transcript itself, right under the block the selection ends
- * in (a paragraph, a list, a table, a diff line), the width of the transcript and set like the
- * message box: the quote, a field, and the action clicked, which Enter does too. Comment hands
- * the comment to the composer with the selected text as its quote. Ask asks a side question
- * about it, whose short answer streams into the box and never enters the chat (omp's `btw`);
- * follow-up questions continue the same topic there, one at a time. Where questions are queued
- * instead (the pull request window's review), Ask hands the question over as Comment does.
- *
- * In an agent window a comment or a question on an agent's reply is kept as an annotation
- * (daemon/annotations.js), which keeps its text highlighted (annotation-marks.js): `open` shows
- * the same box again for it, the comment in its field to edit (emptied, it goes), or the
- * questions with their answers, a field for another and Remove.
- *
- * A window with nowhere to send a comment offers Ask alone (no `onComment`), and one whose
- * transcript is drawn again as its agent works, or grows (a subagent's work, a shell's output),
- * gives the box a place of its own (`dock`) where no redraw takes it away. A window may also
- * open the Ask box on something with nothing selected (`askAbout`: a whole shell command).
- */
+/** Actions on highlighted transcript text. */
 import { button, el } from '../ui/dom.js';
 import { autosize } from '../ui/autosize.js';
 import { renderMarkdown } from './markdown-dom.js';
@@ -34,30 +13,18 @@ import { onSelectionIn } from './selection-watch.js';
 const GAP_PX = 6;
 const EDGE_PX = 8;
 const INPUT_MAX_PX = 200;
-/** Where the box goes: after the block of a reply or a diff the selection ends in. */
 const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
 
 /**
- * How Ask reaches omp: `send` asks a side question about `quote`, or a follow-up in topic
- * `topic`, and answers with omp's id for the topic and the question's turn in it (or why it
- * could not); `answers` reads a topic's answers so far, one per turn; `cancel` stops the one
- * running in a topic.
  * @typedef {{
  *   send(quote: string, question: string, topic?: string): Promise<{ id: string, turn: number } | { error: string }>,
  *   answers(id: string): SideAnswer[] | undefined,
  *   cancel(id: string): void,
  * }} SideQuestions
  */
-/**
- * Questions kept to be sent later with other notes, instead of answered at once: `queue`
- * takes one about `quote` (found at `cite`, when the window says where).
- * @typedef {{ queue(quote: string, question: string, cite: string | null): void }} QueuedQuestions
- */
+/** @typedef {{ queue(quote: string, question: string, cite: string | null): void }} QueuedQuestions */
 
 /**
- * Where comments and questions are kept as annotations: `anchor` says where a selection of
- * `quote` is (null: nowhere an annotation can be); `add` keeps a new one and answers with its id
- * (null if it could not); `update` and `remove` change and forget one.
  * @typedef {{
  *   anchor(range: Range, quote: string): Anchor | null,
  *   add(annotation: NewAnnotation): Promise<string | null>,
@@ -67,8 +34,6 @@ const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
  */
 
 /**
- * A question asked in the shown thread: its topic and turn in it once omp has taken it, or why
- * it could not be asked; or, asked before the box was opened again, as it was kept (`kept`).
  * @typedef {{ question: string, topic: string | null, turn: number | null, error: string | null, kept: AnnotationQA | null }} Asked
  */
 
@@ -101,41 +66,34 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   const panel = el('div', 'omp-quote-panel');
   /** @type {'closed' | 'buttons' | 'editing' | 'thread'} */
   let mode = 'closed';
-  /** What C and A do while the buttons show: press Comment and Ask. @type {Record<string, () => void>} */
+  /** @type {Record<string, () => void>} */
   let keyed = {};
   let quote = '';
-  /** What the box shows in place of the quote, when it was opened on no selection (`askAbout`). @type {string | null} */
+  /** @type {string | null} */
   let preview = null;
-  /** Where the quote is, as `cite` said. @type {string | null} */
+  /** @type {string | null} */
   let quoteCite = null;
-  /** Where the quote is, for an annotation on it. @type {Anchor | null} */
+  /** @type {Anchor | null} */
   let quoteAnchor = null;
-  /** The annotation keeping the shown thread, once it has one: its id, after every save asked for so far. @type {Promise<string | null> | null} */
+  /** @type {Promise<string | null> | null} */
   let threadNote = null;
-  /** The thread as last saved. @type {string | null} */
+  /** @type {string | null} */
   let savedThread = null;
-  /** omp's id for the side topic the thread asks in now, once it has taken a question in it. @type {string | null} */
+  /** @type {string | null} */
   let topic = null;
-  /** The questions asked in the shown thread, oldest first. @type {Asked[]} */
+  /** @type {Asked[]} */
   let asked = [];
-  /** Bumped on close, so a question still on its way is cancelled once omp names it. */
   let generation = 0;
-  /** Redraws the shown thread; null unless one is shown. @type {(() => void) | null} */
+  /** @type {(() => void) | null} */
   let drawThread = null;
 
-  /** omp's answer to `entry` so far (or as kept); undefined until omp has taken it and said so. @param {Asked} entry */
+  /** @param {Asked} entry */
   const answerTo = (entry) => entry.kept ?? (entry.turn === null || entry.topic === null ? undefined : side?.answers(entry.topic)?.[entry.turn]);
-  /** Whether the thread's newest question is still on its way or being answered: omp runs one at a time. */
   const running = () => {
     const newest = asked.at(-1);
     return mode === 'thread' && newest !== undefined && newest.error === null && (answerTo(newest)?.status ?? 'running') === 'running';
   };
 
-  /**
-   * Keeps the shown thread in its annotation, made with the first question omp takes. An answer
-   * on its way is kept as interrupted, without its text, until it ends (`stopping`: it is being
-   * stopped, with what it said so far).
-   */
   function saveThread(stopping = false) {
     if (!annotations || !quoteAnchor) return;
     /** @type {AnnotationQA[]} */
@@ -157,7 +115,6 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       threadNote = annotations.add({ kind: 'ask', ...quoteAnchor, quote, comment: null, thread });
     } else {
       const store = annotations;
-      // One save after another, so the last one asked for is the one kept.
       threadNote = threadNote.then(async (id) => {
         if (id) await store.update(id, { thread });
         return id;
@@ -165,9 +122,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     }
     savedThread = key;
   }
-  /** The comment the box opened with, when it opened on one kept (`open`). */
   let prefilled = '';
-  /** Whether the box holds something written and not sent yet. */
   const drafted = () => {
     const text = panel.querySelector('textarea')?.value.trim();
     return Boolean(text) && text !== prefilled;
@@ -194,7 +149,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     panel.remove();
   }
 
-  /** Floats the buttons under (or, without room, over) `rect`, inside the host. @param {DOMRect} rect */
+  /** @param {DOMRect} rect */
   function place(rect) {
     pop.hidden = false;
     const box = host.getBoundingClientRect();
@@ -207,18 +162,12 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     pop.style.top = `${top}px`;
   }
 
-  /**
-   * Where the box goes for a selection ending at `node`: in the window's dock if it has one, else
-   * after the block it ends in, or at the end of the transcript's entry holding it (never
-   * between entries, which the window places).
-   * @param {Node} node @returns {{ below: Element } | { inside: Element } | null}
-   */
+  /** @param {Node} node @returns {{ below: Element } | { inside: Element } | null} */
   function spot(node) {
     if (dock) return { inside: dock };
     const start = node instanceof Element ? node : node.parentElement;
     const block = start?.closest(BLOCK);
     if (block && transcript.contains(block)) {
-      // A list item or a table cell takes the box after its whole list or table.
       const list = block.parentElement?.closest('.omp-md > ul, .omp-md > ol');
       return { below: list ?? block };
     }
@@ -227,7 +176,6 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     return entry ? { inside: entry } : null;
   }
 
-  /** The selected transcript text, where its last line ends, where the box would go and what it cites. */
   function selection() {
     const sel = document.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
@@ -240,12 +188,11 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     return text && at ? { text, end, at, range } : null;
   }
 
-  /** @param {string} label @param {string} key the letter that presses it too @param {() => void} onClick */
+  /** @param {string} label @param {string} key @param {() => void} onClick */
   function actionButton(label, key, onClick) {
-    const action = button('omp-quote-btn', label, onClick);
+    const action = button('btn btn-quiet', label, onClick);
     action.title = `${label} (${key.toUpperCase()})`;
     action.setAttribute('aria-keyshortcuts', key.toUpperCase());
-    // Keep the selection (and its highlight) while the button is pressed.
     action.addEventListener('pointerdown', (e) => e.preventDefault());
     keyed[key] = onClick;
     return action;
@@ -254,14 +201,12 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   function offerButtons() {
     if (mode === 'editing' && drafted()) return;
     const found = selection();
-    // A shown thread stays until it is closed, or replaced by a new selection once nothing in
-    // it is running or written and not sent.
     if (mode === 'thread' && (!found || running() || drafted())) return;
     if (!found) {
       if (mode === 'buttons') close();
       return;
     }
-    if (mode === 'buttons' && found.text === quote) return; // already offered for it
+    if (mode === 'buttons' && found.text === quote) return;
     close();
     quote = found.text;
     quoteCite = cite(found.range);
@@ -274,14 +219,14 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     place(found.end);
   }
 
-  /** Puts the box where `at` says, and keeps it in view. @param {{ below: Element } | { inside: Element }} at */
+  /** @param {{ below: Element } | { inside: Element }} at */
   function insertPanel(at) {
     if ('below' in at) at.below.after(panel);
     else at.inside.append(panel);
     panel.scrollIntoView({ block: 'nearest' });
   }
 
-  /** The field, grown with its text, Enter sending and Shift+Enter starting a new line. @param {string} placeholder @param {() => void} enter */
+  /** @param {string} placeholder @param {() => void} enter */
   function field(placeholder, enter) {
     const box = el('textarea', 'omp-quote-input');
     box.rows = 1;
@@ -289,7 +234,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     box.setAttribute('aria-label', placeholder);
     box.addEventListener('input', () => autosize(box, { max: INPUT_MAX_PX }));
     box.addEventListener('keydown', (e) => {
-      if (e.isComposing || e.defaultPrevented) return; // an open @ list took it
+      if (e.isComposing || e.defaultPrevented) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         enter();
@@ -299,9 +244,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   }
 
   /**
-   * The box for a comment or a question on the quote, as `action` chose; Enter sends it. With
-   * `editing`, the comment kept for it, there to edit: emptied, it goes.
-   * @param {{ below: Element } | { inside: Element }} at @param {'comment' | 'ask'} action
+   * @param {{ below: Element } | { inside: Element }} at
+   * @param {'comment' | 'ask'} action
    * @param {Annotation | null} [editing]
    */
   function openBox(at, action, editing = null) {
@@ -347,12 +291,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     box.focus({ preventScroll: true });
   }
 
-  /**
-   * Shows the side questions about the quote in the box, each with its answer as it streams
-   * in, and a field for a follow-up that is available whenever no answer is on its way.
-   * Reopened on annotation `reopened`, it also offers to remove it.
-   * @param {string | null} [reopened]
-   */
+  /** @param {string | null} [reopened] */
   function openThread(reopened = null) {
     mode = 'thread';
     const thread = el('div', 'omp-ask-thread');
@@ -383,9 +322,9 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       actions.append(closeBtn, removeBtn, askBtn);
     } else actions.append(closeBtn, askBtn);
     panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), thread, withMentions(box, listDir), actions);
-    closeBtn.focus({ preventScroll: true }); // Esc closes from here while the field is unavailable
+    closeBtn.focus({ preventScroll: true });
 
-    /** Each question's answer as drawn, by its place in `asked`. @type {{ body: HTMLElement, key: string }[]} */
+    /** @type {{ body: HTMLElement, key: string }[]} */
     const drawn = [];
     let wasRunning = false;
     drawThread = () => {
@@ -402,10 +341,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
         view.body.replaceChildren(...build());
         changed = true;
       });
-      // omp answers one side question at a time: the field waits while one is on its way.
       const busy = running();
       box.disabled = busy;
-      // Once the answer is in, the field takes over from Close, unless the reader moved on.
       if (wasRunning && !busy && document.activeElement === closeBtn) box.focus({ preventScroll: true });
       wasRunning = busy;
       if (changed && panel.isConnected) panel.scrollIntoView({ block: 'nearest' });
@@ -414,10 +351,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     drawThread();
   }
 
-  /**
-   * What the thread shows under a question, and a key that changes whenever that does.
-   * @param {Asked} entry @returns {[string, () => Node[]]}
-   */
+  /** @param {Asked} entry @returns {[string, () => Node[]]} */
   function answerView(entry) {
     const line = (/** @type {string} */ text, cls = 'omp-ask-status') => el('p', cls, text);
     const failed = entry.error;
@@ -437,11 +371,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     ];
   }
 
-  /**
-   * Asks `question` in the shown thread: about the quote, or as a follow-up once omp has a
-   * topic for the thread.
-   * @param {string} question
-   */
+  /** @param {string} question */
   function askInThread(question) {
     if (!side) return;
     /** @type {Asked} */
@@ -451,7 +381,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     const sent = generation;
     void side.send(quote, question, topic ?? undefined).then((result) => {
       if (sent !== generation) {
-        if ('id' in result) side.cancel(result.id); // closed before omp took it
+        if ('id' in result) side.cancel(result.id);
         return;
       }
       if ('error' in result) entry.error = result.error;
@@ -463,8 +393,6 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     });
   }
 
-  // A selection is finished once no pointer button holds it: when the button lets go, and
-  // on every change made without one (Shift+arrows, a click that collapses it on release).
   let pressed = false;
   const onPointerDown = () => {
     pressed = true;
@@ -483,32 +411,24 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     if (!pressed) offerButtons();
     else if (mode === 'buttons' && !selection()) close();
   };
-  // New output scrolls the transcript under a selection: the buttons follow it, and go only
-  // with it.
   const onScroll = () => {
     if (mode !== 'buttons') return;
     const found = selection();
     if (!found) return close();
-    // Scrolled out of view, the selection keeps its buttons hidden until it is back.
     const view = transcript.getBoundingClientRect();
     if (found.end.bottom < view.top || found.end.top > view.bottom) pop.hidden = true;
     else place(found.end);
   };
   /** @param {KeyboardEvent} e */
   const onKeyDown = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return; // an open @ list closes first
-    e.stopPropagation(); // not the pane's Esc-to-stop
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.stopPropagation();
     close();
   };
-  /**
-   * C or A while the buttons show presses Comment or Ask. Wherever focus is: a selection in the
-   * transcript means no field is being typed in, but a field that has the key anyway keeps it.
-   * The key is taken, so the box it opens and focuses does not get the letter.
-   * @param {KeyboardEvent} e
-   */
+  /** @param {KeyboardEvent} e */
   const onShortcut = (e) => {
     if (mode !== 'buttons' || pop.hidden || e.defaultPrevented || e.isComposing || e.repeat) return;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return; // ⌘C copies the selection
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const target = /** @type {HTMLElement} */ (e.target);
     if (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
     const press = keyed[e.key.toLowerCase()];
@@ -521,7 +441,6 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   const onOutside = (e) => {
     const target = /** @type {Node} */ (e.target);
     if (pop.contains(target) || panel.contains(target)) return;
-    // A written box and an answer still coming are not thrown away by a stray click.
     if (drafted()) return;
     if ((mode === 'editing' || mode === 'thread') && !running()) close();
   };
@@ -536,13 +455,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   document.addEventListener('pointerdown', onOutside, true);
 
   return {
-    /**
-     * Shows the box for `annotation` again, under the block its text (`range`) ends in: the
-     * comment to edit, or the questions and their answers, with a field for another (asked in
-     * a new topic about the quote, as omp's topic may be gone). Nothing changes while a box holds
-     * something written or an answer on its way.
-     * @param {Annotation} annotation @param {Range} range
-     */
+    /** @param {Annotation} annotation @param {Range} range */
     open(annotation, range) {
       if (drafted() || running()) return;
       const at = spot(range.endContainer);
@@ -558,12 +471,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       insertPanel(at);
       openThread(annotation.id);
     },
-    /**
-     * Opens the box to ask about `about` with nothing selected (in the dock, else at the
-     * transcript's end), showing `shown` in place of the quote: a whole shell command, say.
-     * Nothing changes while a box holds something written or an answer on its way.
-     * @param {string} about @param {string} shown
-     */
+    /** @param {string} about @param {string} shown */
     askAbout(about, shown) {
       if (!side || drafted() || running()) return;
       close();
@@ -573,11 +481,9 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       preview = shown;
       openBox({ inside: dock ?? transcript }, 'ask');
     },
-    /** Redraws a shown thread from the latest session state. */
     refresh() {
       drawThread?.();
     },
-    /** Takes the buttons or the box down, as Esc does: what they were about is no longer shown. */
     close,
     destroy() {
       close();

@@ -1,7 +1,4 @@
-/**
- * The guard on Spotlight's Ask (daemon/ask-guard.js): its agent reads journals that hold whatever
- * any agent ever read, so what it may read is all planted text can make it take or send out.
- */
+/** Tests for the guard on Spotlight's Ask (daemon/ask-guard.js). */
 import { expect, test } from 'bun:test';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
