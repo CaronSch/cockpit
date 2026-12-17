@@ -387,7 +387,7 @@ for in every session.
 - `src/widgets/scheduled.js` — A prompt an agent scheduled for its conversation
 - `src/widgets/scratchpad.js` — Notes beside the agents: text with screenshots and files in it, filling its window.
 - `src/widgets/sessions.js` — omp conversations, one list, sortable and narrowed to a directory.
-- `src/widgets/setup.js` — Setup: what this machine needs before a first agent can start, and the choices worth making first, in one window
+- `src/widgets/setup.js` — Setup: what this machine needs before a first agent, as a short checklist
 - `src/widgets/shell.js` — A shell command an agent runs, read only
 - `src/widgets/subagent.js` — A subagent at work, followed live from its journal
 - `src/widgets/terminal.js` — A terminal: the user's login shell in a directory, shown as a terminal app shows it

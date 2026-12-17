@@ -50,14 +50,14 @@ export const DAEMON_SETTINGS = [
 /** @template {string} T @typedef {{ value: T, label: string, detail: string }} ChoiceOption */
 
 /** @type {readonly ChoiceOption<BrowserChoice>[]} */
-const BROWSER_OPTIONS = [
+export const BROWSER_OPTIONS = [
   { value: 'isolated', label: 'A separate browser', detail: 'omp’s own Chrome: never your tabs or logins' },
   { value: 'relay', label: 'Your Chrome', detail: 'Your tabs, through omp’s browser relay extension' },
   { value: 'omp', label: 'As omp is set up', detail: 'Whatever omp’s own config says' },
 ];
 
 /** @type {readonly ChoiceOption<MemoryStore>[]} */
-const MEMORY_OPTIONS = [
+export const MEMORY_OPTIONS = [
   { value: 'cockpit', label: 'Cockpit’s own', detail: 'Agents keep notes on each project, for the next agent there' },
   { value: 'claude', label: 'Shared with Claude Code', detail: 'The notes Claude Code keeps, read and written by both' },
   { value: 'off', label: 'Off', detail: 'Cockpit gives agents no project memory to load or save' },
