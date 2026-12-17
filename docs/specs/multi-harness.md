@@ -635,3 +635,4 @@ Taken on 2026-12-17, after the council:
 - **Round 12** confirmed them: Claude Opus 9/10, GPT Astra 9/10. Fixed after it: a queued turn end
   hands nothing back until the queue drains, but escalations notify at once; a mode the user set
   is restored on resume uncapped.
+- **Round 13** confirmed them: Claude Opus 10/10, GPT Astra 10/10.
