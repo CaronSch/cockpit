@@ -362,6 +362,8 @@ input[type='radio'],
 
 .context-menu.is-at-point:popover-open {
   position-area: none;
+  left: var(--at-x);
+  top: var(--at-y);
   margin: 0;
 }
 
@@ -382,8 +384,10 @@ input[type='radio'],
   background: var(--color-hover);
 }
 
-/* A switch: its tick in a gutter of its own, shown while it is on. */
-.context-menu-item[role='menuitemcheckbox']::before {
+/* A switch: its tick in a gutter of its own, shown while it is on; beside switches, the other
+   items keep the same gutter, so every name starts in line. */
+.context-menu-item[role='menuitemcheckbox']::before,
+.context-menu:has([role='menuitemcheckbox']) .context-menu-item[role='menuitem']::before {
   /* Drawn, not read: `aria-checked` says it, and the item keeps its own name. */
   content: '✓' / '';
   display: inline-block;

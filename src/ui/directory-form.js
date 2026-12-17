@@ -79,7 +79,8 @@ export function directoryForm({ daemon, title, startLabel, recentLabel, cwd, sta
       .then((c) => {
         if (typed || input.value) return;
         input.value = c.defaultCwd;
-        input.select(); // kept when the field is focused later
+        // Selected, so the field keeps it once focused, but not focused: that would raise a phone's keyboard.
+        input.setSelectionRange(0, input.value.length);
         folders.update();
       })
       .catch(() => {});

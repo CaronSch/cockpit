@@ -57,7 +57,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  min-height: 52px;
+  min-height: calc(52px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) var(--space-2) 0;
   border-bottom: 1px solid var(--color-line);
   view-transition-name: phone-bar;
@@ -163,7 +163,8 @@ body {
   padding-inline: var(--space-3) 24px;
   border: 1px solid var(--color-line);
   border-radius: 17px;
-  font-size: var(--text-sm);
+  /* 16px at least: iOS zooms the page in on a smaller menu as it opens. */
+  font-size: max(16px, var(--text-sm));
 }
 
 .phone-actions .omp-tool-btn {
@@ -251,8 +252,10 @@ body {
 
 /* ── a new conversation: the Agent window's start form, at the top, its recent directories one
    to a row, each a thumb's height ── */
+/* At the top, scrolling once the keyboard or a turned phone leaves it too little room. */
 .phone .omp-setup {
-  margin: 0 auto auto;
+  margin: 0 auto;
+  overflow-y: auto;
 }
 
 .phone .omp-setup :is(.omp-field, .btn) {
@@ -260,7 +263,8 @@ body {
 }
 
 .phone .omp-recent {
-  flex-direction: column;
+  flex: none;
+  flex-flow: column nowrap;
   align-items: stretch;
   margin: var(--space-2) 0 0;
   font-size: var(--text-base);
@@ -306,6 +310,7 @@ body {
 
 /* ── sheets: menus and recaps rise from the bottom of the screen, as a phone's own do ── */
 .context-menu:popover-open,
+.context-menu.is-at-point:popover-open,
 .recap-card:popover-open {
   position: fixed;
   position-area: none;
@@ -316,22 +321,26 @@ body {
   overflow: auto;
   border-radius: 14px;
   pointer-events: auto;
-  transition:
-    translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
-    display 0.25s allow-discrete,
-    overlay 0.25s allow-discrete;
+  transition: translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-@starting-style {
-  .context-menu:popover-open,
-  .recap-card:popover-open {
-    translate: 0 110%;
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .context-menu:popover-open,
+    .recap-card:popover-open {
+      translate: 0 110%;
+    }
   }
 }
 
 .context-menu::backdrop,
 .recap-card::backdrop {
   background: oklch(0% 0 0 / 0.45);
+}
+
+/* The dim takes the tap that dismisses a sheet: what is under it does not get it too. */
+:root:has(:is(.context-menu, .recap-card):popover-open) .phone {
+  pointer-events: none;
 }
 
 .context-menu-item {

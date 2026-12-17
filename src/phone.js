@@ -92,9 +92,16 @@ function show(widget, params) {
  */
 function slide(way, animated = false) {
   if (animated || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return render();
+  sliding = true;
   document.documentElement.dataset.way = way;
   document.startViewTransition(render);
 }
+
+/**
+ * Whether a slide waits to draw the screen the history entry names: until it does, the one
+ * leaving is still mounted, and must not write its settings into that entry.
+ */
+let sliding = false;
 
 /**
  * Mounts `type` with `params` in place of what was shown, which is destroyed (that never ends
@@ -120,11 +127,9 @@ function mount(type, params) {
     },
     setParams(patch) {
       view.params = { ...view.params, ...patch };
-      if (shown !== view) return; // gone already: its history entry is another's now
+      if (shown !== view || sliding) return; // gone, or going: its history entry is another's now
       if (type === 'sessions') listParams = view.params;
-      else if (view.params.session || view.params.sessionFile) history.replaceState({ params: view.params }, '');
-      // The conversation is gone (nothing was ever said in it): back to the list, whose + starts another.
-      else return history.back();
+      else history.replaceState({ params: view.params }, '');
       view.instance.paramsChanged?.();
     },
     addWidget: noop,
@@ -157,6 +162,7 @@ function mount(type, params) {
 
 /** Shows what the page's history entry names: a conversation, else the list. */
 function render() {
+  sliding = false;
   const params = conversationParams();
   if (params) mount('omp', params);
   else mount('sessions', listParams);
@@ -208,7 +214,7 @@ if (viewport) {
     if (viewport.scale > 1) return; // pinched in: the page keeps its size
     phoneEl.style.height = `${viewport.height}px`;
     phoneEl.classList.toggle('has-keyboard', innerHeight - viewport.height > 100);
-    if (scrollY) scrollTo(0, 0);
+    scrollTo(0, 0);
   };
   viewport.addEventListener('resize', fit);
   viewport.addEventListener('scroll', fit);
