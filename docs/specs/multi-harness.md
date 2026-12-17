@@ -365,8 +365,7 @@ schedules are restored paused.
      `current_mode_update`, and checks the mode again before taking the lead's answer. A profile
      maps mode ids, as `session/new` lists them and as the fake records them, onto these rules,
      but only for modes whose meaning a probe has verified. An unknown, unverified or unknowable
-     mode sends the request to the user. Until the window sets modes, a lead runs in the mode agy
-     starts it in.
+     mode sends the request to the user.
 3. A file request goes to the parent only when all its ACP `toolCall.locations` lie inside the
    child's `cwd`, after symlinks are resolved. A path that does not exist yet is judged by its
    nearest existing parent. A file request with no locations, or one reaching outside, goes to
@@ -439,7 +438,8 @@ entries use slice 3's handoff; if slice 4 ships first, it brings handoff with it
   lists omp's models (as an omp session last listed them, kept by the daemon, so a Neon window
   lists them too). Below them come one entry per model of each profile with *May lead* on, named
   "‹model› via ‹profile›": "Gemini 4 Neon via Antigravity", say. A profile's models come from what
-  its last `session/new` listed, kept per profile.
+  its last `session/new` listed, kept per profile; until a profile has run once, it appears as one
+  entry named after the profile, starting on its default model and recording its models then.
   - **The same harness:** picking another of its models changes it in place, as today
     (`set_model`, or the config option).
   - **In a window with no conversation of its own yet**, picking one starts a conversation of that
@@ -461,14 +461,18 @@ entries use slice 3's handoff; if slice 4 ships first, it brings handoff with it
     conversations' unread marks, are left alone.
   - **What a switch carries** goes as a labelled block with the user's next message in the
     destination, never as a prompt of its own, so a switch spends no turn and marks nothing
-    unread. It holds:
+    unread. It is attached only after a menu switch, and only when the source has new completed
+    exchanges past the cursor: switching back without sending, or using both conversations side by
+    side, injects nothing, and an in-flight turn is never counted as carried. It holds:
     - the other conversation's recap (`daemon/recaps.js`, which says what a conversation is for);
-    - that conversation's exchanges since the last transfer, bounded as a handoff's last
+    - that conversation's completed exchanges since the last transfer, bounded as a handoff's last
       exchange is.
 
-    The pair keeps both ids and, for each direction, the journal position last carried, which
-    advances once the block is delivered. So a back-and-forth stays two journals, each told only
-    what is new. It is a summary, never the whole context, and the menu says so.
+    The pair keeps both ids, a pending-transfer flag set by the switch, and, for each direction,
+    the journal position last carried, which advances once the block is delivered. So a
+    back-and-forth stays two journals, each told only what is new. The block is kept out of
+    Sessions' `firstPrompt` preview, as scheduled prompt headers are. It is a summary, never the
+    whole context, and the menu says so.
   - **A handoff link is provenance only.** It confers no `agents` authority, inherits no worker
     limits and lends no approvals: both conversations stay the user's own.
   - While Neon leads, rewind, `/research` and omp's own subagents are not offered.
@@ -517,7 +521,9 @@ Each one is recorded against the real harness, the fake updated to match, before
 leans on it:
 - **Slice 2:**
   - whether agy sends `toolCall.locations` on read and search requests (it does on edits);
-  - what each of agy's modes lets it do unasked.
+  - what each of agy's modes lets it do unasked;
+  - whether agy accepts `session/set_mode` mid-turn (needed when lowering a lead's mode drops an
+    active worker back to its asking mode).
 - **Slice 3:**
   - whether agy's browser drives the user's own Chrome;
   - whether `session/fork` leaves its source untouched.
@@ -734,3 +740,7 @@ Taken on 2026-12-17, after the council:
 - **Round 17** confirmed it: Claude Opus 9.5/10, GPT Astra 10/10. Fixed after it: a source never
   written counts as none.
 - **Round 18** confirmed it: Claude Opus 10/10.
+- **After round 18**, a final pass fixed the model-menu cold start (fallback entry before a
+  profile's first `session/new`), gated handoff deltas on an actual switch with completed
+  exchanges (and kept them out of `firstPrompt`), added a mid-turn `session/set_mode` probe, and
+  removed a stale mode-menu line.
