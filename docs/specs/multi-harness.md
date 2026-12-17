@@ -215,8 +215,9 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
   omp and ACP alike. Otherwise a delivery that wakes a worker would give it a lead's tools.
 - **A worker never has more freedom than its lead.** `start` with `omp` is refused unless the
   lead's policy lets it run shell commands unasked (rule 2 below). An ACP worker starts in its
-  profile's asking mode, and its requests then follow the rules below. An omp worker's dialogs go
-  to the user.
+  profile's verified asking mode, and its requests then follow the rules below. A profile with no
+  verified asking mode is started only on the same terms as `omp`. An omp worker's dialogs go to
+  the user.
 - **At most 3 live children per parent, 6 in all.** A `start` past either limit is refused with
   the reason.
 - **A child's `cwd`** lies inside the parent's project and defaults to the parent's directory.
@@ -308,8 +309,8 @@ Independent of slice 3, and may ship before it: the owner's Neon lead needs it.
   - no cookie, no CORS.
   - Each check has a test in `tests/daemon.test.js`.
 - **Long calls.** `/mcp` requests run with `srv.timeout(req, 0)`, since Bun ends a request idle
-  for 10 s. agy's own MCP call timeout is probed. Past it, `ask` answers "asked: the reply comes
-  as your next message", and the reply is delivered.
+  for 10 s. agy's own MCP call timeout is probed. Before it expires, if the user has not answered,
+  `ask` answers "asked: the reply comes as your next message", and the reply is delivered.
 - **The secret.**
   - It goes only in the `mcpServers` headers of `session/new` and `session/resume`.
   - It is revoked when its process exits or *May lead* is turned off.
@@ -467,3 +468,6 @@ Taken on 2026-12-17, after the council:
   - long `/mcp` calls;
   - the profile base moved to slice 1;
   - omp workers' dialogs go to the user.
+- **Round 6** confirmed them: Claude Opus 9/10, GPT Astra 9/10. Fixed after it: a profile with
+  no verified asking mode starts a worker only on `omp`'s terms; `ask` answers before agy's
+  timeout, not after.
