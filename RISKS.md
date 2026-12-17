@@ -782,7 +782,7 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   (`yolo`, every call approved) that adds nothing. *Response:* say so where approval modes are
   offered; a token agents cannot read would need the daemon to run as another user.
 - **The Telegram account's switches bind the tool, not the agent.** The same token lets an agent
-  switch read only off, or reading all private chats on without the warning its user is asked
+  switch read only off, or reading all chats on without the warning its user is asked
   (`PATCH /api/telegram/account`), and the account's session file in
   `~/.cockpit/telegram/` is readable as the owner. *Response:* the setup says only the tool is
   bound; a real boundary needs the token and session out of agents' reach, as above.

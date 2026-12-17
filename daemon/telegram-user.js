@@ -31,19 +31,18 @@ const MEANINGS = {
   USER_DEACTIVATED_BAN: 'This account is banned',
 };
 const SIGNED_OUT = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'USER_DEACTIVATED', 'USER_DEACTIVATED_BAN']);
-/**
- * Telegram's service accounts, never a private chat agents read: Telegram (777000, the account's
- * login codes), Verification Codes (489000, other services' codes) and Replies (1271266957,
- * replies from groups and channels).
- */
-const SERVICE_IDS = new Set([777000, 489000, 1271266957]);
-
-/**
- * Whether `p` is a person the account chats with: not a bot, a group or a channel, the account
- * itself (`meId`), or one of Telegram's service accounts.
- * @param {{ id: number, type: string, isBot?: boolean }} p @param {number} meId
- */
-export const isPersonPeer = (p, meId) => p.type === 'user' && !p.isBot && p.id !== meId && !SERVICE_IDS.has(p.id);
+/** A chat's kind as the tool names it, by mtcute's peer type or chat type. @type {Readonly<Record<string, string>>} */
+const KINDS = {
+  user: 'person',
+  bot: 'bot',
+  self: 'saved messages',
+  group: 'group',
+  supergroup: 'group',
+  gigagroup: 'group',
+  community: 'group',
+  channel: 'channel',
+  monoforum: 'channel direct messages',
+};
 
 /** Telegram's error text (`PHONE_CODE_INVALID`), if `err` is one of its errors. @param {unknown} err */
 const rpcText = (err) => (err && typeof err === 'object' && 'text' in err && typeof err.text === 'string' ? err.text : null);
@@ -116,7 +115,7 @@ function transport({ tg, hooks }, me, dir) {
     asChat: m.sender.type === 'chat',
     forwardedFrom: origin(m),
     text: m.text,
-    media: m.media?.type ?? null,
+    media: m.media?.type ?? (m.isService ? (m.action?.type ?? 'service message') : null),
     date: m.date.getTime(),
     replyTo: m.replyToMessage?.id ?? null,
     // mtcute 0.32.9 knows nothing of channels' direct-messages topics.
@@ -146,22 +145,31 @@ function transport({ tg, hooks }, me, dir) {
         const sent = await tg.sendText(chat, text, { ...(replyTo ? { replyTo } : {}), abortSignal: signal });
         return { id: sent.id, chatId: sent.chat.id };
       }),
-    history: (chat, limit) => asked(async () => [...(await tg.getHistory(chat, { limit }))].reverse().map(message)),
-    privateChats: (limit) =>
+    history: (chat, limit, { before, around } = {}) =>
       asked(async () => {
+        // Older than `before`, or the messages either side of `around` with it, else the newest.
+        const at = around ?? before;
+        const page = at === undefined ? {} : { offset: { id: around === undefined ? at : at + 1, date: 0 }, ...(around === undefined ? {} : { addOffset: -Math.floor(limit / 2) }) };
+        // Service messages (a join, a pin) stay, named by their action: dropping them could leave
+        // a page empty, with no id to page back from.
+        return [...(await tg.getHistory(chat, { limit, ...page }))].reverse().map(message);
+      }),
+    chats: (limit, query) =>
+      asked(async () => {
+        const wanted = query?.toLowerCase();
         const chats = [];
-        for await (const dialog of tg.iterDialogs({ archived: 'keep' })) {
-          if (!isPersonPeer(dialog.peer, me.id)) continue;
-          chats.push(peer(dialog.peer));
+        // Every chat when looking one up by name, else only as many as asked for.
+        for await (const dialog of tg.iterDialogs({ archived: 'keep', ...(wanted ? {} : { limit }) })) {
+          const p = dialog.peer;
+          const found = { id: p.id, name: title(p), username: p.username ?? null, kind: KINDS[p.type === 'chat' ? p.chatType : p.id === me.id ? 'self' : p.isBot ? 'bot' : 'user'], unread: dialog.unreadCount };
+          if (wanted && !found.name.toLowerCase().includes(wanted) && !found.username?.toLowerCase().includes(wanted)) continue;
+          chats.push(found);
           if (chats.length >= limit) break;
         }
         return chats;
       }),
-    async isPerson(chat) {
-      if (chat <= 0) return false;
-      const [user] = await asked(() => tg.getUsers(chat));
-      return user ? isPersonPeer(user, me.id) : false;
-    },
+    search: (query, chat, limit) =>
+      asked(async () => (await (chat === null ? tg.searchGlobal({ query, limit }) : tg.searchMessages({ chatId: chat, query, limit }))).filter((m) => !m.isService).map(message)),
     stop: () => tg.destroy(),
     async forget() {
       await tg.logOut().catch((err) => console.error('[telegram] could not log the account out:', err));
