@@ -1,20 +1,13 @@
-/**
- * Cockpit's release number, derived from the checkout: the package version belongs to BASE and each pull request since advances it once.
- * A rebase loses the merge boundary, so adjacent commits with the same (#number) are grouped.
- */
+/** Cockpit's release number, derived from the checkout: each pull request since BASE advances the package version once. */
 import pkg from '../package.json' with { type: 'json' };
 
 const BASE = '8bfcf3a90da4a912e3696d4362635b1b53eff4ce';
 const RUNTIME = ['daemon', 'src', 'styles', 'app', 'index.html', 'phone.html', 'install.sh'];
 const LARGE_CHANGE = 10;
 
-/**
- * @param {string} root the checkout the daemon runs from
- * @param {string} [base] full commit id at the package version
- */
+/** @param {string} root @param {string} [base] */
 export async function cockpitVersion(root, base = BASE) {
-  // --sparse keeps even a docs-only PR; --full-history keeps the actual parents. NUL separates fields (git quotes
-  // line breaks in names). Without git or complete history, show the package version, never a partial count.
+    // --sparse keeps docs-only PRs; --full-history keeps actual parents. NUL-separated since git quotes line breaks in names.
   let history;
   try {
     const proc = Bun.spawn([
@@ -47,7 +40,7 @@ export async function cockpitVersion(root, base = BASE) {
   }
 
   for (const [, message, paths] of history.matchAll(/\0[^\0]*\0([^\0]*)\0([^\0]*)/g)) {
-    // GitHub's merge subject names the branch; the PR title follows it. A squash leads with it.
+        // GitHub's merge subject names the branch and the PR title follows; a squash leads with the title. Rebases lose merges, so group by (#number).
     const merge = /^Merge pull request #(\d+)\b.*\s*/.exec(message);
     const title = message.slice(merge?.[0].length ?? 0).split('\n', 1)[0];
     const number = merge?.[1] ?? /\(#(\d+)\)$/.exec(title)?.[1];

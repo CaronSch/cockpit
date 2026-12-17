@@ -1,8 +1,4 @@
-/**
- * One Antigravity CLI process (`agy acp`, Google's agent) holding one conversation: the daemon
- * speaks the Agent Client Protocol to it (JSON-RPC 2.0 over stdio) and reports everything it does as session events.
- * `session/resume` restores the agent's context but replays nothing, so the journal's traffic is emitted as one `acp-history` event.
- */
+/** One Antigravity CLI process (`agy acp`) holding one conversation, spoken to over the Agent Client Protocol. */
 import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -25,10 +21,7 @@ const CLOSE_GRACE_MS = 5000;
 const MAX_GARBLED_CHARS = 64 * 1024;
 const ONE_AT_A_TIME = 'Antigravity takes one message at a time: wait for its turn to end, or stop it.';
 
-/**
- * A prompt as ACP content: text, then each attached file as an image or resource_link (an ACP agent doesn't resolve mentions itself).
- * @param {string} message @param {string} cwd
- */
+/** ACP agents don't resolve mentions, so attached files become image or resource_link blocks. @param {string} message @param {string} cwd */
 async function promptBlocks(message, cwd) {
   const { text, files } = splitAttachments(message);
   const attached = await Promise.all(
@@ -45,10 +38,7 @@ async function promptBlocks(message, cwd) {
 /** @param {Record<string, any>[]} options @returns {Map<string, string>} */
 const settingsOf = (options) => new Map(options.flatMap((o) => (typeof o?.id === 'string' && typeof o.currentValue === 'string' ? [[o.id, o.currentValue]] : [])));
 
-/**
- * Journal path `<root>/<project>/<time>_<id>.jsonl`, named like omp's.
- * @param {string} root @param {string} cwd @param {string} id Antigravity's session id @param {number} at
- */
+/** @param {string} root @param {string} cwd @param {string} id @param {number} at */
 export const agyJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\//, '').replace(/[^\w.-]+/g, '-')}-`, `${new Date(at).toISOString().replace(/[:.]/g, '-')}_${id}.jsonl`);
 
 /**
@@ -64,14 +54,7 @@ export const agyJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
 
 /** @typedef {{ jsonrpc: '2.0', id?: number | string, method?: string, params?: any, result?: any, error?: { code?: number, message?: string } }} AcpMessage */
 
-/**
- * `emit` returns the timestamp it stamped, which the journal keeps too.
- * @param {{
- *   id: string, cwd: string, resume: string | null, root: string, agyPath: string,
- *   emit: (body: SessionEventBody) => number, now?: () => number,
- * }} options
- * @returns {AgySession}
- */
+/** @param {{ id: string, cwd: string, resume: string | null, root: string, agyPath: string, emit: (body: SessionEventBody) => number, now?: () => number }} options @returns {AgySession} */
 export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now }) {
   /** @type {SessionMeta} */
   let meta = { id, cwd, resume, fork: null, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt: now(), ompId: null, harness: 'agy' };
@@ -237,10 +220,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     child?.kill();
   }
 
-  /**
-   * A journal write failure ends the session, else the conversation would be lost on resume.
-   * @param {string} file @param {'a' | 'wx'} flags
-   */
+  /** A journal write failure ends the session, else the conversation would be lost on resume. @param {string} file @param {'a' | 'wx'} flags */
   function openJournal(file, flags) {
     const stream = createWriteStream(file, { flags });
     stream.on('error', (err) => stopWith(`could not write the conversation's journal (${file}): ${err.message}`));

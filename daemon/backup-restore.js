@@ -1,6 +1,4 @@
-/** Restores a verified backup snapshot: plans against current contents, then installs only the approved changes with a private rollback.
- * An interrupted install is rolled back before the next daemon opens any state files.
- */
+/** Restores a verified backup snapshot: plans against current contents, then installs only the approved changes with a private rollback. */
 import { chmod, lstat, mkdtemp, rename, rm, rmdir, unlink, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { BackupRefused, blockedDirectory, destination, existing, holdsBackupFiles, inventory } from './backup-files.js';
@@ -23,8 +21,8 @@ async function safeParent(roots, path) {
   return file;
 }
 
-/** Never follow a symlink (even dangling) or overwrite a non-catalogued file.
- * @param {BackupRoots} roots @param {string} path @param {BackupFile} [current] */
+// Never follow a symlink (even dangling) or overwrite a non-catalogued file.
+/** @param {BackupRoots} roots @param {string} path @param {BackupFile} [current] */
 async function safeTarget(roots, path, current) {
   const file = await safeParent(roots, path);
   if (current) await unchanged(file, current);
@@ -32,8 +30,7 @@ async function safeTarget(roots, path, current) {
   return file;
 }
 
-/** Disable machine-local capabilities before comparing or merging.
- * @param {string} path @param {any} data */
+/** @param {string} path @param {any} data */
 function pause(path, data) {
   if (path === 'state/settings.json') {
     data.settings.remote = false;
@@ -50,8 +47,8 @@ function pause(path, data) {
   }
 }
 
-/** Keep local IDs, add missing ones; never field-merge two versions of one record (e.g. workspace layouts).
- * @param {any} current @param {any} incoming */
+// Never field-merge two versions of one record (e.g. workspace layouts).
+/** @param {any} current @param {any} incoming */
 function merge(current, incoming) {
   const result = { ...current };
   for (const key of ['tasks', 'runs', 'workspaces', 'watches', 'reports', 'annotations', 'asides', 'pinned', 'mainChat']) {
@@ -69,8 +66,8 @@ function merge(current, incoming) {
   return result;
 }
 
-/** Pads own assets, journals own subagents/spills (even across the archive): one conflict choice each, never a mix.
- * @param {Map<string,Item>} items */
+// One conflict choice per owner and its assets/subagents/spills, never a mix.
+/** @param {Map<string,Item>} items */
 function groupFiles(items) {
   for (const [path, child] of items) {
     const pad = /^(state\/scratchpads\/[^/]+)\.assets\//.exec(path);
@@ -93,8 +90,8 @@ function groupFiles(items) {
   }
 }
 
-/** Security: windows start omp/shells in `cwd`/`startIn` (`~` = daemon home); refuse any inside folders a backup can fill.
- * @param {BackupRoots} roots @param {string} path @param {unknown} data */
+// Security: windows start omp/shells in `cwd`/`startIn`; refuse any inside folders a backup can fill.
+/** @param {BackupRoots} roots @param {string} path @param {unknown} data */
 function startsElsewhere(roots, path, data) {
   if (Array.isArray(data)) for (const value of data) startsElsewhere(roots, path, value);
   else if (data && typeof data === 'object') for (const [key, value] of Object.entries(data)) {
@@ -154,7 +151,6 @@ export async function preview(dir, m, roots, browser, remap, validate, signal) {
         file = join(dir, `state-${i}`);
         await writeJson(file, data);
       }
-      // Freeze the offered merge; with no new records it's a plain conflict (keep local by default).
       if (current) {
         const before = await Bun.file(current.file).json();
         const combined = merge(before, data);
@@ -224,8 +220,8 @@ async function install(from, to, info) {
   }
 }
 
-/** Remove empty artifact folders, which would block the next archive/restore in history.js.
- * @param {string} path @param {string} file */
+// Empty artifact folders would block the next archive/restore in history.js.
+/** @param {string} path @param {string} file */
 async function removeFile(path, file) {
   await rm(file, { force: true });
   const folder = /^(?:sessions|state\/archive\/sessions)\/[^/]+\/[^/]+\/(.+)$/.exec(path);
@@ -240,8 +236,8 @@ async function removeFile(path, file) {
   }
 }
 
-/** Only the daemon's own interrupted transaction, never a location from the upload.
- * @param {BackupRoots} roots @param {number} [applied] */
+// Security: only the daemon's own interrupted transaction, never a location from the upload.
+/** @param {BackupRoots} roots @param {number} [applied] */
 export async function recover(roots, applied) {
   const marker = join(roots.state, 'restore-pending.json');
   if (!await Bun.file(marker).exists()) return;
@@ -306,7 +302,7 @@ export async function restore(roots, plan, request, quiesce) {
   if (writes.length) {
     for (const {path, current} of writes) if (path !== 'state/stats.json') await safeTarget(roots, path, current);
     await quiesce();
-    // Stats counts the preview itself and flushes on shutdown; back up that last revision.
+    // Stats flushes on shutdown; back up that last revision.
     const stats = writes.find(w => w.path === 'state/stats.json');
     if (stats) {
       const file = await safeParent(roots, stats.path);

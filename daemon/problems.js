@@ -1,7 +1,4 @@
-/**
- * Problems agents report through the `report_problem` host tool, so an unattended agent's problem with its task or environment reaches its user.
- * Each stays on the Timeline until dismissed, or withdrawn by its own conversation's agent once gone; kept in the state directory by omp id.
- */
+/** Problems agents report through the `report_problem` host tool, so an unattended agent's problem reaches its user. */
 import { Refused } from './refused.js';
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
@@ -11,13 +8,11 @@ import { OMP_ID } from './unread.js';
 
 const VERSION = 1;
 const MAX_PROBLEM_CHARS = 2000;
-/** Caps a runaway agent. */
 const MAX_OPEN_HERE = 20;
 
 /** @param {string} message @returns {HostToolResult} */
 const refused = (message) => ({ text: message, isError: true });
 
-/** Its description is all the agent knows of it; essential, so not behind tool discovery. */
 const PROBLEM_TOOL = Object.freeze({
   name: 'report_problem',
   label: 'Report problem',
@@ -58,10 +53,7 @@ export async function loadProblems({ file }) {
   return {
     all: store.get,
     subscribe: store.subscribe,
-    /**
-     * `args` are untrusted: the model wrote them.
-     * @param {import('./wire.js').SessionMeta} meta @param {Record<string, unknown>} args @returns {Promise<HostToolResult>}
-     */
+    /** @param {import('./wire.js').SessionMeta} meta @param {Record<string, unknown>} args @returns {Promise<HostToolResult>} */
     async call(meta, args) {
       const ompId = meta.ompId;
       if (!ompId || !OMP_ID.test(ompId)) return refused('This conversation has no id yet: try again in a moment.');
@@ -83,7 +75,6 @@ export async function loadProblems({ file }) {
         }
         case 'withdraw': {
           const id = typeof args.id === 'string' ? args.id.trim() : '';
-          // Only this conversation's own reports can be withdrawn.
           const mine = store.get().filter((r) => r.ompId === ompId);
           const report = mine.find((r) => r.id === id);
           if (!report) {
@@ -104,10 +95,7 @@ export async function loadProblems({ file }) {
       if (!store.get().some((r) => r.id === id)) throw new Refused(404, 'no such report');
       await store.set(store.get().filter((r) => r.id !== id));
     },
-    /**
-     * A rewind moved a conversation's omp id: its reports go with it.
-     * @param {string} from @param {string} to
-     */
+    /** A rewind moved a conversation's omp id. @param {string} from @param {string} to */
     moved(from, to) {
       if (!store.get().some((r) => r.ompId === from)) return Promise.resolve();
       return store.set(store.get().map((r) => (r.ompId === from ? { ...r, ompId: to } : r)));

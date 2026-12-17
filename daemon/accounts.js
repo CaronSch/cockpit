@@ -1,7 +1,4 @@
-/**
- * Accounts: each provider's accounts, balanced or in fallback order, for the Accounts window (src/ui/accounts.js).
- * Fallback reaches omp only as a `--config` overlay omp has started with, since omp refuses to start on an ambiguous policy.
- */
+/** Accounts: each provider's accounts, balanced or in fallback order, for the Accounts window (src/ui/accounts.js). */
 import { Refused } from './refused.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +8,6 @@ import { loadStateFile } from './state-file.js';
 
 const RPC_TIMEOUT_MS = 20_000;
 const USAGE_TIMEOUT_MS = 30_000;
-/** Retry delay for a check that could not run omp at all. */
 const RETRY_MS = 60_000;
 const MAX_NICKNAME = 40;
 /** omp's default reserve (`retry.usageReservePct`). */
@@ -56,13 +52,10 @@ const selectorOf = (identity) => (identity?.email ? { email: identity.email, ...
 const matches = (selector, identity) => SELECTOR_FIELDS.every((f) => selector[f] === undefined || selector[f] === identity[f]);
 
 /** @param {string} provider @param {AccountSelector | null} selector @param {number} credentialId */
-export const accountKey = (provider, selector, credentialId) =>
+const accountKey = (provider, selector, credentialId) =>
   selector ? [provider, ...SELECTOR_FIELDS.filter((f) => selector[f]).map((f) => `${f}:${selector[f]}`)].join('|') : `${provider}|credential:${credentialId}`;
 
-/**
- * Policies for omp's `auth.accountPolicies`; `kept` (omp's own) for providers not on Fallback.
- * @param {Record<string, ProviderChoice>} providers @param {unknown[]} kept
- */
+/** @param {Record<string, ProviderChoice>} providers @param {unknown[]} kept */
 export function accountPolicies(providers, kept = []) {
   const fallback = Object.entries(providers).filter(([, choice]) => choice.mode === 'fallback' && choice.order.length);
   const ours = new Set(fallback.map(([provider]) => provider));
@@ -73,11 +66,10 @@ export function accountPolicies(providers, kept = []) {
 }
 
 /**
- * Drops selectors omp would refuse to start on (matching two identities, or one already named).
- * Unmatched ones stay: usage may only have failed to list the account this time.
+ * Drops selectors omp would refuse to start on (matching two identities, or one already named); unmatched ones stay.
  * @param {AccountSelector[]} order @param {AccountSelector[]} identities
  */
-export function unambiguous(order, identities) {
+function unambiguous(order, identities) {
   /** @type {Set<AccountSelector>} */
   const claimed = new Set();
   return order.filter((selector) => {
@@ -89,11 +81,8 @@ export function unambiguous(order, identities) {
   });
 }
 
-/**
- * `order` made unambiguous, with unnamed orderable accounts appended.
- * @param {AccountSelector[]} order @param {AccountSelector[]} selectors @param {AccountSelector[]} identities
- */
-export function completeOrder(order, selectors, identities) {
+/** @param {AccountSelector[]} order @param {AccountSelector[]} selectors @param {AccountSelector[]} identities */
+function completeOrder(order, selectors, identities) {
   const kept = unambiguous(order, identities);
   const named = new Set(kept.flatMap((selector) => identities.filter((identity) => matches(selector, identity))));
   const added = selectors.filter((selector) => {
@@ -123,7 +112,6 @@ const limitOf = (limit) => ({
 });
 
 /**
- * Runs `fn` with a bare RPC omp (optional `--config` overlay), killed after.
  * @template T
  * @param {string} ompPath @param {(send: (command: Record<string, unknown>) => Promise<any>) => Promise<T>} fn @param {string} [config]
  */
@@ -190,10 +178,7 @@ async function withRpc(ompPath, fn, config) {
   }
 }
 
-/**
- * omp usage reports by `provider#credentialId` (merged reports cover each of `credentialIds`), plus stored identities without usage.
- * @param {string} ompPath @returns {Promise<{ reports: Map<string, any>, unreported: Array<{ provider: string, identity: AccountSelector }> }>}
- */
+/** @param {string} ompPath @returns {Promise<{ reports: Map<string, any>, unreported: Array<{ provider: string, identity: AccountSelector }> }>} */
 async function usageReports(ompPath) {
   const proc = Bun.spawn([ompPath, 'usage', '--json'], { cwd: tmpdir(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: USAGE_TIMEOUT_MS });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -213,9 +198,7 @@ async function usageReports(ompPath) {
   return { reports, unreported };
 }
 
-/**
- * @param {{ file: string, dir: string, ompPath: string, agentDir: string }} options
- */
+/** @param {{ file: string, dir: string, ompPath: string, agentDir: string }} options */
 export async function loadAccounts({ file, dir, ompPath, agentDir }) {
   const store = await loadStateFile({
     file,
@@ -269,9 +252,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
     return [`# Cockpit's account order (daemon/accounts.js), over the user's omp config.`, Bun.YAML.stringify({ auth: { accountPolicies: policies } }, null, 2), ''].join('\n');
   }
 
-  /**
-   * @returns {Promise<{ accounts: ListedAccount[], names: Map<string, string>, errors: string[] }>}
-   */
+  /** @returns {Promise<{ accounts: ListedAccount[], names: Map<string, string>, errors: string[] }>} */
   async function list() {
     /** @type {string[]} */
     const errors = [];
@@ -324,7 +305,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
       });
     }
     const all = [...accounts.values()].sort((a, b) => a.credentialId - b.credentialId);
-    // A selector that would also name another account cannot be ordered (omp would refuse it).
+    // A selector naming two accounts would make omp refuse to start.
     const shared = all.filter((account) => {
       const selector = account.selector;
       return selector && identitiesOf(all, account.provider).filter((identity) => matches(selector, identity)).length > 1;
@@ -346,10 +327,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
   /** @param {ListedAccount[]} accounts @param {string} provider @returns {AccountSelector[]} */
   const selectorsOf = (accounts, provider) => accounts.flatMap((a) => (a.provider === provider && a.selector ? [a.selector] : []));
 
-  /**
-   * Starts omp once with the overlay; rejects with what omp said.
-   * @param {Record<string, ProviderChoice>} providers
-   */
+  /** @param {Record<string, ProviderChoice>} providers */
   async function ompStarts(providers) {
     const candidate = overlayText(providers);
     if (!candidate) return;
@@ -365,7 +343,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
   /** @type {ReturnType<typeof setTimeout> | null} */
   let retry = null;
 
-  /** Re-tries the overlay when it or the accounts changed: a new sign-in can make a policy ambiguous, which omp refuses. */
+  /** A new sign-in can make a policy ambiguous, which omp refuses. */
   async function checkHealth() {
     const providers = store.get().providers;
     const key = healthKey(providers);
@@ -391,9 +369,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
     if (active() !== was.overlay || problem !== was.problem) changed();
   }
 
-  /**
-   * @param {ListedAccount[]} accounts
-   */
+  /** @param {ListedAccount[]} accounts */
   async function reconcile(accounts) {
     const choices = store.get();
     let providers = choices.providers;
@@ -438,10 +414,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
     };
   }
 
-  /**
-   * Re-lists and reconciles; `recheck` forces an omp health check after a failure the order may explain.
-   * @param {boolean} [recheck]
-   */
+  /** @param {boolean} [recheck] */
   function refresh(recheck = false) {
     return serial(async () => {
       if (!Object.values(store.get().providers).some((choice) => choice.mode === 'fallback')) return;
@@ -462,7 +435,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
     refresh,
 
     /**
-     * Fallback is tried on omp before being kept; Balance never is, so a provider can always leave a refused order.
+     * Balance is never tried on omp, so a provider can always leave a refused order.
      * @param {string} provider @param {AccountsMode} mode @param {string[] | null} keys
      */
     choose: (provider, mode, keys) =>
@@ -502,10 +475,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
         await store.set({ ...choices, names: trimmed ? { ...names, [key]: trimmed } : names });
       }),
 
-    /**
-     * omp removes the account even when the provider's sign-out fails: `warning` says so.
-     * @param {string} provider @param {number} credentialId @returns {Promise<{ warning: string | null }>}
-     */
+    /** @param {string} provider @param {number} credentialId @returns {Promise<{ warning: string | null }>} */
     remove: (provider, credentialId) =>
       serial(async () => {
         const { accounts } = await list();
@@ -523,9 +493,7 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
         return { warning: text(result?.signOutError) ? `Signed out here, but ${provider} did not confirm: ${result.signOutError}` : null };
       }),
 
-    /**
-     * @returns {{ file: string, text: string } | null}
-     */
+    /** @returns {{ file: string, text: string } | null} */
     overlay() {
       const body = active();
       if (!body) return null;

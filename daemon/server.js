@@ -1,7 +1,4 @@
-/**
- * HTTP face of the daemon: the workbench's static files, the JSON API and the event stream, on loopback and on the tailnet
- * listener Phone access opens (whois-gated first, serving only `PHONE_ROUTES`); the Host guard (guard.js) runs on all.
- */
+/** HTTP face of the daemon: static files, JSON API and event stream, on loopback and the whois-gated tailnet listener. */
 import { homedir } from 'node:os';
 import { extname, isAbsolute, resolve, sep } from 'node:path';
 import { LOOPBACK_HOSTS, TOKEN_COOKIE, checkApiRequest, isAllowedHost, tokensMatch } from './guard.js';
@@ -25,7 +22,7 @@ import { WORKSPACE_ID, workspaceName } from '../src/workspace/model.js';
 import { isValidTree, listLeaves } from '../src/layout/grid-model.js';
 import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion } from './ui-files.js';
 /** @import { BunRequest, Server } from 'bun' */
-/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, PastSession, ProblemReport, ImprovementsView, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
+/** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, ProblemReport, ImprovementsView, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
 /** @import { PhoneLock } from './phone-lock.js' */
@@ -67,14 +64,14 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @typedef {(req: BunRequest, server: Server<undefined>) => Response | Promise<Response>} Handler */
 /**
- * `admit` is remote.js's whois gate; `remote` serves only `PHONE_ROUTES`; with `tls` the cookie is `Secure`.
+ * `admit` is remote.js's whois gate; `remote` serves only `PHONE_ROUTES`.
  * @typedef {{ hostname: string, port: number, hosts: readonly string[], admit: ((req: Request, server: Server<undefined>) => Promise<boolean>) | null, remote: boolean, tls: { cert: string, key: string } | null }} Listener
  */
 /** @typedef {'unlocked' | 'view' | 'open'} PhoneNeeds */
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const HEARTBEAT_MS = 15_000;
-/** Larger events go as a `large` stub: the browser got the end of a huge write only with the next heartbeat. */
+/** Larger events go as a `large` stub: otherwise the browser got a huge write's end only at the next heartbeat. */
 const STREAM_EVENT_MAX_CHARS = 64 * 1024;
 /** @type {ImprovementsView} */
 const NO_IMPROVEMENTS = Object.freeze({ hints: [], catalog: [] });
@@ -108,8 +105,8 @@ const FILE_HEADERS = { ...BASE_HEADERS, 'content-security-policy': ASSET_HEADERS
 const INLINE_SCRIPT = /<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g;
 
 /**
- * A page's CSP: nothing can be fetched elsewhere. `'unsafe-eval'` is for Vega's `Function`; inline scripts allowed by hash.
- * @param {string} html the page as served
+ * `'unsafe-eval'` is for Vega's `Function`; inline scripts allowed by hash.
+ * @param {string} html
  */
 function pagePolicy(html) {
   const inline = [...html.matchAll(INLINE_SCRIPT)].map(([, body]) => `'sha256-${new Bun.CryptoHasher('sha256').update(body).digest('base64')}'`);
@@ -189,13 +186,13 @@ const json = (body, status = 200) => {
 const text = (text, status) => new Response(text, { status, headers: { ...BASE_HEADERS, 'content-type': 'text/plain; charset=utf-8' } });
 const noContent = () => new Response(null, { status: 204, headers: BASE_HEADERS });
 
-/** @param {Request} req @returns {Promise<any>} parsed untrusted JSON */
+/** @param {Request} req @returns {Promise<any>} */
 const readJson = (req) =>
   req.json().catch(() => {
     throw new Refused(400, 'request body is not JSON');
   });
 
-/** @param {any} c parsed untrusted JSON @returns {c is ConnectorChange} */
+/** @param {any} c @returns {c is ConnectorChange} */
 const isConnectorChange = (c) =>
   ['mcp', 'skill', 'setting'].includes(c?.kind) && typeof c.name === 'string' && c.name.length > 0 && (c.on === null || typeof c.on === 'boolean');
 
@@ -322,7 +319,7 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
  * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
-/** `serve` starts a listener (throws if its port is taken). @param {DaemonOptions} options */
+/** @param {DaemonOptions} options */
 export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
@@ -337,10 +334,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   const isConversation = (journal) => history.isJournal(journal) || hub.wrote(journal);
   const subagents = createSubagents({ isConversation, isAwake: (journal) => hub.writing(journal) !== null });
 
-  /**
-   * On the phone it keeps the page unlocked and omits workbench-only data.
-   * @param {Request} req @param {Server<undefined>} srv @param {boolean} phone
-   */
+  /** @param {Request} req @param {Server<undefined>} srv @param {boolean} phone */
   async function stream(req, srv, phone) {
     const cursors = followed(new URL(req.url).searchParams);
     srv.timeout(req, 0); // an event stream is idle between events; Bun would close it after 10 s
@@ -468,7 +462,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     });
   }
 
-  /** @param {string} pathname @param {boolean} remote the phone listener: no workbench page */
+  /** @param {string} pathname @param {boolean} remote */
   async function serveStatic(pathname, remote) {
     let decoded;
     try {
@@ -500,7 +494,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     const scheme = listener.tls ? 'https' : 'http';
 
     /**
-     * Guard, then (phone listener) the phone lock, then the method's handler.
      * @param {Partial<Record<string, Handler>> | Handler} methods
      * @param {PhoneNeeds | ((req: Request) => Promise<PhoneNeeds>)} [phone]
      * @returns {Handler}
@@ -531,7 +524,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       if (typeof body?.resume !== 'string' || body.fork != null || body.prompt != null) return 'unlocked';
       return isConversation(resolvePath(body.resume.trim(), homedir())) ? 'view' : 'unlocked';
     };
-    /** Only omp's read commands count as viewing. @param {Request} req @returns {Promise<PhoneNeeds>} */
+    /** @param {Request} req @returns {Promise<PhoneNeeds>} */
     const readsOnly = async (req) => {
       const body = await req.clone().json().catch(() => null);
       return READ_COMMANDS.has(body?.type) ? 'view' : 'unlocked';
@@ -544,10 +537,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       return site;
     };
 
-    /**
-     * @template {(req: any, srv: Server<undefined>) => Response | Promise<Response>} H
-     * @param {H} handler @returns {H}
-     */
+    /** @template {(req: any, srv: Server<undefined>) => Response | Promise<Response>} H @param {H} handler @returns {H} */
     const gated = (handler) => {
       const admit = listener.admit;
       if (!admit) return handler;
@@ -556,10 +546,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           (await admit(req, srv)) ? handler(req, srv) : text('Forbidden: only the Mac owner’s own devices may connect.', 403)
       );
     };
-    /**
-     * @template {(req: any, srv: Server<undefined>) => Response | Promise<Response>} H
-     * @param {H} handler @returns {H}
-     */
+    /** @template {(req: any, srv: Server<undefined>) => Response | Promise<Response>} H @param {H} handler @returns {H} */
     const evicting = (handler) =>
       /** @type {H} */ (
         (/** @type {Request} */ req, /** @type {Server<undefined>} */ srv) =>
@@ -580,7 +567,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       return res;
     };
 
-    /** Account requests queue, each running omp: may exceed Bun's 10 s idle cut-off. @param {Handler} handler @returns {Handler} */
+    /** omp-backed account requests queue past Bun's 10 s idle cut-off. @param {Handler} handler @returns {Handler} */
     const queued = (handler) => async (req, srv) => {
       srv.timeout(req, 120);
       return handler(req, srv);
@@ -806,7 +793,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        // Lost phone: shut out every way it reached the Mac.
         '/api/remote/passkeys': api({
           DELETE: async () => {
             await phoneLock.forget();
@@ -962,7 +948,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }),
         '/api/workspaces/:id/windows': api({
           POST: async (req) => {
-            /** @type {any} parsed untrusted JSON */
+            /** @type {any} */
             const leaf = (await readJson(req))?.leaf;
             if (leaf?.kind !== 'leaf' || !isValidTree(leaf)) throw new Refused(400, 'expected { leaf: a window }');
             const added = workspaces.addWindow(workspaceOf(req), /** @type {Leaf} */ (leaf));
@@ -1029,7 +1015,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return json(result);
           },
         }),
-        // ACP config options of an Antigravity conversation.
         '/api/sessions/:id/option': api({
           POST: async (req) => {
             const session = sessionOf(req);
@@ -1217,7 +1202,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/file': api({
           GET: async (req) => {
             const path = resolvePath(new URL(req.url).searchParams.get('path') ?? '', homedir());
-            // The phone reads images only.
             const type = (listener.remote ? IMAGE_TYPES : LOCAL_FILE_TYPES)[extname(path).toLowerCase()];
             const file = Bun.file(path);
             if (!type || !(await file.exists())) throw new Refused(404, 'no such image or data file');
@@ -1304,7 +1288,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             if (!page) throw new Refused(404, 'no such stream: it has closed');
             /** @param {TerminalEvent} event */
             const send = (event) => page.write(`data: ${JSON.stringify(event)}\n\n`);
-            // Scrollback, then live output: nothing missed or sent twice.
             const { scrollback, stop } = terminals.watch(id, (data) => send({ kind: 'terminal', id, data }));
             page.watches.get(id)?.();
             page.watches.set(id, stop);
@@ -1374,8 +1357,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 }
 
 /**
- * Serves on both 127.0.0.1 and ::1: browsers resolve `localhost` to either, so a free one would let another local user
- * receive the token cookie. Throws, holding neither, if either is taken.
+ * Binds both 127.0.0.1 and ::1: a free one would let another local user receive the token cookie.
  * @param {{ serve: (listener: Listener) => Server<undefined> }} daemon @param {number} port
  * @returns {{ port: number, stop: (closeActive?: boolean) => Promise<void> }}
  */

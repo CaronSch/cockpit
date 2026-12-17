@@ -1,7 +1,4 @@
-/**
- * The files a backup can carry, in either direction, each named relative to one of four known roots, never a path chosen by the sender.
- * The same rules prune the walk and admit restored files, so nothing new lands beside the daemon's token or omp's databases.
- */
+/** The files a backup can carry, in either direction, each named relative to one of four known roots. */
 import { createReadStream } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -57,14 +54,12 @@ const SESSION_DATA = new Set(['local', 'blobs', 'btw-history', 'url-search']);
 // omp keeps a bare hash, sometimes also a copy with a display extension (gc-cli.ts).
 const BLOB = /^[a-f0-9]{64}(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,31})?$/;
 
-/** Reject traversal, separators, control characters and malformed UTF-8.
- * @param {string} name */
+/** @param {string} name */
 function portable(name) {
   return !!name && name !== '.' && name !== '..' && !/[\\:\x00-\x1f\x7f\uD800-\uDFFF]/u.test(name);
 }
 
-/** Even a user-maintained tree can hold a checkout, runtime state or credentials.
- * @param {string} name */
+/** Even a user-maintained tree can hold a checkout, runtime state or credentials. @param {string} name */
 function excluded(name) {
   // auth.md, tokens.md etc. are valid memory topics, not sign-in stores.
   if (name.endsWith('.md')) return false;
@@ -73,8 +68,7 @@ function excluded(name) {
     /(?:~|\.(?:lockb?|tmp|swp|bak|pyc|key|pem|p12|pfx|jks|db|sqlite3?)(?:[.-].*)?)$/i.test(name);
 }
 
-/** A directory is admitted only to reach files in a group, never as an archive entry itself.
- * @param {string[]} parts @param {boolean} directory */
+/** @param {string[]} parts @param {boolean} directory */
 function groupOf(parts, directory) {
   const [root, folder, name, child] = parts;
   const depth = parts.length;
@@ -122,8 +116,7 @@ function groupOf(parts, directory) {
   if (CUSTOM.has(folder) || (root === 'agent' && OMP_CUSTOM.has(folder))) return 'agent';
 }
 
-/** Resolve only a file the inventory could emit; no decoding or normalization of archive names.
- * @param {BackupRoots} roots @param {string} path */
+/** No decoding or normalization of archive names. @param {BackupRoots} roots @param {string} path */
 export function destination(roots, path) {
   const parts = path.split('/');
   const root = ROOTS.find((id) => id === parts[0]);
@@ -132,9 +125,7 @@ export function destination(roots, path) {
   return { file: resolve(roots[root], ...parts.slice(1)), group };
 }
 
-/** Whether a backup can drop files in `dir` outside Agent setup; an agent started there would read them as project config (MCP included).
- * Case-insensitive, as the Mac's file system.
- * @param {BackupRoots} roots @param {string} dir */
+/** Case-insensitive, as the Mac's file system. @param {BackupRoots} roots @param {string} dir */
 export function holdsBackupFiles(roots, dir) {
   const folded = resolve(dir.trim()).normalize().toLowerCase();
   return ROOTS.some((root) => {
@@ -150,8 +141,7 @@ export const existing = path => lstat(path).catch((/** @type {NodeJS.ErrnoExcept
   if (e.code !== 'ENOENT') throw e;
 });
 
-/** A root can itself be nested under a link, e.g. sessions inside a linked agent directory.
- * @param {BackupRoots} roots @param {string} dir */
+/** A root can itself be nested under a link. @param {BackupRoots} roots @param {string} dir */
 export async function blockedDirectory(roots, dir) {
   let root = dir;
   for (const base of Object.values(roots)) if (root.startsWith(base + sep)) root = base;
@@ -202,10 +192,7 @@ export async function inventory(roots) {
   return { files, warnings };
 }
 
-/**
- * Scan the copied journals for missing blobs; as in omp gc, even a torn JSON line may own a blob.
- * @param {BackupFile[]} files @returns {Promise<string[]>}
- */
+/** As in omp gc, even a torn JSON line may own a blob. @param {BackupFile[]} files @returns {Promise<string[]>} */
 export async function checkBlobs(files) {
   const available = new Set();
   for (const { path, group } of files) if (group === 'blobs') available.add(path.slice('agent/blobs/'.length));

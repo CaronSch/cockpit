@@ -1,7 +1,4 @@
-/**
- * The phone's HTTPS (remote.js): a certificate for the Mac's tailnet address and MagicDNS name, signed by a CA of this Mac's own
- * that the phone installs once. The CA private key is never kept (only used while signing), so it can vouch for nothing else.
- */
+/** The phone's HTTPS: a tailnet-address cert signed by a Mac-local CA whose private key is never kept. */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
 /** @import { KeyObject } from 'node:crypto' */
@@ -12,10 +9,7 @@ const RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 /** For a phone whose clock runs behind. */
 const BACKDATE_MS = 24 * 60 * 60 * 1000;
 
-/**
- * `dnsName` is empty in a file kept before the name was certified.
- * @typedef {{ address: string, dnsName: string, ca: string, cert: string, key: string, notAfter: string }} PhoneTls
- */
+/** `dnsName` is empty in files kept before the name was certified. @typedef {{ address: string, dnsName: string, ca: string, cert: string, key: string, notAfter: string }} PhoneTls */
 
 /** @param {number} n */
 function length(n) {
@@ -46,7 +40,7 @@ function oid(dotted) {
 }
 /** @param {Buffer} bytes */
 const bitString = (bytes) => tlv(0x03, Buffer.from([0]), bytes);
-/** Trailing zero bits marked unused, as DER wants. @param {number} byte */
+/** @param {number} byte */
 const namedBits = (byte) => tlv(0x03, Buffer.from([Math.min(7, 31 - Math.clz32(byte & -byte)), byte]));
 /** @param {Buffer} bytes */
 const octetString = (bytes) => tlv(0x04, bytes);
@@ -63,16 +57,14 @@ const name = (commonName) =>
   );
 /** @param {string} id @param {boolean} critical @param {Buffer} value */
 const extension = (id, critical, value) => sequence(oid(id), ...(critical ? [tlv(0x01, Buffer.from([0xff]))] : []), octetString(value));
-/** @param {string} address dotted IPv4 */
+/** @param {string} address */
 const ipv4Bytes = (address) => Buffer.from(address.split('.').map(Number));
 
 const ECDSA_SHA256 = sequence(oid('1.2.840.10045.4.3.2'));
 const KEY_USAGE_DIGITAL_SIGNATURE = 0x80;
 const KEY_USAGE_CERT_AND_CRL_SIGN = 0x06;
 
-/**
- * @param {{ issuer: Buffer, subject: Buffer, publicKey: KeyObject, signer: KeyObject, notBefore: Date, notAfter: Date, extensions: Buffer[] }} fields
- */
+/** @param {{ issuer: Buffer, subject: Buffer, publicKey: KeyObject, signer: KeyObject, notBefore: Date, notAfter: Date, extensions: Buffer[] }} fields */
 function certificate({ issuer, subject, publicKey, signer, notBefore, notAfter, extensions }) {
   const serial = randomBytes(16);
   serial[0] = (serial[0] & 0x3f) | 0x40; // positive, and no leading zero byte
@@ -94,11 +86,7 @@ const keyId = (publicKey) => createHash('sha256').update(publicKey.export({ type
 /** @param {Buffer} der */
 const pem = (der) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/.{64}/g, '$&\n').replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
 
-/**
- * New certificates from a CA made for them and then dropped.
- * @param {string} address the Mac's tailnet IPv4 @param {string} dnsName its MagicDNS name
- * @param {Date} [now] @returns {PhoneTls}
- */
+/** @param {string} address @param {string} dnsName @param {Date} [now] @returns {PhoneTls} */
 export function issuePhoneTls(address, dnsName, now = new Date()) {
   const notBefore = new Date(now.getTime() - BACKDATE_MS);
   const notAfter = new Date(now.getTime() + VALID_MS);
@@ -115,7 +103,6 @@ export function issuePhoneTls(address, dnsName, now = new Date()) {
     extensions: [
       extension('2.5.29.19', true, sequence(tlv(0x01, Buffer.from([0xff])), integer(Buffer.from([0])))),
       extension('2.5.29.15', true, namedBits(KEY_USAGE_CERT_AND_CRL_SIGN)),
-      // Name constraints: this address alone (address, then mask), and the MagicDNS name.
       extension(
         '2.5.29.30',
         true,
@@ -171,7 +158,7 @@ function readPhoneTls(data) {
 }
 
 /**
- * Kept until address or name changes or they near their end. An unreadable file stops the daemon rather than issuing a CA the phone lacks.
+ * An unreadable file stops the daemon rather than issuing a CA the phone lacks.
  * @param {{ file: string, now?: () => Date }} options
  */
 export async function loadPhoneTls({ file, now = () => new Date() }) {
@@ -185,10 +172,7 @@ export async function loadPhoneTls({ file, now = () => new Date() }) {
       await store.set(issued);
       return issued;
     },
-    /**
-     * New CA for the kept address and name. Throws while none are kept.
-     * @returns {Promise<PhoneTls>}
-     */
+    /** @returns {Promise<PhoneTls>} */
     async renew() {
       const kept = store.get();
       if (!kept) throw new Error('no phone certificate to renew');

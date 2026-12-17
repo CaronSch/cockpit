@@ -1,13 +1,8 @@
-/**
- * A Telegram bot, through the Bot API with its token alone: the transport telegram.js uses when the user connects a bot.
- * A channel's direct-messages inbox needs each send's topic, taken from the answered message as seen here, else refused: a guess could
- * answer one person in another's topic. The token is in every request URL, so no error quotes the URL.
- */
+/** A Telegram bot, through the Bot API with its token alone: the transport telegram.js uses when the user connects a bot. */
 import { TelegramRefused } from './telegram.js';
 /** @import { TelegramMessage, TelegramTransport } from './telegram.js' */
 
 const API = 'https://api.telegram.org';
-/** `getUpdates` long-poll wait, in seconds. */
 const POLL_S = 50;
 const MAX_KEPT = 100;
 const MAX_BACKOFF_MS = 5 * 60_000;
@@ -16,10 +11,7 @@ const MEDIA = ['photo', 'video', 'voice', 'audio', 'document', 'sticker', 'anima
 /** @param {any} user */
 const nameOf = (user) => [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.username || user?.title || String(user?.id ?? '?');
 
-/**
- * Original author of a forward, or null.
- * @param {any} origin
- */
+/** @param {any} origin */
 const originOf = (origin) => (origin ? (origin.sender_user_name ?? nameOf(origin.sender_user ?? origin.sender_chat ?? origin.chat)) : null);
 
 /**
@@ -43,10 +35,7 @@ const message = (msg, own) => ({
   topic: msg.direct_messages_topic?.topic_id ?? null,
 });
 
-/**
- * @param {{ token: string, offset: { get(): number, set(offset: number): void }, fetcher?: typeof fetch }} options
- * @returns {Promise<TelegramTransport>}
- */
+/** @param {{ token: string, offset: { get(): number, set(offset: number): void }, fetcher?: typeof fetch }} options @returns {Promise<TelegramTransport>} */
 export async function connectBot({ token, offset, fetcher = fetch }) {
   const abort = new AbortController();
 
@@ -115,7 +104,6 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
             if (abort.signal.aborted) return;
             onTrouble(err instanceof Error ? err.message : String(err), err instanceof TelegramRefused);
             troubled = true;
-            // A refused token needs the user to reconnect.
             if (err instanceof TelegramRefused) return;
             await Bun.sleep(backoff);
             backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);

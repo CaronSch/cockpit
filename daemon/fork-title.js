@@ -1,7 +1,4 @@
-/**
- * A fork's own title: omp copies the source conversation's title, so the daemon has a small model name the fork from its first prompt and applies it with
- * `/rename <title>` (forks.js), falling back to the prompt's first words.
- */
+/** A fork's own title: omp copies the source title, so a small model names the fork from its first prompt. */
 import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 
@@ -28,10 +25,7 @@ function oneLine(text) {
   return line.length > MAX_TITLE_CHARS ? `${line.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…` : line;
 }
 
-/**
- * First non-empty line, stripped of wrapping models add anyway (`Title:`, quotes, emphasis, full stop); null when none.
- * @param {string} answer
- */
+/** @param {string} answer */
 function parseForkTitle(answer) {
   const line = answer
     .split('\n')
@@ -50,7 +44,6 @@ function parseForkTitle(answer) {
 export const fallbackForkTitle = (prompt) => oneLine(prompt.trim().split('\n')[0] ?? '') || 'Fork';
 
 /**
- * Never rejects.
  * @param {string} prompt @param {string | null} sourceTitle
  * @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options
  * @returns {Promise<string>}

@@ -1,7 +1,4 @@
-/**
- * Forks: conversations the workbench started from a copy of another (omp's `--fork`), which one each came from, and their own titles.
- * Parentage is kept here, not read from journals, because omp's `parentSession` header is also set by rewinds, which are not forks.
- */
+/** Forks: conversations the workbench started from a copy of another (omp's `--fork`), with parentage and titles. */
 import { randomUUID } from 'node:crypto';
 import { cp, mkdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -32,9 +29,7 @@ const isForksFile = (data) =>
   !Array.isArray(data.forks) &&
   Object.entries(data.forks).every(([id, link]) => OMP_ID.test(id) && isLink(link));
 
-/**
- * @param {{ file: string }} options
- */
+/** @param {{ file: string }} options */
 export async function loadForks({ file }) {
   const store = await loadStateFile({
     file,
@@ -65,10 +60,7 @@ export async function loadForks({ file }) {
     named: (id) => change(id, { named: true }),
     /** @param {string} id @param {string} title */
     titled: (id, title) => change(id, { title }),
-    /**
-     * A rewind moved conversation `from` onto `to`: its link and its forks' links follow.
-     * @param {string} from @param {string} to
-     */
+    /** @param {string} from @param {string} to */
     moved(from, to) {
       const links = store.get();
       if (from === to || !Object.entries(links).some(([id, link]) => id === from || link.parent === from)) return Promise.resolve();
@@ -86,11 +78,7 @@ export async function loadForks({ file }) {
 
 const SETTLED = new Set(['stop', 'length']);
 
-/**
- * Journal `text` cut after its last completed response (dropping the turn under way); null if nothing to cut or nothing to keep.
- * @param {string} text
- * @returns {string | null}
- */
+/** @param {string} text @returns {string | null} */
 function settledJournal(text) {
   const lines = text.split('\n');
   /** @type {Map<Record<string, any>, number>} */
@@ -131,9 +119,7 @@ const artifactsOf = (file) => (file.endsWith('.jsonl') ? file.slice(0, -'.jsonl'
  * }} options
  */
 export function createForker({ hub, forks, scratchDir, nameFork }) {
-  /**
-   * @type {Map<string, { parent: string | null, prompt: string | null, cut: { file: string, source: string } | null, recorded: boolean }>}
-   */
+  /** @type {Map<string, { parent: string | null, prompt: string | null, cut: { file: string, source: string } | null, recorded: boolean }>} */
   const starting = new Map();
   /** @type {Map<string, string | null>} */
   const titles = new Map();
@@ -161,10 +147,7 @@ export function createForker({ hub, forks, scratchDir, nameFork }) {
     }
   }
 
-  /**
-   * Names fork `ompId` from its first prompt, then by the model's title.
-   * @param {string} id @param {string} ompId @param {string} prompt
-   */
+  /** @param {string} id @param {string} ompId @param {string} prompt */
   async function name(id, ompId, prompt) {
     await forks.named(ompId);
     if (forks.all()[ompId]?.title === null) await forks.titled(ompId, fallbackForkTitle(prompt));
@@ -201,11 +184,7 @@ export function createForker({ hub, forks, scratchDir, nameFork }) {
   });
 
   return {
-    /**
-     * Starts a fork of journal `file`; mid-turn, as of its last completed response.
-     * @param {{ cwd: string, file: string, prompt: string | null }} options
-     * @returns {Promise<SessionMeta>}
-     */
+    /** @param {{ cwd: string, file: string, prompt: string | null }} options @returns {Promise<SessionMeta>} */
     async fork({ cwd, file, prompt }) {
       const text = await Bun.file(file).text();
       const head = journalHead(text);

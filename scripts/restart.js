@@ -1,8 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Restarts the running daemon (`bun run restart`), so an agent working on the workbench can take up its own changes.
- * Finds the daemon via COCKPIT_PORT and COCKPIT_STATE_DIR, else port 4777 and ~/.cockpit.
- */
+/** Restarts the running daemon (`bun run restart`), so an agent working on the workbench can take up its own changes. */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';

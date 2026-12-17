@@ -1,7 +1,4 @@
-/**
- * Decision reviews: once enabled in Settings, a small model reads every turn an agent hands back and lists the decisions it took without its user.
- * A review under way is kept in memory only: one a daemon restart cut short is not tried again.
- */
+/** Decision reviews: a small model lists the decisions an agent took without its user in each turn. */
 /** @import { RunModelHelper } from './model-helper.js' */
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
@@ -22,23 +19,19 @@ const isStoredReview = (review) =>
 export const isReviewsFile = (data) =>
   data?.version === VERSION && data.reviews !== null && typeof data.reviews === 'object' && !Array.isArray(data.reviews) && Object.values(data.reviews).every(isStoredReview);
 
-/**
- * @param {string} turn @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options @returns {Promise<string[]>}
- */
+/** @param {string} turn @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options @returns {Promise<string[]>} */
 export async function askReviewer(turn, { runHelper, timeoutMs = REVIEW_TIMEOUT_MS }) {
   const answer = await runHelper('decision-reviews', turn, { systemPrompt: REVIEW_SYSTEM_PROMPT, timeoutMs, subject: 'reviewer' });
   return parseDecisions(answer);
 }
 
-/**
- * @param {{ dir: string, on: () => boolean, ask: (turn: string) => Promise<string[]> }} options
- */
+/** @param {{ dir: string, on: () => boolean, ask: (turn: string) => Promise<string[]> }} options */
 export function createDecisionReviews({ dir, on, ask }) {
   /** @type {Map<string, ReturnType<typeof loadReviews>>} */
   const stores = new Map();
   /** @type {Map<string, Set<string>>} */
   const pending = new Map();
-  /** Last reviewed item key per session. @type {WeakMap<Transcript, string>} */
+  /** @type {WeakMap<Transcript, string>} */
   const reviewedTo = new WeakMap();
   /** @type {Set<(ompId: string, reviews: Reviews) => void>} */
   const listeners = new Set();
@@ -101,9 +94,7 @@ export function createDecisionReviews({ dir, on, ask }) {
   }
 
   return {
-    /**
-     * @param {Transcript} transcript
-     */
+    /** @param {Transcript} transcript */
     turnEnded(transcript) {
       const since = reviewedTo.get(transcript) ?? null;
       const end = transcript.items.at(-1)?.key;

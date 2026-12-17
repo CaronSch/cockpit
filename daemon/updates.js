@@ -1,8 +1,4 @@
-/**
- * Updates to Cockpit itself: whether its own checkout is behind the newest `main` on GitHub, and
- * taking that update from the workbench (the top bar's Update, src/ui/update-notice.js).
- * Refuses dependency changes: installing them needs the Bun named in `packageManager`, which need not be the running one.
- */
+/** Updates to Cockpit itself: detects when its checkout is behind GitHub `main` and fast-forwards it from the workbench. */
 import { Refused } from './refused.js';
 /** @import { UpdateState } from './wire.js' */
 
@@ -15,9 +11,7 @@ const GIT_TIMEOUT_MS = 10_000;
 const DEPENDENCY_FILES = ['package.json', 'bun.lock'];
 const SETTLE_MS = 5000;
 
-/**
- * @param {{ root: string, restart: () => void, busy?: () => boolean, settleMs?: number, git?: string, checkEveryMs?: number }} options
- */
+/** @param {{ root: string, restart: () => void, busy?: () => boolean, settleMs?: number, git?: string, checkEveryMs?: number }} options */
 export function createUpdates({ root, restart, busy = () => false, settleMs = SETTLE_MS, git = 'git', checkEveryMs = CHECK_EVERY_MS }) {
   /** @type {UpdateState | null} */
   let state = null;
@@ -100,7 +94,6 @@ export function createUpdates({ root, restart, busy = () => false, settleMs = SE
       return state;
     });
 
-  /** Fast-forwards to `origin/main` and restarts; throws `Refused`. */
   async function take() {
     if (state?.updating) throw new Refused(409, 'Cockpit is already updating');
     const inspected = await inspect(true);
@@ -120,7 +113,7 @@ export function createUpdates({ root, restart, busy = () => false, settleMs = SE
     return state;
   }
 
-  /** Takes a scheduled update once agents stay idle `settleMs` (not in the gap between turns). */
+  /** Waits for agents to stay idle `settleMs`, not just the gap between turns. */
   function settle() {
     if (!state?.scheduled || state.updating || busy()) {
       clearTimeout(settling ?? undefined);

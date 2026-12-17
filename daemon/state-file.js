@@ -1,11 +1,8 @@
-/**
- * A value the daemon keeps in one small JSON file in the state directory (unread marks, pins, settings), written whole via
- * write-then-rename after every change. An unreadable file stops the daemon from starting rather than being replaced.
- */
+/** A value the daemon keeps in one small JSON file in the state directory, written whole via write-then-rename. */
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 
-// Reuse startup readers to validate backups: one unreadable top-level store would prevent the next daemon from starting.
+// Startup readers validate backups: one unreadable store would prevent the next daemon from starting.
 /** @type {Map<string, (data:any) => unknown>} */
 const readers = new Map();
 /** @type {Set<Promise<unknown>>} */
@@ -22,7 +19,7 @@ export function trackStateFiles(dir, conversations) {
       const read = readers.get(file);
       if (read ? read(data) === null : !conversations[basename(dirname(file))]?.(data)) throw new Error(`Incompatible state file: ${file}`);
     },
-    /** No cached store from this daemon may overwrite a restore. Only called before a restart. */
+    /** No cached store from this daemon may overwrite a restore. */
     async freeze() {
       frozen = true;
       await Promise.all(pending);
@@ -30,10 +27,7 @@ export function trackStateFiles(dir, conversations) {
   };
 }
 
-/**
- * @template T
- * @param {{ file: string, what: string, initial: T, read: (data: any) => T | null, write: (value: T) => object }} options
- */
+/** @template T @param {{ file: string, what: string, initial: T, read: (data: any) => T | null, write: (value: T) => object }} options */
 export async function loadStateFile({ file, what, initial, read, write }) {
   if (tracked && dirname(resolve(file)) === tracked) readers.set(resolve(file), read);
   let value = initial;

@@ -1,15 +1,12 @@
-/**
- * Which omp conversations the user pinned to the top of the Sessions list, kept in one small file in the state directory.
- * Conversations are named by omp's id, which archiving and resuming keep.
- */
+/** Which omp conversations the user pinned to the top of the Sessions list, keyed by omp's stable id. */
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
 
 const VERSION = 1;
 
-/** Oldest pin first. @typedef {readonly string[]} Pinned */
+/** @typedef {readonly string[]} Pinned */
 
-/** @param {any} data parsed untrusted JSON @returns {data is { version: 1, pinned: string[] }} */
+/** @param {any} data @returns {data is { version: 1, pinned: string[] }} */
 const isPinsFile = (data) => data?.version === VERSION && Array.isArray(data.pinned) && data.pinned.every((/** @type {unknown} */ id) => typeof id === 'string' && OMP_ID.test(id));
 
 /** @param {{ file: string }} options */

@@ -1,14 +1,11 @@
-/**
- * Request guard: decides which requests may reach the daemon, on each of its listeners.
- * Host allowlist blocks DNS rebinding; the SameSite=Strict token cookie plus Origin/Sec-Fetch-Site checks block cross-site requests.
- */
+/** Request guard: decides which requests may reach the daemon, on each of its listeners. */
 import { timingSafeEqual } from 'node:crypto';
 
 export const TOKEN_COOKIE = 'ac_token';
 
 /** @typedef {{ ok: true } | { ok: false, status: number, error: string }} Verdict */
 
-/** Loopback names; browsers hard-code `*.localhost` to loopback (RFC 6761), so DNS cannot rebind them. */
+/** Browsers hard-code `*.localhost` to loopback (RFC 6761), so DNS cannot rebind them. */
 export const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', 'localhost', 'cockpit.localhost']);
 
 /** @param {string | null} host @param {readonly string[]} names */
@@ -24,7 +21,7 @@ export function parseCookies(header) {
   return cookies;
 }
 
-/** Constant-time comparison. @param {string | undefined} given @param {string} token */
+/** @param {string | undefined} given @param {string} token */
 export function tokensMatch(given, token) {
   if (typeof given !== 'string') return false;
   const a = Buffer.from(given);

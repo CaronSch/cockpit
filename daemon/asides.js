@@ -1,21 +1,17 @@
-/**
- * Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs, so the daemon saves each
- * one omp reports done (its `btw_record`). Quote questions (Ask) are kept by annotations.js instead.
- */
+/** Side questions asked with `/btw`, kept because omp keeps a side question's answer only while its session runs. */
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
 import { btwAsked } from '../src/omp/message.js';
 
 const VERSION = 1;
-/** One still running is not kept. */
 const ENDED = new Set(['complete', 'cancelled', 'error', 'interrupted']);
 
 /**
  * @typedef {{ id: string, question: string, answer: string, status: 'complete' | 'cancelled' | 'error' | 'interrupted', error: string | null, createdAt: number }} Aside
  */
 
-/** @param {any} a parsed untrusted JSON @returns {a is Aside} */
+/** @param {any} a @returns {a is Aside} */
 const isAside = (a) =>
   typeof a?.id === 'string' &&
   typeof a.question === 'string' &&
@@ -24,14 +20,11 @@ const isAside = (a) =>
   (a.error === null || typeof a.error === 'string') &&
   Number.isFinite(a.createdAt);
 
-/** @param {any} data parsed untrusted JSON @returns {data is { version: 1, asides: Aside[] }} */
+/** @param {any} data @returns {data is { version: 1, asides: Aside[] }} */
 export const isAsidesFile = (data) => data?.version === VERSION && Array.isArray(data.asides) && data.asides.every(isAside);
 
-/**
- * Null for one still running, or one about a quote (Ask).
- * @param {any} record omp's BtwHistoryRecord @returns {Aside | null}
- */
-export function endedAside(record) {
+/** @param {any} record omp's BtwHistoryRecord @returns {Aside | null} */
+function endedAside(record) {
   if (typeof record?.id !== 'string' || !ENDED.has(record.status)) return null;
   const question = btwAsked(String(record.question ?? ''));
   if (question === null) return null;
@@ -69,7 +62,6 @@ export function createAsides({ dir }) {
     if (!store) {
       store = load(join(dir, `${ompId}.json`));
       stores.set(ompId, store);
-      // Don't cache a failed load; retry next time.
       store.catch(() => stores.delete(ompId));
     }
     return store;
@@ -85,10 +77,7 @@ export function createAsides({ dir }) {
     async list(ompId) {
       return OMP_ID.test(ompId) ? (await storeOf(ompId)).get() : [];
     },
-    /**
-     * Kept once ended; a later report replaces it.
-     * @param {string} ompId @param {any} record omp's BtwHistoryRecord
-     */
+    /** @param {string} ompId @param {any} record omp's BtwHistoryRecord */
     async heard(ompId, record) {
       const aside = endedAside(record);
       if (!aside || !OMP_ID.test(ompId)) return;
@@ -100,7 +89,7 @@ export function createAsides({ dir }) {
       await store.set(next);
       changed(ompId, next);
     },
-    /** A rewound conversation goes on under id `to`. @param {string} from @param {string} to */
+    /** @param {string} from @param {string} to */
     async moved(from, to) {
       if (!OMP_ID.test(from) || !OMP_ID.test(to)) return;
       const source = await storeOf(from);

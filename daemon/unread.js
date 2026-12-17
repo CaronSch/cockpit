@@ -1,7 +1,4 @@
-/**
- * Which omp conversations have news their user has not read, kept in a state file so a mark outlives windows, restarts and the session.
- * A read up to time `at` never clears a mark that became unread after `at`; files without `from` read each as `since`.
- */
+/** Which omp conversations have news their user has not read, persisted in a state file. */
 import { daemonNow } from './clock.js';
 import { loadStateFile } from './state-file.js';
 
@@ -28,11 +25,11 @@ export function markRead(marks, id, at) {
   return { since: rest, from: restFrom };
 }
 
-/** @param {any} map parsed untrusted JSON @returns {map is Record<string, number>} */
+/** @param {any} map @returns {map is Record<string, number>} */
 const isTimes = (map) =>
   map !== null && typeof map === 'object' && !Array.isArray(map) && Object.entries(map).every(([id, at]) => OMP_ID.test(id) && Number.isFinite(at));
 
-/** @param {any} data parsed untrusted JSON @returns {Marks | null} */
+/** @param {any} data @returns {Marks | null} */
 function readMarks(data) {
   if (data?.version !== VERSION || !isTimes(data.unread) || (data.from !== undefined && !isTimes(data.from))) return null;
   return { since: data.unread, from: data.from ?? data.unread };

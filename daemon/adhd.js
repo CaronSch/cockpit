@@ -1,11 +1,8 @@
-/**
- * "I have ADHD" mode: appends the i-have-adhd rules (https://github.com/ayghri/i-have-adhd, MIT) to every session's system prompt.
- * SKILL.md is kept beside this file as published (commit 1ecea19) with its licence; omp fixes the system prompt at start, so a switch change applies on next wake.
- */
+/** "I have ADHD" mode: appends the i-have-adhd rules to every session's system prompt. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Mirrors the project's omp extension `RULES_HEADER`. */
+// Mirrors the omp extension `RULES_HEADER`.
 const RULES_HEADER =
   'ADHD MODE ACTIVE. The user turned it on for every conversation; the ruleset below applies to every response. "stop adhd mode" or "normal mode" turns it off for this conversation.';
 

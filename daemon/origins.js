@@ -1,8 +1,4 @@
-/**
- * Which workspace each conversation was started in, so the Sessions window can list a
- * workspace's conversations, open in one of its windows or not (src/widgets/sessions.js).
- * omp tells a conversation's id only once it is up, so sessions are noted until then (`expect`, `heard`).
- */
+/** Which workspace each conversation was started in, so the Sessions window can list a workspace's conversations. */
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
 import { WORKSPACE_ID } from '../src/workspace/model.js';
@@ -12,7 +8,7 @@ const VERSION = 1;
 
 /** @typedef {Readonly<Record<string, string>>} Origins */
 
-/** @param {any} data parsed untrusted JSON @returns {data is { version: 1, origins: Record<string, string> }} */
+/** @param {any} data @returns {data is { version: 1, origins: Record<string, string> }} */
 const isOriginsFile = (data) =>
   data?.version === VERSION &&
   data.origins !== null &&
@@ -29,7 +25,7 @@ export async function loadOrigins({ file }) {
     read: (data) => (isOriginsFile(data) ? data.origins : null),
     write: (origins) => ({ version: VERSION, origins }),
   });
-  /** Session id -> workspace, until omp id is known. @type {Map<string, string>} */
+    /** Session id -> workspace, until omp reports the conversation id. @type {Map<string, string>} */
   const pending = new Map();
 
   /** @param {string} ompId @param {string} workspace */
@@ -51,7 +47,7 @@ export async function loadOrigins({ file }) {
       pending.delete(event.session);
       void set(event.meta.ompId, workspace);
     },
-    /** A rewound conversation continues under a new id. @param {string} from @param {string} to */
+        /** A rewound conversation continues under a new id (omp). @param {string} from @param {string} to */
     moved(from, to) {
       const workspace = store.get()[from];
       if (workspace === undefined) return Promise.resolve();

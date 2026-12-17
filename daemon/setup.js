@@ -1,8 +1,4 @@
-/**
- * Setup (the Setup window, src/widgets/setup.js): what this machine needs before a first agent
- * can start, and what Phone access would need, plus running `omp login` for the window so a provider can be signed in to from the browser.
- * Without any provider credentials `omp --mode rpc-ui` exits at once, so the first login must happen outside a session.
- */
+/** Setup: what this machine needs before a first agent can start, plus running `omp login` from the browser. */
 import { Refused } from './refused.js';
 import { readTailnet } from './remote.js';
 /** @import { Subprocess } from 'bun' */
@@ -11,7 +7,6 @@ const CHECK_TIMEOUT_MS = 30_000;
 const MAX_LOGIN_OUTPUT = 64 * 1024;
 /** Longer answers are echoed as dots: they may be credentials, and every page hears the output. */
 const MAX_ECHOED_CHARS = 4;
-/** Never a flag. */
 const PROVIDER_ID = /^[a-z0-9][a-z0-9._-]*$/i;
 /** omp writes colour codes even to a pipe when its environment forces colour. */
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
@@ -32,11 +27,8 @@ const PICK_ITEM = /^\s+(\d+)\. (.+)$/;
 const LINE_PROMPT = /[:?]\s*$/;
 const SIGN_IN_URL = /Open this URL in your browser:\n(https?:\/\/\S+)/g;
 
-/**
- * What omp login waits on, from the end of its output; an unrecognised list degrades to a line prompt rather than blocking.
- * @param {string} output @returns {LoginAsk | null}
- */
-export function loginAsk(output) {
+/** Unrecognised lists degrade to a line prompt rather than blocking. @param {string} output @returns {LoginAsk | null} */
+function loginAsk(output) {
   const lines = output.replaceAll('\r', '').split('\n');
   const last = /** @type {string} */ (lines.pop());
   if (!LINE_PROMPT.test(last)) return null;
@@ -85,10 +77,10 @@ export async function ompDefaultModel(ompPath) {
   }
 }
 
-/** The oldest omp checked live against Cockpit (RISKS.md); older ones may ask questions Cockpit cannot draw. */
+/** Oldest omp checked live against Cockpit; older ones may ask questions Cockpit cannot draw. */
 export const OMP_MIN = '19.4.9';
 
-/** Null when recent enough or unversioned (a local build). @param {string} version */
+/** @param {string} version */
 export function ompTooOld(version) {
   const found = /(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (!found) return null;
@@ -194,7 +186,7 @@ export function createSetup({ ompPath, ghPath, tailscalePath, env = process.env 
           update({ running: false, exitCode: code });
         });
       },
-      /** Echoes long answers (keys, codes) as dots, since every page hears the output. @param {string} line */
+      /** @param {string} line */
       input(line) {
         if (!proc || !login?.running) throw new Refused(409, 'no login is running');
         append(`${line.trim().length <= MAX_ECHOED_CHARS ? line : '••••••••'}\n`);

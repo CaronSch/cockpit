@@ -1,13 +1,11 @@
-/**
- * QR codes, drawn as SVG: the sign-in code Phone access shows (remote.js), written here so the daemon runs no third-party code for it.
- */
+/** QR codes, drawn as SVG: the sign-in code Phone access shows, written here so the daemon runs no third-party code. */
 
-/** Error correction codewords per block at level L, by version (index 0 unused). */
+/** Level L ECC codewords per block, by version (index 0 unused). */
 const ECC_PER_BLOCK = [
   -1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30,
   30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
 ];
-/** Error correction blocks at level L, by version (index 0 unused). */
+/** Level L ECC blocks, by version (index 0 unused). */
 const BLOCKS = [
   -1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19,
   20, 21, 22, 24, 25,
@@ -17,7 +15,7 @@ const LEVEL_L = 1;
 /** @param {number} x @param {number} i */
 const bit = (x, i) => ((x >>> i) & 1) !== 0;
 
-/** Modules not used by function patterns. @param {number} ver */
+/** @param {number} ver */
 function rawModules(ver) {
   let n = (16 * ver + 128) * ver + 64;
   if (ver >= 2) {
@@ -31,7 +29,7 @@ function rawModules(ver) {
 /** @param {number} ver */
 const dataCodewords = (ver) => Math.floor(rawModules(ver) / 8) - ECC_PER_BLOCK[ver] * BLOCKS[ver];
 
-/** Product in GF(2^8) modulo x^8 + x^4 + x^3 + x^2 + 1. @param {number} x @param {number} y */
+/** GF(2^8) product modulo x^8 + x^4 + x^3 + x^2 + 1. @param {number} x @param {number} y */
 function gfMul(x, y) {
   let z = 0;
   for (let i = 7; i >= 0; i--) {
@@ -41,7 +39,7 @@ function gfMul(x, y) {
   return z;
 }
 
-/** Reed–Solomon generator polynomial, highest term first, leading 1 omitted. @param {number} degree */
+/** Reed–Solomon generator, highest term first, leading 1 omitted. @param {number} degree */
 function rsDivisor(degree) {
   const poly = new Array(degree).fill(0);
   poly[degree - 1] = 1;
@@ -67,8 +65,8 @@ function rsRemainder(data, divisor) {
   return rem;
 }
 
-/** QR modules row by row, true for dark, no border. @param {string} text */
-export function qrModules(text) {
+/** @param {string} text */
+function qrModules(text) {
   const bytes = new TextEncoder().encode(text);
   let ver = 1;
   const usedBits = (/** @type {number} */ v) => 4 + (v < 10 ? 8 : 16) + bytes.length * 8;
@@ -189,7 +187,7 @@ export function qrModules(text) {
     }
   }
 
-  /** Self-inverse. @param {number} mask */
+  /** @param {number} mask */
   const applyMask = (mask) => {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
@@ -224,7 +222,7 @@ export function qrModules(text) {
   return dark;
 }
 
-/** Spec penalty score of a masked symbol. @param {boolean[][]} m */
+/** @param {boolean[][]} m */
 function penalty(m) {
   const size = m.length;
   /** @param {number} len @param {number[]} h */
@@ -276,7 +274,7 @@ function penalty(m) {
   return score + (Math.ceil(Math.abs(darkCount * 20 - total * 10) / total) - 1) * 10;
 }
 
-/** `text` as a QR code SVG with a one-module border. @param {string} text */
+/** @param {string} text */
 export function qrSvg(text) {
   const modules = qrModules(text);
   const side = (modules.length + 2) * 10;

@@ -1,7 +1,4 @@
-/**
- * What omp's journals say of MCP servers and skills, for the Connectors window (connectors.js): which ones a message used, and which
- * conversation added a new one. Only an agent's own tool calls count as a use, since the system prompt and notices also list the MCP catalog.
- */
+/** What omp's journals say of MCP servers and skills, for the Connectors window; only an agent's own tool calls count. */
 import { callFiles } from '../src/omp/tool-files.js';
 
 const MCP_COMMAND = /(?:^|[\n;&|(`]|\$\()\s*(mcp__[A-Za-z0-9_]+)/g;
@@ -11,10 +8,7 @@ const SKILL_URI = /skill:\/\/([A-Za-z0-9._-]+)/g;
 const SKILL_COMMAND = /^\/skill:([A-Za-z0-9._-]+)/;
 const CONFIG_COMMAND = /mcp add|mcp\.json|\/skills\/|skill install|skill add/;
 
-/**
- * Uses by MCP tool command and by skill name.
- * @typedef {{ mcp: Record<string, number>, skill: Record<string, number> }} Usage
- */
+/** @typedef {{ mcp: Record<string, number>, skill: Record<string, number> }} Usage */
 
 /** @param {RegExp} pattern @param {string} text */
 const matches = (pattern, text) => [...text.matchAll(pattern)].map((m) => m[1]);
@@ -33,9 +27,7 @@ const toolCalls = (message) =>
 /** @param {string} text */
 export const skillInvoked = (text) => SKILL_COMMAND.exec(text.trimStart())?.[1] ?? null;
 
-/**
- * @param {any} message @returns {{ mcp: string[], skill: string[] }}
- */
+/** @param {any} message @returns {{ mcp: string[], skill: string[] }} */
 export function usesOf(message) {
   /** @type {Set<string>} */
   const mcp = new Set();
@@ -57,13 +49,10 @@ export function usesOf(message) {
   return { mcp: [...mcp], skill: [...skill] };
 }
 
-/** omp names MCP tools `mcp__<server with non-alphanumerics as _>_<tool>`. @param {string} name */
-export const mcpPrefix = (name) => `mcp__${name.replace(/[^A-Za-z0-9]/g, '_')}_`;
+/** @param {string} name */
+const mcpPrefix = (name) => `mcp__${name.replace(/[^A-Za-z0-9]/g, '_')}_`;
 
-/**
- * Uses per server; a command belongs to the server with the longest matching prefix.
- * @param {Usage['mcp']} commands @param {readonly string[]} servers @returns {Record<string, number>}
- */
+/** @param {Usage['mcp']} commands @param {readonly string[]} servers @returns {Record<string, number>} */
 export function serverUses(commands, servers) {
   const prefixes = servers.map((name) => ({ name, prefix: mcpPrefix(name) })).sort((a, b) => b.prefix.length - a.prefix.length);
   /** @type {Record<string, number>} */
@@ -86,11 +75,8 @@ export function sumUses(rows) {
 /** @param {string} name */
 const wholeName = (name) => new RegExp(`(?<![A-Za-z0-9_-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`);
 
-/**
- * Whether tool calls at `since` or later changed omp's MCP/skill config naming `name`.
- * @param {string} text @param {string} name @param {number} since epoch ms
- */
-export function callsName(text, name, since) {
+/** @param {string} text @param {string} name @param {number} since */
+function callsName(text, name, since) {
   const pattern = wholeName(name);
   for (const line of text.split('\n')) {
     if (!line.startsWith('{"type":"message"')) continue;
@@ -113,11 +99,7 @@ export function callsName(text, name, since) {
   return false;
 }
 
-/**
- * The project of the one recent conversation that added `name`, else null.
- * @param {string} name @param {ReadonlyArray<{ project: string, text: string }>} recent @param {number} since epoch ms
- * @returns {string | null}
- */
+/** @param {string} name @param {ReadonlyArray<{ project: string, text: string }>} recent @param {number} since @returns {string | null} */
 export function addedIn(name, recent, since) {
   const projects = new Set(recent.filter((c) => callsName(c.text, name, since)).map((c) => c.project));
   return projects.size === 1 ? [...projects][0] : null;

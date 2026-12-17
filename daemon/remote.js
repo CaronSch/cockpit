@@ -1,7 +1,4 @@
-/**
- * Phone access (settings.js `remote`): while on, the daemon also serves the owner's own devices on their tailnet through a second
- * HTTPS listener bound to the Mac's Tailscale IPv4, with the phone routes only, behind a whois gate (owner's untagged devices only).
- */
+/** Phone access: serves the owner's tailnet devices the phone routes over HTTPS on the Mac's Tailscale IPv4, behind a whois gate. */
 import { Refused } from './refused.js';
 import { qrSvg } from './qr.js';
 import { certificateDer, fingerprint } from './phone-tls.js';
@@ -18,13 +15,10 @@ const VERDICT_TTL_MS = 60_000;
 const STATUS_TIMEOUT_MS = 10_000;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const CERTIFICATE_NAME = 'cockpit-phone.crt';
-/** Long: a phone with no folder picked for received files holds the send until one is picked in its Tailscale app. */
+// Long: a phone with no folder picked for received files holds the send until one is picked in its Tailscale app.
 const SEND_TIMEOUT_MS = 5 * 60_000;
 
-/**
- * Whether `address` is in 100.64.0.0/10 (Tailscale's IPv4 range): the only peers whois can name.
- * @param {string} address
- */
+/** Tailscale's 100.64.0.0/10: the only peers whois can name. @param {string} address */
 export function isTailnetAddress(address) {
   if (!IPV4.test(address)) return false;
   const [a, b] = address.split('.').map(Number);
@@ -35,8 +29,7 @@ export function isTailnetAddress(address) {
 /** @typedef {{ ipv4: string, dnsName: string, login: string }} Tailnet */
 
 /**
- * Runs the Tailscale CLI; null if it cannot be started. Runs in its own process group, killed whole on timeout: `tailscale`
- * may be a script spawning the real CLI (Mac app's), and killing only the script leaves output open forever.
+ * Own process group, killed whole on timeout: `tailscale` may be a script spawning the real CLI, leaving output open forever.
  * @param {string[]} argv @param {Env} env @param {number} timeoutMs @param {Uint8Array} [stdin]
  * @returns {Promise<{ out: string, err: string, code: number, timedOut: boolean } | null>}
  */
@@ -51,7 +44,6 @@ async function run(argv, env, timeoutMs, stdin) {
       try {
         process.kill(-proc.pid, 'SIGKILL');
       } catch {
-        // Already ended.
       }
     }, timeoutMs);
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -66,10 +58,7 @@ async function run(argv, env, timeoutMs, stdin) {
 /** @param {{ out: string, err: string } | null} result */
 const said = (result) => (result ? (result.err || result.out).trim() : 'it could not be started');
 
-/**
- * The owner's devices Taildrop can send to.
- * @param {string} tailscale @param {Env} env @returns {Promise<TaildropDevice[]>}
- */
+/** @param {string} tailscale @param {Env} env @returns {Promise<TaildropDevice[]>} */
 async function fileTargets(tailscale, env) {
   const result = await run([tailscale, 'file', 'cp', '--targets'], env, STATUS_TIMEOUT_MS);
   if (!result || result.code !== 0) throw new Refused(502, `Tailscale could not list your devices: ${said(result)}`);
@@ -83,10 +72,7 @@ async function fileTargets(tailscale, env) {
     });
 }
 
-/**
- * The Mac on its tailnet; throws, saying why, when Phone access cannot be served.
- * @param {string} tailscale @param {Env} env @returns {Promise<Tailnet>}
- */
+/** @param {string} tailscale @param {Env} env @returns {Promise<Tailnet>} */
 export async function readTailnet(tailscale, env) {
   const result = await run([tailscale, 'status', '--json'], env, STATUS_TIMEOUT_MS);
   if (!result) throw new Error(`Tailscale's CLI is not installed (no ${tailscale})`);
@@ -121,7 +107,6 @@ const sameTailnet = (a, b) => a.ipv4 === b.ipv4 && a.dnsName === b.dnsName && a.
 const hostsOf = ({ ipv4, dnsName }) => [...new Set([ipv4, dnsName, dnsName.split('.')[0]].filter(Boolean))];
 
 /**
- * Who a tailnet address belongs to, or null if whois does not say.
  * @param {string} tailscale @param {Env} env @param {string} address @param {number} timeoutMs
  * @returns {Promise<{ login: string, tagged: boolean } | null>}
  */
@@ -140,7 +125,6 @@ async function whois(tailscale, env, address, timeoutMs) {
 }
 
 /**
- * Phone access, following the `remote` setting.
  * @param {{
  *   tailscale: string, port: number, token: string, settings: Pick<SettingsStore, 'all' | 'subscribe'>,
  *   phoneTls: PhoneTlsStore, lock: Pick<PhoneLock, 'ticket' | 'passkeys'>, serve: (listener: Listener) => Server<undefined>, env?: Env, checkEveryMs?: number,
@@ -151,9 +135,7 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
   let on = false;
   /** @type {RemoteState} */
   let state = { state: 'off', error: null };
-  /**
-   * @type {{ server: Server<undefined>, tailnet: Tailnet, ca: string } | null}
-   */
+  /** @type {{ server: Server<undefined>, tailnet: Tailnet, ca: string } | null} */
   let live = null;
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let timer;
@@ -179,14 +161,11 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
     return stopped;
   }
 
-  /**
-   * Security gate: only the owner's own untagged devices get in.
-   * @param {Request} req @param {Server<undefined>} server @returns {Promise<boolean>}
-   */
+  /** Security gate: only the owner's own untagged devices get in. @param {Request} req @param {Server<undefined>} server @returns {Promise<boolean>} */
   function admit(req, server) {
     const address = server.requestIP(req)?.address;
     if (!address || !live) return Promise.resolve(false);
-    // Non-tailnet peers (e.g. LAN hosts routing here) are refused without a lookup or cache entry.
+    // Non-tailnet peers (e.g. LAN hosts routing here) are refused without a lookup.
     if (address !== live.tailnet.ipv4 && !isTailnetAddress(address)) return Promise.resolve(false);
     const owner = live.tailnet.login;
     const at = now();
@@ -251,9 +230,7 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    /**
-     * @returns {RemoteInfo}
-     */
+    /** @returns {RemoteInfo} */
     info() {
       if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, fingerprint: null, passkeys: 0 };
       const { dnsName, login } = live.tailnet;
@@ -277,10 +254,7 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
       return recheck();
     },
     devices: () => fileTargets(tailscale, env),
-    /**
-     * Sends the CA over Taildrop (end-to-end between the owner's devices, so nothing on the way can swap it).
-     * @param {string} address @returns {Promise<void>}
-     */
+    /** Taildrop is end-to-end between the owner's devices, so nothing on the way can swap the CA. @param {string} address @returns {Promise<void>} */
     async sendCertificate(address) {
       if (!live) throw new Refused(409, 'Phone access is not on');
       const der = certificateDer(live.ca);

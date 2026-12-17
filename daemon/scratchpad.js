@@ -1,7 +1,4 @@
-/**
- * Scratchpads: plain Markdown files the daemon keeps, one per pad, with pasted screenshots and files stored beside them.
- * `rev` is a content hash, so it survives restarts and detects outside edits; writes naming a stale rev are refused.
- */
+/** Scratchpads: plain Markdown files the daemon keeps, one per pad, with pasted assets stored beside them. */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -55,10 +52,7 @@ export function createScratchpads({ dir }) {
     return { text, rev: revOf(text) };
   }
 
-  /**
-   * @param {string} id @param {string} text @param {string} base
-   * @returns {Promise<{ ok: true, rev: string } | { ok: false, current: Scratchpad }>}
-   */
+  /** @param {string} id @param {string} text @param {string} base @returns {Promise<{ ok: true, rev: string } | { ok: false, current: Scratchpad }>} */
   async function write(id, text, base) {
     const file = fileOf(id);
     const current = await read(id);
@@ -102,7 +96,7 @@ export function createScratchpads({ dir }) {
         announce(id, { text: '', rev: revOf('') });
       }),
 
-    /** Returns the path its Markdown should use. @param {string} id @param {string} name @param {Uint8Array} bytes */
+    /** @param {string} id @param {string} name @param {Uint8Array} bytes */
     async saveAsset(id, name, bytes) {
       fileOf(id);
       const stored = safeAssetName(name);
@@ -111,11 +105,7 @@ export function createScratchpads({ dir }) {
       return `${id}.assets/${stored}`;
     },
 
-    /**
-     * Null if the name is not one of ours (path containment).
-     * @param {string} id @param {string} name
-     * @returns {{ path: string, type: string, inline: boolean } | null}
-     */
+    /** @param {string} id @param {string} name @returns {{ path: string, type: string, inline: boolean } | null} */
     asset(id, name) {
       if (!PAD_ID.test(id) || !ASSET_NAME.test(name)) return null;
       const type = IMAGE_TYPES[extname(name).toLowerCase()];

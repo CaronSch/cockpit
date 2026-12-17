@@ -1,7 +1,4 @@
-/**
- * GitHub, through the user's own `gh` CLI, signed in as they are: pull requests, an owner's repositories, one pull request to review, comments, and
- * Bugbot's reviews. Never prompts (GH_PROMPT_DISABLED) and reports `gh`'s own words when it fails.
- */
+/** GitHub, through the user's own `gh` CLI, signed in as they are, never prompting. */
 import { homedir } from 'node:os';
 /** @import { Pull, PullList, PullSummary, RepoList, ReviewComment } from './wire.js' */
 /** @import { InlineComment, Review } from '../src/github/bugbot.js' */
@@ -45,7 +42,7 @@ function repoOf(url) {
   return match[1];
 }
 
-/** Cut at the last whole line within `max` bytes. @param {string} text @param {number} max */
+/** @param {string} text @param {number} max */
 function upTo(text, max) {
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= max) return { text, cut: false };
@@ -53,13 +50,9 @@ function upTo(text, max) {
   return { text: head.slice(0, head.lastIndexOf('\n') + 1), cut: true };
 }
 
-/**
- * @param {{ ghPath: string, now?: () => number }} options
- */
+/** @param {{ ghPath: string, now?: () => number }} options */
 export function createGithub({ ghPath, now = Date.now }) {
-  /**
-   * @param {string[]} args @param {string} [cwd] @returns {Promise<string>}
-   */
+  /** @param {string[]} args @param {string} [cwd] @returns {Promise<string>} */
   async function gh(args, cwd) {
     /** @type {import('bun').Subprocess<'ignore', 'pipe', 'pipe'>} */
     let proc;
@@ -80,9 +73,7 @@ export function createGithub({ ghPath, now = Date.now }) {
     return out;
   }
 
-  /**
-   * @param {string} path @returns {Promise<any[]>}
-   */
+  /** @param {string} path @returns {Promise<any[]>} */
   const api = async (path) => /** @type {any[][]} */ (JSON.parse(await gh(['api', path, '--paginate', '--slurp'], homedir()))).flat();
 
   /** @type {Map<string, { at: number, list: Promise<PullList> }>} */
@@ -104,9 +95,7 @@ export function createGithub({ ghPath, now = Date.now }) {
   }
 
   return {
-    /**
-     * @param {PullAt} at @returns {Promise<PullList>}
-     */
+    /** @param {PullAt} at @returns {Promise<PullList>} */
     pulls(at) {
       const { cwd, repoFlag } = placed(at);
       return kept(lists, 'repo' in at ? `repo:${at.repo}` : at.cwd, LIST_FRESH_MS, async () => {
@@ -115,10 +104,7 @@ export function createGithub({ ghPath, now = Date.now }) {
       });
     },
 
-    /**
-     * The repository `cwd` is in, and its owner's other repositories, most recently pushed first.
-     * @param {string} cwd @returns {Promise<RepoList>}
-     */
+    /** @param {string} cwd @returns {Promise<RepoList>} */
     repos(cwd) {
       return kept(repoLists, cwd, REPOS_FRESH_MS, async () => {
         const own = String(JSON.parse(await gh(['repo', 'view', '--json', 'nameWithOwner'], cwd)).nameWithOwner);
@@ -131,9 +117,7 @@ export function createGithub({ ghPath, now = Date.now }) {
       });
     },
 
-    /**
-     * @param {PullAt} at @param {number} number @returns {Promise<Pull>}
-     */
+    /** @param {PullAt} at @param {number} number @returns {Promise<Pull>} */
     async pull(at, number) {
       const { cwd, repoFlag } = placed(at);
       const pr = JSON.parse(await gh(['pr', 'view', String(number), ...repoFlag, '--json', PULL_FIELDS], cwd));
@@ -183,8 +167,7 @@ export function createGithub({ ghPath, now = Date.now }) {
 
     /**
      * `gh pr comment` prints only the URL, so the creation time is fetched separately.
-     * @param {string} repo @param {number} number @param {string} body
-     * @returns {Promise<{ url: string, createdAt: string }>}
+     * @param {string} repo @param {number} number @param {string} body @returns {Promise<{ url: string, createdAt: string }>}
      */
     async comment(repo, number, body) {
       const url = (await gh(['pr', 'comment', String(number), '-R', repo, '--body', body], homedir())).trim().split('\n').at(-1) ?? '';
@@ -194,9 +177,7 @@ export function createGithub({ ghPath, now = Date.now }) {
       return { url, createdAt: String(made.created_at) };
     },
 
-    /**
-     * @param {string} repo @param {number} number @returns {Promise<Review[]>}
-     */
+    /** @param {string} repo @param {number} number @returns {Promise<Review[]>} */
     async reviews(repo, number) {
       return (await api(`repos/${repo}/pulls/${number}/reviews`)).map((r) => ({
         id: Number(r.id),
@@ -206,9 +187,7 @@ export function createGithub({ ghPath, now = Date.now }) {
       }));
     },
 
-    /**
-     * @param {string} repo @param {number} number @param {number} review @returns {Promise<InlineComment[]>}
-     */
+    /** @param {string} repo @param {number} number @param {number} review @returns {Promise<InlineComment[]>} */
     async reviewComments(repo, number, review) {
       return (await api(`repos/${repo}/pulls/${number}/reviews/${review}/comments`)).map((c) => ({
         body: String(c.body ?? ''),

@@ -1,8 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Prints the machine-measurable thresholds in RISKS.md (`bun run risks`), one line each, and exits 1 if any is crossed.
- * Paths come from COCKPIT_* env vars or daemon/main.js defaults; a daemon started with `--omp`, `--gh` or `--tailscale` is not followed.
- */
+/** Prints the machine-measurable thresholds in RISKS.md (`bun run risks`) and exits 1 if any is crossed. */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { measureRisks } from '../daemon/risks.js';

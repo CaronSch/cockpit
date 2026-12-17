@@ -1,8 +1,4 @@
-/**
- * Past conversations, read from their journals: one summary per conversation, searchable
- * (search.js) by title, directory, what the user asked and what the agent answered.
- * omp rewrites the `title` line in place at the same length, so the first line is re-read each look.
- */
+/** Past conversations, read from their journals: one searchable summary per conversation. */
 import { Refused } from './refused.js';
 import { mkdirSync, watch } from 'node:fs';
 import { link, lstat, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
@@ -17,7 +13,7 @@ const PREVIEW_CHARS = 280;
 /** omp appends to a journal after every message: changes this close together are one. */
 const COALESCE_MS = 300;
 const NEWLINE = 10;
-/** Enough of a line for its type and role: most lines are tool output, never decoded whole. */
+/** Most lines are tool output, never decoded whole. */
 const HEAD_BYTES = 512;
 const TITLE_BYTES = 4096;
 const LINE_TYPE = /^\{"type":"(\w+)"/;
@@ -46,12 +42,12 @@ const oneLine = (text) => {
   return flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS - 1)}…` : flat;
 };
 
-/** One journal line; a torn write is skipped. @param {Read} read @param {Uint8Array} line */
+/** @param {Read} read @param {Uint8Array} line */
 function readLine(read, line) {
   const head = decoder.decode(line.subarray(0, HEAD_BYTES));
   const type = LINE_TYPE.exec(head)?.[1];
   if (type === 'message' ? !ROLE.test(head) : type !== 'title' && type !== 'session' && type !== 'acp') return;
-  /** @type {any} parsed untrusted JSON */
+  /** @type {any} */
   let entry;
   try {
     entry = JSON.parse(decoder.decode(line));
@@ -76,7 +72,6 @@ function readLine(read, line) {
       const text = textOf(blocks).trim() || files.join(', ');
       if (text) read.prompts.push(text);
     } else if (update?.sessionUpdate === 'agent_message_chunk') {
-      // ACP streams the reply in chunks: one reply per prompt.
       const text = textOf([update.content]);
       if (read.replies.length > read.prompts.length - 1 && read.replies.length) read.replies[read.replies.length - 1] += text;
       else read.replies.push(text);
@@ -109,11 +104,10 @@ async function readOn(path, read, info) {
 
 /** @typedef {{ file: string, read: Read }} Shelved */
 
-/** Every journal in one sessions directory. @param {string} root */
+/** @param {string} root */
 function createShelf(root) {
   /** @type {Map<string, Read>} */
   const cache = new Map();
-  /** Serialized so no journal is read on twice from one offset. */
   let last = Promise.resolve(/** @type {Shelved[]} */ ([]));
 
   /** @returns {Promise<string[]>} */
@@ -138,7 +132,6 @@ function createShelf(root) {
     const infos = await Promise.all(files.map((file) => stat(file).catch(() => null)));
     /** @type {Shelved[]} */
     const shelved = [];
-    // Sequential: some journals are tens of megabytes.
     for (const [i, file] of files.entries()) {
       const info = infos[i];
       if (!info) continue;
@@ -178,10 +171,7 @@ function summaryOf({ file, read }) {
 const indexOf = ({ read }) =>
   (read.index ??= indexText({ title: read.title ?? '', names: [typeof read.header?.cwd === 'string' ? read.header.cwd : '', read.header?.id], texts: [...read.prompts, ...read.replies] }));
 
-/**
- * `file` as `<project>/<name>.jsonl` under `root`; refuses paths elsewhere (`..`), subagent journals deeper down, or lock files.
- * @param {string} root @param {unknown} file @returns {string}
- */
+/** Refuses paths elsewhere, subagent journals deeper down, or lock files. @param {string} root @param {unknown} file @returns {string} */
 function journalUnder(root, file) {
   if (typeof file !== 'string' || !file) throw new Refused(400, 'file is required');
   const rel = relative(root, resolve(file));
@@ -202,7 +192,7 @@ function journalIn(roots, file) {
   return [roots[0], journalUnder(roots[0], file)];
 }
 
-/** The caller decides `path` may be read. @param {string} path @returns {Promise<Conversation>} */
+/** @param {string} path @returns {Promise<Conversation>} */
 export async function readConversation(path) {
   const text = await Bun.file(path)
     .text()
@@ -217,16 +207,13 @@ export async function readConversation(path) {
 /** @param {string} path */
 const exists = (path) => lstat(path).then(() => true, () => false);
 
-/**
- * link+unlink, not rename: `link` refuses to replace (EEXIST); across volumes it fails with EXDEV.
- * @param {string} from @param {string} to
- */
+/** `link` refuses to replace (EEXIST), unlike rename. @param {string} from @param {string} to */
 async function moveFile(from, to) {
   await link(from, to);
   await unlink(from);
 }
 
-/** Moves the journal with its folder, or nothing. @param {string} fromRoot @param {string} toRoot @param {string} rel */
+/** @param {string} fromRoot @param {string} toRoot @param {string} rel */
 async function moveSession(fromRoot, toRoot, rel) {
   const from = join(fromRoot, rel);
   const to = join(toRoot, rel);
@@ -260,7 +247,7 @@ function placeOf(places, from, file) {
   return [/** @type {Place} */ (places.find((p) => p[from] === base)), rel];
 }
 
-/** @param {{ places: Place[] }} options omp's first, then Antigravity's */
+/** @param {{ places: Place[] }} options */
 export function createHistory({ places }) {
   const shelves = places.map((place) => ({ sessions: createShelf(place.root), archived: createShelf(place.archive) }));
   const archives = places.map((place) => place.archive);
@@ -272,7 +259,7 @@ export function createHistory({ places }) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let pending;
 
-  /** @param {string | null} rel null when the platform cannot say */
+  /** @param {string | null} rel */
   function changed(rel) {
     const parts = rel?.split(sep);
     if (parts && (parts.length !== 2 || !parts[1].endsWith('.jsonl'))) return;
@@ -298,7 +285,7 @@ export function createHistory({ places }) {
       if (listeners.size === 0) {
         watchers = dirs.flatMap((dir) => {
           try {
-            mkdirSync(dir, { recursive: true }); // a missing directory cannot be watched
+            mkdirSync(dir, { recursive: true });
             return [watch(dir, { recursive: true }, (_type, name) => changed(name ? String(name) : null))];
           } catch (err) {
             console.error(`[history] not watching ${dir}; the Sessions window refreshes only on request:`, err);
@@ -316,23 +303,21 @@ export function createHistory({ places }) {
         pending = undefined;
       };
     },
-    /**
-     * @param {string} [query] @param {{ archived?: boolean }} [options] @returns {Promise<PastSession[]>}
-     */
+    /** @param {string} [query] @param {{ archived?: boolean }} [options] @returns {Promise<PastSession[]>} */
     async list(query = '', options = {}) {
       const listed = (await Promise.all(shelves.map((s) => (options.archived ? s.archived : s.sessions).summaries()))).flat();
       if (!query.trim()) return listed.map(summaryOf);
       const docs = listed.map((s) => ({ s, index: indexOf(s) }));
       return rank(docs, query).map(({ doc, snippet, terms }) => ({ ...summaryOf(doc.s), match: { snippet, terms } }));
     },
-    /** @param {unknown} file untrusted @returns {Promise<Conversation>} */
+    /** @param {unknown} file @returns {Promise<Conversation>} */
     conversation: async (file) => {
       const [base, rel] = journalIn(dirs, file);
       return { ...(await readConversation(join(base, rel))), archived: archives.includes(base) };
     },
     /** @param {string} file */
     isJournal: (file) => under(dirs, file),
-    /** Archived: one to read, not to carry on. @param {string} file */
+    /** @param {string} file */
     isArchived: (file) => under(archives, file),
     /** @param {string} file */
     async archivedFrom(file) {
@@ -345,12 +330,12 @@ export function createHistory({ places }) {
       const [place, rel] = found;
       return !(await exists(join(place.root, rel))) && (await exists(join(place.archive, rel)));
     },
-    /** @param {unknown} file untrusted */
+    /** @param {unknown} file */
     archive: async (file) => {
       const [place, rel] = placeOf(places, 'root', file);
       return moveSession(place.root, place.archive, rel);
     },
-    /** @param {unknown} file untrusted */
+    /** @param {unknown} file */
     restore: async (file) => {
       const [place, rel] = placeOf(places, 'archive', file);
       return moveSession(place.archive, place.root, rel);

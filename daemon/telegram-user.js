@@ -1,7 +1,4 @@
-/**
- * The user's own Telegram account through MTProto (mtcute, `@mtcute/bun`): the transport telegram.js uses when the user connects their account.
- * Updates start from now (catch-up is off), so messages sent while the daemon was off are not delivered late.
- */
+/** The user's own Telegram account through MTProto (mtcute), with catch-up off so missed messages are not delivered late. */
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TelegramRefused } from './telegram.js';
@@ -49,7 +46,7 @@ function readable(err) {
 }
 
 /**
- * mtcute's update loop stops silently when the session ends, so a middleware watches every request's error to fire `hooks.signedOut`.
+ * mtcute's update loop stops silently when the session ends, so a middleware watches errors to fire `hooks.signedOut`.
  * @param {{ apiId: number, apiHash: string, dir: string }} options
  */
 async function client({ apiId, apiHash, dir }) {
@@ -77,10 +74,7 @@ const peer = (p) => ({ id: p.id, name: p.displayName, username: p.username ?? nu
 function transport({ tg, hooks }, me, dir) {
   /** @param {Peer} chat */
   const title = (chat) => (chat.id === me.id ? 'Saved Messages' : chat.displayName);
-  /**
-   * mtcute throws where Telegram names no forward sender.
-   * @param {Message} m
-   */
+  /** mtcute throws where Telegram names no forward sender. @param {Message} m */
   const origin = (m) => {
     if (!m.forward) return null;
     try {
@@ -89,10 +83,7 @@ function transport({ tg, hooks }, me, dir) {
       return 'someone Telegram does not name';
     }
   };
-  /**
-   * `own` goes by sender: mtcute counts Saved Messages as incoming.
-   * @param {Message} m @returns {TelegramMessage}
-   */
+  /** `own` goes by sender: mtcute counts Saved Messages as incoming. @param {Message} m @returns {TelegramMessage} */
   const message = (m) => ({
     chatId: m.chat.id,
     chatTitle: title(m.chat),
@@ -164,10 +155,7 @@ function transport({ tg, hooks }, me, dir) {
   };
 }
 
-/**
- * Any session kept in `dir` is deleted first.
- * @param {{ apiId: number, apiHash: string, dir: string }} options @returns {Promise<TelegramUserLogin>}
- */
+/** @param {{ apiId: number, apiHash: string, dir: string }} options @returns {Promise<TelegramUserLogin>} */
 export async function startUserLogin({ apiId, apiHash, dir }) {
   await rm(dir, { recursive: true, force: true });
   const c = await client({ apiId, apiHash, dir });
@@ -178,7 +166,6 @@ export async function startUserLogin({ apiId, apiHash, dir }) {
     async sendCode(number) {
       phone = number;
       try {
-        // A fresh session is never signed in already, so Telegram sends a code.
         const sent = /** @type {SentCode} */ (await tg.sendCode({ phone }));
         if (sent.type === 'email_required') throw new TelegramRefused(400, 'Telegram wants an email address set up for this account first: sign in once in a Telegram app, then try again');
         phoneCodeHash = sent.phoneCodeHash;
@@ -209,9 +196,7 @@ export async function startUserLogin({ apiId, apiHash, dir }) {
   };
 }
 
-/**
- * @param {{ apiId: number, apiHash: string, dir: string }} options @returns {Promise<TelegramTransport>}
- */
+/** @param {{ apiId: number, apiHash: string, dir: string }} options @returns {Promise<TelegramTransport>} */
 export async function resumeUser({ apiId, apiHash, dir }) {
   const c = await client({ apiId, apiHash, dir });
   try {
@@ -222,7 +207,7 @@ export async function resumeUser({ apiId, apiHash, dir }) {
     return transport(c, me, dir);
   } catch (err) {
     await c.tg.destroy().catch(() => {});
-    // Only an ended session or a refused app needs its user; anything else is tried again.
+    // Only an ended session or a refused app needs the user; anything else is retried.
     const text = rpcText(err);
     if (text && !SIGNED_OUT.has(text) && !text.startsWith('API_ID_') && text !== 'FLOOD_WAIT_%d') throw new Error(`Telegram: ${text}`);
     throw readable(err);

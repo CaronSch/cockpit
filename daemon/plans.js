@@ -1,7 +1,4 @@
-/**
- * Plans: for a large task, an agent keeps a plan (goal, approach, steps from its omp todo list, and a log of decisions) that its user watches live
- * beside the conversation, written via the `plan` host tool the daemon gives every omp it launches.
- */
+/** Plans: a live, user-visible plan per agent conversation, written via the `plan` host tool given to every omp. */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
@@ -17,18 +14,11 @@ const MAX_PLAN_CHARS = 20_000;
 const MAX_ENTRY_CHARS = 2_000;
 const MAX_LOG_ENTRIES = 100;
 
-/**
- * For a revision, `text` is the plan before.
- * @typedef {{ at: number, kind: 'decision' | 'revision', text: string, why: string }} PlanEntry
- */
-/**
- * @typedef {{ title: string, body: string, cwd: string, todo: TodoPhase[], log: PlanEntry[], createdAt: number, updatedAt: number }} Plan
- */
-/**
- * @typedef {{ ompId: string, title: string, cwd: string, updatedAt: number, done: number, total: number }} PlanSummary
- */
+/** For a revision, `text` is the plan before. @typedef {{ at: number, kind: 'decision' | 'revision', text: string, why: string }} PlanEntry */
+/** @typedef {{ title: string, body: string, cwd: string, todo: TodoPhase[], log: PlanEntry[], createdAt: number, updatedAt: number }} Plan */
+/** @typedef {{ ompId: string, title: string, cwd: string, updatedAt: number, done: number, total: number }} PlanSummary */
 
-/** The description is all the agent knows of the tool. Essential, so it isn't behind tool discovery. */
+/** Essential so it isn't hidden behind tool discovery; the description is all the agent knows of it. */
 const PLAN_TOOL = Object.freeze({
   name: 'plan',
   label: 'Plan',
@@ -56,7 +46,7 @@ const PLAN_TOOL = Object.freeze({
 /** @param {any} e @returns {e is PlanEntry} */
 const isEntry = (e) => Number.isFinite(e?.at) && (e.kind === 'decision' || e.kind === 'revision') && typeof e.text === 'string' && typeof e.why === 'string';
 
-/** @param {any} plan parsed untrusted JSON @returns {plan is Plan} */
+/** @param {any} plan @returns {plan is Plan} */
 const isPlan = (plan) =>
   typeof plan?.title === 'string' &&
   typeof plan.body === 'string' &&
@@ -67,7 +57,7 @@ const isPlan = (plan) =>
   Number.isFinite(plan.createdAt) &&
   Number.isFinite(plan.updatedAt);
 
-/** @param {any} data parsed untrusted JSON */
+/** @param {any} data */
 export const isPlanFile = (data) => data?.version === VERSION && (data.plan === null || isPlan(data.plan));
 
 /** @param {string} message @returns {HostToolResult} */
@@ -96,20 +86,18 @@ const withEntry = (log, entry) => [...log, entry].slice(-MAX_LOG_ENTRIES);
 /** @param {readonly PlanEntry[]} before @param {readonly PlanEntry[]} after */
 const trimmed = (before, after) => (after.length > before.length ? '' : ` The plan keeps its newest ${MAX_LOG_ENTRIES} decisions and revisions: the oldest was dropped.`);
 
-/**
- * @param {{ dir: string, now?: () => number }} options
- */
+/** @param {{ dir: string, now?: () => number }} options */
 export function createPlans({ dir, now = Date.now }) {
   /** @type {Map<string, ReturnType<typeof loadPlan>>} */
   const stores = new Map();
-  /** Last todo list per awake conversation, for a plan started later. @type {Map<string, TodoPhase[]>} */
+  /** @type {Map<string, TodoPhase[]>} */
   const todos = new Map();
   /** @type {Set<(ompId: string, plan: Plan | null) => void>} */
   const listeners = new Set();
 
   /** @param {string} file */
   async function loadPlan(file) {
-    // Wrapped as `{ plan }`: a `read` returning null means unreadable, so a stored null plan must not be the top value.
+        // A `read` returning null means unreadable, so a null plan must not be the top value.
     const stored = await loadStateFile({
       file,
       what: 'a plan file',
@@ -132,7 +120,7 @@ export function createPlans({ dir, now = Date.now }) {
     if (!store) {
       store = loadPlan(join(dir, `${ompId}.json`));
       stores.set(ompId, store);
-      // Failed loads aren't cached; every branch handles rejection since an unhandled one kills the daemon.
+            // Every branch handles rejection: an unhandled one kills the daemon.
       store.then(
         (s) => s.subscribe((plan) => listeners.forEach((fn) => fn(ompId, plan))),
         () => stores.delete(ompId),
@@ -144,10 +132,7 @@ export function createPlans({ dir, now = Date.now }) {
   /** @param {string} ompId @returns {Promise<Plan | null>} */
   const planOf = async (ompId) => (await storeOf(ompId)).get();
 
-  /**
-   * `args` are untrusted (model-written).
-   * @param {SessionMeta} meta @param {Record<string, unknown>} args @returns {Promise<HostToolResult>}
-   */
+  /** @param {SessionMeta} meta @param {Record<string, unknown>} args @returns {Promise<HostToolResult>} */
   async function call(meta, args) {
     const ompId = meta.ompId;
     if (!ompId || !OMP_ID.test(ompId)) return refused('This conversation has no id yet, so it cannot keep a plan: try again in a moment.');
@@ -191,10 +176,7 @@ export function createPlans({ dir, now = Date.now }) {
   return {
     call,
     plan: planOf,
-    /**
-     * Most recently changed first.
-     * @returns {Promise<PlanSummary[]>}
-     */
+    /** @returns {Promise<PlanSummary[]>} */
     async list() {
       const names = await readdir(dir).catch((err) => {
         if (err?.code === 'ENOENT') return /** @type {string[]} */ ([]);
@@ -210,16 +192,14 @@ export function createPlans({ dir, now = Date.now }) {
         })
         .sort((a, b) => b.updatedAt - a.updatedAt);
     },
-    /**
-     * @param {string} ompId @param {TodoPhase[]} phases
-     */
+    /** @param {string} ompId @param {TodoPhase[]} phases */
     async todo(ompId, phases) {
       todos.set(ompId, phases);
       const store = await storeOf(ompId);
       const plan = store.get();
       if (plan && JSON.stringify(plan.todo) !== JSON.stringify(phases)) await store.set({ ...plan, todo: phases, updatedAt: now() });
     },
-    /** A rewound conversation continues under id `to`. @param {string} from @param {string} to */
+    /** @param {string} from @param {string} to */
     async moved(from, to) {
       const todo = todos.get(from);
       if (todo) todos.set(to, todo);
@@ -246,9 +226,7 @@ export const withPlans = (prompt, on) => (on ? `${prompt}\n\n${PLANS_PROMPT}` : 
 
 /** @typedef {ReturnType<typeof createPlans>} Plans */
 
-/**
- * @param {() => Plans} get @returns {HostTools}
- */
+/** @param {() => Plans} get @returns {HostTools} */
 export const planTools = (get) => ({
   tools: [PLAN_TOOL],
   call: (meta, name, args) => (name === PLAN_TOOL.name ? get().call(meta, args) : Promise.resolve(refused(`No such tool: ${name}.`))),

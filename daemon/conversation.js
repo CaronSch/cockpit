@@ -1,17 +1,14 @@
-/**
- * A conversation read from its journal, for a window to show while no omp process holds it: the messages omp's `get_messages` would answer with once resumed.
- * Journals are trees (`parentId`, rewinds branch); the newest entry ends the current path; an Antigravity journal (`harness: 'agy'`) is flat ACP messages.
- */
+/** A conversation read from its journal, for a window to show while no omp process holds it. */
 import { slimMessage } from '../src/omp/event-log.js';
 /** @import { AcpEntry, Conversation } from './wire.js' */
 
-/** @param {unknown} timestamp ISO time, as journals write it @returns {number} */
+/** @param {unknown} timestamp @returns {number} */
 const epoch = (timestamp) => {
   const at = Date.parse(String(timestamp));
   return Number.isFinite(at) ? at : 0;
 };
 
-/** The entries of the path the conversation is on, oldest first. @template {Record<string, any>} E @param {E[]} entries @returns {E[]} */
+/** @template {Record<string, any>} E @param {E[]} entries @returns {E[]} */
 export function currentPath(entries) {
   const linked = entries.filter((e) => typeof e.id === 'string');
   if (!linked.length) return entries;
@@ -41,7 +38,7 @@ function messageOf(entry) {
   }
 }
 
-/** A journal's entries; a torn last write is skipped. @param {string} text the journal @returns {Record<string, any>[]} */
+/** @param {string} text @returns {Record<string, any>[]} */
 export function journalEntries(text) {
   /** @type {Record<string, any>[]} */
   const entries = [];
@@ -54,14 +51,10 @@ export function journalEntries(text) {
   return entries;
 }
 
-/**
- * @param {string} file @param {string} text the journal @returns {Conversation | null}
- */
+/** @param {string} file @param {string} text @returns {Conversation | null} */
 export const conversationOf = (file, text) => conversationOfEntries(file, journalEntries(text));
 
-/**
- * @param {string} file @param {Record<string, any>[]} entries @returns {Conversation | null}
- */
+/** @param {string} file @param {Record<string, any>[]} entries @returns {Conversation | null} */
 export function conversationOfEntries(file, entries) {
   const header = entries.find((e) => e.type === 'session');
   if (typeof header?.id !== 'string') return null;

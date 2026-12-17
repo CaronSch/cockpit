@@ -1,22 +1,15 @@
-/**
- * Idle compaction, as Claude Code does it: a long conversation left idle is compacted shortly before its one-hour prompt cache
- * expires, so coming back later sends a summary instead of the whole conversation at full price.
- * omp has the same logic only in its terminal UI, not RPC mode, so the daemon sends omp's `compact` itself.
- */
+/** Idle compaction, as Claude Code does it, done by the daemon since omp only does it in its terminal UI. */
 /** @import { SessionEvent } from './wire.js' */
 
 export const IDLE_COMPACT_MIN_TOKENS = 200_000;
 export const IDLE_COMPACT_TOKENS_FLOOR = 100_000;
-/** 90% of a one-hour cache entry's life. */
 export const IDLE_COMPACT_AFTER_MS = 0.9 * 60 * 60_000;
-/** Later than this (machine slept), the cache entry has likely expired, so compacting would read it cold. */
+/** Later than this (machine slept), the cache has likely expired, so compacting would read it cold. */
 const IDLE_COMPACT_LATE_MS = 60_000;
 
 export const IDLE_COMPACT = Object.freeze({ type: 'compact' });
 
-/** Frames after which the next request no longer reads the cached prefix. */
 const PREFIX_CHANGING_FRAMES = new Set(['model_changed', 'thinking_level_changed', 'auto_compaction_start']);
-/** Successful responses after which the next request no longer reads the cached prefix. */
 const PREFIX_CHANGING_COMMANDS = new Set(['set_model', 'cycle_model', 'set_thinking_level', 'cycle_thinking_level', 'compact', 'branch', 'new_session', 'switch_session']);
 
 /** @typedef {{ requestAt: number | null, dueAt: number | null }} IdleCompaction */
@@ -43,10 +36,7 @@ export function followIdleCompaction(state, event, { afterMs, minTokens }) {
   }
 }
 
-/**
- * `waiting` keeps the session awake; `null` also once it lapsed.
- * @param {IdleCompaction} state @param {number} now @returns {'due' | 'waiting' | null}
- */
+/** @param {IdleCompaction} state @param {number} now @returns {'due' | 'waiting' | null} */
 export function idleCompactionNow({ dueAt }, now) {
   if (dueAt === null || now - dueAt > IDLE_COMPACT_LATE_MS) return null;
   return now < dueAt ? 'waiting' : 'due';

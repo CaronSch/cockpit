@@ -1,6 +1,5 @@
 /**
- * The guard on deep research's subagents: an omp extension (loaded into each subagent too) that confines a `research-gatherer` to its listed tools,
- * public-web reads, its own read artifacts, and files under `~/research/`. A page whose redirect or DNS lands on a private address is withheld after the read.
+ * The guard on deep research's subagents: confines a `research-gatherer` to its tools, public-web reads, its artifacts, and `~/research/`.
  */
 import { lookup } from 'node:dns/promises';
 import { BlockList } from 'node:net';
@@ -12,20 +11,17 @@ import { writtenIn } from '../omp-paths.js';
 /** omp lower-cases the agent name. */
 const GATHERER = 'research-gatherer';
 
-/** `yield` is how omp has a subagent hand back. */
 const TOOLS = new Set(['web_search', 'read', 'write', 'yield']);
 
 const RESEARCH = resolve(homedir(), 'research');
 
 /** omp reads a web address with these as a list of URLs. */
 const URL_LIST = /[\s;"]/;
-/** e.g. `artifact://7:raw:401-800` */
 const ARTIFACT = /^artifact:\/\/(\d+)(?::[\w.,:-]*)?$/i;
 
 /** @param {string} path */
 const schemeOf = (path) => /^([a-z][a-z\d+.-]*):\/\//i.exec(path)?.[1].toLowerCase() ?? null;
 
-/** Non-public addresses: loopback, private/Tailscale, link-local, multicast, reserved. */
 const NOT_PUBLIC = new BlockList();
 for (const [net, prefix] of /** @type {const} */ ([['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 4], ['240.0.0.0', 4]])) {
   NOT_PUBLIC.addSubnet(net, prefix, 'ipv4');
@@ -33,14 +29,9 @@ for (const [net, prefix] of /** @type {const} */ ([['0.0.0.0', 8], ['10.0.0.0', 
 for (const [net, prefix] of /** @type {const} */ ([['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]])) NOT_PUBLIC.addSubnet(net, prefix, 'ipv6');
 
 /** @param {string} address */
-export const notPublic = (address) => NOT_PUBLIC.check(address, address.includes(':') ? 'ipv6' : 'ipv4');
+const notPublic = (address) => NOT_PUBLIC.check(address, address.includes(':') ? 'ipv6' : 'ipv4');
 
-/**
- * Why a gatherer may not make a call, or null when it may.
- * @param {string} tool @param {unknown} input
- * @param {{ artifacts: ReadonlySet<string>, root?: string }} where
- * @returns {string | null}
- */
+/** @param {string} tool @param {unknown} input @param {{ artifacts: ReadonlySet<string>, root?: string }} where @returns {string | null} */
 export function refusal(tool, input, { artifacts, root = RESEARCH }) {
   if (!TOOLS.has(tool)) return `a research gatherer has only ${[...TOOLS].join(', ')}`;
   if (tool !== 'read' && tool !== 'write') return null;
@@ -57,7 +48,6 @@ export function refusal(tool, input, { artifacts, root = RESEARCH }) {
 }
 
 /**
- * Why the page a read landed on (after redirects) is not public web, checking every DNS address; null if it is.
  * @param {string} finalUrl @param {(host: string) => Promise<readonly { address: string }[]>} [addresses]
  * @returns {Promise<string | null>}
  */

@@ -1,6 +1,5 @@
 /**
- * Recaps: what a conversation is for, in three sentences (goal, approach, where it stands), so a user running many agents finds their way back into one.
- * A one-shot omp `smol` call reading only the user's messages, todo list and latest replies, so asleep sessions are not woken.
+ * Recaps: what a conversation is for, in three sentences, via a one-shot omp `smol` call that never wakes asleep sessions.
  */
 /** @import { RunModelHelper } from './model-helper.js' */
 import { loadStateFile } from './state-file.js';
@@ -24,7 +23,7 @@ const REPLY_CHARS = 3_000;
 /** @typedef {Readonly<Record<string, RecapState>>} Recaps */
 /** @typedef {{ recap: Recap | null, error: string | null }} Kept */
 
-export const RECAP_SYSTEM_PROMPT = [
+const RECAP_SYSTEM_PROMPT = [
   "You remind a developer what one of their coding-agent conversations is about: they run many at once and have lost track of this one.",
   "You are given the user's messages in order (later ones steer, narrow or change the request), the agent's todo list and its latest replies.",
   'Answer with exactly three lines:',
@@ -46,12 +45,8 @@ const said = (item) =>
     .flatMap((b) => (b.kind === 'text' && b.text.trim() ? [b.text.trim()] : []))
     .join('\n\n');
 
-/**
- * Model input for a recap, or null when the user has asked nothing yet.
- * @param {{ title: string | null, items: readonly Item[], todo: readonly TodoPhase[] | null, working: boolean }} conversation
- * @returns {string | null}
- */
-export function recapInput({ title, items, todo, working }) {
+/** @param {{ title: string | null, items: readonly Item[], todo: readonly TodoPhase[] | null, working: boolean }} conversation @returns {string | null} */
+function recapInput({ title, items, todo, working }) {
   const prompts = items.filter(isOwnMessage).map((i) => clip(i.text.trim(), PROMPT_CHARS));
   if (!prompts.length) return null;
   /** @type {string[]} */
@@ -76,11 +71,8 @@ export function recapInput({ title, items, todo, working }) {
   return defuseMentions(parts.join('\n\n'));
 }
 
-/**
- * Parses Goal/Approach/Now lines, stripping list/Markdown wrapping; null unless all three.
- * @param {string} answer @returns {Omit<Recap, 'at'> | null}
- */
-export function parseRecap(answer) {
+/** @param {string} answer @returns {Omit<Recap, 'at'> | null} */
+function parseRecap(answer) {
   /** @type {Record<string, string>} */
   const found = {};
   for (const raw of answer.split('\n')) {
@@ -91,9 +83,7 @@ export function parseRecap(answer) {
   return found.goal && found.approach && found.now ? { goal: found.goal, approach: found.approach, now: found.now } : null;
 }
 
-/**
- * @param {string} input @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options @returns {Promise<Omit<Recap, 'at'>>}
- */
+/** @param {string} input @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options @returns {Promise<Omit<Recap, 'at'>>} */
 export async function askRecap(input, { runHelper, timeoutMs = RECAP_TIMEOUT_MS }) {
   const answer = await runHelper('recaps', input, { systemPrompt: RECAP_SYSTEM_PROMPT, timeoutMs, subject: 'recap' });
   const recap = parseRecap(answer);
@@ -101,10 +91,10 @@ export async function askRecap(input, { runHelper, timeoutMs = RECAP_TIMEOUT_MS 
   return recap;
 }
 
-/** @param {any} r parsed untrusted JSON @returns {r is Recap} */
+/** @param {any} r @returns {r is Recap} */
 const isRecap = (r) => typeof r?.goal === 'string' && typeof r.approach === 'string' && typeof r.now === 'string' && Number.isFinite(r.at);
 
-/** @param {any} data parsed untrusted JSON @returns {data is { version: 1, recaps: Record<string, Kept> }} */
+/** @param {any} data @returns {data is { version: 1, recaps: Record<string, Kept> }} */
 const isRecapsFile = (data) =>
   data?.version === VERSION &&
   data.recaps !== null &&
@@ -112,9 +102,7 @@ const isRecapsFile = (data) =>
   !Array.isArray(data.recaps) &&
   Object.entries(data.recaps).every(([id, k]) => OMP_ID.test(id) && (k?.recap === null || isRecap(k?.recap)) && (k.error === null || typeof k.error === 'string'));
 
-/**
- * @param {{ file: string, ask: (input: string) => Promise<Omit<Recap, 'at'>>, now?: () => number }} options
- */
+/** @param {{ file: string, ask: (input: string) => Promise<Omit<Recap, 'at'>>, now?: () => number }} options */
 export async function loadRecaps({ file, ask, now = Date.now }) {
   const store = await loadStateFile({
     file,
@@ -125,7 +113,7 @@ export async function loadRecaps({ file, ask, now = Date.now }) {
   });
   /** @type {Set<string>} */
   const running = new Set();
-  /** Latest input asked for while one ran. @type {Map<string, string>} */
+  /** @type {Map<string, string>} */
   const queued = new Map();
   /** @type {Set<(ompId: string, state: RecapState) => void>} */
   const listeners = new Set();
@@ -163,7 +151,7 @@ export async function loadRecaps({ file, ask, now = Date.now }) {
     changed(ompId);
   }
 
-  /** @param {string} ompId @param {string | null} input @returns {boolean} whether there was anything to recap */
+  /** @param {string} ompId @param {string | null} input @returns {boolean} */
   function start(ompId, input) {
     if (input === null) return false;
     void recap(ompId, input).catch((err) => console.error(`[daemon] could not recap conversation ${ompId}:`, err));
@@ -173,24 +161,20 @@ export async function loadRecaps({ file, ask, now = Date.now }) {
   return {
     /** @returns {Recaps} */
     all: () => Object.fromEntries([...new Set([...Object.keys(store.get()), ...running])].map((id) => [id, stateOf(id)])),
-    /**
-     * @param {Transcript} transcript
-     */
+    /** @param {Transcript} transcript */
     turnEnded(transcript) {
       const ompId = transcript.meta?.ompId;
       if (!ompId || !OMP_ID.test(ompId)) return;
       start(ompId, recapInput({ title: conversationName(transcript), items: transcript.items, todo: transcript.todo?.phases ?? null, working: false }));
     },
-    /**
-     * @param {Conversation} conversation @param {boolean} working
-     */
+    /** @param {Conversation} conversation @param {boolean} working */
     request(conversation, working) {
       if (!OMP_ID.test(conversation.id)) return false;
       const transcript = createTranscript();
       seedConversation(transcript, conversation);
       return start(conversation.id, recapInput({ title: conversationName(transcript), items: transcript.items, todo: transcript.todo?.phases ?? null, working }));
     },
-    /** A rewound conversation continues under `to`. @param {string} from @param {string} to */
+    /** @param {string} from @param {string} to */
     async moved(from, to) {
       const recaps = store.get();
       if (!OMP_ID.test(from) || !OMP_ID.test(to) || !Object.hasOwn(recaps, from) || Object.hasOwn(recaps, to)) return;

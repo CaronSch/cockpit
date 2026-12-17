@@ -1,7 +1,4 @@
-/**
- * Watching for the Bugbot reviews asked for from the pull request window: `bugbot go` is commented on the pull request as the user,
- * and the daemon watches until Cursor Bugbot's review answers, then sends it to the conversation the window reviews for.
- */
+/** Watching for the Bugbot reviews asked for from the pull request window, delivering them to the reviewed conversation. */
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
 import { BUGBOT_COMMAND, bugbotMessage, bugbotReviewSince } from '../src/github/bugbot.js';
@@ -29,9 +26,7 @@ const isWatch = (w) =>
   (w.error === null || typeof w.error === 'string') &&
   Number.isFinite(w.at);
 
-/**
- * @param {{ file: string, github: Pick<Github, 'comment' | 'reviews' | 'reviewComments'>, delivery: Delivery, pollMs?: number, now?: () => number }} options
- */
+/** @param {{ file: string, github: Pick<Github, 'comment' | 'reviews' | 'reviewComments'>, delivery: Delivery, pollMs?: number, now?: () => number }} options */
 export async function loadBugbot({ file, github, delivery, pollMs = BUGBOT_POLL_MS, now = Date.now }) {
   const store = await loadStateFile({
     file,
@@ -88,9 +83,7 @@ export async function loadBugbot({ file, github, delivery, pollMs = BUGBOT_POLL_
   return {
     all: store.get,
     subscribe: store.subscribe,
-    /**
-     * @param {{ repo: string, number: number, target: ConversationTarget }} request @returns {Promise<BugbotWatch>}
-     */
+    /** @param {{ repo: string, number: number, target: ConversationTarget }} request @returns {Promise<BugbotWatch>} */
     async start({ repo, number, target }) {
       const posted = await github.comment(repo, number, BUGBOT_COMMAND);
       /** @type {BugbotWatch} */

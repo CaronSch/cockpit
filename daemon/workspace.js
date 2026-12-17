@@ -1,18 +1,13 @@
-/**
- * Workspaces: named layouts, each a tree of windows, which a browser window shows one at a time
- * and switches between, kept by the daemon so a layout outlives a browser profile and an address change.
- */
+/** Workspaces: named layouts, each a tree of windows, kept by the daemon so a layout outlives a browser profile. */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
-// Shared with the browser, so both agree on what a valid id, name and layout are.
 import { WORKSPACE_ID, newWorkspaceId, nextWorkspaceName, workspaceName } from '../src/workspace/model.js';
 import { applyDrop, findLeaf, isValidTree, listLeaves, removeLeaf } from '../src/layout/grid-model.js';
 /** @import { Workspace } from './wire.js' */
 /** @import { Leaf, Tree } from '../src/layout/grid-model.js' */
 
 const VERSION = 2;
-/** Widgets there are no more, whose windows held nothing. */
 const RETIRED_WIDGETS = new Set(['pane']);
 
 /** @param {Tree} tree */
@@ -35,10 +30,7 @@ function readFile(data) {
 /** @param {string} name @returns {Workspace} */
 const emptyWorkspace = (name) => ({ id: newWorkspaceId(), name, rev: 0, tree: null });
 
-/**
- * Legacy per-browser-window screens, `main`'s first, each as a workspace of its own.
- * @param {string} dir @returns {Promise<Workspace[]>}
- */
+/** @param {string} dir @returns {Promise<Workspace[]>} */
 async function legacyScreens(dir) {
   const files = (await readdir(dir).catch(() => /** @type {string[]} */ ([]))).filter((f) => f.endsWith('.json')).sort((a, b) => Number(b === 'main.json') - Number(a === 'main.json') || a.localeCompare(b));
   /** @type {Workspace[]} */
@@ -58,10 +50,7 @@ async function legacyScreens(dir) {
   return found;
 }
 
-/**
- * Loads the workspaces kept in `file`, from the screens in `legacyDir` the first time.
- * @param {{ file: string, legacyDir: string }} options
- */
+/** @param {{ file: string, legacyDir: string }} options */
 export async function loadWorkspaces({ file, legacyDir }) {
   const fresh = !(await Bun.file(file).exists());
   const migrated = fresh ? await legacyScreens(legacyDir) : [];
@@ -91,7 +80,7 @@ export async function loadWorkspaces({ file, legacyDir }) {
       void store.set([...all, made]);
       return made;
     },
-    /** @param {string} id @param {string} name @returns {boolean} false: no such workspace */
+    /** @param {string} id @param {string} name @returns {boolean} */
     rename(id, name) {
       const at = indexOf(id);
       if (at < 0) return false;
@@ -99,7 +88,7 @@ export async function loadWorkspaces({ file, legacyDir }) {
       return true;
     },
     /**
-     * Stores the layout made from rev `base`; refused with the current workspace if another window saved first.
+     * Refused with the current workspace if another window saved first.
      * @param {string} id @param {Tree} tree @param {number} base
      * @returns {{ ok: true, rev: number } | { ok: false, current: Workspace | null }}
      */
@@ -112,11 +101,7 @@ export async function loadWorkspaces({ file, legacyDir }) {
       void replace(at, { ...current, rev, tree });
       return { ok: true, rev };
     },
-    /**
-     * Adds a window dragged from another workspace along the right edge.
-     * @param {string} id @param {Leaf} leaf
-     * @returns {'moved' | 'missing' | 'there'} `there`: a window with its id is there already
-     */
+    /** @param {string} id @param {Leaf} leaf @returns {'moved' | 'missing' | 'there'} */
     addWindow(id, leaf) {
       const at = indexOf(id);
       const current = store.get()[at];
@@ -126,10 +111,7 @@ export async function loadWorkspaces({ file, legacyDir }) {
       void replace(at, { ...current, rev: current.rev + 1, tree });
       return 'moved';
     },
-    /**
-     * Deletes a workspace; the last one is never deleted.
-     * @param {string} id @returns {Workspace | 'missing' | 'last'} what was deleted
-     */
+    /** @param {string} id @returns {Workspace | 'missing' | 'last'} */
     remove(id) {
       const at = indexOf(id);
       const all = store.get();

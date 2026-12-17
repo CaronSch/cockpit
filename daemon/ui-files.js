@@ -1,13 +1,10 @@
-/**
- * The files that make up the browser UI: which ones the daemon serves, and a version that
- * changes whenever any of them does, so an open page can tell it is running older code.
- */
+/** The files that make up the browser UI and a version that changes whenever any of them does. */
 import { extname, join } from 'node:path';
 
-/** Directories served under their own name; `app/` is served without the token because Chrome fetches a manifest without cookies. */
+/** `app/` is served without the token because Chrome fetches a manifest without cookies. */
 export const STATIC_DIRS = ['src', 'styles', 'app'];
 export const PAGE_FILES = ['index.html', 'phone.html'];
-/** Dependency files, each at a stable path (index.html's import map names them); nothing else of `node_modules` is served. */
+/** Stable paths named by index.html's import map; nothing else of `node_modules` is served. */
 export const VENDOR_FILES = /** @type {Record<string, string>} */ ({
   'vendor/temml.mjs': 'node_modules/temml/dist/temml.mjs',
   'vendor/mermaid.min.js': 'node_modules/mermaid/dist/mermaid.min.js',
@@ -16,7 +13,6 @@ export const VENDOR_FILES = /** @type {Record<string, string>} */ ({
   'vendor/xterm.mjs': 'node_modules/@xterm/xterm/lib/xterm.mjs',
   'vendor/xterm.css': 'node_modules/@xterm/xterm/css/xterm.css',
 });
-/** The file types served, and so the only ones a version counts. */
 export const CONTENT_TYPES = /** @type {Record<string, string>} */ ({
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -44,10 +40,7 @@ async function servedFiles(root) {
   return files.sort();
 }
 
-/**
- * Hash of every served file's path and bytes; contents re-read only when size or mtime changes.
- * @param {string} root
- */
+/** Contents re-read only when size or mtime changes. @param {string} root */
 export function createUiVersion(root) {
   let signature = '';
   let version = '';

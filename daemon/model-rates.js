@@ -1,7 +1,4 @@
-/**
- * Token prices for the models omp records at no cost (a subscription's, as Codex's, or a local model's), so spend is estimated as if every model were
- * billed by the token. A failed lookup is retried only after the daemon restarts.
- */
+/** Token prices for models omp records at no cost, so spend is estimated as if every model were billed per token. */
 import { loadStateFile } from './state-file.js';
 import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
@@ -20,10 +17,10 @@ const SYSTEM_PROMPT = [
   'Answer with one JSON object only: {"input":n,"output":n,"cacheRead":n,"cacheWrite":n,"basis":"<whose published price this is, in one sentence>"}',
 ].join('\n');
 
-/** @param {any} value untrusted */
+/** @param {any} value */
 const rate = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
-/** @param {any} value untrusted @returns {value is TokenRates} */
+/** @param {any} value @returns {value is TokenRates} */
 const isRates = (value) => Boolean(value) && rate(value.input) && rate(value.output) && rate(value.cacheRead) && rate(value.cacheWrite) && value.input + value.output > 0;
 
 /** @param {string} answer @returns {Omit<ModelRate, 'at'> | null} */
@@ -41,7 +38,7 @@ function parseRates(answer) {
   return { input, output, cacheRead, cacheWrite, basis: typeof basis === 'string' ? basis : '' };
 }
 
-/** @param {any} data untrusted @returns {ModelRateBook | null} */
+/** @param {any} data @returns {ModelRateBook | null} */
 function readBook(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   for (const entry of Object.values(data)) if (!isRates(entry) || typeof (/** @type {any} */ (entry).basis) !== 'string' || !Number.isFinite(/** @type {any} */ (entry).at)) return null;
@@ -51,7 +48,7 @@ function readBook(data) {
 /** @param {{ file: string, runHelper: RunModelHelper }} options */
 export async function loadModelRates({ file, runHelper }) {
   const kept = await loadStateFile({ file, what: 'a model rates file', initial: /** @type {ModelRateBook} */ ({}), read: readBook, write: (book) => book });
-  /** Looked up since start, found or not. @type {Set<string>} */
+  /** @type {Set<string>} */
   const asked = new Set();
 
   /** @param {string} model */

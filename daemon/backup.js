@@ -1,5 +1,4 @@
-/** The loopback Backup window's transfers. A random handle names an export or an upload; no passphrase, local filename or restore plan goes in the URL.
- */
+/** The loopback Backup window's transfers; no passphrase, local filename or restore plan goes in the URL. */
 import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,8 +52,7 @@ export async function createBackups({ roots, version, validate, quiesce, restart
     jobs.delete(id);
     await rm(job.dir, { recursive:true, force:true });
   }
-  /** Aborts an inspection; other busy work finishes, then files are removed.
-   * @param {string} id */
+  /** Aborts an inspection; other busy work finishes, then files are removed. @param {string} id */
   function discard(id) {
     const job = jobs.get(id);
     if (!job?.busy) return void remove(id);

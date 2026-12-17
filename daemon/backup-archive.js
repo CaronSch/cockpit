@@ -1,6 +1,4 @@
-/** Portable backups: a gzip tarball encrypted by age, with its checksums and original roots inside.
- * tar only ever writes to stdout when reading, so no member name, link, permissions or device from an upload reaches the filesystem.
- */
+/** Portable backups: a gzip tarball encrypted by age, with its checksums and original roots inside. */
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, rm, statfs, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -12,7 +10,6 @@ import { BackupRefused, GROUPS, destination, checkBlobs, inventory } from './bac
 // Decompression-bomb guard: honest backups never declare more than 50x their file size.
 export const MAX_RATIO = 50;
 export const MIN_INFLATED = 64 * 1024 * 1024;
-// Free space kept while inspecting (or a tenth of a small disk).
 const RESERVE = 5 * 1024 ** 3;
 
 const MAX_MANIFEST = 64 * 1024 * 1024;
@@ -62,7 +59,7 @@ export async function pack(dir, roots, version, include, browser, passphrase) {
   try {
     const { files, warnings } = await inventory(roots);
     const sources = files.filter(f => include.has(f.group));
-    // Clone before slow hashing, then re-verify so an archive/rewind mid-copy cannot lose a journal.
+    // Re-verify after cloning so an archive/rewind mid-copy cannot lose a journal.
     for (const f of sources) await clone(f.file, join(copy, f.path));
     const after = new Map((await inventory(roots)).files.filter(f => include.has(f.group)).map(f => [f.path, f]));
     if (after.size !== sources.length || sources.some(f => after.get(f.path)?.mtime !== f.mtime || after.get(f.path)?.size !== f.size)) {
@@ -99,7 +96,7 @@ export async function pack(dir, roots, version, include, browser, passphrase) {
   }
 }
 
-/** @param {any} m untrusted JSON @param {BackupRoots} roots @returns {Manifest} */
+/** @param {any} m @param {BackupRoots} roots @returns {Manifest} */
 function validate(m, roots) {
   if (m?.format !== 1 || !Array.isArray(m.files) || !Array.isArray(m.warnings) || !m.warnings.every((/** @type {unknown} */ w) => typeof w === 'string') ||
       typeof m.created !== 'string' || !Number.isFinite(Date.parse(m.created)) || typeof m.version !== 'string' ||

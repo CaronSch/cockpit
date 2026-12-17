@@ -14,10 +14,9 @@ const titleLine = (title) => `${JSON.stringify({ type: 'title', title, pad: ' '.
 /** @param {string} role @param {string} text */
 const message = (role, text) => `${JSON.stringify({ type: 'message', id: text, timestamp: '2026-01-01T00:00:01.000Z', message: { role, content: [{ type: 'text', text }] } })}\n`;
 let touched = 1_800_000_000;
-/** Every change gets its own mtime, as a coarse clock could hide one. */
+// Distinct mtimes per change, since a coarse clock could hide one.
 const touch = () => utimesSync(file, touched, ++touched);
 
-/** The listing the long-lived reader gives must match a fresh full read, for both directories. */
 async function expectFresh(/** @type {ReturnType<typeof createHistory>} */ history) {
   const fresh = createHistory({ places });
   for (const options of [{}, { archived: true }]) expect(await history.list('', options)).toEqual(await fresh.list('', options));
@@ -35,7 +34,7 @@ test('reading journals on as they grow matches reading them whole', async () => 
   touch();
   await expectFresh(history);
 
-  // A last line still being written is left for later, then read once complete.
+  // A partial last line is left for later, then read once complete.
   const next = message('user', 'second kangaroo prompt');
   appendFileSync(file, next.slice(0, 30));
   touch();

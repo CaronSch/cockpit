@@ -1,7 +1,4 @@
-/**
- * Memory: what agents learn about each project, for the next agent there — an omp extension that gives the main agent's system prompt
- * the project's memory folder (Claude Code's format and key), how to keep it, and its `MEMORY.md` index.
- */
+/** Memory: what agents learn about each project, for the next agent there — injected into the main agent's system prompt. */
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +9,6 @@ const MAX_LINES = 200;
 const MAX_BYTES = 25_000;
 const NEAR = 0.8;
 
-/** Whether memory is Claude Code's own, shared live with it. */
 const CLAUDE = process.env.COCKPIT_MEMORY === 'claude';
 const HEADING = CLAUDE ? '# Persistent memory (shared with Claude Code)' : '# Persistent memory';
 const CLEANUP_SKILL = 'cockpit-memory-cleanup';
@@ -31,10 +27,7 @@ function loaded(text) {
   return { body, cut: body.length < text.trimEnd().length };
 }
 
-/**
- * Note for an agent that changed the index, or null while well within limits.
- * @param {string} text the index
- */
+/** @param {string} text */
 function indexNote(text) {
   const lines = text.trimEnd().split('\n').length;
   const bytes = Buffer.byteLength(text);
@@ -69,11 +62,11 @@ function block(dir, index) {
 /** @param {string} index */
 const markOf = (index) => stat(index).then((s) => `${s.size}:${s.mtimeMs}`, () => null);
 
-/** @param {any} pi omp's extension API */
+/** @param {any} pi */
 export default function projectMemory(pi) {
   /** Snapshotted once per session so mid-session edits leave the prompt cache alone. @type {Promise<{ index: string, block: string }> | undefined} */
   let memory;
-  /** Index mark before each call naming it, so another conversation's write earns no note. @type {Map<string, string | null>} */
+  /** Keyed by tool call so another conversation's write earns no note. @type {Map<string, string | null>} */
   const before = new Map();
   const reset = () => (memory = undefined);
   pi.on('session_switch', reset);

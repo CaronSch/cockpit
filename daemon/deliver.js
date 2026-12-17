@@ -1,7 +1,4 @@
-/**
- * Sends a message to a conversation from outside its agent window (PR review, Bugbot review), waking its session from its journal if asleep.
- * Sent while the agent works, it waits for the turn to end (omp's `followUp`) instead of interrupting it.
- */
+/** Sends a message to a conversation from outside its agent window, waking its session from its journal if asleep. */
 import { Refused } from './refused.js';
 import { homedir } from 'node:os';
 /** @import { ConversationTarget } from './wire.js' */
@@ -13,9 +10,7 @@ export class DeliveryRefused extends Refused {}
 /** @param {import('./wire.js').SessionMeta | null | undefined} meta */
 const awake = (meta) => meta?.status === 'starting' || meta?.status === 'ready';
 
-/**
- * @param {{ hub: Hub, isArchived: (file: string) => boolean }} options
- */
+/** @param {{ hub: Hub, isArchived: (file: string) => boolean }} options */
 export function createDelivery({ hub, isArchived }) {
   /** @param {string} id @returns {Promise<void>} */
   const untilReady = (id) =>
@@ -34,10 +29,7 @@ export function createDelivery({ hub, isArchived }) {
       check();
     });
 
-  /**
-   * The session awake on the conversation, else a new one resuming its journal.
-   * @param {ConversationTarget} target @returns {Promise<string>}
-   */
+  /** @param {ConversationTarget} target @returns {Promise<string>} */
   async function holder(target) {
     const own = target.session ? hub.get(target.session)?.meta() : null;
     // Unless it moved onto another journal.
@@ -52,9 +44,7 @@ export function createDelivery({ hub, isArchived }) {
   }
 
   return {
-    /**
-     * @param {ConversationTarget} target @param {string} message @returns {Promise<string>}
-     */
+    /** @param {ConversationTarget} target @param {string} message @returns {Promise<string>} */
     async deliver(target, message) {
       const id = await holder(target);
       await untilReady(id);

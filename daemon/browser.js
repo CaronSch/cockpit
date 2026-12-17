@@ -1,8 +1,4 @@
-/**
- * Which browser agents drive (settings.js `browser`, picked in Setup or Settings): a separate one of
- * omp's own by default, so an agent testing a page never takes over the tab its user is reading.
- * A daemon started from a cmux terminal passes cmux's socket on to its omps, so without `PI_BROWSER_CMUX=0` they would open pages in that terminal's window.
- */
+/** Which browser agents drive: a separate one of omp's own by default, so an agent never takes over the user's tab. */
 
 /** @typedef {'isolated' | 'relay' | 'omp'} BrowserChoice */
 
@@ -16,7 +12,7 @@ const ENV = Object.freeze({
   omp: Object.freeze({}),
 });
 
-/** omp settings overridden by the env vars above (env wins over config). */
+/** Env vars above override these omp settings. */
 export const BROWSER_SETTINGS = Object.freeze(['browser.relay', 'browser.cmux', 'browser.tern']);
 
 /** @param {BrowserChoice} choice */

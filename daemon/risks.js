@@ -1,7 +1,4 @@
-/**
- * The thresholds in RISKS.md a machine can measure (tool versions, state directory size, default model, session start tokens), measured at start and daily.
- * Numbers come from RISKS.md's headings; a heading it cannot find counts as crossed, not as a skipped check.
- */
+/** The thresholds in RISKS.md a machine can measure, measured at start and daily; an unfound heading counts as crossed. */
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ompDefaultModel, ompVersion } from './setup.js';
@@ -10,25 +7,16 @@ import { loadStateFile } from './state-file.js';
 
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 const SESSIONS_WITHIN_DAYS = 14;
-/** Enough for the header and first model request, past a long first prompt. */
 const JOURNAL_HEAD_BYTES = 256 * 1024;
 
-/**
- * @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, agyPath: string, stateDir: string, sessionRoots: string[] }} Places
- */
+/** @typedef {{ risks: string, ompPath: string, ghPath: string, tailscalePath: string, agyPath: string, stateDir: string, sessionRoots: string[] }} Places */
 
-/**
- * `seen`: what a dismissal covers; it shows again once that differs.
- * @typedef {{ line: string, crossed: boolean, seen: string }} Measure
- */
+/** `seen`: what a dismissal covers; it shows again once that differs. @typedef {{ line: string, crossed: boolean, seen: string }} Measure */
 
 /** @param {string | null} text */
 const versionOf = (text) => /\d+(?:\.\d+)+/.exec(text ?? '')?.[0].split('.').map(Number) ?? null;
 
-/**
- * Compares only as many parts as `checked` names (1.104.3 is not past 1.104).
- * @param {number[]} version @param {number[]} checked
- */
+/** Compares only as many parts as `checked` names (1.104.3 is not past 1.104). @param {number[]} version @param {number[]} checked */
 function isPast(version, checked) {
   for (let i = 0; i < checked.length; i++) {
     if ((version[i] ?? 0) !== checked[i]) return (version[i] ?? 0) > checked[i];
@@ -51,10 +39,7 @@ async function sizeOf(dir) {
   return sizes.reduce((sum, n) => sum + n, 0);
 }
 
-/**
- * Tokens of a journal's first answered model request, or null for forks/rewinds (their first request is the source's).
- * @param {string} path
- */
+/** Null for forks/rewinds: their first request is the source's. @param {string} path */
 async function sessionStart(path) {
   const head = await Bun.file(path).slice(0, JOURNAL_HEAD_BYTES).text().catch(() => '');
   try {
@@ -74,10 +59,7 @@ async function sessionStart(path) {
   return null;
 }
 
-/**
- * Median start tokens of recent sessions; journal names start with their start time (`2026-12-09T18-38-17-038Z_<id>.jsonl`).
- * @param {Places} places
- */
+/** @param {Places} places */
 async function sessionsStart({ sessionRoots }) {
   const now = Date.now();
   const starts = [];
@@ -97,12 +79,8 @@ async function sessionsStart({ sessionRoots }) {
   return { median: starts.length ? starts[starts.length >> 1] : null, count: starts.length };
 }
 
-/**
- * `measure` answers null when the tool is not installed.
- * @type {Array<{ name: string, heading: RegExp, measure: (limit: string, places: Places) => Promise<Measure | null> }>}
- */
+/** @type {Array<{ name: string, heading: RegExp, measure: (limit: string, places: Places) => Promise<Measure | null> }>} */
 const THRESHOLDS = [
-  // `<path> --version`: all four print their version first.
   { name: 'omp', heading: /^## (When omp is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit, p) => versionPast('omp', ompVersion(p.ompPath), limit) },
   { name: 'gh', heading: /^## (When `gh` is upgraded past (\d+(?:\.\d+)+).*)$/m, measure: (limit, p) => versionPast('gh', ompVersion(p.ghPath), limit) },
   { name: 'Tailscale', heading: /^## (When Tailscale is upgraded past (\d+(?:\.\d+)+))$/m, measure: (limit, p) => versionPast('Tailscale', ompVersion(p.tailscalePath), limit) },
@@ -136,10 +114,7 @@ const THRESHOLDS = [
   },
 ];
 
-/**
- * A threshold that cannot be measured counts as crossed: a check that went quiet is how a threshold is crossed unnoticed.
- * @param {Places} places
- */
+/** Unmeasurable counts as crossed: a check that went quiet hides a crossing. @param {Places} places */
 export async function measureRisks(places) {
   const read = Bun.file(places.risks).text();
   return Promise.all(
@@ -160,13 +135,10 @@ export async function measureRisks(places) {
 
 const SEEN_VERSION = 1;
 
-/** @param {any} seen parsed untrusted JSON @returns {seen is Record<string, string>} */
+/** @param {any} seen @returns {seen is Record<string, string>} */
 const isSeen = (seen) => Boolean(seen) && typeof seen === 'object' && !Array.isArray(seen) && Object.values(seen).every((s) => typeof s === 'string');
 
-/**
- * Crossed thresholds for the top bar, less those dismissed until they move on.
- * @param {Places} places @param {{ file: string }} options
- */
+/** @param {Places} places @param {{ file: string }} options */
 export async function loadRisks(places, { file }) {
   const dismissed = await loadStateFile({
     file,

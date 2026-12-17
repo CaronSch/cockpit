@@ -1,6 +1,4 @@
-/**
- * Stats: how hard the user leans on their agents, for the top bar's Stats window (src/ui/stats.js): what Cockpit sees happen, counted as it happens, and what omp's journals say, read by a worker (stats-journals.js).
- */
+/** Stats: how hard the user leans on their agents, counted live and read from omp's journals by a worker. */
 import { loadStateFile } from './state-file.js';
 import { listLeaves } from '../src/layout/grid-model.js';
 import { isContinueDirective } from '../src/omp/message.js';
@@ -22,14 +20,11 @@ const WORKER_IDLE_MS = 3 * 60_000;
 
 /** @typedef {Record<string, number>} Counts */
 /** @typedef {{ version: 1, since: number, counts: Counts, days: Record<string, Counts>, helperDays?: HelperDays, helperSince?: number }} StatsFile */
-/**
- * GET /api/stats.
- * @typedef {{ now: number, since: number, helperSince: number, counts: Counts, days: Record<string, Counts>, journals: JournalStats | null, journalsError: string | null }} StatsReport
- */
+/** @typedef {{ now: number, since: number, helperSince: number, counts: Counts, days: Record<string, Counts>, journals: JournalStats | null, journalsError: string | null }} StatsReport */
 
-/** @param {any} counts parsed untrusted JSON */
+/** @param {any} counts */
 const isCounts = (counts) => Boolean(counts) && typeof counts === 'object' && Object.values(counts).every(Number.isFinite);
-/** @param {any} data parsed untrusted JSON @returns {data is StatsFile} */
+/** @param {any} data @returns {data is StatsFile} */
 const isStatsFile = (data) => data?.version === VERSION && Number.isFinite(data.since) && isCounts(data.counts) && Boolean(data.days) && typeof data.days === 'object' && Object.values(data.days).every(isCounts) &&
   (data.helperSince === undefined || Number.isFinite(data.helperSince)) &&
   (data.helperDays === undefined || (data.helperDays && typeof data.helperDays === 'object' && Object.values(data.helperDays).every(isHelperDay)));
@@ -60,7 +55,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
     read: (data) => (isStatsFile(data) ? data : null),
     write: (value) => value,
   });
-  // Counted in place, and written as a copy of the top: state-file.js writes what it is given.
+  // Counted in place; state-file.js writes what it is given, so flush passes a fresh top object.
   const { since, counts, days, helperDays = {}, helperSince = now() } = kept.get();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let flushTimer;
@@ -126,13 +121,11 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let idle;
 
-  /** The worker saves what it read and ends; the next one reads it back. */
   function retire() {
     worker?.postMessage({ type: 'close' });
     worker = null;
   }
 
-  /** One read at a time; concurrent callers share it. */
   function readJournals() {
     if (scanning) return scanning;
     clearTimeout(idle);
@@ -246,7 +239,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
       }
       return { now: now(), since, helperSince, counts, days, journals, journalsError };
     },
-    /** Terminates the reader without saving: a save cut short by exit would leave half a file. */
+    // Terminate without saving: a save cut short by exit would leave half a file.
     close() {
       clearTimeout(idle);
       worker?.terminate();

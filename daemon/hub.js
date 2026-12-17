@@ -1,7 +1,4 @@
-/**
- * The daemon's omp sessions and the single ordered event log the browser replays.
- * Every event for every session gets the next sequence number; a reconnecting browser asks for events after the last it saw.
- */
+/** The daemon's omp sessions and the single ordered event log the browser replays. */
 import { randomBytes } from 'node:crypto';
 import { resolve, sep } from 'node:path';
 import { daemonNow } from './clock.js';
@@ -86,9 +83,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   let latest = 0;
   /** @type {Map<string, Session>} */
   const sessions = new Map();
-  /**
-   * @type {Map<string, { transcript: Transcript, usedAt: number, compaction: IdleCompaction, summary?: SessionActivity, rewoundFrom?: string | null, rewoundId?: string | null, turnFrom?: number, resumes?: boolean }>}
-   */
+  /** @type {Map<string, { transcript: Transcript, usedAt: number, compaction: IdleCompaction, summary?: SessionActivity, rewoundFrom?: string | null, rewoundId?: string | null, turnFrom?: number, resumes?: boolean }>} */
   const activity = new Map();
   /** @type {Set<(event: SessionEvent) => void>} */
   const listeners = new Set();
@@ -167,7 +162,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name), launch.extensions, launch.overlays.map((o) => o.text)]);
   /** @type {Map<string, string>} */
   const launchedWith = new Map();
-  /** Sleeps an idle session launched otherwise than an omp launched now would be. @param {string} id */
+  /** @param {string} id */
   function sleepIfOutdated(id) {
     const session = sessions.get(id);
     const seen = activity.get(id);

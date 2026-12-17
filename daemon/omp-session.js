@@ -1,8 +1,4 @@
-/**
- * One omp process in RPC mode: launch, protocol setup, command/response correlation and
- * lifecycle, with everything it does reported as session events.
- * omp names sessions only in its TUI, so the daemon sends `/rename` (id `TITLE_REQUEST`) after each user prompt until named; forks are named by forks.js.
- */
+/** One omp process in RPC mode: launch, protocol setup, command/response correlation and lifecycle. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { conversationOf } from './conversation.js';
@@ -14,7 +10,6 @@ import { createFrameDecoder } from './frame-decoder.js';
 
 /** @typedef {SessionEvent extends infer E ? E extends any ? Omit<E, 'seq' | 'at' | 'session'> : never : never} SessionEventBody */
 
-/** Sent before a session counts as ready, so every widget sees the same protocol. */
 const SETUP_COMMANDS = Object.freeze([
   { type: 'negotiate_protocol', protocolVersion: 2 },
   { type: 'set_event_filter', events: null, messageUpdates: 'delta' },
@@ -34,7 +29,6 @@ export const APPEND_SYSTEM_PROMPT =
   'Name a pull request or issue with its repository, as owner/name#123 or its full GitHub URL, never a bare #123: the user often works across several repositories, and the view links a bare number to the repository of the directory you started in.';
 
 const OMP_OVERLAY = join(import.meta.dir, 'omp-overlay.yml');
-/** Deep research extension package (skill, subagent, gatherer-guard.js). */
 const RESEARCH = join(import.meta.dir, 'research');
 export const MEMORY = join(import.meta.dir, 'memory');
 
@@ -45,7 +39,7 @@ const HISTORY_COMMAND = Object.freeze({ type: 'get_messages' });
 
 const STATE_CHANGING_COMMANDS = new Set(['set_model', 'cycle_model', 'set_thinking_level', 'cycle_thinking_level', 'login', 'new_session', 'switch_session', 'fork', 'branch', 'compact']);
 
-/** Read-only commands the phone may send without its passkey (daemon/server.js); others require it. */
+/** Read-only commands the phone may send without its passkey. */
 export const READ_COMMANDS = new Set(['get_branch_messages', 'get_available_models', 'get_available_thinking_levels', 'get_login_providers']);
 
 /** A `/compact` the user typed ends no turn, hence the compaction frames. */
@@ -75,27 +69,23 @@ export class SessionNotRunning extends Error {}
  */
 
 /** @typedef {{ text: string, details?: unknown, isError?: boolean }} HostToolResult */
-/** omp's RPC host tools. @typedef {{ tools: readonly Record<string, unknown>[], call(meta: SessionMeta, name: string, args: Record<string, unknown>): Promise<HostToolResult> }} HostTools */
+/** @typedef {{ tools: readonly Record<string, unknown>[], call(meta: SessionMeta, name: string, args: Record<string, unknown>): Promise<HostToolResult> }} HostTools */
 
 /** @type {HostTools} */
 export const NO_HOST_TOOLS = Object.freeze({ tools: [], call: () => Promise.resolve({ text: 'no such tool', isError: true }) });
 
-/**
- * @param {...HostTools} providers
- * @returns {HostTools}
- */
+/** @param {...HostTools} providers @returns {HostTools} */
 export const allHostTools = (...providers) => ({
   tools: providers.flatMap((p) => p.tools),
   call: (meta, name, args) => (providers.find((p) => p.tools.some((tool) => tool.name === name)) ?? NO_HOST_TOOLS).call(meta, name, args),
 });
 
 /**
- * How an omp is launched; `thinking`/`model` apply to fresh conversations only.
+ * `thinking`/`model` apply to fresh conversations only.
  * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, extensions: readonly string[], overlays: Array<{ file: string, text: string }>, thinking: string | null, model: ModelPick | null }} LaunchWith
  */
 
 /**
- * At most one of `resume`/`fork` is set.
  * @param {{
  *   id: string, cwd: string, resume: string | null, fork: string | null, ompPath: string,
  *   emit: (body: SessionEventBody) => void, now?: () => number, hostTools?: HostTools,
@@ -116,7 +106,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   let named = false;
   /** @type {{ id: string, file: string } | null} */
   let history = null;
-  /** Resolves with omp's topic id for the last guess, or null. @type {Promise<string | null> | null} */
+  /** @type {Promise<string | null> | null} */
   let guess = null;
   let asking = 0;
   /** @type {Set<string>} */
@@ -134,7 +124,6 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   try {
     // `--thinking` outranks the journal's level, so only a new conversation gets one.
     const from = resume ? ['--resume', resume] : fork ? ['--fork', fork] : thinking ? ['--thinking', thinking] : [];
-    // Later overlays win.
     const configs = [OMP_OVERLAY, ...overlays.map((o) => o.file)].flatMap((file) => ['--config', file]);
     const packages = [RESEARCH, ...extensions].flatMap((dir) => ['-e', dir]);
     child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...configs, ...packages, '--append-system-prompt', appendSystemPrompt, ...from], {
@@ -166,9 +155,9 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   }
 
   /**
-   * omp's history is cut by compaction; replace it with the journal's whole conversation, read synchronously to keep log order.
-   * @param {Record<string, any>} frame @param {string} file
-   */
+ * omp's history is cut by compaction; replace it with the journal's whole conversation, read synchronously to keep log order.
+ * @param {Record<string, any>} frame @param {string} file
+ */
   function withWholeHistory(frame, file) {
     /** @type {Record<string, any>[] | undefined} */
     let messages;
@@ -277,7 +266,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     return sent;
   }
 
-  /** @param {Record<string, any>} frame omp's `host_tool_call` */
+  /** @param {Record<string, any>} frame */
   async function runHostTool(frame) {
     /** @type {HostToolResult} */
     let result;
@@ -337,7 +326,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
       }
       const held = guess;
       guess = null;
-      asking++; // no guess goes ahead of this question while it makes way
+      asking++;
       try {
         // `btw_cancel` overtakes omp's command queue.
         const recordId = await held;

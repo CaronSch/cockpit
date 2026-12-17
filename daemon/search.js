@@ -1,6 +1,4 @@
-/**
- * Ranked search over conversations: a question in plain words finds the conversations that talk about it (BM25 over stemmed words, boosted by best passage).
- */
+/** Ranked search over conversations: BM25 over stemmed words, boosted by best matching passage. */
 
 const STOPWORDS = new Set(
   (
@@ -15,37 +13,26 @@ const STOPWORDS = new Set(
 const TITLE_WEIGHT = 3;
 const K1 = 1.2;
 const B = 0.75;
-/** Min share of the best score to be listed. */
 const MIN_SHARE = 0.25;
 const PASSAGE_BOOST = 2;
 const SNIPPET_CHARS = 200;
 const PASSAGE_CHARS = 400;
 
-/**
- * Strips common English endings; a stem is always a prefix of its word, so snippets can find it.
- * @param {string} word
- */
+/** A stem is always a prefix of its word, so snippets can find it. @param {string} word */
 export function stem(word) {
   if (word.length <= 3 || /\d/.test(word)) return word;
   let base = word.endsWith('ss') ? word : word.replace(/(?:ing|ed|s)$/, '');
   if (base.length < 3) return word;
   base = base.replace(/e$/, '');
-  // "dropp(ed)" → "drop", but "fall" and "pass" keep theirs
   return base !== word && /([b-df-hj-km-rtv-z])\1$/.test(base) ? base.slice(0, -1) : base;
 }
 
 /** @param {string} text */
 export const words = (text) => (text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter((w) => w.length > 1 && !STOPWORDS.has(w)).map(stem);
 
-/**
- * Title is passage 0 with null text: it counts for coverage but is never the snippet.
- * @typedef {{ terms: Map<string, number>, length: number, passages: { text: string | null, words: Set<string> }[] }} TextIndex
- */
+/** Title is passage 0 with null text: counts for coverage but is never the snippet. @typedef {{ terms: Map<string, number>, length: number, passages: { text: string | null, words: Set<string> }[] }} TextIndex */
 
-/**
- * `names` (directory, id) are searched but never snippets.
- * @param {{ title: string, names?: string[], texts: string[] }} text @returns {TextIndex}
- */
+/** @param {{ title: string, names?: string[], texts: string[] }} text @returns {TextIndex} */
 export function indexText({ title, names = [], texts }) {
   /** @type {Map<string, number>} */
   const terms = new Map();
@@ -83,10 +70,7 @@ function passagesOf(text) {
   });
 }
 
-/**
- * The last word may still be being typed, so it matches as a prefix.
- * @param {string} query @returns {{ word: string, prefix: boolean }[]}
- */
+/** Last word may still be being typed, so it matches as a prefix. @param {string} query @returns {{ word: string, prefix: boolean }[]} */
 function queryWords(query) {
   const found = [...new Set(words(query))];
   const typing = !/\s$/.test(query);
@@ -147,9 +131,7 @@ export function rank(docs, query) {
     .map(({ doc, score, terms, passage }) => ({ doc, score, terms, snippet: snippet(passage, terms) }));
 }
 
-/**
- * @param {string} passage @param {string[]} terms
- */
+/** @param {string} passage @param {string[]} terms */
 function snippet(passage, terms) {
   if (passage.length <= SNIPPET_CHARS) return passage;
   const lower = passage.toLowerCase();

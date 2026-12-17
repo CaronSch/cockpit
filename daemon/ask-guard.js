@@ -1,16 +1,11 @@
 /**
- * The guard on Spotlight's Ask (ask.js): an omp extension loaded (`-e`) into that run alone, so the agent reading the user's conversations reads nothing else.
- * Security: journals may hold injected instructions, so each read/grep/glob must name one full path inside `COCKPIT_ASK_ROOTS` (JSON list); no URLs or other tools.
+ * The guard on Spotlight's Ask (ask.js): an omp extension confining its agent to read/grep/glob on full paths in `COCKPIT_ASK_ROOTS`.
  */
 import { writtenIn } from './omp-paths.js';
 
 const TOOLS = new Set(['read', 'grep', 'glob']);
 
-/**
- * Why Ask's agent may not make a call, or null when it may.
- * @param {string} tool @param {unknown} input @param {readonly string[]} roots
- * @returns {string | null}
- */
+/** @param {string} tool @param {unknown} input @param {readonly string[]} roots @returns {string | null} */
 export function askRefusal(tool, input, roots) {
   if (!TOOLS.has(tool)) return `you have only ${[...TOOLS].join(', ')}`;
   const given = typeof input === 'object' && input !== null && 'path' in input ? input.path : undefined;
@@ -22,7 +17,7 @@ export function askRefusal(tool, input, roots) {
     : `name one file or folder, its path written in full with no list, glob or URL, inside ${roots.join(' or ')}`;
 }
 
-/** @param {any} pi omp's extension API */
+/** @param {any} pi */
 export default function askGuard(pi) {
   /** @type {unknown} */
   let listed;

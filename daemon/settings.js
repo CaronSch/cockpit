@@ -1,16 +1,11 @@
-/**
- * The daemon's settings, shared by every page (a page's own look is kept per browser: src/ui/settings.js), kept in one small file in the state directory.
- */
+/** The daemon's settings, shared by every page, kept in one small file in the state directory. */
 import { BROWSER_CHOICES } from './browser.js';
 import { loadStateFile } from './state-file.js';
 /** @import { BrowserChoice } from './browser.js' */
 
 const VERSION = 1;
 
-/**
- * Where agents keep project memory.
- * @typedef {'off' | 'cockpit' | 'claude'} MemoryStore
- */
+/** @typedef {'off' | 'cockpit' | 'claude'} MemoryStore */
 /** @type {readonly MemoryStore[]} */
 const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
@@ -18,12 +13,8 @@ const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
  * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null }} DaemonSettings
  */
 
-/**
- * The exact model selection omp's `set_model` command takes.
- * @typedef {{ provider: string, modelId: string }} ModelPick
- */
+/** @typedef {{ provider: string, modelId: string }} ModelPick */
 
-/** The levels omp's `--thinking` takes. */
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
 /** @type {Readonly<DaemonSettings>} */
@@ -52,10 +43,7 @@ const VALID = Object.freeze({
   ),
 });
 
-/**
- * Known keys only, each with a valid value.
- * @param {any} value parsed untrusted JSON @returns {value is Partial<DaemonSettings>}
- */
+/** @param {any} value @returns {value is Partial<DaemonSettings>} */
 export function isSettingsPatch(value) {
   return (
     value !== null &&

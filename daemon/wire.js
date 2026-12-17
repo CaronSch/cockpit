@@ -1,7 +1,4 @@
-/**
- * Wire contract between the daemon and the browser: session metadata, stream events and
- * HTTP payloads.
- */
+/** Wire contract between the daemon and the browser: session metadata, stream events and HTTP payloads. */
 /** @import { GridNode } from '../src/layout/grid-model.js' */
 /** @import { Unread } from './unread.js' */
 /** @import { Pinned } from './pins.js' */
@@ -23,7 +20,6 @@
 /** @typedef {'omp' | 'agy'} Harness */
 
 /**
- * One agent process the daemon launched; `sessionFile` changes on /new or /fork.
  * @typedef {{
  *   id: string,
  *   cwd: string,
@@ -41,7 +37,6 @@
  */
 
 /**
- * A past omp conversation, summarised from its journal.
  * @typedef {{
  *   file: string,
  *   id: string,
@@ -56,7 +51,7 @@
  */
 
 /**
- * A conversation as its journal has it; agy ones carry `entries` and empty `messages`.
+ * agy conversations carry `entries` and empty `messages`.
  * @typedef {{
  *   file: string,
  *   id: string,
@@ -88,8 +83,7 @@
 /** @typedef {{ subagent: SubagentState, root: string, from: number, count: number, conversation: Conversation }} SubagentView */
 
 /**
- * Everything the daemon observed or did for a session, in order. `frame` is after protocol-v2 chunk reassembly;
- * `garbled` is undecodable stdout kept verbatim (truncated to 64 KiB).
+ * `frame` is after protocol-v2 chunk reassembly; `garbled` is undecodable stdout (truncated to 64 KiB).
  * @typedef {(
  *   | { kind: 'session', meta: SessionMeta }
  *   | { kind: 'frame', frame: Record<string, any> }
@@ -105,30 +99,22 @@
  * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
  */
 
-/**
- * @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity
- */
+/** @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity */
 /** @typedef {{ kind: 'activity', session: string, activity: SessionActivity | null }} ActivityEvent */
 
-/**
- * @typedef {{ state: 'off' | 'starting' | 'on' | 'error', error: string | null }} RemoteState
- */
+/** @typedef {{ state: 'off' | 'starting' | 'on' | 'error', error: string | null }} RemoteState */
 /** @typedef {{ kind: 'remote' } & RemoteState} RemoteEvent */
 /**
  * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, fingerprint: string | null, passkeys: number }} RemoteInfo
  */
-/**
- * @typedef {{ address: string, name: string, online: boolean }} TaildropDevice
- */
+/** @typedef {{ address: string, name: string, online: boolean }} TaildropDevice */
 
 /**
  * @typedef {{ behind: number, blocked: string | null, updating: boolean, error: string | null, busy: boolean, scheduled: boolean }} UpdateState
  */
 /** @typedef {{ kind: 'update', update: UpdateState | null }} UpdateEvent */
 
-/**
- * @typedef {{ name: string, line: string, file: string, at: number }} RiskNotice
- */
+/** @typedef {{ name: string, line: string, file: string, at: number }} RiskNotice */
 /** @typedef {{ kind: 'risks', risks: RiskNotice[] }} RisksEvent */
 
 /**
@@ -173,16 +159,14 @@
 
 /** @typedef {{ kind: 'login', login: LoginState | null }} LoginEvent */
 
-/**
- * @typedef {{ id: string, cwd: string }} TerminalInfo
- */
+/** @typedef {{ id: string, cwd: string }} TerminalInfo */
 /** @typedef {{ kind: 'terminals', terminals: TerminalInfo[] }} TerminalsEvent */
 /** @typedef {{ cols: number, rows: number, data: string }} ScrollbackPart */
 /**
  * @typedef {{ kind: 'terminal', id: string } & ({ replay: ScrollbackPart[] } | { data: string })} TerminalEvent
  */
 /** @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
-/** A session event too large for the stream; read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
+/** Too large for the stream; read via GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
 /** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
@@ -195,13 +179,9 @@
  * @typedef {{ path: string, text: string, size: number, truncated: boolean, editable: boolean, modifiedAt: number, rev: string }} TextFile
  */
 
-/**
- * @typedef {{ dir: string, entries: Array<{ name: string, isDir: boolean }>, truncated: boolean }} DirListing
- */
+/** @typedef {{ dir: string, entries: Array<{ name: string, isDir: boolean }>, truncated: boolean }} DirListing */
 
-/**
- * @typedef {{ id: string, name: string, rev: number, tree: GridNode | null }} Workspace
- */
+/** @typedef {{ id: string, name: string, rev: number, tree: GridNode | null }} Workspace */
 
 /**
  * omp's reply to one command; `success: false` is a normal answer, not a transport failure.
@@ -213,20 +193,14 @@
  * @typedef {{ ok: true } | { ok: false, error: string }} PromptResult
  */
 
-/**
- * @typedef {{ stopped: boolean, restored: string[] }} StopResult
- */
+/** @typedef {{ stopped: boolean, restored: string[] }} StopResult */
 
-/**
- * @typedef {{ sessionFile: string | null, session: string | null, cwd: string }} ConversationTarget
- */
+/** @typedef {{ sessionFile: string | null, session: string | null, cwd: string }} ConversationTarget */
 
 /**
  * @typedef {{ number: number, title: string, state: string, isDraft: boolean, author: string, headRefName: string, url: string, updatedAt: string }} PullSummary
  */
-/**
- * @typedef {{ connected: true, pulls: PullSummary[] } | { connected: false, reason: string }} PullList
- */
+/** @typedef {{ connected: true, pulls: PullSummary[] } | { connected: false, reason: string }} PullList */
 /** @typedef {{ repo: string, description: string }} RepoSummary */
 /**
  * @typedef {{ connected: true, repo: string, repos: RepoSummary[] } | { connected: false, reason: string }} RepoList
@@ -255,18 +229,14 @@
  */
 
 /**
- * Runs themselves are read via GET /api/schedule/runs, so their text never rides the stream.
+ * Runs are read via GET /api/schedule/runs so their text never rides the stream.
  * @typedef {{ tasks: ScheduledTask[], mainChat: string[], runCounts: Record<string, { runs: number, unseen: number }> }} ScheduleView
  */
 
-/**
- * @typedef {{ id: string, ompId: string, text: string, createdAt: number }} ProblemReport
- */
+/** @typedef {{ id: string, ompId: string, text: string, createdAt: number }} ProblemReport */
 
 /** @typedef {'mcp' | 'skill' | 'setting'} ConnectorKind */
-/**
- * @typedef {{ on: boolean, by: string, at: number, rule?: true }} ConnectorChoice
- */
+/** @typedef {{ on: boolean, by: string, at: number, rule?: true }} ConnectorChoice */
 /**
  * @typedef {{
  *   kind: ConnectorKind, name: string, description: string, level: 'project' | 'user' | null, file: string | null,

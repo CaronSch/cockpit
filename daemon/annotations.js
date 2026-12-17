@@ -1,7 +1,4 @@
-/**
- * Annotations: the comments and questions the user left on parts of an agent's replies, kept highlighted in every agent window showing the conversation.
- * A question keeps omp's side answers (`btw`), which omp keeps nowhere once its session ends.
- */
+/** Annotations: the comments and questions the user left on parts of an agent's replies, kept with omp's side answers. */
 import { Refused } from './refused.js';
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
@@ -40,7 +37,7 @@ const isQA = (qa) =>
 /** @param {any} thread @returns {thread is AnnotationQA[]} */
 const isThread = (thread) => Array.isArray(thread) && thread.length <= MAX_THREAD && thread.every(isQA);
 
-/** @param {any} a untrusted JSON @returns {a is NewAnnotation} */
+/** @param {any} a @returns {a is NewAnnotation} */
 const isNew = (a) =>
   (a?.kind === 'comment' ? words(a.comment, MAX_TEXT_CHARS) && Array.isArray(a.thread) && a.thread.length === 0 : a?.kind === 'ask' && a.comment === null && isThread(a.thread)) &&
   Number.isFinite(a.at) &&
@@ -48,15 +45,13 @@ const isNew = (a) =>
   Number.isInteger(a.occurrence) &&
   a.occurrence >= 0;
 
-/** @param {any} a untrusted JSON @returns {a is Annotation} */
+/** @param {any} a @returns {a is Annotation} */
 const isAnnotation = (a) => typeof a?.id === 'string' && Number.isFinite(a.createdAt) && isNew(a);
 
-/** @param {any} data untrusted JSON @returns {data is { version: 1, annotations: Annotation[] }} */
+/** @param {any} data @returns {data is { version: 1, annotations: Annotation[] }} */
 export const isAnnotationsFile = (data) => data?.version === VERSION && Array.isArray(data.annotations) && data.annotations.every(isAnnotation);
 
-/**
- * @param {{ dir: string, now?: () => number }} options
- */
+/** @param {{ dir: string, now?: () => number }} options */
 export function createAnnotations({ dir, now = Date.now }) {
   /** @type {Map<string, ReturnType<typeof load>>} */
   const stores = new Map();
@@ -80,7 +75,6 @@ export function createAnnotations({ dir, now = Date.now }) {
     if (!store) {
       store = load(join(dir, `${ompId}.json`));
       stores.set(ompId, store);
-      // Don't cache a failed load; retry next time.
       store.catch(() => stores.delete(ompId));
       void store.then((s) => s.subscribe((all) => listeners.forEach((fn) => fn(ompId, all))));
     }
@@ -97,9 +91,7 @@ export function createAnnotations({ dir, now = Date.now }) {
   return {
     /** @param {string} ompId @returns {Promise<Annotation[]>} */
     list: async (ompId) => (await storeOf(ompId)).get(),
-    /**
-     * @param {string} ompId @param {unknown} input @returns {Promise<Annotation>}
-     */
+    /** @param {string} ompId @param {unknown} input @returns {Promise<Annotation>} */
     async add(ompId, input) {
       if (!isNew(input)) throw new Refused(400, 'expected { kind, at, quote, occurrence, comment, thread } (a comment with no thread, or questions with no comment)');
       const { kind, at, quote, occurrence, comment, thread } = input;
@@ -109,9 +101,7 @@ export function createAnnotations({ dir, now = Date.now }) {
       await store.set([...store.get(), annotation]);
       return annotation;
     },
-    /**
-     * @param {string} ompId @param {string} id @param {unknown} patch @returns {Promise<Annotation>}
-     */
+    /** @param {string} ompId @param {string} id @param {unknown} patch @returns {Promise<Annotation>} */
     async update(ompId, id, patch) {
       const store = await storeOf(ompId);
       const current = find(store.get(), id);

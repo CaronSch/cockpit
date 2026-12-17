@@ -1,16 +1,11 @@
-/**
- * Terminals: shells the daemon runs in pseudo-terminals for the Terminal window (src/widgets/terminal.js).
- * Scrollback is kept in parts at the size it was printed at, so a new watcher replays it as a window watching all along shows it.
- */
+/** Terminals: shells the daemon runs in pseudo-terminals for the Terminal window (src/widgets/terminal.js). */
 import { Refused } from './refused.js';
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 /** @import { ScrollbackPart, TerminalInfo } from './wire.js' */
 
-export const SCROLLBACK_CHARS = 256 * 1024;
-/** Trimmed back to this, so a busy shell does not copy its scrollback on every write. */
+const SCROLLBACK_CHARS = 256 * 1024;
 const SCROLLBACK_KEEP = 192 * 1024;
-/** Output within this long is batched into one event. */
 const FLUSH_MS = 4;
 const KILL_AFTER_MS = 3000;
 const MAX_CELLS = 1000;
@@ -39,9 +34,7 @@ function shellEnv(env) {
  * }} Running
  */
 
-/**
- * @param {{ shell?: string, env?: Record<string, string | undefined> }} [options]
- */
+/** @param {{ shell?: string, env?: Record<string, string | undefined> }} [options] */
 export function createTerminals({ shell = process.env.SHELL || '/bin/sh', env = process.env } = {}) {
   /** @type {Map<string, Running>} */
   const running = new Map();
@@ -88,10 +81,7 @@ export function createTerminals({ shell = process.env.SHELL || '/bin/sh', env = 
     t.kept = t.scrollback.reduce((sum, part) => sum + part.data.length, 0);
   }
 
-  /**
-   * @param {{ cwd?: string, cols: number, rows: number }} options
-   * @returns {TerminalInfo}
-   */
+  /** @param {{ cwd?: string, cols: number, rows: number }} options @returns {TerminalInfo} */
   function start({ cwd = homedir(), cols, rows }) {
     if (!isCells(cols) || !isCells(rows)) throw new Refused(400, `a terminal is 1 to ${MAX_CELLS} columns and rows`);
     const id = randomBytes(8).toString('hex');
@@ -126,10 +116,7 @@ export function createTerminals({ shell = process.env.SHELL || '/bin/sh', env = 
     return t.info;
   }
 
-  /**
-   * SIGHUP, then SIGKILL if it has not exited; resolves once it has.
-   * @param {string} id
-   */
+  /** @param {string} id */
   async function end(id) {
     const { proc } = get(id);
     proc.kill('SIGHUP');
@@ -142,7 +129,7 @@ export function createTerminals({ shell = process.env.SHELL || '/bin/sh', env = 
     list,
     start,
     end,
-    /** `binary`: characters are bytes (xterm.js `onBinary`). @param {string} id @param {string} data @param {boolean} [binary] */
+    /** @param {string} id @param {string} data @param {boolean} [binary] */
     input(id, data, binary = false) {
       get(id).pty.write(binary ? Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff) : data);
     },
@@ -151,20 +138,17 @@ export function createTerminals({ shell = process.env.SHELL || '/bin/sh', env = 
       const t = get(id);
       if (!isCells(cols) || !isCells(rows)) throw new Refused(400, `a terminal is 1 to ${MAX_CELLS} columns and rows`);
       const size = { cols: /** @type {number} */ (cols), rows: /** @type {number} */ (rows) };
-      flush(t); // printed at the size before
+      flush(t);
       const last = t.scrollback[t.scrollback.length - 1];
       if (last.cols === size.cols && last.rows === size.rows) return;
       t.pty.resize(size.cols, size.rows);
       if (last.data) t.scrollback.push({ ...size, data: '' });
       else t.scrollback[t.scrollback.length - 1] = { ...size, data: '' };
     },
-    /**
-     * @param {string} id @param {(data: string) => void} fn
-     * @returns {{ scrollback: ScrollbackPart[], stop: () => void }}
-     */
+    /** @param {string} id @param {(data: string) => void} fn @returns {{ scrollback: ScrollbackPart[], stop: () => void }} */
     watch(id, fn) {
       const t = get(id);
-      flush(t); // what came before it is in the scrollback
+      flush(t);
       t.watchers.add(fn);
       return { scrollback: t.scrollback.map((part) => ({ ...part })), stop: () => t.watchers.delete(fn) };
     },

@@ -1,15 +1,11 @@
 /**
- * The quote check of a deep research run (`/research`): looks for each finding's quoted passage on its page, read again, so the report cites only what its sources say.
- * It reads only the public web (`refusedUrl`): a gatherer that read a hostile page may have written a URL of that page's choosing.
+ * The quote check of a deep research run (`/research`): finds each finding's quoted passage on its re-read page.
  */
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-/**
- * omp's read tool answer (untrusted); through `eval`, an answer with no details is its text alone.
- * @typedef {{ text: string, details?: any, hasError?: boolean } | string} ReadResult
- */
+/** @typedef {{ text: string, details?: any, hasError?: boolean } | string} ReadResult */
 /** @typedef {(path: string) => Promise<ReadResult>} Read */
 /** @typedef {{ file: string, claim: string, url: string, quotes: string[] }} Finding */
 /** @typedef {{ spaced: string, tight: string }} PageText */
@@ -19,19 +15,15 @@ import { join, resolve } from 'node:path';
 
 const RUN_WORDS = 6;
 const NEAR_FROM = 0.5;
-/** Shorter passages are not looked for without spaces, where a few letters match by chance. */
+/** Shorter passages are not matched without spaces, where a few letters match by chance. */
 const MIN_WORDS = 4;
 const SITES_AT_ONCE = 6;
 const PART_LINES = 400;
-/** `near` is citable once its agent has read it. */
 const CITABLE = new Set(['verbatim', 'near']);
 /** @type {readonly Status[]} */
 const STATUSES = ['verbatim', 'near', 'not found', 'page not fetched', 'incomplete'];
 
-/**
- * Lower case, letters and digits only, without accents, link targets, footnote marks or PDF page marks.
- * @param {string} text
- */
+/** @param {string} text */
 export function normalize(text) {
   return text
     .replace(/<!--[\s\S]*?-->/g, ' ')
@@ -51,10 +43,7 @@ export function pageText(text) {
   return { spaced: ` ${spaced} `, tight: spaced.replaceAll(' ', '') };
 }
 
-/**
- * Share of `passage` on the page, 0 to 1; the tight form catches words split by line breaks or PDFs.
- * @param {string} passage @param {PageText} page
- */
+/** @param {string} passage @param {PageText} page */
 export function matchPassage(passage, page) {
   const parts = passage.split(/\.{3}|…/).map(normalize).filter(Boolean);
   if (!parts.length) return 0;
@@ -71,10 +60,7 @@ export function matchPassage(passage, page) {
   );
 }
 
-/**
- * A Quote line against the page; if not found whole, each double-quoted stretch is looked for alone.
- * @param {string} line @param {PageText} page @returns {{ score: number, missing: string[] }}
- */
+/** @param {string} line @param {PageText} page @returns {{ score: number, missing: string[] }} */
 export function matchQuote(line, page) {
   if (matchPassage(line, page) === 1) return { score: 1, missing: [] };
   const stretches = line.split(/["“”]/).map((s) => s.trim()).filter((s) => normalize(s).split(' ').length >= MIN_WORDS);
@@ -83,10 +69,7 @@ export function matchQuote(line, page) {
   return { score: Math.min(...scores), missing: passages.filter((_, i) => scores[i] < 1) };
 }
 
-/**
- * The page's text around the longest run of `passage` it holds ('' when none).
- * @param {string} passage @param {PageText} page
- */
+/** @param {string} passage @param {PageText} page */
 export function nearestText(passage, page) {
   const words = normalize(passage).split(' ');
   for (const length of [8, 6, 4, 3]) {
@@ -109,8 +92,7 @@ function urlOf(line) {
 const LOCAL_NAME = /(?:^|\.)(?:localhost|local|internal|localdomain|lan|home\.arpa)$/;
 
 /**
- * Why the check will not read `url`, or null. Notes URLs may be chosen by a hostile page, so only the public web is read:
- * http(s) on default ports, dotted non-local host names, no IPs, no credentials. DNS and redirects stay unchecked.
+ * Notes URLs may be chosen by a hostile page, so only the public web is read; DNS and redirects stay unchecked.
  * @param {string} url @returns {string | null}
  */
 export function refusedUrl(url) {
@@ -130,10 +112,7 @@ export function refusedUrl(url) {
   return null;
 }
 
-/**
- * Findings of a notes file, before its Conflicts / Not found sections.
- * @param {string} text @param {string} file @returns {Finding[]}
- */
+/** @param {string} text @param {string} file @returns {Finding[]} */
 export function parseNotes(text, file) {
   const findings = text.split(/^##\s+(?:conflicts|not found)\b.*$/im)[0];
   return findings
@@ -180,7 +159,7 @@ const UNREAD = new Set(['failed', 'blocked', 'no-content', 'image-invalid', 'ima
 const asResult = (answer) => (typeof answer === 'string' ? { text: answer } : answer);
 
 /**
- * The page at `url`, whole: omp truncates long pages and keeps the rest as an artifact, read here part by part.
+ * omp truncates long pages and keeps the rest as an artifact, read here part by part.
  * @param {Read} read @param {string} url @returns {Promise<{ text: string } | { failed: string }>}
  */
 async function readPage(read, url) {
@@ -218,7 +197,7 @@ function siteOf(url) {
 }
 
 /**
- * A few sites at a time, one site's pages in sequence (sites asked for several at once answer partially or refuse).
+ * Sites asked for several pages at once answer partially or refuse, so one site's pages go in sequence.
  * @param {readonly string[]} urls @param {(url: string) => Promise<void>} fn
  */
 async function eachSite(urls, fn) {
@@ -235,12 +214,7 @@ const cell = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` 
 /** @param {string} a @param {string} b */
 const byNumber = (a, b) => (Number.parseInt(a, 10) || Infinity) - (Number.parseInt(b, 10) || Infinity) || a.localeCompare(b);
 
-/**
- * Checks the run in `dir`, writes `sources/quote-check.md` and returns what needs the agent.
- * @param {string} dir the run's directory (`~/research/<slug>`)
- * @param {Read} read the agent's read tool: `(path) => tool.read({ path })`
- * @returns {Promise<string>}
- */
+/** @param {string} dir @param {Read} read @returns {Promise<string>} */
 export async function quoteCheck(dir, read) {
   const root = resolve(dir.replace(/^~(?=\/|$)/, homedir()));
   const sources = join(root, 'sources');
@@ -255,7 +229,6 @@ export async function quoteCheck(dir, read) {
   const texts = new Map();
   /** @type {Map<string, Page>} */
   const pages = new Map();
-  // Non-public URLs are never read; reported as not fetched with the reason.
   for (const url of urls) {
     const why = refusedUrl(url);
     if (why) pages.set(url, { failed: `not read: ${why}` });
@@ -269,7 +242,7 @@ export async function quoteCheck(dir, read) {
     },
   );
 
-  // Rate-limited sites may return partial pages: re-read once, keep both readings if that finds more.
+    // Rate-limited sites may return partial pages: re-read once, keep both readings if that finds more.
   /** @param {string} url @param {Page | undefined} page */
   const missing = (url, page) => findings.filter((f) => f.url === url).reduce((n, f) => n + check(f, page).trouble.length, 0);
   const doubtful = urls.filter((url) => texts.has(url) && missing(url, pages.get(url)) > 0);

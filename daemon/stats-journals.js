@@ -1,7 +1,4 @@
-/**
- * What omp's journals say the agents did, for Stats (stats.js, src/ui/stats.js): every prompt, model request, tool call, subagent and compaction in every journal, omp's own and the archive's, each counted once.
- * Runs as a worker: a first read of many journals takes seconds the daemon's thread must never spend.
- */
+/** What omp's journals say the agents did, for Stats, run as a worker so long first reads stay off the daemon's thread. */
 import { mkdir, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isContinueDirective, isResearchPrompt } from '../src/omp/message.js';
@@ -47,10 +44,7 @@ const sideFeature = (purpose) => purpose === 'compaction' || purpose.startsWith(
 
 /** @typedef {'sessions' | 'scheduled' | 'research' | 'mixed'} TurnFeature */
 
-/**
- * kind: `p` turn, `t` steer, `c` continue directive, `s` scheduled.
- * @typedef {[key: string, at: number, kind: 'p' | 't' | 'c' | 's', words: number, images: number, turnMs: number]} PromptFact
- */
+/** @typedef {[key: string, at: number, kind: 'p' | 't' | 'c' | 's', words: number, images: number, turnMs: number]} PromptFact */
 /** @typedef {[key: string, at: number, model: string, ...tokens: Usage, ms: number, stop: string, tools: string[], feature: SpendFeature]} RequestFact */
 /** @typedef {[key: string, at: number, type: 'agent' | 'error' | 'shell' | 'compaction' | 'thinking' | 'mcp' | 'skill' | 'command', what: string]} EventFact */
 /**
@@ -152,11 +146,8 @@ const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g;
 const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g;
 const SUBSTITUTION = /\$\(([^()]*)\)/g;
 
-/**
- * Program names a shell command runs, each once; never arguments, which may hold anything.
- * @param {string} command @returns {string[]}
- */
-export function programsOf(command) {
+/** @param {string} command @returns {string[]} */
+function programsOf(command) {
   /** @type {Set<string>} */
   const found = new Set();
   /** @type {string[]} */
@@ -253,7 +244,7 @@ function readLine(journal, line, sub) {
     }
     if (role !== 'user' && role !== 'assistant' && role !== 'bashExecution') return;
   }
-  /** @type {any} parsed untrusted JSON */
+  /** @type {any} */
   let entry;
   try {
     entry = JSON.parse(decoder.decode(line));
@@ -274,7 +265,7 @@ function readLine(journal, line, sub) {
   } else if (type === 'thinking_level_change') journal.events.push([key, at, 'thinking', str(entry.thinkingLevel) ?? 'default']);
 }
 
-/** Reads what the journal gained; returns bytes read. @param {string} path @param {Journal} journal @param {{ size: number, mtimeMs: number }} info */
+/** @param {string} path @param {Journal} journal @param {{ size: number, mtimeMs: number }} info */
 async function readJournal(path, journal, info) {
   const file = Bun.file(path);
   // omp rewrites the (padded) title line in place, before the part already read.
@@ -303,7 +294,7 @@ async function journalsUnder(root) {
 }
 
 /**
- * Sums journals in path order, each entry once by id and time: forks and rewinds copy their source's entries.
+ * Forks and rewinds copy their source's entries, so each entry counts once by id and time.
  * @param {Journal[]} journals @param {HelperDays} helperDays @returns {Omit<JournalStats, 'cockpit' | 'scan'>}
  */
 function summarise(journals, helperDays) {
@@ -521,10 +512,7 @@ function summarise(journals, helperDays) {
   };
 }
 
-/**
- * Cockpit's own records in `stateDir`, each file reread only once it changed.
- * @param {string} stateDir @param {Map<string, { mtimeMs: number, counts: Partial<CockpitRecords> }>} cache
- */
+/** @param {string} stateDir @param {Map<string, { mtimeMs: number, counts: Partial<CockpitRecords> }>} cache */
 async function cockpitRecords(stateDir, cache) {
   /** @type {Array<[string, (data: any) => Partial<CockpitRecords>]>} */
   const kinds = [
@@ -572,11 +560,8 @@ async function cockpitRecords(stateDir, cache) {
   return records;
 }
 
-/**
- * Journals under `roots` read as they grow; what was read is kept in `stateDir`.
- * @param {{ roots: string[], stateDir: string }} options
- */
-export function createJournalStats({ roots, stateDir }) {
+/** @param {{ roots: string[], stateDir: string }} options */
+function createJournalStats({ roots, stateDir }) {
   const cacheFile = join(stateDir, 'stats-journals.json');
   /** @type {Map<string, Journal> | null} */
   let journals = null;
@@ -587,7 +572,7 @@ export function createJournalStats({ roots, stateDir }) {
   /** @returns {Promise<Map<string, Journal>>} */
   async function load() {
     try {
-      /** @type {any} parsed untrusted JSON */
+      /** @type {any} */
       const data = JSON.parse(await Bun.file(cacheFile).text());
       if (data?.version === VERSION && data.journals && typeof data.journals === 'object') return new Map(Object.entries(data.journals));
     } catch {}
@@ -643,7 +628,7 @@ if (!Bun.isMainThread) {
   /** @type {ReturnType<typeof createJournalStats> | null} */
   let reader = null;
   self.onmessage = async (event) => {
-    /** @type {any} from the daemon's thread */
+    /** @type {any} */
     const message = event.data;
     if (message?.type === 'close') {
       await reader?.save().catch((err) => console.error('[daemon] could not keep the journal stats:', err));
@@ -651,7 +636,6 @@ if (!Bun.isMainThread) {
     }
     try {
       reader ??= createJournalStats({ roots: message.roots, stateDir: message.stateDir });
-      // Priced at the daemon's rates; unpriced models go back to it.
       setModelRates(message.rates);
       /** @type {Set<string>} */
       const unpriced = new Set();

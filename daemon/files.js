@@ -1,7 +1,4 @@
-/**
- * The file window's text files (read and saved, capped) and folder listings for path suggestions.
- * A save names the `rev` (text hash) it was edited from and is refused if the file has moved on since, so an edit never silently undoes someone else's.
- */
+/** The file window's text files (read and saved, capped) and folder listings for path suggestions. */
 import { createHash } from 'node:crypto';
 import { readdir, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -13,10 +10,7 @@ const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
 const MAX_ENTRIES = 5000;
 
-/**
- * Resolves as omp does: `~/` from home, absolute as given, else relative to `base`.
- * @param {string} input @param {string} base
- */
+/** Resolves as omp does. @param {string} input @param {string} base */
 export const resolvePath = (input, base) =>
   resolve(base, input === '~' || input.startsWith('~/') ? homedir() + input.slice(1) : input);
 
@@ -33,7 +27,6 @@ export async function listDirectory(dir, max = MAX_ENTRIES) {
   return { entries, truncated: all.length > max };
 }
 
-/** Refusal: not a text file / missing (404), or unsaveable (422). */
 export class TextFileRefused extends Error {
   /** @param {string} message @param {number} [status] */
   constructor(message, status = 404) {
@@ -45,16 +38,14 @@ export class TextFileRefused extends Error {
 /** @param {string} text */
 const revOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
-/**
- * @param {string} path @param {number} [max] @returns {Promise<TextFile>}
- */
+/** @param {string} path @param {number} [max] @returns {Promise<TextFile>} */
 export async function readTextFile(path, max = MAX_TEXT_BYTES) {
   if (!isTextPath(path)) throw new TextFileRefused('not a text file the file window shows');
   const info = await stat(path).catch(() => null);
   if (!info?.isFile()) throw new TextFileRefused('no such file');
   const text = await Bun.file(path).slice(0, max).text();
   if (text.includes('\u0000')) throw new TextFileRefused('not a text file: it holds binary data');
-  // Only whole, exact UTF-8 (no BOM, other encoding, or truncation) round-trips byte for byte on save.
+  // Only whole, exact UTF-8 round-trips byte for byte on save.
   const editable = info.size <= max && Buffer.byteLength(text) === info.size;
   return { path, text, size: info.size, truncated: info.size > max, editable, modifiedAt: info.mtimeMs, rev: revOf(text) };
 }
@@ -63,7 +54,7 @@ export async function readTextFile(path, max = MAX_TEXT_BYTES) {
 let saving = Promise.resolve();
 
 /**
- * Saves in place (keeps permissions and links) if still at version `base`.
+ * Writes in place to keep permissions and links.
  * @param {string} path @param {string} text @param {string} base @param {number} [max]
  * @returns {Promise<{ ok: true, file: TextFile } | { ok: false, current: TextFile }>}
  */

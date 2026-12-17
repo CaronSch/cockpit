@@ -1,7 +1,4 @@
-/**
- * The improvements Cockpit ships to every user (improvements.js starts each catalog from them).
- * Each entry's `setup` is the brief `/improve <id>` hands the agent; `fits` is read against the user's usage.
- */
+/** The improvements Cockpit ships to every user (improvements.js starts each catalog from them). */
 /** @import { CatalogEntry } from './improvements.js' */
 
 /** @type {readonly Omit<CatalogEntry, 'source' | 'added'>[]} */

@@ -1,11 +1,8 @@
-/**
- * Obsidian vaults, for the wiki links (`[[note]]`) in agents' replies and Markdown files: the
- * vault a folder is in, and the file a link names there, found as Obsidian finds it.
- */
+/** Obsidian vaults, for resolving wiki links (`[[note]]`) in agents' replies and Markdown files as Obsidian does. */
 import { realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 
-/** The vault folder `dir` (absolute) is in, or null. @param {string} dir @returns {Promise<string | null>} */
+/** @param {string} dir @returns {Promise<string | null>} */
 async function vaultOf(dir) {
   for (let at = dir; ; at = dirname(at)) {
     if ((await stat(join(at, '.obsidian')).catch(() => null))?.isDirectory()) return at;
@@ -17,7 +14,7 @@ async function vaultOf(dir) {
  * Obsidian's resolution order: note's folder, vault top, then shortest path ending in it; case-insensitive.
  * @param {readonly string[]} files @param {string} target @param {string} from @returns {string | null}
  */
-export function pickWikiTarget(files, target, from) {
+function pickWikiTarget(files, target, from) {
   const wanted = target.replace(/^\/+/, '').toLowerCase();
   const names = [`${wanted}.md`, wanted];
   const lower = files.map((file) => file.toLowerCase());
@@ -30,8 +27,7 @@ export function pickWikiTarget(files, target, from) {
 }
 
 /**
- * Absolute file in the vault outside hidden folders, or null; `..` escaping the vault is refused.
- * Requires on-disk case to match, since case-insensitive file systems would otherwise show the wrong name.
+ * On-disk case must match, else case-insensitive file systems would show the wrong name.
  * @param {string} vault @param {string} path @returns {Promise<string | null>}
  */
 async function fileIn(vault, path) {
@@ -43,11 +39,7 @@ async function fileIn(vault, path) {
   return realVault && relative(realVault, real) === inside ? at : null;
 }
 
-/**
- * Tries the likely paths directly before listing the whole vault.
- * @param {string} target @param {string} from
- * @returns {Promise<{ vault: string | null, path: string | null }>}
- */
+/** @param {string} target @param {string} from @returns {Promise<{ vault: string | null, path: string | null }>} */
 export async function findWikiTarget(target, from) {
   const vault = await vaultOf(from);
   if (!vault) return { vault: null, path: null };

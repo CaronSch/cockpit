@@ -1,7 +1,5 @@
 /**
- * The phone's lock: with Phone access on, the phone listener answers only a page a passkey on the owner's phone unlocked,
- * user verification required every time, so a stolen phone cannot drive the Mac.
- * Registration needs the one-time QR ticket only the Mac's screen shows; with no attestation, the ticket is what vouches for the passkey.
+ * The phone's lock: the phone listener answers only pages a passkey on the owner's phone unlocked.
  */
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { NONCE_BYTES, PASSKEY_HEADER, UNLOCK, challengeFor, writePurpose } from '../src/passkey.js';
@@ -12,9 +10,8 @@ import { loadStateFile } from './state-file.js';
 const VERSION = 1;
 const TICKET_MS = 10 * 60_000;
 const CHALLENGE_MS = 2 * 60_000;
-/** Viewing stays unlocked this long after the stream closes (a phone waking from sleep reconnects). */
+/** Covers a phone waking from sleep and reconnecting. */
 const VIEW_GRACE_MS = 2 * 60_000;
-/** Authenticator data flags: user present and verified. */
 const PRESENT_AND_VERIFIED = 0x01 | 0x04;
 
 export const UNLOCK_COOKIE = 'ac_unlock';
@@ -41,16 +38,13 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
   const store = await loadStateFile({ file, what: 'a phone passkey file', initial: /** @type {Passkey[]} */ ([]), read: readPasskeys, write: (passkeys) => ({ version: VERSION, passkeys }) });
   /** @type {{ value: string, until: number } | null} */
   let ticket = null;
-  /** Unanswered challenges: nonce → expiry. @type {Map<string, number>} */
+  /** @type {Map<string, number>} */
   const challenges = new Map();
-  /**
-   * Unlocked pages by cookie value. The minutes setting is read each time so shortening it holds at once.
-   * @type {Map<string, { streams: number, used: number, asked: number }>}
-   */
+  /** Minutes setting is read each time so shortening it holds at once. @type {Map<string, { streams: number, used: number, asked: number }>} */
   const unlocks = new Map();
 
   /**
-   * The unlocked page `req` comes from, or null. Navigations are refused: the cookie would ride along on a URL typed into another tab.
+   * Navigations are refused: the cookie would ride along on a URL typed into another tab.
    * @param {Request} req
    */
   function pageOf(req) {
@@ -62,10 +56,7 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
     return null;
   }
 
-  /**
-   * Whether untrusted `credential` is a registered passkey's verified answer to a challenge for `purpose` and `body`. The challenge is spent either way.
-   * @param {Site} site @param {any} credential @param {string} purpose @param {Uint8Array} [body]
-   */
+  /** @param {Site} site @param {any} credential @param {string} purpose @param {Uint8Array} [body] */
   async function answered(site, credential, purpose, body) {
     const raw = fromB64u(credential?.response?.clientDataJSON);
     const authData = fromB64u(credential?.response?.authenticatorData);
@@ -108,9 +99,7 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
     },
     /** @param {string} rpId */
     passkeys: (rpId) => store.get().flatMap((p) => (p.rpId === rpId ? [p.id] : [])),
-    /**
-     * @param {Site} site @param {any} body
-     */
+    /** @param {Site} site @param {any} body */
     async register(site, body) {
       if (!ticket || ticket.until <= now() || !same(fromB64u(body?.ticket), Buffer.from(ticket.value, 'base64url'))) return false;
       const id = fromB64u(body.id);
@@ -125,9 +114,7 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       await store.set([...store.get().filter((p) => p.id !== passkey.id), passkey]);
       return true;
     },
-    /**
-     * @param {Site} site @param {any} credential
-     */
+    /** @param {Site} site @param {any} credential */
     async unlock(site, credential) {
       if (!(await answered(site, credential, UNLOCK))) return null;
       const at = now();
@@ -136,17 +123,13 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       unlocks.set(id, { streams: 0, used: at, asked: at });
       return id;
     },
-    /** Also drops the ticket so one left in a browser's history makes no passkey. */
+    /** Drops the ticket so one left in browser history makes no passkey. */
     async forget() {
       unlocks.clear();
       ticket = null;
       await store.set([]);
     },
-    /**
-     * `viewing`: the write comes with viewing, so needs no passkey of its own.
-     * @param {Request} req @param {Site | null} site @param {boolean} viewing
-     * @returns {Promise<Refusal | null>}
-     */
+    /** @param {Request} req @param {Site | null} site @param {boolean} viewing @returns {Promise<Refusal | null>} */
     async check(req, site, viewing) {
       const page = site && pageOf(req);
       if (!site || !page) return { status: 401, error: 'locked: unlock with your passkey', locked: true };
@@ -166,9 +149,7 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       page.asked = at;
       return null;
     },
-    /**
-     * @param {Request} req @returns {() => void}
-     */
+    /** @param {Request} req @returns {() => void} */
     streaming(req) {
       const page = pageOf(req);
       if (!page) return () => {};

@@ -1,5 +1,4 @@
-/** Moving a backup to another home or checkout: translate project keys, journal headers and
- * structured references, never a message, recorded tool result or note. */
+/** Moving a backup to another home or checkout: translate project keys, journal headers and structured references. */
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
@@ -18,9 +17,8 @@ const ompKey = path => `--${path.slice(1).replace(/[/:\\]/g, '-')}--`;
 /** @param {string} path @param {string} home */
 const journalKey = (path, home) => under(path, home) ? path.slice(home.length).replace(/[/:\\]/g, '-') || '-' : ompKey(path);
 
-/** Reads only the journal head. A conversation journal without an absolute-cwd header first is refused:
- * Cockpit would otherwise wake the agent wherever a later header or `~/…` says, unchecked.
- * @param {string} file @param {Entry} entry */
+// Without an absolute-cwd first header Cockpit would wake the agent wherever a later header or `~/…` says.
+/** @param {string} file @param {Entry} entry */
 async function journal(file, entry) {
   if (!['sessions', 'archive'].includes(entry.group) || !/\.jsonl(?:\.gz)?$/.test(entry.path)) return null;
   let head = '';
@@ -109,7 +107,7 @@ export async function relocation(dir, m, roots, remap, signal) {
     return parts.join('/');
   }
 
-  /** @param {any} value untrusted JSON @param {string} [key] @returns {any} */
+  /** @param {any} value @param {string} [key] @returns {any} */
   function rewrite(value, key = '') {
     if (typeof value === 'string' && ['cwd', 'path', 'file', 'sessionFile', 'parentSession', 'parentFile', 'parentCwd', 'subagent', 'directory', 'dir', 'scanned', 'mainChat', 'project', 'where'].includes(key)) return map(value);
     if (Array.isArray(value)) return value.map(v => rewrite(v, key));
@@ -138,7 +136,6 @@ export async function relocation(dir, m, roots, remap, signal) {
         offset += chunk.length;
       }
     }
-    // Truncate on every preview: the new directory name can be shorter than the old one.
     const source = createReadStream(file);
     const dest = createWriteStream(out);
     if (m.files[i].path.endsWith('.gz')) await pipeline(source, createGunzip(), replaceHeader, createGzip(), dest, { signal });

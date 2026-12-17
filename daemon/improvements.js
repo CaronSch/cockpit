@@ -1,7 +1,4 @@
-/**
- * Improvement hints: suggestions fitted to how each user works; once a day a small model reads their usage and picks
- * what would make their agents work better for them, offered on a new conversation's welcome card (`/improve <id>`).
- */
+/** Improvement hints: a daily small-model run over usage picks suggestions shown on new conversation welcome cards. */
 import { basename } from 'node:path';
 import { loadStateFile } from './state-file.js';
 import { sumUses } from './connector-usage.js';
@@ -62,17 +59,14 @@ const arrayOf = (list) => (Array.isArray(list) ? list : []);
 /** @param {unknown} id */
 const isId = (id) => typeof id === 'string' && id.length <= LIMITS.id && ID.test(id);
 
-/**
- * Checks the model's untrusted answer; malformed items are dropped.
- * @param {string} answer @returns {Answer}
- */
+/** @param {string} answer @returns {Answer} */
 export function parseAnswer(answer) {
   /** @type {Answer} */
   const empty = { add: [], retire: [], restore: [], hints: [] };
   const start = answer.indexOf('{');
   const end = answer.lastIndexOf('}');
   if (start === -1 || end < start) return empty;
-  /** @type {any} untrusted model output */
+  /** @type {any} */
   let data;
   try {
     data = JSON.parse(answer.slice(start, end + 1));
@@ -103,7 +97,7 @@ export function parseAnswer(answer) {
 const offerable = (entry, now) => !entry.retired && entry.taken === undefined && !(entry.later !== undefined && entry.later > now);
 
 /**
- * Applies a run's answer within bounds; user choices (taken, Never) are final.
+ * User choices (taken, Never) are final.
  * @param {readonly CatalogEntry[]} catalog @param {Answer} answer @param {number} now
  * @returns {{ catalog: CatalogEntry[], hints: Hint[] }}
  */
@@ -138,11 +132,8 @@ export function applyAnswer(catalog, answer, now) {
   return { catalog: next, hints };
 }
 
-/**
- * Merges the seed's current entries in, keeping user and model state.
- * @param {readonly CatalogEntry[]} catalog @param {number} now @returns {CatalogEntry[]}
- */
-export function withSeed(catalog, now) {
+/** @param {readonly CatalogEntry[]} catalog @param {number} now @returns {CatalogEntry[]} */
+function withSeed(catalog, now) {
   const shipped = new Map(SEED.map((e) => [e.id, e]));
   const next = catalog.map((e) => (e.source === 'shipped' && shipped.has(e.id) ? { ...e, ...shipped.get(e.id) } : e));
   const have = new Set(next.map((e) => e.id));
@@ -150,7 +141,7 @@ export function withSeed(catalog, now) {
   return next;
 }
 
-/** @param {any} entry parsed untrusted JSON @returns {entry is CatalogEntry} */
+/** @param {any} entry @returns {entry is CatalogEntry} */
 const isEntry = (entry) =>
   ['id', 'title', 'goal', 'fits', 'setup'].every((k) => typeof entry?.[k] === 'string') &&
   (entry.source === 'shipped' || entry.source === 'model') &&
@@ -159,8 +150,8 @@ const isEntry = (entry) =>
   (entry.taken === undefined || Number.isFinite(entry.taken)) &&
   (entry.later === undefined || Number.isFinite(entry.later));
 
-/** @param {any} data parsed untrusted JSON @returns {data is ImprovementsFile} */
-export const isImprovementsFile = (data) =>
+/** @param {any} data @returns {data is ImprovementsFile} */
+const isImprovementsFile = (data) =>
   data?.version === VERSION &&
   Number.isFinite(data.ranAt) &&
   Number.isFinite(data.prompts) &&
@@ -175,11 +166,8 @@ const listed = (ranked, n) => ranked.slice(0, n).map(({ name, count }) => `${nam
 /** @param {Record<string, number>} counts @param {number} n */
 const top = (counts, n) => listed(Object.entries(counts).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count), n);
 
-/**
- * Heading and list-item lines of the instruction files, cut short; missing files say nothing.
- * @param {readonly string[]} files @returns {Promise<string[]>}
- */
-export async function instructionLines(files) {
+/** @param {readonly string[]} files @returns {Promise<string[]>} */
+async function instructionLines(files) {
   const texts = await Promise.all(files.map((f) => Bun.file(f).text().catch(() => '')));
   return texts
     .flatMap((t) => t.split('\n'))
@@ -197,7 +185,6 @@ export function profile({ report, settings, setup, recent, catalog, now }) {
   if (!j) throw new Error(report.journalsError ?? "omp's journals could not be read");
   const t = j.totals;
   const used = sumUses(j.uses);
-  // Workbench actions only, not API traffic.
   const cockpit = Object.fromEntries(
     Object.entries(report.counts)
       .filter(([key]) => !key.includes(' ') && !key.startsWith('phone:') && !key.startsWith('max:'))
@@ -281,7 +268,7 @@ export async function loadImprovements({ file, stats, history, settings, runHelp
       const prompts = report.journals?.totals.prompts ?? 0;
       if (report.journals && prompts === state.prompts) return;
       const at = now();
-      // Mark tried first so a failing run is not retried hourly; re-read state since the user may have acted.
+      // Mark tried first so a failing run is not retried hourly.
       await kept.set({ ...kept.get(), ranAt: at });
       const recent = (await history.list())
         .filter((s) => at - s.modifiedAt < RECENT_MS)
@@ -311,10 +298,7 @@ export async function loadImprovements({ file, stats, history, settings, runHelp
         offSettings();
       };
     },
-    /**
-     * False for an unknown entry.
-     * @param {string} id @param {HintAction} action
-     */
+    /** @param {string} id @param {HintAction} action */
     async act(id, action) {
       const state = kept.get();
       if (!state.catalog.some((e) => e.id === id)) return false;
