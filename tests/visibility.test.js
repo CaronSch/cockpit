@@ -33,4 +33,10 @@ describe('foldTurns', () => {
     const items = [prompt('p', 0), said('r', 1000, 'stop'), { ...prompt('a', 2000), byAgent: true }, said('r2', 3000, 'stop')];
     expect(shape(foldTurns(/** @type {any} */ (items), false))).toEqual(['p', 'r', 'a', 'r2']);
   });
+
+  test('omp’s own notes after a response are not folded as work', () => {
+    const notesOnly = { kind: 'work', key: 'w', rev: '', parts: [note('n')] };
+    const items = [prompt('p', 0), work('w1'), said('r', 1000, 'stop'), notesOnly, prompt('p2', 2000)];
+    expect(shape(foldTurns(/** @type {any} */ (items), false))).toEqual(['p', 'fold(w1;1000;1)', 'r', 'w', 'p2']);
+  });
 });

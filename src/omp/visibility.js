@@ -154,7 +154,8 @@ export function foldTurns(items, streaming) {
   /** @param {number | null} end when the stretch ended */
   const flush = (end) => {
     const parts = /** @type {Array<AssistantItem | WorkItem>} */ (stretch.filter(foldable));
-    if (!parts.length) out.push(...stretch);
+    // omp's own notes alone are no work: they keep their own line.
+    if (!parts.some((p) => p.kind === 'assistant' || p.parts.some((q) => q.kind !== 'note'))) out.push(...stretch);
     else {
       /** @type {TurnItem} */
       const fold = {
