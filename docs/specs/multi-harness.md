@@ -471,3 +471,4 @@ Taken on 2026-12-17, after the council:
 - **Round 6** confirmed them: Claude Opus 9/10, GPT Astra 9/10. Fixed after it: a profile with
   no verified asking mode starts a worker only on `omp`'s terms; `ask` answers before agy's
   timeout, not after.
+- **Round 7** confirmed them: Claude Opus 10/10, GPT Astra 10/10.
