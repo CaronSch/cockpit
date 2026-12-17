@@ -67,7 +67,6 @@ describe('subagentOf', () => {
     assert.equal(view.subagent.tools, 2);
     // What was sent, written to the cache and answered, per request; the cache read again is not work.
     assert.equal(view.subagent.tokens, 2 * (100 + 20 + 30));
-    assert.ok(Math.abs(view.subagent.cost - 0.03) < 1e-9);
   });
 
   test('without its conversation awake and no end recorded, it was stopped: nothing is under way', () => {

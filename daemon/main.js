@@ -18,7 +18,7 @@
  * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
  * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), bugbot.json (the Bugbot reviews watched for), schedule.json
  * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), push.json (the phones' notification subscriptions and the daemon's key for them), decisions/
- * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
+ * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), model-rates.json (the token prices looked up for models omp records at no cost), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
  * their fork starts), scratchpads/, attachments/, memory/ (each project's memory, by key, while memory is Cockpit's own), workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), agy/sessions/ (the journals of Antigravity's conversations), archive/sessions/, the archived omp sessions, and archive/agy/, the archived Antigravity ones), COCKPIT_OMP_SESSIONS (omp's session journals; default
  * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
  * an idle, unused session stays awake; default 30 minutes, shorter for tests),
@@ -73,6 +73,8 @@ import { createUpdates } from './updates.js';
 import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
 import { createModelHelper } from './model-helper.js';
+import { loadModelRates } from './model-rates.js';
+import { noticeUnpriced, onUnpricedModel, setModelRates } from '../src/omp/spend.js';
 import { connectorTools, loadConnectors } from './connectors.js';
 import { loadAccounts } from './accounts.js';
 import { cockpitVersion } from './version.js';
@@ -137,6 +139,12 @@ const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompS
 const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);
 // Helpers spend from the same accounts, in the same order, as the agents.
 const runHelper = createModelHelper(ompPath, stats.recordHelperUsage, () => accountsOverlay()?.file ?? null);
+// Spend is estimated as if every model were billed by the token: the rates of a model omp records at
+// no cost are looked up as the daemon first meets it spending tokens, here or in Stats' journals.
+const modelRates = await loadModelRates({ file: join(stateDir, 'model-rates.json'), runHelper }).catch(unreadable);
+setModelRates(modelRates.all());
+modelRates.subscribe(setModelRates);
+onUnpricedModel(modelRates.notice);
 const sleepAfter = Number(process.env.COCKPIT_SLEEP_AFTER_MS);
 const compactAfter = Number(process.env.COCKPIT_IDLE_COMPACT_AFTER_MS);
 const idleCompactAfterMs = compactAfter > 0 ? compactAfter : IDLE_COMPACT_AFTER_MS;
@@ -228,6 +236,10 @@ hub.subscribe((event) => {
   if (event.kind !== 'sent' || event.command.type !== 'set_thinking_level') return;
   const thinkingLevel = event.command.level;
   if (isSettingsPatch({ thinkingLevel })) void settings.set({ thinkingLevel });
+});
+// A model in use without a cost gets its rates looked up as its reply ends.
+hub.subscribe((event) => {
+  if (event.kind === 'frame' && event.frame.type === 'message_end' && event.frame.message?.role === 'assistant') noticeUnpriced(event.frame.message);
 });
 // Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
 // a connector choice, and an account order.
@@ -372,6 +384,7 @@ const daemon = createDaemon({
   annotations,
   asides,
   recaps,
+  modelRates,
   settings,
   github,
   delivery,

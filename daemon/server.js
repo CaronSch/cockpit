@@ -68,6 +68,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Annotation, Annotations } from './annotations.js' */
 /** @import { Aside, Asides } from './asides.js' */
 /** @import { RecapState, RecapsStore } from './recaps.js' */
+/** @import { ModelRateBook, ModelRates } from './model-rates.js' */
 /** @import { LoginState, Setup } from './setup.js' */
 /** @import { Terminals } from './terminals.js' */
 /** @import { Stats } from './stats.js' */
@@ -400,14 +401,14 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -455,7 +456,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -480,6 +481,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           write(`data: ${JSON.stringify({ kind: 'decisions', ompId, reviews })}\n\n`),
         );
         const offRecaps = recaps.subscribe((/** @type {string} */ ompId, /** @type {RecapState} */ state) => write(`data: ${JSON.stringify({ kind: 'recap', ompId, state })}\n\n`));
+        const offModelRates = modelRates.subscribe((/** @type {ModelRateBook} */ rates) => write(`data: ${JSON.stringify({ kind: 'model-rates', rates })}\n\n`));
         const offAsides = asides.subscribe((/** @type {string} */ ompId, /** @type {Aside[]} */ all) => write(`data: ${JSON.stringify({ kind: 'asides', ompId, asides: all })}\n\n`));
         const offPlans = plans.subscribe((/** @type {string} */ ompId, /** @type {Plan | null} */ plan) => write(`data: ${JSON.stringify({ kind: 'plan', ompId, plan })}\n\n`));
         const offAnnotations = annotations.subscribe((/** @type {string} */ ompId, /** @type {Annotation[]} */ all) =>
@@ -518,6 +520,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offDecisions();
           offAsides();
           offRecaps();
+          offModelRates();
           offPlans();
           offAnnotations();
           offSettings();

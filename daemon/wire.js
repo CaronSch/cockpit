@@ -297,6 +297,7 @@
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @import { Aside } from './asides.js' */
 /** @import { RecapState, Recaps } from './recaps.js' */
+/** @import { ModelRateBook } from './model-rates.js' */
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
 /** @import { TelegramView } from './telegram.js' */
@@ -377,7 +378,7 @@
  * which kind of agent it is (`task`, a reviewer…); `status`, `running` while it works, `done` once
  * its run ended in an answer or omp ended it, `stopped` when its conversation's omp went first; when it started and
  * ended (epoch ms; null while running); how many tool calls it made, the tokens its requests
- * worked through and what they cost; and the tool calls under way (none unless running).
+ * worked through; and the tool calls under way (none unless running).
  * @typedef {{
  *   id: string,
  *   agent: string | null,
@@ -386,7 +387,6 @@
  *   endedAt: number | null,
  *   tools: number,
  *   tokens: number,
- *   cost: number,
  *   running: Array<{ toolCallId: string, toolName: string, intent: string | null, startedAt: number | null }>,
  * }} SubagentState
  */
@@ -430,8 +430,8 @@
  * `update` whether Cockpit's checkout is behind the newest `main` (`updates.js`); `risks` the
  * measured thresholds in RISKS.md that are crossed (`risks.js`).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
- * (`recaps.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, stream: string }} HelloEvent
+ * (`recaps.js`); `modelRates` the token prices looked up for models omp records at no cost (`model-rates.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, stream: string }} HelloEvent
  */
 
 /**
@@ -498,6 +498,7 @@
 /** Sent to every page after a conversation's decision reviews changed (one started or ended), with all of them. @typedef {{ kind: 'decisions', ompId: string, reviews: Reviews }} DecisionsEvent */
 /** Sent to every page after a conversation's kept `/btw` side questions changed, with all of them. @typedef {{ kind: 'asides', ompId: string, asides: Aside[] }} AsidesEvent */
 /** Sent to every page after a conversation's recap changed (one started, ended or moved with a rewind). @typedef {{ kind: 'recap', ompId: string, state: RecapState }} RecapEvent */
+/** Sent to every page after a model's token prices were looked up, with every model's. @typedef {{ kind: 'model-rates', rates: ModelRateBook }} ModelRatesEvent */
 
 /** Sent to every page after a conversation's plan changed (its text, a decision, its todo list), with the whole plan (null: moved away by a rewind). @typedef {{ kind: 'plan', ompId: string, plan: Plan | null }} PlanEvent */
 
@@ -532,7 +533,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle

@@ -30,10 +30,11 @@ import { join } from 'node:path';
 import { isContinueDirective, isResearchPrompt } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
 import { readScheduled } from '../src/omp/scheduled-runs.js';
-import { estimatedCost } from '../src/omp/spend.js';
+import { estimatedCost, modelName, onUnpricedModel, setModelRates, tokensOf } from '../src/omp/spend.js';
 import { skillInvoked, usesOf } from './connector-usage.js';
-import { addUsage, HELPER_FEATURES, modelName, tokensOf } from './model-helper.js';
-/** @import { HelperDays, Tokens } from './model-helper.js' */
+import { addUsage, HELPER_FEATURES } from './model-helper.js';
+/** @import { HelperDays } from './model-helper.js' */
+/** @import { Usage } from '../src/omp/spend.js' */
 /** @import { SpendFeature } from '../src/stats/spend-chart.js' */
 
 const VERSION = 3;
@@ -80,7 +81,7 @@ const sideFeature = (purpose) => purpose === 'compaction' || purpose.startsWith(
  * A model request: key, start, `provider/model`, tokens (input, output, cache read, cache written),
  * cost in dollars, how long it took, why it stopped (`side:<purpose>` for omp's own, as a title's)
  * and the tools it called, then what the request was for.
- * @typedef {[key: string, at: number, model: string, ...tokens: Tokens, ms: number, stop: string, tools: string[], feature: SpendFeature]} RequestFact
+ * @typedef {[key: string, at: number, model: string, ...tokens: Usage, ms: number, stop: string, tools: string[], feature: SpendFeature]} RequestFact
  */
 /**
  * Anything else: a subagent spawned (`agent`, its agent), a tool call that failed (`error`, the
@@ -442,7 +443,8 @@ function summarise(journals, helperDays) {
       if (sub && !side) totals.subagentRequests++;
       if (!side) conversation.requests++;
       day.requests += side ? 0 : 1;
-      conversation.cost += recordSpend(day, model, feature, 1, ms, input, output, cacheRead, cacheWrite, cost);
+      const spent = recordSpend(day, model, feature, 1, ms, input, output, cacheRead, cacheWrite, cost);
+      conversation.cost += spent;
       if (side) continue;
       totals.modelMs += ms;
       if (stop === 'aborted') totals.aborted++;
@@ -455,7 +457,7 @@ function summarise(journals, helperDays) {
         if (t) t.calls++;
         else tools.set(tool, { calls: 1, errors: 0 });
       }
-      feat('costliestRequest', cost, at, model, conversation);
+      feat('costliestRequest', spent, at, model, conversation);
       feat('longestReply', output, at, model, conversation);
       feat('biggestContext', input + cacheRead + cacheWrite, at, model, conversation);
       feat('slowestRequest', ms, at, model, conversation);
@@ -662,7 +664,12 @@ if (!Bun.isMainThread) {
     }
     try {
       reader ??= createJournalStats({ roots: message.roots, stateDir: message.stateDir });
-      postMessage({ stats: await reader.scan(message.helperDays) });
+      // Priced at the daemon's rates; the models met without any go back to it.
+      setModelRates(message.rates);
+      /** @type {Set<string>} */
+      const unpriced = new Set();
+      onUnpricedModel((model) => unpriced.add(model));
+      postMessage({ stats: await reader.scan(message.helperDays), unpriced });
     } catch (err) {
       postMessage({ error: err instanceof Error ? err.message : String(err) });
     }

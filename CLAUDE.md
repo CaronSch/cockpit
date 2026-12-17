@@ -197,7 +197,8 @@ widget list below name the rest, and the modules' leading comments hold the deta
   the window saw end (`daemon/reply-suggestion.js`), decision reviews of every turn while
   switched on (`daemon/decisions.js`), a fork's title from its first prompt
   (`daemon/fork-title.js`) and Suggest settings on request, from a project's usage counts
-  (`daemon/connectors.js`); on the default model with read-only tools, for up to its timeout,
+  (`daemon/connectors.js`); on `smol` with web search, unpriced models' prices
+  (`daemon/model-rates.js`); on the default model with read-only tools, for up to its timeout,
   Spotlight's Ask over an index of the journals (`daemon/ask.js`). omp itself spends calls on
   session titles, which the daemon asks for with `/rename` (`daemon/omp-session.js`), on `/btw`
   and Ask side questions, which read the conversation's own context, on a running shell
@@ -247,9 +248,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
 - Stats (`src/ui/stats.js`, `daemon/stats.js`, `daemon/stats-journals.js`): how hooked the
   user is, from Cockpit's own counts (`~/.cockpit/stats.json`) and omp's journals. **Spend a day**
   groups the same estimated spend by model or feature; historical helper calls without journals
-  cannot be backfilled. Spend is estimated at display time, including proxy rates for OpenAI Codex
-  Astra and Sol (Fable 5.2 and Opus 5.5); journals and omp's settings are unchanged. Stats is a
-  modal dialog rather than a grid widget by the owner's choice.
+  cannot be backfilled. Spend is estimated when shown: omp's cost, else looked-up prices;
+  journals and omp's settings are unchanged. Stats is a modal dialog rather than a grid
+  widget by the owner's choice.
 - Connectors (`src/ui/connectors.js`, `daemon/connectors.js`): which MCP servers, skills and omp
   settings the agents Cockpit launches load, per project. Only those agents: omp's own config files
   and the user's repositories are never written, and a running agent keeps what it started with. A
@@ -552,7 +553,7 @@ each line of it is paid for in every session.
 - `src/omp/selection-watch.js` — One `selectionchange` listener for every agent window
 - `src/omp/shell-progress.js` — How far along a running shell command is, as its agent guesses
 - `src/omp/side-questions.js` — Side questions about selected text, through omp's `btw`
-- `src/omp/spend.js` — Cockpit's proxy rates for estimating OpenAI Codex spend from recorded omp usage.
+- `src/omp/spend.js` — Spend as if every model were billed by the token
 - `src/omp/subagent-follow.js` — A subagent followed from its journal (daemon/subagents.js), for the windows that show its work or a part of it
 - `src/omp/subagents.js` — Subagents as omp names them, what agents say to them, and the chips that open one in a Subagent window
 - `src/omp/suggestions.js` — The suggestion list above the agent pane's message box
@@ -582,7 +583,7 @@ each line of it is paid for in every session.
 - `src/state/atom.js` — Tiny observable cell: get/set/subscribe.
 - `src/stats/charts.js` — Charts for the Stats window (ui/stats.js)
 - `src/stats/derive.js` — The arithmetic behind the Stats window (ui/stats.js), kept free of the DOM so it can be tested
-- `src/stats/spend-chart.js` — Daily estimated model spend, with interchangeable model and feature stacks and a full token and cost breakdown for the selected day.
+- `src/stats/spend-chart.js` — Daily estimated model spend, stacked by model or by feature.
 - `src/timeline/scheduled-window.js` — The Scheduled prompt window (widgets/scheduled.js) and the Scheduled runs window
 - `src/timeline/time.js` — Moments said briefly, for the timeline window and the agent window's Scheduled line, kept free of the DOM so they can be tested
 - `src/ui/accounts.js` — Accounts: each provider's accounts, balanced or in fallback order, in a window opened from Config
@@ -665,6 +666,7 @@ each line of it is paid for in every session.
 - `daemon/main.js` — Daemon entry point (`bun start`): serves the workbench on loopback
 - `daemon/memory/project-memory.js` — Memory: what agents learn about each project, for the next agent there.
 - `daemon/model-helper.js` — Runs Cockpit's one-shot omp helpers without a journal, collecting model usage but never keeping their prompts or replies.
+- `daemon/model-rates.js` — Token prices for the models omp records at no cost
 - `daemon/omp-catalog.js` — What omp would load in a directory, for the Connectors window
 - `daemon/omp-paths.js` — Paths as omp's file tools take them, for the guards that judge an agent's calls before omp makes them
 - `daemon/omp-session.js` — One omp process in RPC mode: launch, protocol setup, command/response correlation and lifecycle, with everything it does reported as session events.

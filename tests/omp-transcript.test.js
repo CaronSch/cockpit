@@ -5,6 +5,7 @@ import { CONTINUE_DIRECTIVE, composeAsk, composeSideQuestion } from '../src/omp/
 import { sentPrompts } from '../src/omp/prompt-history.js';
 import { branchEntry, rewindPoint } from '../src/omp/rewind.js';
 import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
+import { setModelRates, tallyCost } from '../src/omp/spend.js';
 /** @import { SessionEvent } from '../daemon/wire.js' */
 /** @import { Transcript } from '../src/omp/transcript.js' */
 
@@ -83,7 +84,7 @@ describe('assistant streaming', () => {
     assert.equal(item.stopReason, 'stop');
   });
 
-  test('cost sums assistant usage once per message, at message_end', () => {
+  test('cost sums assistant usage once per message, pricing tokens recorded at nothing once their rates arrive', () => {
     const m = assistant([{ type: 'text', text: 'a' }], {
       provider: 'openai-codex', model: 'gpt-6.3-astra',
       usage: { input: 1_000_000, output: 1_000_000, cacheRead: 5_000_000, cacheWrite: 1_000_000, totalTokens: 8_000_000, cost: usage(0).cost },
@@ -93,7 +94,13 @@ describe('assistant streaming', () => {
       frame({ type: 'message_end', message: m, messageId: 'm1' }),
       frame({ type: 'message_end', message: assistant([], { model: m.model, usage: usage(0.25) }), messageId: 'm2' }),
     ]);
-    assert.equal(state.cost, 59.25);
+    assert.equal(tallyCost(state.cost), 0.25);
+    setModelRates({ 'openai-codex/gpt-6.3-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 } });
+    try {
+      assert.equal(tallyCost(state.cost), 60.25);
+    } finally {
+      setModelRates({});
+    }
   });
 
   test('a provider error is kept on the message', () => {
@@ -594,14 +601,14 @@ describe('bash and resume', () => {
       live('msg-2', assistant([{ type: 'text', text: 'new answer' }])),
       frame({ type: 'notice', level: 'info', message: 'hello' }),
     ]);
-    const cost = state.cost;
+    const cost = tallyCost(state.cost);
     assert.equal(kinds(state).length, 5);
     // The daemon asks again after omp's `branch`; that answer is the conversation as it now stands.
     applyEvent(state, frame({ type: 'response', id: 'ac_9', command: 'branch', success: true, data: { text: 'new question', cancelled: false } }));
     applyEvent(state, messagesReply('ac_10'));
     assert.deepEqual(kinds(state), ['user', 'assistant']);
     assert.equal(state.items[0].kind === 'user' && state.items[0].text, 'old question');
-    assert.equal(state.cost, cost, 'the rewound turns were paid for all the same');
+    assert.equal(tallyCost(state.cost), cost, 'the rewound turns were paid for all the same, and once');
     assert.equal(state.rewinds, 1);
     // A second rewind's items get keys of their own, and a later answer seeds as before.
     applyEvent(state, frame({ type: 'response', id: 'ac_11', command: 'branch', success: true, data: { text: 'old question', cancelled: false } }));
