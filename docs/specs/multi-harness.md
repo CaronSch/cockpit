@@ -203,12 +203,20 @@ slice 4. It is offered only while Config's *Agents* switch is on, off by default
 
 | Action   | Arguments                                         | Returns |
 | -------- | ------------------------------------------------- | ------- |
-| `start`  | `harness` (a profile, or `omp`), `prompt`, `cwd?`, `model?`, `title?`, `role?`, `group?` | the conversation's lasting id, once it has started; a launch, sign-in or model error at once |
-| `send`   | `to`, `message`, `replyTo?` (default: the sender) | the envelope's id |
+| `start`  | `harness` (a profile, or `omp`), `prompt`, `cwd?`, `model?`, `mode?`, `title?`, `role?`, `group?` | the conversation's lasting id, once it has started; a launch, sign-in, model or mode error at once |
+| `send`   | `to`, `message`, `replyTo?` (default: the sender), `mode?` | the envelope's id |
 | `read`   | `id`, `from?`                                     | the conversation's text since `from`, bounded |
 | `list`   | none                                              | linked conversations, their state and pending requests; the profiles it may start, with the models each offers |
 | `stop`   | `id`                                              | stops its turn, cancels the envelopes queued for it by the caller, and ends any peer exchange it is in |
 | `answer` | `request`, `option` (`allow` or `deny`)           | done, or why not |
+
+`mode` is an ACP mode id the worker's profile lists (`list` names them, with what each lets the
+worker do unasked). It is checked against the lead's policy (rule 2 below): a mode the lead could
+not act in unasked itself is refused, and so is a mode whose meaning no probe has verified. With
+`start`, the worker starts in it. With `send`, it is set just before that envelope's prompt and
+stays. Without one, a worker starts in its profile's verified asking mode. A yolo omp can so
+start Neon in agy's `auto` (once verified), and Neon then runs without a round trip to omp for
+every request. omp workers take no `mode`: their policy is omp's own, as launched.
 
 `start` waits for the conversation to start (omp's `get_state`, ACP's `session/new`), never for
 its turn. The `id` it returns lasts across sleep, restarts and a rewind (the registry answers to
@@ -302,14 +310,16 @@ schedules are restored paused.
 - **A worker never has more freedom than its lead.** `start` with `omp` is refused unless the
   lead's policy lets it run shell commands unasked (rule 2 below). The refusal says so, and that
   the user can change the lead's mode in its window (slice 1's mode menu): agy starts a Neon lead
-  in `default`, which asks. An ACP worker starts in its profile's verified asking mode, and its
-  requests then follow the rules below. A profile with no verified asking mode is started only on
-  the same terms as `omp`. An omp worker's dialogs go to the user.
+  in `default`, which asks. An ACP worker starts in the `mode` its lead named, else in its
+  profile's verified asking mode, and its requests then follow the rules below. A profile with no
+  verified asking mode is started only on the same terms as `omp`. An omp worker's dialogs go to
+  the user.
   - The ceiling holds after launch too. A worker's mode is checked on every
     `current_mode_update` and on resume. A mode above its lead's policy that the user did not
     set in the worker's window (the harness switched itself, say) is set back by the daemon,
     server-side, and the user is told. A mode the user sets in the window is the user's call,
-    and the window shows it.
+    and the window shows it. A mode the lead set with `mode` is within its policy by the check
+    above, and is restored on resume like any other.
 - **At most 3 live children per parent, 6 in all.** A `start` past either limit is refused with
   the reason.
 - **A child's `cwd`** lies, after symlinks are resolved, inside the parent's directory or a
