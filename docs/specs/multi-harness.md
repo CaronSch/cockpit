@@ -436,20 +436,38 @@ Independent of slice 3, and may ship before it: the owner's Neon lead needs it. 
 entries use slice 3's handoff; if slice 4 ships first, it brings handoff with it.
 
 - **Harness models in the model menu.** The Agent window's model menu, which is Cockpit's own,
-  lists below omp's models one entry per model of each profile with *May lead* on, named
-  "‹model› via ‹profile›": "Gemini 4 Neon via Antigravity", say. The models come from what the
-  profile's last `session/new` listed, kept per profile.
+  lists omp's models (as an omp session last listed them, kept by the daemon, so a Neon window
+  lists them too). Below them come one entry per model of each profile with *May lead* on, named
+  "‹model› via ‹profile›": "Gemini 4 Neon via Antigravity", say. A profile's models come from what
+  its last `session/new` listed, kept per profile.
+  - **The same harness:** picking another of its models changes it in place, as today
+    (`set_model`, or the config option).
   - **In a new, empty window**, picking one starts a conversation of that profile on that model.
-  - **In a conversation with history**, picking one is a handoff (slice 3's *Continue in…*). A
-    conversation linked to this one as a handoff continues the work, its first prompt labelled,
-    from the recap, the journal's path and the last exchange. The window follows it, and the
-    source stays as it was.
-  - **Switching back.** Picking an omp model in the Neon conversation hands back to the omp
-    conversation it came from, not to a new one. That conversation gets a labelled message with
-    a recap of what happened since it last held the floor. Switching again goes back to the same
-    Neon conversation in the same way, so a back-and-forth stays two journals, never more.
-  - **What a switch carries** is a summary, never the whole context, and the menu says so.
-    While Neon leads, rewind, `/research` and omp's own subagents are not offered.
+  - **Crossing harnesses** in a conversation with history reuses the conversation paired with
+    it, if there is one, and otherwise starts a handoff (slice 3's *Continue in…*): a new
+    conversation linked to this one as its handoff. Picking an omp model in a Neon conversation
+    so goes back to the omp conversation it came from. With no such source (a Neon conversation
+    begun in an empty window), or one archived, it starts a new omp conversation.
+  - **The switch, in order:**
+    1. The daemon wakes or starts the destination.
+    2. It confirms the picked model took (`set_model`, or the config option).
+    3. Only then does it switch this window to the destination.
+
+    On a failure the window stays where it was and says why. Other windows, and both
+    conversations' unread marks, are left alone.
+  - **What a switch carries** goes as a labelled block with the user's next message in the
+    destination, never as a prompt of its own, so a switch spends no turn and marks nothing
+    unread. It holds:
+    - the other conversation's recap (`daemon/recaps.js`, which says what a conversation is for);
+    - that conversation's exchanges since the last transfer, bounded as a handoff's last
+      exchange is.
+
+    The pair keeps both ids and, for each direction, the journal position last carried, which
+    advances once the block is delivered. So a back-and-forth stays two journals, each told only
+    what is new. It is a summary, never the whole context, and the menu says so.
+  - **A handoff link is provenance only.** It confers no `agents` authority, inherits no worker
+    limits and lends no approvals: both conversations stay the user's own.
+  - While Neon leads, rewind, `/research` and omp's own subagents are not offered.
 
 - **Endpoint.** `/mcp` on the loopback listener, hand-written Streamable HTTP with JSON answers,
   no SDK, never on the phone listener. A guard of its own:
@@ -698,3 +716,11 @@ Taken on 2026-12-17, after the council:
   - a mode switch that did not take fails instead of running in the old mode;
   - a user's mode outranks the lead's;
   - a mode that asks nothing is named as no sandbox.
+- **Round 15**, on that and on owner decision 7: Claude Opus 8/10, GPT Astra 8.5/10. Fixed after
+  it:
+  - a switch carries its context with the user's next message, so it spends no turn;
+  - what is carried is the recap plus the exchanges since the last transfer, tracked per
+    direction;
+  - the model is confirmed before the window switches;
+  - a handoff link confers no authority;
+  - a switch within one harness happens in place, with a fallback when there is no source.
