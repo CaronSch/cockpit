@@ -2,6 +2,7 @@ import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
 import { parseInline, parseMarkdown, safeHref } from '../src/omp/markdown.js';
 import { diffLines } from '../src/omp/code-copy.js';
+import { listEnter, markLines } from '../src/scratchpad/markdown.js';
 
 describe('blocks', () => {
   test('headings, paragraphs with line breaks, and rules', () => {
@@ -235,5 +236,61 @@ describe('diff blocks', () => {
   test('a --- / +++ pair names the files; alone, each is a removed or added line', () => {
     const lines = ['diff --git a/v.sql b/v.sql', 'index 1..2', '--- a/v.sql', '+++ b/v.sql', '@@ -1,3 +1,3 @@', ' SELECT', '--- old note', '+-- new note', '-AS x', '+AS y', '...'];
     assert.deepEqual(diffLines(lines), ['meta', 'meta', 'meta', 'meta', 'hunk', 'context', 'del', 'add', 'del', 'add', 'context']);
+  });
+});
+
+// The Notes window draws these runs under its transparent textarea: a run that drops, adds or
+// moves a character leaves every later one out of line with the caret.
+const NOTES = [
+  '# Plan\n\n- one `code` and **bold `in` it**\n  - nested *em* ~~gone~~\n1. [x] done [link](http://a.b/c)\n',
+  '> quoted - [ ] task\n```js\nconst a = `b`;\n```\nafter **unclosed `tick\n---\nsnake_case_name __a__ _b_',
+  '``` \nnever closed\n- still code',
+  '\t* tab item\n+ plus\n10) ten\n``a ` b`` https://x.y/z. ***both***',
+];
+
+describe('notes: markLines', () => {
+  test('runs add up to the text exactly', () => {
+    for (const text of NOTES) {
+      const lines = markLines(text);
+      assert.equal(lines.map((l) => l.text).join('\n'), text);
+      for (const line of lines) assert.equal(line.parts.map((p) => p.text).join(''), line.text);
+    }
+  });
+
+  test('marks bullets, code and fences', () => {
+    const [bullet, fenced] = markLines('- `x`\n```\n- no');
+    assert.deepEqual(
+      bullet.parts.map((p) => [p.text, p.cls]),
+      [['-', 'mk-bullet'], [' ', ''], ['`', 'mk-code mk-marker mk-start'], ['x', 'mk-code'], ['`', 'mk-code mk-marker mk-end']],
+    );
+    assert.equal(fenced.cls, 'mk-fence mk-fence-edge');
+    assert.equal(markLines('```\n- no')[1].cls, 'mk-fence');
+  });
+});
+
+describe('notes: listEnter', () => {
+  /** Enter at `|` in `before`, as the text it leaves with `|` at the caret. @param {string} before */
+  const enter = (before) => {
+    const caret = before.indexOf('|');
+    const text = before.replace('|', '');
+    const edit = listEnter(text, caret);
+    if (!edit) return null;
+    const after = text.slice(0, edit.from) + edit.text + text.slice(edit.to);
+    return `${after.slice(0, edit.caret)}|${after.slice(edit.caret)}`;
+  };
+
+  test('continues a list, splitting the item at the caret', () => {
+    assert.equal(enter('- one|'), '- one\n- |');
+    assert.equal(enter('  * one|two'), '  * one\n  * |two');
+    assert.equal(enter('9. nine|'), '9. nine\n10. |');
+    assert.equal(enter('- [x] done|'), '- [x] done\n- [ ] |');
+    assert.equal(enter('>quote|'), '>quote\n> |');
+  });
+
+  test('ends a list on an empty item, and leaves other lines alone', () => {
+    assert.equal(enter('- one\n- |'), '- one\n|');
+    assert.equal(enter('|- one'), null);
+    assert.equal(enter('plain|'), null);
+    assert.equal(enter('-no space|'), null);
   });
 });

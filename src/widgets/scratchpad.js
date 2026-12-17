@@ -6,7 +6,9 @@
  *
  * A pad is a Markdown file the daemon keeps (`~/.cockpit/scratchpads/<id>.md`), so
  * closing a window loses nothing. Pasted or dropped files are stored beside it and shown
- * inline between text blocks (see `scratchpad/blocks.js`).
+ * inline between text blocks (see `scratchpad/blocks.js`). The Markdown is styled as it is
+ * typed, in a layer drawn under each block's transparent text (`scratchpad/markdown.js`):
+ * `- ` becomes a bullet, backticks a code chip; Enter continues a list, Tab nests an item.
  */
 import { button, carriesFiles, el } from '../ui/dom.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
@@ -16,11 +18,13 @@ import { onZoom } from '../ui/zoom.js';
 import { getDaemon } from '../daemon/client.js';
 import { getScratchpad } from '../scratchpad/store.js';
 import { IMAGE_TYPES, DEFAULT_PAD, PAD_ID, assetUrl, insertAsset, parseBlocks, serializeBlocks, titleOf, withGaps } from '../scratchpad/blocks.js';
+import { listEnter, markLines } from '../scratchpad/markdown.js';
 import { opensInViewer } from '../ui/image-viewer.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ScratchpadStore } from '../scratchpad/store.js' */
 /** @import { Block } from '../scratchpad/blocks.js' */
+/** @import { MarkedLine } from '../scratchpad/markdown.js' */
 /** @import { ScratchpadSummary } from '../../daemon/wire.js' */
 
 /** Image types shown inline, to the extension a file of that type is stored under (the first listed). */
@@ -50,6 +54,38 @@ function fileName(file) {
   const ext = INLINE_IMAGES[file.type];
   const name = file.name || (ext ? 'screenshot' : 'file');
   return ext && !name.toLowerCase().endsWith(ext) && !(ext === '.jpg' && /\.jpe?g$/i.test(name)) ? `${name}${ext}` : name;
+}
+
+/** The lines each marks layer last drew. @type {WeakMap<Element, MarkedLine[]>} */
+const drawnLines = new WeakMap();
+
+/** @param {MarkedLine} line */
+function lineNode(line) {
+  const node = el('div', line.cls ? `pad-line ${line.cls}` : 'pad-line');
+  for (const part of line.parts) node.append(part.cls ? el('span', part.cls, part.text) : part.text);
+  return node;
+}
+
+/**
+ * Draws `text`'s Markdown into a block's marks layer, redrawing only the lines between the
+ * unchanged ones at its start and end: a keystroke changes one line of what may be many.
+ * @param {Element} layer @param {string} text
+ */
+function paintMarks(layer, text) {
+  const next = markLines(text);
+  const prev = drawnLines.get(layer) ?? [];
+  /** @param {MarkedLine} a @param {MarkedLine} b */
+  const same = (a, b) => a.text === b.text && a.cls === b.cls;
+  let head = 0;
+  while (head < prev.length && head < next.length && same(prev[head], next[head])) head++;
+  let tail = 0;
+  while (tail < prev.length - head && tail < next.length - head && same(prev[prev.length - 1 - tail], next[next.length - 1 - tail])) tail++;
+  const after = layer.children[prev.length - tail] ?? null;
+  for (const node of [...layer.children].slice(head, prev.length - tail)) node.remove();
+  const fresh = document.createDocumentFragment();
+  fresh.append(...next.slice(head, next.length - tail).map(lineNode));
+  layer.insertBefore(fresh, after);
+  drawnLines.set(layer, next);
 }
 
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
@@ -123,7 +159,12 @@ function createScratchpadWindow(body, ctx, daemon) {
       area.dataset.index = String(index);
       area.setAttribute('aria-label', 'Notes text');
       if (onlyBlock) area.placeholder = 'Notes, links, commands… Paste a screenshot or drop a file to add it.';
-      return area;
+      const marks = el('div', 'pad-marks');
+      marks.setAttribute('aria-hidden', 'true');
+      paintMarks(marks, block.text);
+      const box = el('div', 'pad-block');
+      box.append(marks, area);
+      return box;
     }
     const url = assetUrl(block.path);
     const box = el('div', block.kind === 'image' ? 'pad-image' : 'pad-file');
@@ -259,6 +300,7 @@ function createScratchpadWindow(body, ctx, daemon) {
     const area = /** @type {HTMLTextAreaElement} */ (event.target);
     if (!area.classList.contains('pad-text')) return;
     blocks[Number(area.dataset.index)] = { kind: 'text', text: area.value };
+    paintMarks(/** @type {Element} */ (area.previousElementSibling), area.value);
     autosize(area, { scroller: doc });
     rendered = serializeBlocks(blocks);
     store.edit(rendered);
@@ -289,6 +331,20 @@ function createScratchpadWindow(body, ctx, daemon) {
     const box = /** @type {HTMLElement | null} */ (remove?.parentElement ?? null);
     if (!box) return;
     commit(blocks.filter((_, i) => i !== Number(box.dataset.index)));
+  });
+  // Enter on a list item or a quote starts the next one.
+  doc.addEventListener('keydown', (event) => {
+    const area = event.target;
+    if (!(area instanceof HTMLTextAreaElement) || event.key !== 'Enter' || area.readOnly) return;
+    if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (area.selectionStart !== area.selectionEnd) return;
+    const edit = listEnter(area.value, area.selectionStart);
+    if (!edit) return;
+    event.preventDefault();
+    // Through execCommand, as indent.js explains: on the textarea's own undo stack, firing `input`.
+    area.setSelectionRange(edit.from, edit.to);
+    document.execCommand(edit.text ? 'insertText' : 'delete', false, edit.text);
+    area.setSelectionRange(edit.caret, edit.caret);
   });
   tabIndent(doc);
   root.addEventListener('keydown', (event) => {
