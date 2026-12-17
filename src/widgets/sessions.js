@@ -7,6 +7,7 @@ import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relati
 import { STATE_LABELS, conversationMatch, listConversations, runningState, showConversation } from '../sessions/running.js';
 import { conversationsIn, sessionLinks } from '../sessions/links.js';
 import { openContextMenu, opensContextMenu } from '../ui/context-menu.js';
+import { openPicker } from '../ui/picker.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -14,6 +15,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { Listed, RunningState } from '../sessions/running.js' */
 /** @import { Workspace } from '../../daemon/wire.js' */
 /** @import { SortDir, SortKey } from '../sessions/order.js' */
+/** @import { LeafParams } from '../layout/grid-model.js' */
 
 export default {
   type: 'sessions',
@@ -43,12 +45,16 @@ function createSessionsWindow(body, ctx, daemon) {
   const grouped = () => ctx.params.grouped === true;
   const workspace = () => daemon.workspaces()?.find((w) => w.id === ctx.params.workspace) ?? null;
 
-  const workspaces = el('select', 'field sessions-menu');
-  workspaces.setAttribute('aria-label', 'Workspace');
-  let workspacesSignature = '';
-  const directories = el('select', 'field sessions-menu');
-  directories.setAttribute('aria-label', 'Directory');
-  let directoriesSignature = '';
+  /** @param {string} name */
+  const filterButton = (name) => {
+    const node = button('btn btn-quiet sessions-menu', '');
+    node.setAttribute('aria-haspopup', 'listbox');
+    node.setAttribute('aria-label', name);
+    node.append(el('span', 'sessions-menu-label'), chevronIcon());
+    return node;
+  };
+  const workspaces = filterButton('Workspace');
+  const directories = filterButton('Directory');
   const view = button('btn btn-quiet sessions-view', 'View');
   view.setAttribute('aria-haspopup', 'menu');
   ctx.headActions.replaceChildren(workspaces, directories, view);
@@ -325,45 +331,53 @@ function createSessionsWindow(body, ctx, daemon) {
     return row;
   }
 
+  /** @param {HTMLElement} node @param {string | null} chosen @param {string} all */
+  function label(node, chosen, all) {
+    const text = /** @type {HTMLElement} */ (node.firstElementChild);
+    if (text.textContent !== (chosen ?? all)) text.textContent = chosen ?? all;
+    node.classList.toggle('is-set', chosen !== null);
+  }
+
   function drawWorkspaces() {
-    const all = daemon.workspaces() ?? [];
-    const candidatesNow = candidates();
-    const options = all.map((w) => ({ value: w.id, text: `${w.name} (${inWorkspace(candidatesNow, w).length})` }));
-    const signature = JSON.stringify(options);
-    if (signature !== workspacesSignature) {
-      workspacesSignature = signature;
-      const any = el('option', '', 'All workspaces');
-      any.value = '';
-      workspaces.replaceChildren(
-        any,
-        ...options.map((o) => {
-          const option = el('option', '', o.text);
-          option.value = o.value;
-          return option;
-        }),
-      );
-    }
-    workspaces.value = workspace()?.id ?? '';
-    workspaces.hidden = all.length < 2 && !workspace();
+    const chosen = workspace();
+    label(workspaces, chosen?.name ?? null, 'All workspaces');
+    workspaces.hidden = (daemon.workspaces()?.length ?? 0) < 2 && !chosen;
   }
 
   function drawDirectories() {
-    const options = directoryCounts(sessions, directory()).map((d) => ({ value: d.cwd, text: `${shortDir(d.cwd)} (${d.count})` }));
-    const signature = JSON.stringify(options);
-    if (signature !== directoriesSignature) {
-      directoriesSignature = signature;
-      const all = el('option', '', 'All directories');
-      all.value = '';
-      directories.replaceChildren(
-        all,
-        ...options.map((o) => {
-          const option = el('option', '', o.text);
-          option.value = o.value;
-          return option;
-        }),
-      );
-    }
-    directories.value = directory() ?? '';
+    const chosen = directory();
+    label(directories, chosen && shortDir(chosen), 'All directories');
+  }
+
+  /** @param {LeafParams} params */
+  const narrow = (params) => {
+    ctx.setParams(params);
+    draw();
+  };
+
+  function openWorkspaces() {
+    const chosen = workspace()?.id ?? null;
+    const now = candidates();
+    openPicker(
+      workspaces,
+      [
+        { label: 'All workspaces', detail: String(now.length), current: chosen === null, pick: () => narrow({ workspace: null }) },
+        ...(daemon.workspaces() ?? []).map((w) => ({ label: w.name, detail: String(inWorkspace(now, w).length), current: w.id === chosen, pick: () => narrow({ workspace: w.id }) })),
+      ],
+      { placeholder: 'Find a workspace', search: true },
+    );
+  }
+
+  function openDirectories() {
+    const chosen = directory();
+    openPicker(
+      directories,
+      [
+        { label: 'All directories', detail: String(sessions.length), current: chosen === null, pick: () => narrow({ directory: null }) },
+        ...directoryCounts(sessions, chosen).map((d) => ({ label: shortDir(d.cwd), detail: String(d.count), current: d.cwd === chosen, pick: () => narrow({ directory: d.cwd }) })),
+      ],
+      { placeholder: 'Find a directory', search: true },
+    );
   }
 
   /** @param {number} count */
@@ -533,14 +547,8 @@ function createSessionsWindow(body, ctx, daemon) {
     }
   });
 
-  workspaces.addEventListener('change', () => {
-    ctx.setParams({ workspace: workspaces.value || null });
-    draw();
-  });
-  directories.addEventListener('change', () => {
-    ctx.setParams({ directory: directories.value || null });
-    draw();
-  });
+  workspaces.addEventListener('click', openWorkspaces);
+  directories.addEventListener('click', openDirectories);
   view.addEventListener('click', openView);
 
   const offUnread = daemon.onUnread(scheduleDraw);

@@ -69,7 +69,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
-  padding: 28px max(24px, calc((100% - 46rem) / 2)) 48px;
+  padding: 20px max(24px, calc((100% - 44rem) / 2)) 40px;
   overflow: auto;
   cursor: text;
 }
@@ -83,7 +83,7 @@
 
 .pad-text,
 .pad-marks {
-  font: var(--weight-regular) var(--text-base) / 1.7 var(--font-code);
+  font: var(--weight-regular) var(--text-sm) / 1.65 var(--font-code);
   font-synthesis: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -260,7 +260,7 @@
   max-width: 100%;
   max-height: 480px;
   border-radius: var(--radius-m);
-  box-shadow: 0 0 0 1px var(--color-line);
+  box-shadow: 0 0 0 1px var(--color-hairline);
 }
 
 .pad-file .chip {

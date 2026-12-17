@@ -11,12 +11,31 @@
   color: var(--color-text);
 }
 
+/* The workspace and directory filters: quiet triggers for their pickers, set apart from View. */
 .sessions-menu {
-  field-sizing: content;
+  gap: 4px;
   max-width: 14em;
-  height: 26px;
-  border-color: transparent;
-  background-color: transparent;
+}
+
+.sessions-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessions-menu:not(.is-set, :hover, [aria-expanded='true']) {
+  color: var(--color-text-faint);
+}
+
+.sessions-menu .stroke-icon {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  opacity: 0.7;
+}
+
+.sessions-view {
+  margin-left: var(--space-2);
 }
 
 .sessions-item:focus-visible {

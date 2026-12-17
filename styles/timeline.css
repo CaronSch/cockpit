@@ -117,7 +117,8 @@
   max-width: 24ch;
   height: var(--timeline-chip-h);
   padding: 0 8px;
-  border: 1px solid var(--color-line);
+  border: 1px solid transparent;
+  background: var(--color-field);
   border-radius: var(--radius-s);
   corner-shape: round;
   color: var(--color-text-dim);
@@ -130,7 +131,7 @@
 }
 
 .timeline-subagent.is-more {
-  border-color: transparent;
+  background: none;
   color: var(--color-text-faint);
 }
 
@@ -210,17 +211,21 @@
   box-sizing: border-box;
   height: var(--timeline-chip-h);
   padding: 0 8px;
-  border: 1px solid var(--color-line);
+  border: 1px solid transparent;
   border-radius: var(--radius-s);
   corner-shape: round;
-  background: var(--color-surface);
+  background: var(--color-surface-raised);
   color: var(--color-text-dim);
   cursor: grab;
   user-select: none;
   white-space: nowrap;
 }
 
-.timeline-chip:hover,
+.timeline-chip:hover {
+  background: color-mix(in oklch, var(--color-surface-raised), white 6%);
+  color: var(--color-text);
+}
+
 .timeline-chip:focus-visible {
   outline: none;
   border-color: var(--color-line-focus);
@@ -401,10 +406,10 @@
   gap: var(--space-2);
   width: min(360px, calc(100vw - 16px));
   padding: var(--space-2);
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }
 

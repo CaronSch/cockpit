@@ -183,8 +183,9 @@
 
 .gh-item {
   margin-bottom: var(--space-3);
-  border: 1px solid var(--color-line);
+  overflow: hidden;
   border-radius: var(--radius-m);
+  background: var(--color-field);
 }
 
 .gh-item-head {
@@ -192,7 +193,6 @@
   align-items: baseline;
   gap: var(--space-2);
   padding: 2px var(--space-2);
-  border-bottom: 1px solid var(--color-line);
   background: var(--color-field);
   font-size: var(--text-xs);
 }
@@ -221,8 +221,8 @@
 
 .gh-file {
   margin-bottom: var(--space-3);
-  border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
+  background: var(--color-inset);
   overflow: hidden;
 }
 
@@ -234,7 +234,7 @@
   align-items: baseline;
   gap: var(--space-2);
   padding: 3px var(--space-2);
-  border-bottom: 1px solid var(--color-line);
+  box-shadow: 0 1px 0 var(--color-bg);
   background: var(--color-surface-raised);
   font-size: var(--text-xs);
 }
@@ -342,7 +342,6 @@
 .gh-note-card {
   display: flex;
   align-items: flex-start;
-  border: 1px solid var(--color-line);
   border-left: 2px solid var(--color-accent);
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
