@@ -62,23 +62,20 @@
   overflow-wrap: anywhere;
 }
 
+/* A page: a reading column, centred, on the window's own surface. */
 .pad-doc {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   min-height: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: 28px max(24px, calc((100% - 46rem) / 2)) 48px;
   overflow: auto;
-  border-bottom: 1px solid var(--color-line);
-  background: var(--color-field);
   cursor: text;
 }
 
-/* A text block: its Markdown drawn styled (.pad-marks) under the textarea it is typed in, whose
-   own text is transparent. The two must lay text out alike, character for character: the same
-   face, size, wrapping and tabs, and no mark that changes a character's width (Plex Mono keeps
-   every advance in each weight and in italics; no synthesised face, which might not). */
+/* Markdown drawn styled (.pad-marks) under the textarea, whose own text is transparent: both must lay text out alike, so one monospace face
+   (Plex Mono keeps every advance across weights and italics) and nothing that changes a character's width. */
 .pad-block {
   position: relative;
   flex-shrink: 0;
@@ -86,7 +83,7 @@
 
 .pad-text,
 .pad-marks {
-  font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-code);
+  font: var(--weight-regular) var(--text-base) / 1.7 var(--font-code);
   font-synthesis: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -140,7 +137,7 @@
   font-weight: 600;
 }
 
-.pad-marks :is(.mk-h1, .mk-h2) {
+.pad-marks .mk-heading.mk-marker {
   color: var(--color-accent);
 }
 
@@ -231,14 +228,15 @@
   content: '';
 }
 
-/* Fenced code: a tinted band the width of the pad, reaching a little past the text on each side. */
+/* Fenced code: a band the width of the pad, past the text on each side; opaque, each line overlapping the next by a pixel, so no seams. */
 .pad-line.mk-fence {
-  --fence: var(--color-code-bg);
+  --fence: var(--color-surface-raised);
 
   background: var(--fence);
   box-shadow:
     calc(-1 * var(--space-2)) 0 0 var(--fence),
-    var(--space-2) 0 0 var(--fence);
+    var(--space-2) 0 0 var(--fence),
+    0 1px 0 var(--fence);
   color: var(--color-code);
 }
 
@@ -261,23 +259,20 @@
   display: block;
   max-width: 100%;
   max-height: 480px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
+  box-shadow: 0 0 0 1px var(--color-line);
 }
 
-.pad-file a {
-  display: inline-block;
-  padding: 4px 8px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
+.pad-file .chip {
+  min-height: 28px;
   color: var(--color-text);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
-.pad-file a::before {
-  content: '📄 ';
+.pad-file .stroke-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .pad-remove {
@@ -293,10 +288,11 @@
 .scratchpad-footer {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  gap: var(--space-3);
+  padding: 6px var(--space-4);
   color: var(--color-text-faint);
   font: var(--weight-regular) var(--text-2xs) / 1.4 var(--font-ui);
+  opacity: 0.8;
 }
 
 .scratchpad-status.is-error {

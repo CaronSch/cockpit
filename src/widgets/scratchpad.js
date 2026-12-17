@@ -3,7 +3,7 @@
  * window. Each new Notes window starts its own pad, named by its first line; All notes reopens any pad, starts another or deletes this one.
  */
 import { button, carriesFiles, el, iconButton } from '../ui/dom.js';
-import { crossIcon } from '../ui/icons.js';
+import { crossIcon, fileIcon } from '../ui/icons.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { askConfirm } from '../ui/dialog.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
@@ -155,7 +155,7 @@ function createScratchpadWindow(body, ctx, daemon) {
     const url = assetUrl(block.path);
     const box = el('div', block.kind === 'image' ? 'pad-image' : 'pad-file');
     box.dataset.index = String(index);
-    const link = el('a', '');
+    const link = el('a', block.kind === 'image' ? '' : 'chip');
     link.href = url;
     if (block.kind === 'image') {
       link.target = '_blank';
@@ -168,7 +168,7 @@ function createScratchpadWindow(body, ctx, daemon) {
       opensInViewer(/** @type {HTMLAnchorElement} */ (link), block.name);
     } else {
       link.download = block.name;
-      link.textContent = block.name;
+      link.append(fileIcon(), block.name);
     }
     const remove = iconButton(crossIcon(), `Remove ${block.name}`);
     remove.classList.add('pad-remove');
