@@ -449,9 +449,9 @@ entries use slice 3's handoff; if slice 4 ships first, it brings handoff with it
     the first message never makes a third journal. Otherwise it starts a handoff as slice 3's
     *Continue in…* does: a new conversation linked to this one as its handoff. It carries its
     context as below, not in a first prompt. Picking an omp model in a Neon conversation so goes
-  back to the omp conversation it came from. With no such source (a Neon conversation begun in
-  an empty window), or one archived or never written (it slept before anything was said, so omp
-  has no journal to wake), it starts a new omp conversation.
+    back to the omp conversation it came from. With no such source (a Neon conversation begun in
+    an empty window), or one archived or never written (it slept before anything was said, so omp
+    has no journal to wake), it starts a new omp conversation.
   - **The switch, in order:**
     1. The daemon wakes or starts the destination.
     2. It confirms the picked model took (`set_model`, or the config option).
@@ -733,3 +733,4 @@ Taken on 2026-12-17, after the council:
   with the next message, not in a first prompt.
 - **Round 17** confirmed it: Claude Opus 9.5/10, GPT Astra 10/10. Fixed after it: a source never
   written counts as none.
+- **Round 18** confirmed it: Claude Opus 10/10.
