@@ -442,12 +442,15 @@ entries use slice 3's handoff; if slice 4 ships first, it brings handoff with it
   its last `session/new` listed, kept per profile.
   - **The same harness:** picking another of its models changes it in place, as today
     (`set_model`, or the config option).
-  - **In a new, empty window**, picking one starts a conversation of that profile on that model.
-  - **Crossing harnesses** in a conversation with history reuses the conversation paired with
-    it, if there is one, and otherwise starts a handoff (slice 3's *Continue in…*): a new
-    conversation linked to this one as its handoff. Picking an omp model in a Neon conversation
-    so goes back to the omp conversation it came from. With no such source (a Neon conversation
-    begun in an empty window), or one archived, it starts a new omp conversation.
+  - **In a window with no conversation of its own yet**, picking one starts a conversation of that
+    profile on that model, unless the window is already paired (below).
+  - **Crossing harnesses** reuses the conversation paired with this one for the picked profile,
+    if there is one, whether or not either has history yet, so switching back and forth before
+    the first message never makes a third journal. Otherwise it starts a handoff as slice 3's
+    *Continue in…* does: a new conversation linked to this one as its handoff. It carries its
+    context as below, not in a first prompt. Picking an omp model in a Neon conversation so goes
+    back to the omp conversation it came from. With no such source (a Neon conversation begun in
+    an empty window), or one archived, it starts a new omp conversation.
   - **The switch, in order:**
     1. The daemon wakes or starts the destination.
     2. It confirms the picked model took (`set_model`, or the config option).
@@ -724,3 +727,6 @@ Taken on 2026-12-17, after the council:
   - the model is confirmed before the window switches;
   - a handoff link confers no authority;
   - a switch within one harness happens in place, with a fallback when there is no source.
+- **Round 16** confirmed them: Claude Opus 9.5/10, GPT Astra 9/10. Fixed after it: a pair is
+  reused before the first message too, so no third journal; a menu handoff carries its context
+  with the next message, not in a first prompt.
