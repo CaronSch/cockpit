@@ -1,22 +1,15 @@
 /**
- * Paths as omp's file tools take them, for the guards that judge an agent's calls before omp
- * makes them (research/gatherer-guard.js, ask-guard.js). omp's `read`, `grep` and `glob` take one
- * path as a list (`a;b`, `a,b`, `a b`), drop quotes and a leading `@` or `:`, expand globs, read
- * `www.…` and `https:/…` as web addresses, and reach internal URLs (`agent://`, `xd://`, and a
- * path ending `:conflict://3`), each part with no call of its own to judge: so a guard lets
- * through only one file or folder written in full (`/…` or `~/…`), with none of that in it.
- * Paths are judged as written (`~` and `..` resolved), not through links: the agents these guards
- * keep in can make none.
+ * Paths as omp's file tools take them, for the guards that judge an agent's calls before omp makes them (research/gatherer-guard.js, ask-guard.js).
+ * omp splits a path into a list, expands globs, and reaches web/internal URLs (`agent://`, `:conflict://3`) with no call of its own to judge, so only one full path passes.
  */
 import { homedir } from 'node:os';
 import { isAbsolute, relative, resolve } from 'node:path';
 
-/** What makes omp read a path as a list or a glob, or rewrite it: white space, `;`, `,`, quotes, a backslash, glob syntax. */
+/** What makes omp read a path as a list or a glob, or rewrite it. */
 const PATH_LIST = /[\s;,"'\\*?[\]{}]/;
 
 /**
- * Whether `path` names one file or folder in folder `root`, written in full and with no internal
- * URL after it; `orRoot`: `root` itself counts too.
+ * Whether `path` names one file or folder in `root`, written in full with no internal URL; judged as written, not through links.
  * @param {string} path @param {string} root @param {{ orRoot?: boolean }} [options]
  */
 export function writtenIn(path, root, { orRoot = false } = {}) {

@@ -1,11 +1,6 @@
 /**
- * Cockpit's release number, from the checkout itself. The package version belongs to BASE; each
- * pull request since then advances it once. No tags to fetch, nor a package.json change that
- * would stop the workbench's own Update. Keep the rules fixed for this stretch of history.
- *
- * A merge or squash is one first-parent commit. A rebase loses that boundary: group adjacent
- * commits carrying the same (#number), otherwise count each separately. Measure breadth in
- * runtime paths, so git need only read commit and tree objects, never diff the files' contents.
+ * Cockpit's release number, derived from the checkout: the package version belongs to BASE and each pull request since advances it once.
+ * A rebase loses the merge boundary, so adjacent commits with the same (#number) are grouped.
  */
 import pkg from '../package.json' with { type: 'json' };
 
@@ -18,9 +13,8 @@ const LARGE_CHANGE = 10;
  * @param {string} [base] full commit id at the package version
  */
 export async function cockpitVersion(root, base = BASE) {
-  // --sparse keeps even a docs-only PR; --full-history keeps the actual parents. NUL separates
-  // parents, message and paths (git quotes line breaks in names). Bound the work at startup;
-  // with no git, or without the complete history, show the package version, never a partial count.
+  // --sparse keeps even a docs-only PR; --full-history keeps the actual parents. NUL separates fields (git quotes
+  // line breaks in names). Without git or complete history, show the package version, never a partial count.
   let history;
   try {
     const proc = Bun.spawn([

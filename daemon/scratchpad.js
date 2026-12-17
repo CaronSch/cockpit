@@ -1,21 +1,10 @@
 /**
- * Scratchpads: plain Markdown files the daemon keeps, one per pad, with pasted screenshots and
- * files stored beside them.
- *
- * Layout under `dir`: `<id>.md` holds a pad's text; `<id>.assets/<name>` holds the files it
- * shows, referenced from the text as ordinary Markdown (`![name](<id>.assets/<name>)`), so a
- * pad opened in any editor still makes sense. A pad's title is its first line of text.
- *
- * A version (`rev`) is a hash of the text, not a counter, so it survives daemon restarts and
- * notices edits made to the file outside the workbench (an editor, an agent) without
- * watching it. A write names the version it was edited from; if the file has moved on since,
- * the write is refused with what is there now, and the window decides. Writes are serialized,
- * so two saves cannot both pass the check before either lands.
+ * Scratchpads: plain Markdown files the daemon keeps, one per pad, with pasted screenshots and files stored beside them.
+ * `rev` is a content hash, so it survives restarts and detects outside edits; writes naming a stale rev are refused.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-// Pure and shared with the browser, so a pad has one title, and one set of ids and file rules, wherever it is used.
 import { ASSET_NAME, IMAGE_TYPES, PAD_ID, titleOf } from '../src/scratchpad/blocks.js';
 /** @import { Scratchpad, ScratchpadSummary } from './wire.js' */
 
@@ -23,7 +12,7 @@ import { ASSET_NAME, IMAGE_TYPES, PAD_ID, titleOf } from '../src/scratchpad/bloc
 /** @param {string} text */
 export const revOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
-/** A file name safe to store, kept recognisable. @param {string} name */
+/** @param {string} name */
 export function safeAssetName(name) {
   const base = name.split(/[\\/]/).pop() ?? '';
   const cleaned = base.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(-100);
@@ -40,13 +29,14 @@ export function createScratchpads({ dir }) {
 
   /** @param {string} id */
   const fileOf = (id) => {
+    // Id check keeps paths inside `dir`.
     if (!PAD_ID.test(id)) throw new RangeError(`not a scratchpad id: ${id}`);
     return join(dir, `${id}.md`);
   };
   /** @param {string} id */
   const assetsOf = (id) => join(dir, `${id}.assets`);
 
-  /** Runs `fn` after every earlier change has landed. @template T @param {() => Promise<T>} fn */
+  /** Serialized so two saves cannot both pass the rev check. @template T @param {() => Promise<T>} fn */
   function serialized(fn) {
     const result = queue.then(fn);
     queue = result.catch(() => {});
@@ -66,7 +56,7 @@ export function createScratchpads({ dir }) {
   }
 
   /**
-   * @param {string} id @param {string} text @param {string} base the rev this text was edited from
+   * @param {string} id @param {string} text @param {string} base
    * @returns {Promise<{ ok: true, rev: string } | { ok: false, current: Scratchpad }>}
    */
   async function write(id, text, base) {
@@ -76,7 +66,7 @@ export function createScratchpads({ dir }) {
     const rev = revOf(text);
     if (rev === current.rev) return { ok: true, rev };
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    // Write-then-rename: a crash mid-write leaves the old notes, never half of the new ones.
+    // Write-then-rename: a crash never leaves half-written notes.
     const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
     await writeFile(tmp, text, { mode: 0o600 });
     await rename(tmp, file);
@@ -89,7 +79,7 @@ export function createScratchpads({ dir }) {
     /** @param {string} id @param {string} text @param {string} base */
     write: (id, text, base) => serialized(() => write(id, text, base)),
 
-    /** Every pad that has been written to, most recently changed first. @returns {Promise<ScratchpadSummary[]>} */
+    /** @returns {Promise<ScratchpadSummary[]>} */
     async list() {
       const names = await readdir(dir).catch(() => /** @type {string[]} */ ([]));
       const pads = await Promise.all(
@@ -104,7 +94,7 @@ export function createScratchpads({ dir }) {
       return pads.sort((a, b) => b.modifiedAt - a.modifiedAt);
     },
 
-    /** Deletes a pad and its files; open windows see it emptied. @param {string} id */
+    /** @param {string} id */
     remove: (id) =>
       serialized(async () => {
         await rm(fileOf(id), { force: true });
@@ -112,10 +102,7 @@ export function createScratchpads({ dir }) {
         announce(id, { text: '', rev: revOf('') });
       }),
 
-    /**
-     * Stores a file for pad `id` and returns the path its Markdown should use.
-     * @param {string} id @param {string} name @param {Uint8Array} bytes
-     */
+    /** Returns the path its Markdown should use. @param {string} id @param {string} name @param {Uint8Array} bytes */
     async saveAsset(id, name, bytes) {
       fileOf(id);
       const stored = safeAssetName(name);
@@ -125,7 +112,7 @@ export function createScratchpads({ dir }) {
     },
 
     /**
-     * Where an asset lives and how to serve it, or null if the name is not one of ours.
+     * Null if the name is not one of ours (path containment).
      * @param {string} id @param {string} name
      * @returns {{ path: string, type: string, inline: boolean } | null}
      */
@@ -135,7 +122,7 @@ export function createScratchpads({ dir }) {
       return { path: join(assetsOf(id), name), type: type ?? 'application/octet-stream', inline: Boolean(type) };
     },
 
-    /** Called after each change this daemon makes. @param {(id: string, pad: Scratchpad) => void} fn */
+    /** @param {(id: string, pad: Scratchpad) => void} fn */
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

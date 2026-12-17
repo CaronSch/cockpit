@@ -1,13 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Restarts the running daemon (`bun run restart`), so an agent working on the workbench can take
- * up its own changes: the daemon starts again as it was started, and wakes the agents it cut
- * short, this one included, with a message saying so (daemon/restart.js).
- *
- *   bun run restart [--port 4777]
- *
- * It finds the daemon as an agent's shell knows it (COCKPIT_PORT and COCKPIT_STATE_DIR, which the
- * daemon gives every omp it runs), else at the defaults: port 4777, state in ~/.cockpit.
+ * Restarts the running daemon (`bun run restart`), so an agent working on the workbench can take up its own changes.
+ * Finds the daemon via COCKPIT_PORT and COCKPIT_STATE_DIR, else port 4777 and ~/.cockpit.
  */
 import { homedir } from 'node:os';
 import { join } from 'node:path';

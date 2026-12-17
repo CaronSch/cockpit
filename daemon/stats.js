@@ -1,20 +1,5 @@
 /**
  * Stats: how hard the user leans on their agents, for the top bar's Stats window (src/ui/stats.js): what Cockpit sees happen, counted as it happens, and what omp's journals say, read by a worker (stats-journals.js).
- *
- * Counted here: every API request answered without an error, by method and route (`GET
- * /api/stream`), those from the phone a second time under `phone:`; each command a window sends an
- * agent, by kind (`rpc:`, `commandKind`); comments and questions on replies (`annotation:`);
- * sessions launched (`launch:new`, `launch:wake`, `launch:fork`) and ended (`end:exited`,
- * `end:failed`); the dialogs agents opened (`dialog:<method>`), retries (`retry`) and compactions
- * omp started itself (`compaction:auto`); windows opened, by widget (`window:<widget>`: any window
- * new to every workspace); how long agents worked (`agent-ms`) and waited on their user
- * (`asking-ms`); conversations read after news (`read`) and how long that news waited (`read-ms`).
- * Peaks keep the most there were at once (`max:working`, `max:awake`, `max:unread`, `max:windows`).
- *
- * Each count is kept in total and per local day (the last 400 days) in `<file>` (state-file.js:
- * `{ version: 1, since, counts, days }`), written at most once a minute and as the daemon stops,
- * so counting costs a map update. The journals are read only when a report is asked for, by a
- * worker that ends a few minutes after the last one.
  */
 import { loadStateFile } from './state-file.js';
 import { listLeaves } from '../src/layout/grid-model.js';
@@ -35,11 +20,10 @@ const FLUSH_MS = 60_000;
 const KEEP_DAYS = 400;
 const WORKER_IDLE_MS = 3 * 60_000;
 
-/** Counts by key. @typedef {Record<string, number>} Counts */
+/** @typedef {Record<string, number>} Counts */
 /** @typedef {{ version: 1, since: number, counts: Counts, days: Record<string, Counts>, helperDays?: HelperDays, helperSince?: number }} StatsFile */
 /**
- * GET /api/stats: Cockpit's counts since `since`, in total and per local day (`YYYY-MM-DD`), and
- * what the journals say (null when they could not be read: `journalsError` says why).
+ * GET /api/stats.
  * @typedef {{ now: number, since: number, helperSince: number, counts: Counts, days: Record<string, Counts>, journals: JournalStats | null, journalsError: string | null }} StatsReport
  */
 
@@ -57,29 +41,17 @@ function isHelperDay(features) {
       isCounts(usage) && ['input', 'output', 'cacheRead', 'cacheWrite', 'cost', 'requests'].every((key) => Object.hasOwn(usage, key))));
 }
 
-/**
- * What kind of message a window sent an agent (POST /api/sessions/:id/prompt), by how it went:
- * `prompt`, its `behavior` (`steer`, `followUp`), `continue` for a `.`, `slash` for a slash command.
- * @param {string} message @param {string | null} behavior
- */
+/** @param {string} message @param {string | null} behavior */
 export function promptKind(message, behavior) {
   if (isContinueDirective(message)) return 'continue';
   if (message.startsWith('/')) return 'slash';
   return behavior ?? 'prompt';
 }
 
-/**
- * What kind of omp command a window sent an agent (POST /api/sessions/:id/rpc): a shell window's
- * progress guess (`guess`, the workbench's own `btw`), else omp's command type.
- * @param {Record<string, unknown>} command
- */
+/** @param {Record<string, unknown>} command */
 export const commandKind = (command) => (command.guess === true ? 'guess' : String(command.type));
 
-/**
- * Loads the counts kept in `file` (none yet if it does not exist). `roots` are omp's sessions
- * directory and the archive's, read with `stateDir`'s records (stats-journals.js).
- * @param {{ file: string, roots: string[], stateDir: string, now?: () => number }} options
- */
+/** @param {{ file: string, roots: string[], stateDir: string, now?: () => number }} options */
 export async function loadStats({ file, roots, stateDir, now = Date.now }) {
   const kept = await loadStateFile({
     file,
@@ -95,7 +67,6 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
   let today = '';
   let todayEnds = 0;
 
-  /** The counts of the local day it is: the key changes at midnight. */
   function thisDay() {
     const at = now();
     if (at >= todayEnds) {
@@ -121,7 +92,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
     return kept.set({ version: VERSION, since, counts, days, helperDays, helperSince });
   }
 
-  /** Adds `n` to `key`. @param {string} key @param {number} [n] */
+  /** @param {string} key @param {number} [n] */
   function count(key, n = 1) {
     counts[key] = (counts[key] ?? 0) + n;
     const day = thisDay();
@@ -139,7 +110,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
     changed();
   };
 
-  /** Keeps `value` for `key` if it is the most yet (ever, and today). @param {string} key @param {number} value */
+  /** @param {string} key @param {number} value */
   function max(key, value) {
     const day = thisDay();
     if (value <= (day[key] ?? 0)) return;
@@ -155,20 +126,19 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let idle;
 
-  /** The worker keeps what it read and ends; the next report starts another, which reads it back. */
+  /** The worker saves what it read and ends; the next one reads it back. */
   function retire() {
     worker?.postMessage({ type: 'close' });
     worker = null;
   }
 
-  /** What the journals say now: one read at a time, whoever asks meanwhile shares it. */
+  /** One read at a time; concurrent callers share it. */
   function readJournals() {
     if (scanning) return scanning;
     clearTimeout(idle);
     worker ??= new Worker(new URL('./stats-journals.js', import.meta.url).href);
     const reader = worker;
     scanning = new Promise((resolve, reject) => {
-      // The models the journals priced at nothing, with no rates yet, get theirs looked up (model-rates.js).
       reader.onmessage = (event) => {
         if (event.data?.error) return reject(new Error(event.data.error));
         for (const model of event.data.unpriced) ratesOf(model);
@@ -193,11 +163,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
   return {
     count,
     recordHelperUsage,
-    /**
-     * Counts what happens to the daemon's sessions (launched, ended, dialogs, retries, omp's own
-     * compactions, time working and asking, peaks), to its workspaces' windows and to unread news.
-     * @param {{ hub: Hub, workspaces: Workspaces, unread: UnreadStore }} sources
-     */
+    /** @param {{ hub: Hub, workspaces: Workspaces, unread: UnreadStore }} sources */
     follow({ hub, workspaces, unread }) {
       /** @type {Set<string>} */
       const launched = new Set();
@@ -220,7 +186,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
         }
       });
 
-      /** Since when each session has been working, or asking its user. @type {Map<string, number>} */
+      /** @type {Map<string, number>} */
       const working = new Map();
       /** @type {Map<string, number>} */
       const asking = new Map();
@@ -245,7 +211,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
         max('max:working', working.size);
       });
 
-      /** Every window of every workspace, by id: its widget. @param {readonly Workspace[]} all */
+      /** @param {readonly Workspace[]} all */
       const windowsOf = (all) => new Map(all.flatMap((w) => listLeaves(w.tree).map((leaf) => [leaf.id, leaf.widget])));
       let windows = windowsOf(workspaces.all());
       workspaces.subscribe((all) => {
@@ -267,7 +233,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
         max('max:unread', Object.keys(next).length);
       });
     },
-    /** Everything counted, and what the journals say now. @returns {Promise<StatsReport>} */
+    /** @returns {Promise<StatsReport>} */
     async report() {
       /** @type {JournalStats | null} */
       let journals = null;
@@ -280,11 +246,7 @@ export async function loadStats({ file, roots, stateDir, now = Date.now }) {
       }
       return { now: now(), since, helperSince, counts, days, journals, journalsError };
     },
-    /**
-     * Writes the counts now and ends the journal reader, as the daemon stops: without keeping what
-     * it read since it last did (a save cut short by the exit would leave half a file behind), which
-     * the next reader reads again.
-     */
+    /** Terminates the reader without saving: a save cut short by exit would leave half a file. */
     close() {
       clearTimeout(idle);
       worker?.terminate();

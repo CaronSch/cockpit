@@ -1,10 +1,4 @@
-/** The loopback Backup window's transfers. A random handle names an export or an upload; no
- * passphrase, local filename or restore plan goes in the URL. Only a verified upload can be
- * inspected, compared or installed. Discarding a preview never writes live data.
- *
- * `<state>/last-export.json` (state-file.js): `{ version: 1, lastExport: { created, version,
- * groups, filename, bytes } }`. The last archive encrypted on this Mac, not proof of a download.
- * No backup category includes it, so restoring a backup leaves it alone.
+/** The loopback Backup window's transfers. A random handle names an export or an upload; no passphrase, local filename or restore plan goes in the URL.
  */
 import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -59,7 +53,7 @@ export async function createBackups({ roots, version, validate, quiesce, restart
     jobs.delete(id);
     await rm(job.dir, { recursive:true, force:true });
   }
-  /** An inspection under way stops; any other work finishes first. Either way its files go after.
+  /** Aborts an inspection; other busy work finishes, then files are removed.
    * @param {string} id */
   function discard(id) {
     const job = jobs.get(id);
@@ -143,7 +137,7 @@ export async function createBackups({ roots, version, validate, quiesce, restart
           frozen = true;
         });
       } finally {
-        // Once the stores stop accepting changes, always reopen them from disk, even on rollback.
+        // Once quiesced, stores must reload from disk, even on rollback.
         if (frozen) restart();
         else restoring = false;
       }

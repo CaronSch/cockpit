@@ -1,10 +1,6 @@
 /**
- * Decodes omp's stdout: newline-delimited JSON frames, with protocol-v2 `rpc_chunk`
- * sequences reassembled into the one frame they carry.
- *
- * Nothing is dropped. A line that is not a JSON object, or a chunk sequence that breaks
- * the rules in omp's rpc docs (interleaved, out of order, wrong size, not UTF-8), comes
- * out as a `garbled` result instead of a frame.
+ * Decodes omp's stdout: newline-delimited JSON frames, with protocol-v2 `rpc_chunk` sequences reassembled into the one frame they carry.
+ * Nothing is dropped: bad lines or chunk sequences violating omp's rpc rules come out as `garbled` results.
  */
 
 const DEFAULT_MAX_REASSEMBLED_BYTES = 64 * 1024 * 1024;
@@ -116,7 +112,7 @@ export function createFrameDecoder({ maxReassembledBytes = DEFAULT_MAX_REASSEMBL
       if (start < data.length) partial.push(data.subarray(start));
       return out;
     },
-    /** Flushes whatever is left when stdout closes. @returns {Decoded[]} */
+    /** Flushes the rest when stdout closes. @returns {Decoded[]} */
     end() {
       const rest = Buffer.concat(partial).toString('utf8');
       partial = [];

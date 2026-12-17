@@ -1,15 +1,6 @@
 /**
- * Watching for the Bugbot reviews asked for from the pull request window: `bugbot go` is
- * commented on the pull request as the user, and the daemon watches it until Cursor Bugbot's
- * review answers (src/github/bugbot.js), then sends the review, every finding with where it is, to the
- * conversation the window reviews for (deliver.js). A review that never comes stops being
- * watched after an hour.
- *
- * The watches are kept in one small file in the state directory (state-file.js), so one asked
- * for before a daemon restart is still watched after it, and every page shows how each is
- * doing. Finished ones are kept for a day, so a window opened later still says what happened.
- *
- * `<file>`: `{ version: 1, watches: [BugbotWatch, …] }`, oldest first.
+ * Watching for the Bugbot reviews asked for from the pull request window: `bugbot go` is commented on the pull request as the user,
+ * and the daemon watches until Cursor Bugbot's review answers, then sends it to the conversation the window reviews for.
  */
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
@@ -39,7 +30,6 @@ const isWatch = (w) =>
   Number.isFinite(w.at);
 
 /**
- * Loads the watches kept in `file` and goes on watching those still open.
  * @param {{ file: string, github: Pick<Github, 'comment' | 'reviews' | 'reviewComments'>, delivery: Delivery, pollMs?: number, now?: () => number }} options
  */
 export async function loadBugbot({ file, github, delivery, pollMs = BUGBOT_POLL_MS, now = Date.now }) {
@@ -57,10 +47,10 @@ export async function loadBugbot({ file, github, delivery, pollMs = BUGBOT_POLL_
     void store.set(store.get().map((w) => (w.id === id ? { ...w, ...patch, at: now() } : w)));
   }
 
-  /** Watches being polled now, so a slow poll is never run twice at once. @type {Set<string>} */
+  /** So a slow poll is never run twice at once. @type {Set<string>} */
   const polling = new Set();
 
-  /** Looks once for the review `watch` waits on; sends it on when it is there. @param {BugbotWatch} watch */
+  /** @param {BugbotWatch} watch */
   async function poll(watch) {
     if (polling.has(watch.id)) return;
     polling.add(watch.id);
@@ -80,7 +70,6 @@ export async function loadBugbot({ file, github, delivery, pollMs = BUGBOT_POLL_
         change(watch.id, { status: 'failed', error: `Bugbot reviewed, but the review did not reach the agent: ${err instanceof Error ? err.message : err}` });
       }
     } catch (err) {
-      // GitHub could not be asked this time: say so, and ask again next time.
       change(watch.id, { error: err instanceof Error ? err.message : String(err) });
     } finally {
       polling.delete(watch.id);
@@ -100,8 +89,6 @@ export async function loadBugbot({ file, github, delivery, pollMs = BUGBOT_POLL_
     all: store.get,
     subscribe: store.subscribe,
     /**
-     * Comments `bugbot go` on pull request `number` of `repo`, and watches for Bugbot's
-     * review, to send it to `target`'s conversation.
      * @param {{ repo: string, number: number, target: ConversationTarget }} request @returns {Promise<BugbotWatch>}
      */
     async start({ repo, number, target }) {

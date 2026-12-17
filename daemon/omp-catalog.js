@@ -1,43 +1,25 @@
 /**
- * What omp would load in a directory, for the Connectors window (connectors.js): its MCP servers,
- * its skills and its boolean settings, each with whether omp's own config turns it off.
- *
- * omp has no command that lists MCP servers without connecting them, so they are read from the
- * files omp://mcp-config.md lists, in its order of precedence (the first definition of a name
- * wins): the project's `.omp/mcp.json` and `.omp/.mcp.json`, the user's `mcp.json` and
- * `.mcp.json`, the project's `.claude/.mcp.json` and `.claude/mcp.json`, then the root
- * `mcp.json` and `.mcp.json`. omp's other sources (Codex, OpenCode, plugins, extension packages)
- * are not read. The user file's `disabledServers`, and `enabled: false` or another platform
- * unless its `enabledServers` names it, turn a server off.
- *
- * Skills are what `omp skill list --json` lists in the directory, run twice: as configured (the
- * skills omp loads) and with `disabledExtensions` and `skills.ignoredSkills` emptied by an
- * overlay of its own (`PI_CONFIG_FILES`, for that run only), so a skill omp's config turns off is
- * listed too. Settings are `omp config list --json` in the directory: every boolean, but those the
- * daemon sets for every agent through the environment (browser.js `BROWSER_SETTINGS`), and the
- * skills it ignores, which an overlay of Cockpit's must keep (an overlay's list replaces it).
+ * What omp would load in a directory, for the Connectors window (connectors.js): its MCP servers, its skills and its boolean settings,
+ * each with whether omp's own config turns it off.
+ * omp has no command listing MCP servers without connecting them, so they are read from the files omp://mcp-config.md lists, first definition wins.
  */
 import { readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { BROWSER_SETTINGS } from './browser.js';
 
-/** How long one `omp` listing may take. */
 const LIST_TIMEOUT_MS = 30_000;
-/** The longest description kept: a line or two. */
 const MAX_DESCRIPTION_CHARS = 400;
 
 /**
- * Something omp loads: `level` says whether a project's file or the user's brought it, `ompOff`
- * whether omp's own config turns it off; `file` is a skill's SKILL.md.
  * @typedef {{ name: string, description: string, level: 'project' | 'user', ompOff: boolean, file?: string }} CatalogItem
  */
-/** A boolean setting of omp's, as `omp config list` says it is in a directory. @typedef {{ key: string, value: boolean, description: string }} OmpSetting */
-/** omp's settings in a directory: its booleans, and the skills it ignores. @typedef {{ booleans: OmpSetting[], ignoredSkills: string[] }} OmpSettings */
+/** @typedef {{ key: string, value: boolean, description: string }} OmpSetting */
+/** @typedef {{ booleans: OmpSetting[], ignoredSkills: string[] }} OmpSettings */
 
 /** @param {string} text */
 const clip = (text) => (text.length > MAX_DESCRIPTION_CHARS ? `${text.slice(0, MAX_DESCRIPTION_CHARS)}…` : text);
 
-/** A JSON file's value, or null when it is missing or not JSON. @param {string} file @returns {any} */
+/** @param {string} file @returns {any} */
 function readJson(file) {
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
@@ -50,8 +32,7 @@ function readJson(file) {
 const names = (list) => (Array.isArray(list) ? list.filter((n) => typeof n === 'string') : []);
 
 /**
- * The MCP servers omp finds for directory `dir`, read from their files at once (an omp being
- * launched waits on it: a few small files).
+ * Synchronous: an omp being launched waits on it.
  * @param {string} dir @param {string} agentDir omp's user directory (`~/.omp/agent`)
  * @returns {CatalogItem[]}
  */
@@ -88,7 +69,6 @@ export function mcpServers(dir, agentDir) {
 }
 
 /**
- * Runs `omp <args>` in `cwd` and reads its JSON answer.
  * @param {string} ompPath @param {string[]} args @param {string} cwd @param {Record<string, string>} [env] @returns {Promise<any>}
  */
 async function ompJson(ompPath, args, cwd, env = {}) {
@@ -99,9 +79,8 @@ async function ompJson(ompPath, args, cwd, env = {}) {
 }
 
 /**
- * The skills omp finds for directory `dir`.
- * @param {string} dir @param {{ ompPath: string, everything: string }} options `everything`: an
- *   overlay emptying `disabledExtensions` and `skills.ignoredSkills`
+ * Lists skills twice: as configured, and with an overlay turning none off, so disabled skills show too.
+ * @param {string} dir @param {{ ompPath: string, everything: string }} options
  * @returns {Promise<CatalogItem[]>}
  */
 export async function skills(dir, { ompPath, everything }) {
@@ -127,10 +106,9 @@ export async function skills(dir, { ompPath, everything }) {
   );
 }
 
-/** The overlay `skills` lists every skill with: none turned off. */
 export const EVERYTHING_OVERLAY = 'disabledExtensions: []\nskills:\n  ignoredSkills: []\n';
 
-/** omp's settings from `omp config list --json`'s answer. @param {any} list @returns {OmpSettings} */
+/** Skips browser settings the daemon sets through the environment. @param {any} list @returns {OmpSettings} */
 function settingsFrom(list) {
   /** @type {OmpSetting[]} */
   const booleans = [];
@@ -142,8 +120,6 @@ function settingsFrom(list) {
 }
 
 /**
- * omp's settings in directory `dir`: every boolean (unset ones are off), and the skills it
- * ignores.
  * @param {string} dir @param {{ ompPath: string }} options @returns {Promise<OmpSettings>}
  */
 export async function ompSettings(dir, { ompPath }) {
@@ -151,8 +127,7 @@ export async function ompSettings(dir, { ompPath }) {
 }
 
 /**
- * `ompSettings`, waiting on omp (a tenth of a second): for an omp being launched in a directory
- * never looked at.
+ * For an omp being launched in a directory never looked at.
  * @param {string} dir @param {{ ompPath: string }} options @returns {OmpSettings}
  */
 export function ompSettingsSync(dir, { ompPath }) {

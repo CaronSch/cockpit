@@ -1,27 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Measures what a change to CLAUDE.md does to the agents that read it (`bun run context-eval`): an
- * omp agent in a checkout of each of two versions answers the same questions about this code, and
- * for each question and version it prints whether the answers named what they must, and what they
- * cost in money, tool calls and the tokens the agent started with. The answers follow, for a
- * reader to judge, since the check only looks for a file name and a key fact.
- *
- *   bun run context-eval <base> [<head>] [--runs N] [--model M]
- *   bun run context-eval origin/main                 where HEAD forked from origin/main, against HEAD
- *
- * `head` defaults to HEAD, so commit a change before measuring it; `base` is taken where `head`
- * forked from it, so others' changes since are not counted as the change's. Both are checked out
- * as temporary worktrees side by side, so nothing around them differs, without this script, which
- * holds the answers. Each agent is `omp -p` with only `read`, `grep` and `glob`, without skills,
- * extensions, rules, MCP or memory, so what it knows before searching is the context files omp
- * loads: the version's CLAUDE.md and the user's global ones, the same for both. Both versions'
- * agents start together, so neither finds omp's shared prompt cached by the other's. Each row gives
- * the spread across runs as well as the mean; one run's cost varies by about a sixth. Every run is
- * a model call paid for at omp's rates.
- *
- * The questions only test what they depend on: the module map and a few sections. A change to a
- * section none depends on needs a question that does, added to QUESTIONS. A question whose file or
- * fact is gone from either version stops the script before any model call, naming it.
+ * Measures what a change to CLAUDE.md does to the agents that read it (`bun run context-eval`): omp agents in checkouts of
+ * two versions answer the same questions, and it prints correctness, cost, tool calls and starting tokens per version.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -30,13 +10,11 @@ import { parseArgs } from 'node:util';
 
 const ROOT = resolve(import.meta.dir, '..');
 const ompPath = process.env.COCKPIT_OMP ?? (Bun.which('omp') ? 'omp' : join(homedir(), '.local', 'bin', 'omp'));
-/** Long enough for an agent that searches widely; one that takes longer counts as failed. */
+/** One that takes longer counts as failed. */
 const RUN_TIMEOUT_MS = 10 * 60_000;
 
 /**
- * The questions, each with the file its answer lives in and what a right answer must name: that
- * file and its key facts. Each pattern must also match the file's path or text in both versions,
- * so a renamed file or name stops the script instead of failing every answer.
+ * Each pattern must also match the file's path or text in both versions, so a rename stops the script instead of failing every answer.
  * @type {Array<{ id: string, question: string, file: string, expect: RegExp[] }>}
  */
 const QUESTIONS = [
@@ -72,9 +50,7 @@ const QUESTIONS = [
  */
 
 /**
- * One agent's answer to `question` in the checkout at `cwd`, read from omp's JSON event stream:
- * the last assistant message's text, the cost of every model call, the tool calls, and the
- * context the first call was sent (the system prompt, tools and context files).
+ * One agent's answer, read from omp's JSON event stream.
  * @param {string} cwd @param {(typeof QUESTIONS)[number]} question @param {string | undefined} model
  * @returns {Promise<Run>}
  */
@@ -105,7 +81,7 @@ async function ask(cwd, question, model) {
   return run;
 }
 
-/** `git <args>` in the repository, its output trimmed; a failure stops the script with git's message. @param {string[]} args */
+/** @param {string[]} args */
 function git(...args) {
   const done = Bun.spawnSync(['git', ...args], { cwd: ROOT, stderr: 'pipe' });
   if (done.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${done.stderr.toString().trim()}`);
@@ -130,12 +106,13 @@ const versions = [
   { name: 'head', sha: headSha, about: head },
 ];
 const dir = await mkdtemp(join(tmpdir(), 'context-eval-'));
-/** @type {Run[][][]} each version's runs of each question */
+/** @type {Run[][][]} */
 const results = versions.map(() => QUESTIONS.map(() => []));
 const checkouts = versions.map((_, i) => join(dir, String(i)));
 try {
   for (const [i, version] of versions.entries()) {
     git('worktree', 'add', '--detach', '--quiet', checkouts[i], version.sha);
+    // This script holds the answers.
     await rm(join(checkouts[i], 'scripts', 'context-eval.js'), { force: true });
     for (const q of QUESTIONS) {
       const text = await Bun.file(join(checkouts[i], q.file)).text().catch(() => null);
@@ -147,6 +124,7 @@ try {
   }
   for (let r = 0; r < runs; r++) {
     console.error(`run ${r + 1} of ${runs}: ${QUESTIONS.length} questions on each version…`);
+    // Both versions start together so neither finds omp's shared prompt cached by the other.
     await Promise.all(versions.flatMap((_, i) => QUESTIONS.map(async (q, j) => results[i][j].push(await ask(checkouts[i], q, values.model)))));
   }
 } finally {
@@ -155,7 +133,7 @@ try {
 }
 
 /**
- * The mean of `pick` over the runs that answered, with the spread when there are several.
+ * Mean over answered runs, with the spread when there are several.
  * @param {Run[]} done @param {(run: Run) => number} pick @param {(n: number) => string} show
  */
 function stat(done, pick, show) {

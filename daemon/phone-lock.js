@@ -1,27 +1,7 @@
 /**
- * The phone's lock: with Phone access on (remote.js), the phone listener answers only a page that
- * a passkey on the owner's phone unlocked, its face or fingerprint asked for every time (WebAuthn,
- * user verification required), so a stolen phone, unlocked or not, cannot drive the Mac.
- *
- * - A passkey is registered only with the one-time ticket in the sign-in QR code, which only the
- *   Mac's own screen shows (`ticket`, valid ten minutes): with the token alone, someone holding the
- *   phone could register a passkey of their own. The ticket is what vouches for it: with no
- *   attestation, nothing else the browser sends at registration is signed, so nothing else is read.
- * - Opening the page asks for the passkey (`unlock`), whose answer gives the browser an unlock
- *   cookie (`ac_unlock`, HttpOnly, for the session), which every request then carries, the images
- *   and chart data in replies included. It holds while the page keeps its event stream open, and
- *   two minutes past (a phone waking from sleep reconnects); the page asks again on every load.
- * - Each write (any method but GET and HEAD) asks for the passkey again, signed over the request's
- *   method, path and body (src/passkey.js), unless the last ask was within `phoneUnlockMinutes`
- *   (settings.js; 0: every write asks). A write that comes with viewing (recording what was seen,
- *   watching, reading omp's state, waking a conversation: `view`, server.js) needs the unlocked
- *   page only.
- *
- * Checking a passkey's signature needs no dependency: `node:crypto` verifies ES256, the only
- * algorithm asked for. A signature counter is not kept: passkeys that sync report none.
- *
- * `<file>` (state-file.js): `{ version: 1, passkeys: [{ id, rpId, key }] }`: each passkey's
- * credential id, the name it was made for, and its public key (SPKI, base64url).
+ * The phone's lock: with Phone access on, the phone listener answers only a page a passkey on the owner's phone unlocked,
+ * user verification required every time, so a stolen phone cannot drive the Mac.
+ * Registration needs the one-time QR ticket only the Mac's screen shows; with no attestation, the ticket is what vouches for the passkey.
  */
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { NONCE_BYTES, PASSKEY_HEADER, UNLOCK, challengeFor, writePurpose } from '../src/passkey.js';
@@ -30,21 +10,18 @@ import { loadStateFile } from './state-file.js';
 /** @import { SettingsStore } from './settings.js' */
 
 const VERSION = 1;
-/** How long the sign-in QR code's ticket registers a passkey. */
 const TICKET_MS = 10 * 60_000;
-/** How long a challenge waits for the face or fingerprint. */
 const CHALLENGE_MS = 2 * 60_000;
-/** How long viewing stays unlocked once the page's stream has closed. */
+/** Viewing stays unlocked this long after the stream closes (a phone waking from sleep reconnects). */
 const VIEW_GRACE_MS = 2 * 60_000;
-/** The authenticator data's flags: the user was present, and verified (face, fingerprint or screen lock). */
+/** Authenticator data flags: user present and verified. */
 const PRESENT_AND_VERIFIED = 0x01 | 0x04;
 
-/** The cookie a page's unlock travels in. */
 export const UNLOCK_COOKIE = 'ac_unlock';
 
-/** The name and origin a passkey is checked against: the Mac's MagicDNS name, and the phone page's origin. @typedef {{ rpId: string, origin: string }} Site */
-/** One registered passkey. @typedef {{ id: string, rpId: string, key: string }} Passkey */
-/** Why a request is refused: `locked` (unlock the page) or `confirm` (ask the passkey for this write). @typedef {{ status: number, error: string, locked?: true, confirm?: true }} Refusal */
+/** @typedef {{ rpId: string, origin: string }} Site */
+/** @typedef {{ id: string, rpId: string, key: string }} Passkey */
+/** @typedef {{ status: number, error: string, locked?: true, confirm?: true }} Refusal */
 
 const sha256 = (/** @type {string | Uint8Array} */ data) => createHash('sha256').update(data).digest();
 const fromB64u = (/** @type {unknown} */ value) => (typeof value === 'string' ? Buffer.from(value, 'base64url') : Buffer.alloc(0));
@@ -58,26 +35,22 @@ function readPasskeys(data) {
 }
 
 /**
- * The lock, its passkeys kept in `file`. `settings` says how long a passkey keeps writes unlocked.
  * @param {{ file: string, settings: Pick<SettingsStore, 'all'>, now?: () => number }} options
  */
 export async function loadPhoneLock({ file, settings, now = Date.now }) {
   const store = await loadStateFile({ file, what: 'a phone passkey file', initial: /** @type {Passkey[]} */ ([]), read: readPasskeys, write: (passkeys) => ({ version: VERSION, passkeys }) });
-  /** The sign-in QR code's ticket. @type {{ value: string, until: number } | null} */
+  /** @type {{ value: string, until: number } | null} */
   let ticket = null;
-  /** Challenges given out and not yet answered, by nonce (base64url), until when. @type {Map<string, number>} */
+  /** Unanswered challenges: nonce → expiry. @type {Map<string, number>} */
   const challenges = new Map();
   /**
-   * Unlocked pages, by the unlock in their cookie: event streams they hold open, when last used,
-   * and when the passkey last answered (writes within the minutes set since need no passkey; the
-   * setting is read each time, so shortening it holds at once).
+   * Unlocked pages by cookie value. The minutes setting is read each time so shortening it holds at once.
    * @type {Map<string, { streams: number, used: number, asked: number }>}
    */
   const unlocks = new Map();
 
   /**
-   * The unlocked page `req` comes from, or null: none, gone past its grace, or not a page's own
-   * request: the cookie is the browser's, so a URL typed into another tab carries it too.
+   * The unlocked page `req` comes from, or null. Navigations are refused: the cookie would ride along on a URL typed into another tab.
    * @param {Request} req
    */
   function pageOf(req) {
@@ -90,9 +63,7 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
   }
 
   /**
-   * Whether `credential` (untrusted: a `PublicKeyCredential.toJSON()` of the browser's `get`) is a
-   * registered passkey's answer, for `site`, with the face or fingerprint, to a challenge given out
-   * for `purpose` and `body`. The challenge is spent either way.
+   * Whether untrusted `credential` is a registered passkey's verified answer to a challenge for `purpose` and `body`. The challenge is spent either way.
    * @param {Site} site @param {any} credential @param {string} purpose @param {Uint8Array} [body]
    */
   async function answered(site, credential, purpose, body) {
@@ -124,12 +95,10 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
   }
 
   return {
-    /** The sign-in QR code's ticket: the current one, or a new one once it is used or old. */
     ticket() {
       if (!ticket || ticket.until <= now()) ticket = { value: randomBytes(NONCE_BYTES).toString('base64url'), until: now() + TICKET_MS };
       return ticket.value;
     },
-    /** A challenge's nonce (base64url) for the page to sign for a purpose, usable once. */
     challenge() {
       const at = now();
       for (const [nonce, until] of challenges) if (until <= at) challenges.delete(nonce);
@@ -137,11 +106,10 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       challenges.set(nonce, at + CHALLENGE_MS);
       return nonce;
     },
-    /** The ids of the passkeys registered for `rpId`. @param {string} rpId */
+    /** @param {string} rpId */
     passkeys: (rpId) => store.get().flatMap((p) => (p.rpId === rpId ? [p.id] : [])),
     /**
-     * Registers the passkey a page made with the QR code's ticket; whether it was taken.
-     * @param {Site} site @param {any} body untrusted: `{ ticket, id, key }`, the key a P-256 SPKI
+     * @param {Site} site @param {any} body
      */
     async register(site, body) {
       if (!ticket || ticket.until <= now() || !same(fromB64u(body?.ticket), Buffer.from(ticket.value, 'base64url'))) return false;
@@ -158,8 +126,7 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       return true;
     },
     /**
-     * An unlock for the page whose passkey answered an `unlock` challenge, or null.
-     * @param {Site} site @param {any} credential untrusted
+     * @param {Site} site @param {any} credential
      */
     async unlock(site, credential) {
       if (!(await answered(site, credential, UNLOCK))) return null;
@@ -169,18 +136,14 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       unlocks.set(id, { streams: 0, used: at, asked: at });
       return id;
     },
-    /**
-     * Forgets every passkey and unlock, and the QR code's ticket: a lost phone opens nothing any
-     * more, and a ticket still in its browser's history makes no passkey.
-     */
+    /** Also drops the ticket so one left in a browser's history makes no passkey. */
     async forget() {
       unlocks.clear();
       ticket = null;
       await store.set([]);
     },
     /**
-     * Whether a request on the phone listener may go on: null, or why not. `viewing`: its write
-     * comes with viewing, so it needs no passkey of its own.
+     * `viewing`: the write comes with viewing, so needs no passkey of its own.
      * @param {Request} req @param {Site | null} site @param {boolean} viewing
      * @returns {Promise<Refusal | null>}
      */
@@ -204,8 +167,6 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
       return null;
     },
     /**
-     * Keeps the page `req` comes from unlocked while its event stream is open; what it returns is
-     * called once the stream ends.
      * @param {Request} req @returns {() => void}
      */
     streaming(req) {

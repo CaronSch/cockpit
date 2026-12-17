@@ -1,24 +1,14 @@
 /**
- * Sends a message to a conversation from outside its agent window (the pull request window's
- * review, a Bugbot review): as a prompt to the session holding it, woken from its journal
- * first if it is asleep, as the agent window itself would (`omp --resume`). Sent while the agent
- * works, it waits for the turn to end (omp's `followUp`) instead of interrupting it.
- *
- * Every agent window showing the conversation follows the session that takes it, as it does
- * when another window wakes it.
+ * Sends a message to a conversation from outside its agent window (PR review, Bugbot review), waking its session from its journal if asleep.
+ * Sent while the agent works, it waits for the turn to end (omp's `followUp`) instead of interrupting it.
  */
+import { Refused } from './refused.js';
 import { homedir } from 'node:os';
 /** @import { ConversationTarget } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 
-/** The conversation cannot take the message: `status` is the HTTP status saying why. */
-export class DeliveryRefused extends Error {
-  /** @param {number} status @param {string} message */
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
+/** Kept apart from other refusals: schedule.js and telegram.js act on it. */
+export class DeliveryRefused extends Refused {}
 
 /** @param {import('./wire.js').SessionMeta | null | undefined} meta */
 const awake = (meta) => meta?.status === 'starting' || meta?.status === 'ready';
@@ -27,7 +17,7 @@ const awake = (meta) => meta?.status === 'starting' || meta?.status === 'ready';
  * @param {{ hub: Hub, isArchived: (file: string) => boolean }} options
  */
 export function createDelivery({ hub, isArchived }) {
-  /** Resolves once session `id` is ready; rejects if it ends first. @param {string} id @returns {Promise<void>} */
+  /** @param {string} id @returns {Promise<void>} */
   const untilReady = (id) =>
     new Promise((resolve, reject) => {
       let off = () => {};
@@ -45,13 +35,12 @@ export function createDelivery({ hub, isArchived }) {
     });
 
   /**
-   * The session holding `target`'s conversation: the one awake on it, else a new one resuming
-   * its journal.
+   * The session awake on the conversation, else a new one resuming its journal.
    * @param {ConversationTarget} target @returns {Promise<string>}
    */
   async function holder(target) {
     const own = target.session ? hub.get(target.session)?.meta() : null;
-    // The session the window last saw holds the conversation still, unless it moved onto another journal.
+    // Unless it moved onto another journal.
     if (own && awake(own) && (!target.sessionFile || own.sessionFile === target.sessionFile)) return own.id;
     const file = target.sessionFile;
     const writing = file ? hub.writing(file) : null;
@@ -64,7 +53,6 @@ export function createDelivery({ hub, isArchived }) {
 
   return {
     /**
-     * Sends `message` to `target`'s conversation, waking it if need be: the session that took it.
      * @param {ConversationTarget} target @param {string} message @returns {Promise<string>}
      */
     async deliver(target, message) {

@@ -1,34 +1,18 @@
 /**
  * Workspaces: named layouts, each a tree of windows, which a browser window shows one at a time
- * and switches between (src/workspace/shown.js), kept by the daemon so a layout outlives a
- * browser profile and an address change.
- *
- * `<file>` (state-file.js): `{ version: 2, workspaces: [{ id, name, rev, tree }] }`, in the order
- * the top bar lists them (and ⌃⌥←/→ steps through them). There is always at least one; a
- * workspace with no windows is kept, empty, until it is deleted. Every page hears every change.
- *
- * `rev` counts a workspace's layout saves. A save names the rev it was made from; if the
- * workspace has moved on since (another browser window showing it saved first), the save is
- * refused with what is there now, which the window then shows.
- *
- * Before workspaces were named layouts, a workspace held a layout per browser window (a
- * "screen"), one file each in `<legacyDir>`: the first time the daemon starts without `<file>`,
- * each of those screens becomes a workspace of its own (the files are left as they were).
- *
- * Windows of widgets that no longer exist and held nothing (`RETIRED_WIDGETS`) are left out of
- * every layout read.
+ * and switches between, kept by the daemon so a layout outlives a browser profile and an address change.
  */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
-// Pure and shared with the browser, so both agree on what a valid id, name and layout are.
+// Shared with the browser, so both agree on what a valid id, name and layout are.
 import { WORKSPACE_ID, newWorkspaceId, nextWorkspaceName, workspaceName } from '../src/workspace/model.js';
 import { applyDrop, findLeaf, isValidTree, listLeaves, removeLeaf } from '../src/layout/grid-model.js';
 /** @import { Workspace } from './wire.js' */
 /** @import { Leaf, Tree } from '../src/layout/grid-model.js' */
 
 const VERSION = 2;
-/** Widgets there are no more, whose windows held nothing: the empty Pane. */
+/** Widgets there are no more, whose windows held nothing. */
 const RETIRED_WIDGETS = new Set(['pane']);
 
 /** @param {Tree} tree */
@@ -37,11 +21,11 @@ const withoutRetired = (tree) =>
     .filter((leaf) => RETIRED_WIDGETS.has(leaf.widget))
     .reduce((rest, leaf) => removeLeaf(rest, leaf.id), tree);
 
-/** @param {any} w parsed untrusted JSON @returns {boolean} */
+/** @param {any} w @returns {boolean} */
 const isWorkspace = (w) =>
   WORKSPACE_ID.test(w?.id) && workspaceName(w.name) === w.name && Number.isInteger(w.rev) && w.rev >= 0 && isValidTree(w.tree);
 
-/** @param {any} data parsed untrusted JSON @returns {Workspace[] | null} */
+/** @param {any} data @returns {Workspace[] | null} */
 function readFile(data) {
   if (data?.version !== VERSION || !Array.isArray(data.workspaces) || data.workspaces.length === 0 || !data.workspaces.every(isWorkspace)) return null;
   if (new Set(data.workspaces.map((/** @type {Workspace} */ w) => w.id)).size !== data.workspaces.length) return null;
@@ -52,9 +36,7 @@ function readFile(data) {
 const emptyWorkspace = (name) => ({ id: newWorkspaceId(), name, rev: 0, tree: null });
 
 /**
- * The screens of the workspaces the daemon kept before (one `<name>.json` per workspace, its
- * screens in creation order), `main`'s first, each as a workspace of its own; none if there
- * were none, or none could be read.
+ * Legacy per-browser-window screens, `main`'s first, each as a workspace of its own.
  * @param {string} dir @returns {Promise<Workspace[]>}
  */
 async function legacyScreens(dir) {
@@ -101,12 +83,8 @@ export async function loadWorkspaces({ file, legacyDir }) {
   const replace = (at, next) => store.set(store.get().map((w, i) => (i === at ? next : w)));
 
   return {
-    /** Every workspace, in order. */
     all: store.get,
-    /**
-     * Adds an empty workspace after the others, named `name` or the next free "Workspace N".
-     * @param {string | null} name @returns {Workspace}
-     */
+    /** @param {string | null} name @returns {Workspace} */
     create(name) {
       const all = store.get();
       const made = emptyWorkspace(name ?? nextWorkspaceName(all.map((w) => w.name)));
@@ -121,7 +99,7 @@ export async function loadWorkspaces({ file, legacyDir }) {
       return true;
     },
     /**
-     * Stores workspace `id`'s layout, made from rev `base`.
+     * Stores the layout made from rev `base`; refused with the current workspace if another window saved first.
      * @param {string} id @param {Tree} tree @param {number} base
      * @returns {{ ok: true, rev: number } | { ok: false, current: Workspace | null }}
      */
@@ -135,8 +113,7 @@ export async function loadWorkspaces({ file, legacyDir }) {
       return { ok: true, rev };
     },
     /**
-     * Adds window `leaf` to workspace `id`, along its right edge (or as its only window), as a
-     * window dragged out of another workspace goes there.
+     * Adds a window dragged from another workspace along the right edge.
      * @param {string} id @param {Leaf} leaf
      * @returns {'moved' | 'missing' | 'there'} `there`: a window with its id is there already
      */
@@ -150,7 +127,7 @@ export async function loadWorkspaces({ file, legacyDir }) {
       return 'moved';
     },
     /**
-     * Deletes workspace `id`, with its windows; the last one is never deleted.
+     * Deletes a workspace; the last one is never deleted.
      * @param {string} id @returns {Workspace | 'missing' | 'last'} what was deleted
      */
     remove(id) {
@@ -161,7 +138,6 @@ export async function loadWorkspaces({ file, legacyDir }) {
       void store.set(all.filter((_, i) => i !== at));
       return all[at];
     },
-    /** Hears every change, with every workspace. */
     subscribe: store.subscribe,
   };
 }

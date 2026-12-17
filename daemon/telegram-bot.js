@@ -1,23 +1,13 @@
 /**
- * A Telegram bot, through the Bot API (https://core.telegram.org/bots/api) with its token alone:
- * the transport telegram.js uses when the user connects a bot. New messages come by long polling
- * (`getUpdates`), from the offset telegram.js keeps, so a daemon restart neither loses nor repeats
- * them. A bot cannot read a chat's history: what it saw since the daemon started is kept here, in
- * memory, for the tool's `read`, and for finding a reply's direct-messages topic.
- *
- * A channel's direct-messages inbox (`is_direct_messages`) gives each person who writes to it a
- * topic of their own, and Telegram takes a message there only with its topic
- * (`direct_messages_topic_id`): a reply's own id does not say it. So a send there takes the topic
- * of the message it answers, as this bot saw it, and is refused before anything is sent when that
- * is unknown: a guess could answer one person in another's topic.
- *
- * The token is a secret: it is in every request's URL, so no error raised here quotes the URL.
+ * A Telegram bot, through the Bot API with its token alone: the transport telegram.js uses when the user connects a bot.
+ * A channel's direct-messages inbox needs each send's topic, taken from the answered message as seen here, else refused: a guess could
+ * answer one person in another's topic. The token is in every request URL, so no error quotes the URL.
  */
 import { TelegramRefused } from './telegram.js';
 /** @import { TelegramMessage, TelegramTransport } from './telegram.js' */
 
 const API = 'https://api.telegram.org';
-/** How long one `getUpdates` waits for news, in seconds. */
+/** `getUpdates` long-poll wait, in seconds. */
 const POLL_S = 50;
 const MAX_KEPT = 100;
 const MAX_BACKOFF_MS = 5 * 60_000;
@@ -27,15 +17,13 @@ const MEDIA = ['photo', 'video', 'voice', 'audio', 'document', 'sticker', 'anima
 const nameOf = (user) => [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.username || user?.title || String(user?.id ?? '?');
 
 /**
- * Who first wrote a forwarded message, from its `forward_origin`: a user, one who hides their
- * account (only a name), a group or a channel. Null if it is not a forward.
+ * Original author of a forward, or null.
  * @param {any} origin
  */
 const originOf = (origin) => (origin ? (origin.sender_user_name ?? nameOf(origin.sender_user ?? origin.sender_chat ?? origin.chat)) : null);
 
 /**
- * A Bot API message as telegram.js takes it. One sent on behalf of a group or channel (anonymous
- * admins, channel posts) carries `sender_chat`, and its `from` is a stand-in many share.
+ * With `sender_chat` (anonymous admins, channel posts), `from` is a shared stand-in.
  * @param {any} msg @param {boolean} own @returns {TelegramMessage}
  */
 const message = (msg, own) => ({
@@ -56,7 +44,6 @@ const message = (msg, own) => ({
 });
 
 /**
- * Connects the bot `token` names: checked with `getMe`, which a wrong token fails.
  * @param {{ token: string, offset: { get(): number, set(offset: number): void }, fetcher?: typeof fetch }} options
  * @returns {Promise<TelegramTransport>}
  */
@@ -85,11 +72,11 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
   }
 
   const me = await call('getMe');
-  /** What the bot saw, by chat, oldest first. @type {Map<number, TelegramMessage[]>} */
+  /** Bots can't read history; this is what it saw, oldest first. @type {Map<number, TelegramMessage[]>} */
   const seen = new Map();
-  /** Which chats are a channel's direct-messages inbox, as Telegram said. @type {Map<number, boolean>} */
+  /** @type {Map<number, boolean>} */
   const inboxes = new Map();
-  /** @param {any} msg the Bot API message @param {boolean} own */
+  /** @param {any} msg @param {boolean} own */
   function remember(msg, own) {
     const m = message(msg, own);
     inboxes.set(m.chatId, msg.chat.is_direct_messages === true);
@@ -99,7 +86,7 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
     seen.set(m.chatId, kept);
     return m;
   }
-  /** Whether `chat` is a channel's direct-messages inbox, asking Telegram once for a chat not seen. @param {number} chat */
+  /** @param {number} chat */
   async function inbox(chat) {
     const known = inboxes.get(chat);
     if (known !== undefined) return known;
@@ -128,7 +115,7 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
             if (abort.signal.aborted) return;
             onTrouble(err instanceof Error ? err.message : String(err), err instanceof TelegramRefused);
             troubled = true;
-            // A refused token needs its user: connect again.
+            // A refused token needs the user to reconnect.
             if (err instanceof TelegramRefused) return;
             await Bun.sleep(backoff);
             backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);

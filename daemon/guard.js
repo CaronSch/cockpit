@@ -1,14 +1,6 @@
 /**
- * Request guard: decides which requests may reach the daemon, on each of its listeners
- * (CLAUDE.md, Invariants).
- *
- * - Host must be one of the names the listener answers to (`host:port`), so a DNS-rebinding
- *   page cannot pose as it: on loopback, `LOOPBACK_HOSTS`; on the remote listener Phone access
- *   opens, the Mac's tailnet address and names (remote.js).
- * - API requests must carry the token cookie. It is SameSite=Strict, so the browser never
- *   attaches it to a request started by another site.
- * - A request with a foreign Origin (or a cross-site Sec-Fetch-Site) is refused even with
- *   the cookie, and state-changing requests must state their Origin.
+ * Request guard: decides which requests may reach the daemon, on each of its listeners.
+ * Host allowlist blocks DNS rebinding; the SameSite=Strict token cookie plus Origin/Sec-Fetch-Site checks block cross-site requests.
  */
 import { timingSafeEqual } from 'node:crypto';
 
@@ -16,16 +8,13 @@ export const TOKEN_COOKIE = 'ac_token';
 
 /** @typedef {{ ok: true } | { ok: false, status: number, error: string }} Verdict */
 
-/**
- * Names the daemon answers to on loopback. Each is loopback whatever DNS says: browsers
- * hard-code `*.localhost` to loopback (RFC 6761). Kept explicit rather than every `*.localhost`.
- */
+/** Loopback names; browsers hard-code `*.localhost` to loopback (RFC 6761), so DNS cannot rebind them. */
 export const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', 'localhost', 'cockpit.localhost']);
 
-/** @param {string | null} host @param {readonly string[]} names the listener's `host:port` names */
+/** @param {string | null} host @param {readonly string[]} names */
 export const isAllowedHost = (host, names) => host !== null && names.includes(host);
 
-/** The cookies a request carries, by name. @param {string | null} header @returns {Map<string, string>} */
+/** @param {string | null} header @returns {Map<string, string>} */
 export function parseCookies(header) {
   const cookies = new Map();
   for (const part of (header ?? '').split(';')) {
@@ -48,7 +37,6 @@ const deny = (status, error) => ({ ok: false, status, error });
 
 /**
  * @param {{ method: string, headers: Headers, names: readonly string[], scheme: 'http' | 'https', token: string }} request
- *   `names`: the listener's `host:port` names; its own origins are `<scheme>://<name>`
  * @returns {Verdict}
  */
 export function checkApiRequest({ method, headers, names, scheme, token }) {

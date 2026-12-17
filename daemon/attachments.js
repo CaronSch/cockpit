@@ -1,7 +1,6 @@
 /**
  * Files attached to omp prompts: stored where omp can read them, one folder per day, so a
- * prompt can mention them as `@"<path>"` and omp attaches them itself (images to the model,
- * text inlined; see omp's file mentions).
+ * prompt can mention them as `@"<path>"` and omp attaches them itself.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +10,7 @@ import { safeAssetName } from './scratchpad.js';
 export function createAttachments({ dir, now = () => new Date() }) {
   return {
     /**
-     * Stores `bytes` under a unique name that keeps `name` recognisable; returns its path.
+     * Stores `bytes` under a unique recognisable name; returns its path.
      * @param {string} name @param {Uint8Array} bytes
      */
     async save(name, bytes) {

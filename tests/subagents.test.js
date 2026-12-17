@@ -4,7 +4,7 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSubagents, subagentOf } from '../daemon/subagents.js';
-import { JournalRefused } from '../daemon/history.js';
+import { Refused } from '../daemon/refused.js';
 import { asSent, childId, parentOf, subagentJournal } from '../src/omp/subagents.js';
 import { runningWork } from '../src/omp/running-work.js';
 import { appendMessages, createTranscript, startTool } from '../src/omp/transcript.js';
@@ -113,7 +113,7 @@ describe('subagentOf', () => {
 describe('createSubagents().journal', () => {
   const subagents = createSubagents({ isConversation: (j) => j === '/s/proj/conv.jsonl', isAwake: () => false });
   /** @param {unknown} file */
-  const refused = (file) => assert.throws(() => subagents.journal(file), (err) => err instanceof JournalRefused && err.status === 400);
+  const refused = (file) => assert.throws(() => subagents.journal(file), (err) => err instanceof Refused && err.status === 400);
 
   test("takes a subagent's journal in a conversation's folder, at any depth", () => {
     assert.deepEqual(subagents.journal('/s/proj/conv/Reviewer.jsonl'), { file: '/s/proj/conv/Reviewer.jsonl', conversation: '/s/proj/conv.jsonl' });

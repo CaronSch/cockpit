@@ -1,10 +1,5 @@
 /**
- * QR codes, drawn as SVG: the sign-in code Phone access shows (remote.js), written here rather
- * than taken from a package so the daemon runs no third-party code for it.
- *
- * ISO/IEC 18004 in its simplest form, after Nayuki's QR Code generator (MIT): the text as UTF-8
- * bytes, error correction level L, the smallest version that holds it, and the mask with the
- * lowest penalty score. A one-module light border; the page around it is light.
+ * QR codes, drawn as SVG: the sign-in code Phone access shows (remote.js), written here so the daemon runs no third-party code for it.
  */
 
 /** Error correction codewords per block at level L, by version (index 0 unused). */
@@ -17,13 +12,12 @@ const BLOCKS = [
   -1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19,
   20, 21, 22, 24, 25,
 ];
-/** Level L's two bits in the format information. */
 const LEVEL_L = 1;
 
 /** @param {number} x @param {number} i */
 const bit = (x, i) => ((x >>> i) & 1) !== 0;
 
-/** Modules of a version that hold data and error correction, not function patterns. @param {number} ver */
+/** Modules not used by function patterns. @param {number} ver */
 function rawModules(ver) {
   let n = (16 * ver + 128) * ver + 64;
   if (ver >= 2) {
@@ -47,7 +41,7 @@ function gfMul(x, y) {
   return z;
 }
 
-/** The Reed–Solomon generator polynomial of a degree, highest term first and its leading 1 left out. @param {number} degree */
+/** Reed–Solomon generator polynomial, highest term first, leading 1 omitted. @param {number} degree */
 function rsDivisor(degree) {
   const poly = new Array(degree).fill(0);
   poly[degree - 1] = 1;
@@ -73,14 +67,13 @@ function rsRemainder(data, divisor) {
   return rem;
 }
 
-/** The modules of `text`'s QR code, row by row, true for dark, without a border. @param {string} text */
+/** QR modules row by row, true for dark, no border. @param {string} text */
 export function qrModules(text) {
   const bytes = new TextEncoder().encode(text);
   let ver = 1;
   const usedBits = (/** @type {number} */ v) => 4 + (v < 10 ? 8 : 16) + bytes.length * 8;
   while (usedBits(ver) > dataCodewords(ver) * 8) if (++ver > 40) throw new RangeError('Too long for a QR code');
 
-  // The data: byte mode, the length, the bytes, a terminator and padding to capacity.
   /** @type {number[]} */
   const bits = [];
   const put = (/** @type {number} */ value, /** @type {number} */ len) => {
@@ -96,7 +89,6 @@ export function qrModules(text) {
   const data = new Array(capacity / 8).fill(0);
   bits.forEach((b, i) => (data[i >>> 3] |= b << (7 - (i & 7))));
 
-  // Split into blocks, each with its error correction, then interleaved.
   const blocks = BLOCKS[ver];
   const eccLen = ECC_PER_BLOCK[ver];
   const raw = Math.floor(rawModules(ver) / 8);
@@ -120,7 +112,6 @@ export function qrModules(text) {
     });
   }
 
-  // Function patterns, then the codewords in the zigzag around them.
   const size = ver * 4 + 17;
   const dark = Array.from({ length: size }, () => new Array(size).fill(false));
   const fixed = Array.from({ length: size }, () => new Array(size).fill(false));
@@ -157,7 +148,7 @@ export function qrModules(text) {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
     });
   });
-  /** The format information: level L and a mask, in its two copies. @param {number} mask */
+  /** @param {number} mask */
   const drawFormat = (mask) => {
     const value = (LEVEL_L << 3) | mask;
     let rem = value;
@@ -198,7 +189,7 @@ export function qrModules(text) {
     }
   }
 
-  /** Flips the data modules a mask selects; doing it twice undoes it. @param {number} mask */
+  /** Self-inverse. @param {number} mask */
   const applyMask = (mask) => {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
@@ -233,7 +224,7 @@ export function qrModules(text) {
   return dark;
 }
 
-/** The spec's penalty score of a masked symbol: runs, 2×2 blocks, finder look-alikes and dark balance. @param {boolean[][]} m */
+/** Spec penalty score of a masked symbol. @param {boolean[][]} m */
 function penalty(m) {
   const size = m.length;
   /** @param {number} len @param {number[]} h */
@@ -285,7 +276,7 @@ function penalty(m) {
   return score + (Math.ceil(Math.abs(darkCount * 20 - total * 10) / total) - 1) * 10;
 }
 
-/** `text` as a QR code in SVG, ten units a module, dark on light, with a one-module border. @param {string} text */
+/** `text` as a QR code SVG with a one-module border. @param {string} text */
 export function qrSvg(text) {
   const modules = qrModules(text);
   const side = (modules.length + 2) * 10;

@@ -1,18 +1,8 @@
 /**
- * Problems agents report: through the `report_problem` tool the daemon gives every omp it launches
- * (omp's RPC host tools: omp-session.js `HostTools`), an agent tells its user about a problem with
- * its task or its environment it cannot fix itself (a missing file, a login that fails, a tool
- * that returns nothing). Run unattended, from a scheduled prompt say, such a problem would
- * otherwise go unseen. Each report stays on every page's Timeline until its user dismisses it, or
- * until its agent withdraws it once the problem is gone (the tool's `withdraw`, which reaches only
- * the reports of the agent's own conversation): a report left up after its problem was fixed
- * reads as a problem still open. One the agent only worked around stays: the user still needs it.
- *
- * The reports are kept in one small file in the state directory (state-file.js), so they outlive
- * a daemon restart, each by its conversation's omp id, as plans are, and moved with a rewind.
- *
- * `<file>`: `{ version: 1, reports: [ProblemReport, …] }`, in the order they were made.
+ * Problems agents report through the `report_problem` host tool, so an unattended agent's problem with its task or environment reaches its user.
+ * Each stays on the Timeline until dismissed, or withdrawn by its own conversation's agent once gone; kept in the state directory by omp id.
  */
+import { Refused } from './refused.js';
 import { randomBytes } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
@@ -20,27 +10,14 @@ import { OMP_ID } from './unread.js';
 /** @import { HostToolResult, HostTools } from './omp-session.js' */
 
 const VERSION = 1;
-/** The longest report kept: a few sentences. */
 const MAX_PROBLEM_CHARS = 2000;
-/** The most reports a conversation may have open: far more than its user can act on, so a runaway agent stops there. */
+/** Caps a runaway agent. */
 const MAX_OPEN_HERE = 20;
-
-/** A request about a report that cannot be met: `status` is the HTTP status saying why. */
-export class ProblemRefused extends Error {
-  /** @param {number} status @param {string} message */
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 /** @param {string} message @returns {HostToolResult} */
 const refused = (message) => ({ text: message, isError: true });
 
-/**
- * The tool every omp the daemon launches is given: its description is all the agent knows of it.
- * Essential, so it sits in the agent's own tools rather than behind tool discovery.
- */
+/** Its description is all the agent knows of it; essential, so not behind tool discovery. */
 const PROBLEM_TOOL = Object.freeze({
   name: 'report_problem',
   label: 'Report problem',
@@ -68,10 +45,7 @@ const PROBLEM_TOOL = Object.freeze({
 /** @param {any} r @returns {r is ProblemReport} */
 const isReport = (r) => typeof r?.id === 'string' && typeof r.ompId === 'string' && typeof r.text === 'string' && Number.isFinite(r.createdAt);
 
-/**
- * Loads the reports kept in `file`.
- * @param {{ file: string }} options
- */
+/** @param {{ file: string }} options */
 export async function loadProblems({ file }) {
   const store = await loadStateFile({
     file,
@@ -83,10 +57,9 @@ export async function loadProblems({ file }) {
 
   return {
     all: store.get,
-    /** Hears every change, with every report. */
     subscribe: store.subscribe,
     /**
-     * The agent of session `meta` called the tool with `args` (untrusted: the model wrote them).
+     * `args` are untrusted: the model wrote them.
      * @param {import('./wire.js').SessionMeta} meta @param {Record<string, unknown>} args @returns {Promise<HostToolResult>}
      */
     async call(meta, args) {
@@ -110,6 +83,7 @@ export async function loadProblems({ file }) {
         }
         case 'withdraw': {
           const id = typeof args.id === 'string' ? args.id.trim() : '';
+          // Only this conversation's own reports can be withdrawn.
           const mine = store.get().filter((r) => r.ompId === ompId);
           const report = mine.find((r) => r.id === id);
           if (!report) {
@@ -125,13 +99,13 @@ export async function loadProblems({ file }) {
           return refused('`op` must be report or withdraw.');
       }
     },
-    /** The user dismissed report `id`. @param {string} id */
+    /** @param {string} id */
     async dismiss(id) {
-      if (!store.get().some((r) => r.id === id)) throw new ProblemRefused(404, 'no such report');
+      if (!store.get().some((r) => r.id === id)) throw new Refused(404, 'no such report');
       await store.set(store.get().filter((r) => r.id !== id));
     },
     /**
-     * A rewind moved a conversation from omp id `from` onto `to`: its reports go with it.
+     * A rewind moved a conversation's omp id: its reports go with it.
      * @param {string} from @param {string} to
      */
     moved(from, to) {
@@ -143,10 +117,7 @@ export async function loadProblems({ file }) {
 
 /** @typedef {Awaited<ReturnType<typeof loadProblems>>} Problems */
 
-/**
- * The daemon's tools for the omps it launches: the report_problem tool, run by `problems`.
- * @param {Problems} problems @returns {HostTools}
- */
+/** @param {Problems} problems @returns {HostTools} */
 export const problemTools = (problems) => ({
   tools: [PROBLEM_TOOL],
   call: (meta, name, args) => (name === PROBLEM_TOOL.name ? problems.call(meta, args) : Promise.resolve(refused(`No such tool: ${name}.`))),

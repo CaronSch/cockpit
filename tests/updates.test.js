@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UpdateRefused, createUpdates } from '../daemon/updates.js';
+import { Refused } from '../daemon/refused.js';
+import { createUpdates } from '../daemon/updates.js';
 
 const GIT_ENV = {
   ...process.env,
@@ -72,7 +73,7 @@ const longAfterSettling = () => Bun.sleep(SETTLE_MS * 8);
 
 /** @param {Promise<unknown>} promise @param {number} status @param {RegExp} message */
 async function refused(promise, status, message) {
-  await assert.rejects(promise, (err) => err instanceof UpdateRefused && err.status === status && message.test(err.message));
+  await assert.rejects(promise, (err) => err instanceof Refused && err.status === status && message.test(err.message));
 }
 
 describe('updates', () => {

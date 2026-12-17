@@ -1,43 +1,27 @@
 /**
  * What an agent's subagents are doing, for the Subagent window (src/widgets/subagent.js), read
- * from their journals. omp keeps a subagent's journal in the folder beside its parent's, named
- * by its id (`<parent journal minus .jsonl>/<id>.jsonl`; a subagent's own subagents go one
- * folder further down, their ids prefixed with its own), and writes it as the subagent works:
- * the assignment its parent gave it as the first prompt, each step as it is taken
- * (`tool_execution_start`, then the message), what other agents send it (`irc:incoming`), and
- * the answer its run ends in, after which omp parks it (a message revives it) and writes
- * `session_exit` only once it disposes of it, as its conversation ends. A subagent runs inside
- * its conversation's omp, so one is at work only while a session of this daemon holds that
- * conversation.
- *
- * Read only: nothing here starts an omp, and a subagent's journal is never a conversation of
- * its own to resume (history.js lists none).
+ * from their journals. omp keeps a subagent's journal at `<parent journal minus .jsonl>/<id>.jsonl`, and writes `session_exit` only on disposal.
  */
 import { stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { conversationOfEntries, currentPath, journalEntries } from './conversation.js';
-import { JournalRefused } from './history.js';
+import { Refused } from './refused.js';
 import { noticeUnpriced } from '../src/omp/spend.js';
 /** @import { SubagentState, SubagentView } from './wire.js' */
 
-/**
- * How often a watched journal is looked at for news, in ms: looked at, not watched, as Bun's
- * recursive watch drops paths that deep, and the journal may not exist yet when the window opens.
- */
+/** Poll interval in ms: Bun's recursive watch drops paths this deep, and the journal may not exist yet. */
 export const POLL_MS = 300;
-/** How many folders below its conversation's journal a subagent's may be: subagents of subagents, and so on. */
+/** Max folders below its conversation's journal a subagent's may be. */
 const MAX_DEPTH = 8;
 
-/** @param {unknown} timestamp ISO time, as journals write it @returns {number | null} */
+/** @param {unknown} timestamp @returns {number | null} */
 const epoch = (timestamp) => {
   const at = Date.parse(String(timestamp));
   return Number.isFinite(at) ? at : null;
 };
 
 /**
- * Tokens a request worked through as omp counts them for a subagent's progress: what was sent
- * and written to the cache, and what came back; the cache read again on every request is not
- * work done. A provider giving only a total gives that.
+ * Tokens worked through; cache reads are not work done.
  * @param {any} usage
  */
 function usageTokens(usage) {
@@ -47,8 +31,7 @@ function usageTokens(usage) {
 }
 
 /**
- * The journal of the conversation a subagent's journal `file` is under: the nearest
- * `<folder>.jsonl` above it that `isConversation` accepts, else null.
+ * Nearest `<folder>.jsonl` above `file` that `isConversation` accepts, else null.
  * @param {string} file resolved @param {(journal: string) => boolean} isConversation @returns {string | null}
  */
 export function conversationAbove(file, isConversation) {
@@ -63,10 +46,7 @@ export function conversationAbove(file, isConversation) {
 }
 
 /**
- * A subagent's state and its conversation, as its journal's entries have them: the messages
- * from `from` on (as `get_messages` would answer, see conversation.js), how many there are in
- * all, and how it stands. `awake`: whether its conversation's omp is running, without which
- * nothing of it is.
+ * A subagent's state and its messages from `from` on.
  * @param {string} file @param {Record<string, any>[]} entries @param {number} from @param {boolean} awake
  * @returns {Omit<SubagentView, 'root'> | null} null without a session header
  */
@@ -75,9 +55,7 @@ export function subagentOf(file, entries, from, awake) {
   if (!conversation) return null;
   const header = entries.find((e) => e.type === 'session');
   const path = currentPath(entries.filter((e) => e.type !== 'title' && e.type !== 'session'));
-  // Done once its run ended in an answer (omp parks it then, and writes `session_exit` only once
-  // it disposes of it, as its conversation ends), or once omp ended it after its last message: a
-  // message after either set it going again.
+  // omp parks a subagent after its answer and writes `session_exit` only on disposal; a later message revives it.
   const lastMessage = path.findLastIndex((e) => e.type === 'message' || e.type === 'custom_message');
   const final = path[lastMessage]?.type === 'message' ? path[lastMessage].message : null;
   const answeredAt = final?.role === 'assistant' && final.stopReason !== 'toolUse' ? lastMessage : -1;
@@ -93,9 +71,8 @@ export function subagentOf(file, entries, from, awake) {
     if (m.role !== 'assistant') continue;
     if (Array.isArray(m.content)) tools += m.content.filter((/** @type {any} */ b) => b?.type === 'toolCall').length;
     tokens += usageTokens(m.usage);
-    noticeUnpriced(m); // its window prices it (src/omp/spend.js), once its model's rates are known
+    noticeUnpriced(m);
   }
-  // The steps under way: started, no result yet. Nothing is, once it is not running.
   /** @type {SubagentState['running']} */
   const running = [];
   if (status === 'running') {
@@ -125,39 +102,31 @@ export function subagentOf(file, entries, from, awake) {
 /**
  * The subagents' journals a page may read and watch.
  * @param {{ isConversation: (journal: string) => boolean, isAwake: (journal: string) => boolean, pollMs?: number }} options
- *   `isConversation`: whether a journal is a conversation's own (one the Sessions list lists, or
- *   a session of this daemon wrote); `isAwake`: whether a session of this daemon is running it.
  */
 export function createSubagents({ isConversation, isAwake, pollMs = POLL_MS }) {
   /**
-   * `file` as the journal of a subagent of a conversation, and that conversation's journal;
-   * refused for anything else.
+   * Refuses any path that is not a subagent journal under a known conversation.
    * @param {unknown} file untrusted
    * @returns {{ file: string, conversation: string }}
    */
   function journal(file) {
-    if (typeof file !== 'string' || !file) throw new JournalRefused(400, 'file is required');
+    if (typeof file !== 'string' || !file) throw new Refused(400, 'file is required');
     const path = resolve(file);
     const name = basename(path);
     const conversation = name.endsWith('.jsonl') && !name.startsWith('.') ? conversationAbove(path, isConversation) : null;
-    if (!conversation) throw new JournalRefused(400, `not a subagent's journal: ${file}`);
+    if (!conversation) throw new Refused(400, `not a subagent's journal: ${file}`);
     return { file: path, conversation };
   }
 
-  /**
-   * The journals watched, each looked at every `pollMs` while anyone watches it.
-   * @type {Map<string, { listeners: Set<() => void>, timer: ReturnType<typeof setInterval> }>}
-   */
+  /** @type {Map<string, { listeners: Set<() => void>, timer: ReturnType<typeof setInterval> }>} */
   const watched = new Map();
 
-  /** @param {string} file What the journal looks like now: changed when it grew or was written (or appeared). */
+  /** @param {string} file */
   const look = (file) => stat(file).then((s) => `${s.size}:${s.mtimeMs}`, () => 'missing');
 
   return {
     journal,
     /**
-     * Subagent `file`'s state and its messages from `from` on (`subagentOf`); 404 before its
-     * journal is there (it has not started yet), 400 for a path that is not a subagent's.
      * @param {unknown} file untrusted @param {number} from
      * @returns {Promise<SubagentView>}
      */
@@ -166,15 +135,14 @@ export function createSubagents({ isConversation, isAwake, pollMs = POLL_MS }) {
       const text = await Bun.file(path)
         .text()
         .catch(() => {
-          throw new JournalRefused(404, `no journal yet: ${path}`);
+          throw new Refused(404, `no journal yet: ${path}`);
         });
       const view = subagentOf(path, journalEntries(text), from, isAwake(conversation));
-      if (!view) throw new JournalRefused(404, `not a session journal: ${path}`);
+      if (!view) throw new Refused(404, `not a session journal: ${path}`);
       return { ...view, root: conversation };
     },
     /**
-     * Calls `fn` whenever subagent journal `file` (checked: `journal`) changes or appears, until
-     * the returned function is called.
+     * Calls `fn` when journal `file` (checked by `journal`) changes or appears; returns unsubscribe.
      * @param {string} file @param {() => void} fn @returns {() => void}
      */
     watch(file, fn) {
@@ -182,7 +150,7 @@ export function createSubagents({ isConversation, isAwake, pollMs = POLL_MS }) {
       if (!entry) {
         /** @type {Set<() => void>} */
         const listeners = new Set();
-        /** How the journal looked last (`look`), null until first looked at. @type {string | null} */
+        /** @type {string | null} */
         let seen = null;
         void look(file).then((now) => {
           seen ??= now;

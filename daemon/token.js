@@ -1,7 +1,6 @@
 /**
  * The daemon's access token: random, created once, kept owner-only in the state directory
- * so a browser stays signed in across daemon restarts. The state directory is made owner-only at
- * every start, whoever made it and however.
+ * so a browser stays signed in across daemon restarts.
  */
 import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, rename, writeFile } from 'node:fs/promises';
@@ -20,9 +19,7 @@ export async function loadToken(stateDir) {
     return existing;
   }
   const token = randomBytes(32).toString('hex');
-  // A file's mode is set only when it is created, so the token goes into a new file that
-  // replaces any unusable one (whatever that one's mode). writeFile, since Bun.write
-  // ignores `mode`.
+  // Mode applies only at creation, so write a fresh file and rename over any old one; writeFile since Bun.write ignores `mode`.
   const tmp = `${file}.${process.pid}.tmp`;
   await writeFile(tmp, `${token}\n`, { mode: 0o600 });
   await rename(tmp, file);

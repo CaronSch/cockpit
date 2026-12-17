@@ -1,6 +1,5 @@
-/** Restoring a verified snapshot: plan against current contents, then install only the approved
- * changes. Retain the old files and browser values privately, including enough information to undo
- * additions. An interrupted install is rolled back before the next daemon opens any state files.
+/** Restores a verified backup snapshot: plans against current contents, then installs only the approved changes with a private rollback.
+ * An interrupted install is rolled back before the next daemon opens any state files.
  */
 import { chmod, lstat, mkdtemp, rename, rm, rmdir, unlink, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -24,7 +23,7 @@ async function safeParent(roots, path) {
   return file;
 }
 
-/** Never follow a symlink (even a dangling one) or overwrite a non-catalogued file.
+/** Never follow a symlink (even dangling) or overwrite a non-catalogued file.
  * @param {BackupRoots} roots @param {string} path @param {BackupFile} [current] */
 async function safeTarget(roots, path, current) {
   const file = await safeParent(roots, path);
@@ -33,7 +32,7 @@ async function safeTarget(roots, path, current) {
   return file;
 }
 
-/** Rewrite machine-local capabilities and references before comparing files or constructing a merge.
+/** Disable machine-local capabilities before comparing or merging.
  * @param {string} path @param {any} data */
 function pause(path, data) {
   if (path === 'state/settings.json') {
@@ -51,8 +50,7 @@ function pause(path, data) {
   }
 }
 
-/** Store files contain many independent records: keep local IDs, add missing IDs. Never field-merge
- * two versions of one record (in particular, never splice together workspace layouts).
+/** Keep local IDs, add missing ones; never field-merge two versions of one record (e.g. workspace layouts).
  * @param {any} current @param {any} incoming */
 function merge(current, incoming) {
   const result = { ...current };
@@ -71,8 +69,7 @@ function merge(current, incoming) {
   return result;
 }
 
-/** A pad owns its assets. A journal owns its subagents and spills, even when it moved into
- * or out of Cockpit's archive. Each gets one conflict choice, never a mix of two versions.
+/** Pads own assets, journals own subagents/spills (even across the archive): one conflict choice each, never a mix.
  * @param {Map<string,Item>} items */
 function groupFiles(items) {
   for (const [path, child] of items) {
@@ -96,9 +93,7 @@ function groupFiles(items) {
   }
 }
 
-/** Agent and Terminal windows start omp or a shell in their `cwd` or `startIn`, resolved as the
- * daemon does (`~` its home), and some do as their workspace opens: never among the files a backup
- * can fill. Any shape of layout file, the screens kept before workspaces included.
+/** Security: windows start omp/shells in `cwd`/`startIn` (`~` = daemon home); refuse any inside folders a backup can fill.
  * @param {BackupRoots} roots @param {string} path @param {unknown} data */
 function startsElsewhere(roots, path, data) {
   if (Array.isArray(data)) for (const value of data) startsElsewhere(roots, path, value);
@@ -159,8 +154,7 @@ export async function preview(dir, m, roots, browser, remap, validate, signal) {
         file = join(dir, `state-${i}`);
         await writeJson(file, data);
       }
-      // Freeze the exact merge the preview offers. A collection with no new records
-      // behaves like an ordinary file conflict: keep the local copy by default.
+      // Freeze the offered merge; with no new records it's a plain conflict (keep local by default).
       if (current) {
         const before = await Bun.file(current.file).json();
         const combined = merge(before, data);
@@ -230,7 +224,7 @@ async function install(from, to, info) {
   }
 }
 
-/** Leave no empty artifact folder blocking the next archive/restore in history.js.
+/** Remove empty artifact folders, which would block the next archive/restore in history.js.
  * @param {string} path @param {string} file */
 async function removeFile(path, file) {
   await rm(file, { force: true });
@@ -246,7 +240,7 @@ async function removeFile(path, file) {
   }
 }
 
-/** Only the daemon's own interrupted transaction, not a location supplied by the upload.
+/** Only the daemon's own interrupted transaction, never a location from the upload.
  * @param {BackupRoots} roots @param {number} [applied] */
 export async function recover(roots, applied) {
   const marker = join(roots.state, 'restore-pending.json');
@@ -308,11 +302,11 @@ export async function restore(roots, plan, request, quiesce) {
       }
     }
   }
-  // A refused request should not end the user's terminal shells or discard the upload.
+  // Check before quiescing: a refused request must not end terminal shells or discard the upload.
   if (writes.length) {
     for (const {path, current} of writes) if (path !== 'state/stats.json') await safeTarget(roots, path, current);
     await quiesce();
-    // Stats counts the preview itself and flushes on shutdown. Back up that last revision.
+    // Stats counts the preview itself and flushes on shutdown; back up that last revision.
     const stats = writes.find(w => w.path === 'state/stats.json');
     if (stats) {
       const file = await safeParent(roots, stats.path);
@@ -340,7 +334,7 @@ export async function restore(roots, plan, request, quiesce) {
   try {
     for (const {path, current, incoming} of writes) {
       const file = await safeTarget(roots, path, current);
-      // Only Agent setup's tools and hooks are meant to run: nothing else keeps an execute bit.
+      // Security: only Agent setup's tools and hooks keep an execute bit.
       if (incoming) await install(incoming.file, file, { mode: incoming.entry.group === 'agent' ? incoming.entry.mode : 0, mtime: incoming.entry.mtime });
       else await removeFile(path, file);
       applied++;

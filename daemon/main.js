@@ -2,35 +2,12 @@
 /**
  * Daemon entry point (`bun start`): serves the workbench on loopback (and, with Phone access on,
  * to the owner's tailnet devices: remote.js) and runs the omp processes and shells it shows.
- *
- *   bun daemon/main.js [--port 4777] [--omp <path to omp>] [--gh <path to gh>] [--cwd <dir>]
- *                      [--tailscale <path to tailscale>] [--remote-port <n>]
- *
- * omp defaults to the `omp` on PATH, else ~/.local/bin/omp, where omp's installer (https://omp.sh,
- * run by install.sh) puts it without adding it to PATH; the GitHub CLI defaults to the
- * `gh` on PATH (https://cli.github.com; without it, pull requests are not offered). Google's
- * Antigravity CLI is the `agy` on PATH, else `~/.local/bin/agy` where its installer puts it,
- * unless `--agy` says otherwise (without it, agent windows offer only omp). `--cwd` is the
- * directory a new agent window suggests, the home directory unless given. Phone access runs the
- * `tailscale` on PATH unless `--tailscale` says otherwise, and listens on the Mac's Tailscale
- * address at `--remote-port`, the daemon's port unless given.
- * Environment: COCKPIT_PORT, COCKPIT_OMP, COCKPIT_GH, COCKPIT_AGY, COCKPIT_CWD, COCKPIT_TAILSCALE, COCKPIT_REMOTE_PORT, COCKPIT_STATE_DIR (default ~/.cockpit; holds the
- * access token, unread.json (which conversations have news not read yet), pins.json (which are pinned), forks.json
- * (which conversation each fork came from), settings.json, risks-seen.json (the risk notices dismissed), improvements.json (the user's improvement catalog and the hints offered), bugbot.json (the Bugbot reviews watched for), schedule.json
- * (the prompts agents scheduled, and their runs), problems.json (the problems agents reported), push.json (the phones' notification subscriptions and the daemon's key for them), decisions/
- * (each conversation's decision reviews), plans/ (each conversation's plan), asides/ (each conversation's `/btw` side questions), recaps.json (each conversation's latest recap), model-rates.json (the token prices looked up for models omp records at no cost), origins.json (the workspace each conversation was started in), fork-sources/ (journals forked mid-turn, cut to their last response, while
- * their fork starts), scratchpads/, attachments/, memory/ (each project's memory, by key, while memory is Cockpit's own), workspaces.json (workspaces/ the screens it was migrated from), stats.json (what Stats counted) and stats-journals.json (what it read of the journals), connectors.json (the connector choices) and connectors/ (their omp overlays), accounts.json (each provider's account mode and order, and the accounts' nicknames) and accounts/ (its omp overlay), agy/sessions/ (the journals of Antigravity's conversations), archive/sessions/, the archived omp sessions, and archive/agy/, the archived Antigravity ones), COCKPIT_OMP_SESSIONS (omp's session journals; default
- * `$PI_CODING_AGENT_DIR/sessions`, i.e. ~/.omp/agent/sessions), COCKPIT_SLEEP_AFTER_MS (how long
- * an idle, unused session stays awake; default 30 minutes, shorter for tests),
- * COCKPIT_IDLE_COMPACT_MIN_TOKENS (from what size idle compaction applies, see
- * idle-compaction.js; default 200000, at least 100000),
- * COCKPIT_IDLE_COMPACT_AFTER_MS (how long after its last request; default 54 minutes, shorter
- * for tests) and COCKPIT_BUGBOT_POLL_MS (how often a Bugbot review is looked for; default 30 seconds).
  */
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { JournalRefused, createHistory } from './history.js';
+import { createHistory } from './history.js';
+import { Refused } from './refused.js';
 import { loadBugbot, BUGBOT_POLL_MS } from './bugbot.js';
 import { loadSchedule, scheduleTools } from './schedule.js';
 import { loadProblems, problemTools } from './problems.js';
@@ -90,17 +67,14 @@ const { values } = parseArgs({
   options: { port: { type: 'string' }, omp: { type: 'string' }, gh: { type: 'string' }, agy: { type: 'string' }, cwd: { type: 'string' }, tailscale: { type: 'string' }, 'remote-port': { type: 'string' } },
 });
 const port = Number(values.port ?? process.env.COCKPIT_PORT ?? 4777);
-// omp's installer puts omp in ~/.local/bin and only says how to add that to PATH: a daemon started
-// from a shell that never did still finds it.
+// omp's installer puts omp in ~/.local/bin without adding it to PATH.
 const ompOption = values.omp ?? process.env.COCKPIT_OMP ?? (Bun.which('omp') ? 'omp' : join(homedir(), '.local', 'bin', 'omp'));
-// A path (not a bare command name) must not depend on each session's cwd.
+// A path must not depend on each session's cwd.
 const ompPath = ompOption.includes('/') ? resolve(ompOption) : ompOption;
 const ghOption = values.gh ?? process.env.COCKPIT_GH ?? 'gh';
-// gh runs in the directory of the repository asked about: a path must not depend on it.
+// gh runs in the repository's directory: a path must not depend on it.
 const ghPath = ghOption.includes('/') ? resolve(ghOption) : ghOption;
-// Google's installer puts agy where omp's puts omp, and leaves PATH to the user's shell profile.
 const agyOption = values.agy ?? process.env.COCKPIT_AGY ?? (Bun.which('agy') ? 'agy' : join(homedir(), '.local', 'bin', 'agy'));
-// A bare command name is looked up on PATH; without agy, agent windows offer only omp.
 const agyPath = agyOption.includes('/') ? ((await Bun.file(resolve(agyOption)).exists()) ? resolve(agyOption) : null) : Bun.which(agyOption);
 const tailscaleOption = values.tailscale ?? process.env.COCKPIT_TAILSCALE ?? 'tailscale';
 const tailscalePath = tailscaleOption.includes('/') ? resolve(tailscaleOption) : tailscaleOption;
@@ -117,7 +91,7 @@ const stores = trackStateFiles(stateDir, { annotations: isAnnotationsFile, aside
 await recover(roots);
 const version = await cockpitVersion(ROOT);
 
-// No token yet: no daemon ran here before, so this is a new install (settings.js `firstRun`).
+// No token yet means a new install.
 const firstRun = !(await Bun.file(join(stateDir, 'token')).exists());
 const token = await loadToken(stateDir);
 /** @param {unknown} err @returns {never} */
@@ -138,10 +112,8 @@ const agyPlace = { root: join(roots.state, 'agy', 'sessions'), archive: join(roo
 const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace] });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
 const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);
-// Helpers spend from the same accounts, in the same order, as the agents.
 const runHelper = createModelHelper(ompPath, stats.recordHelperUsage, () => accountsOverlay()?.file ?? null);
-// Spend is estimated as if every model were billed by the token: the rates of a model omp records at
-// no cost are looked up as the daemon first meets it spending tokens, here or in Stats' journals.
+// Models omp records at no cost get their rates looked up when first seen spending tokens.
 const modelRates = await loadModelRates({ file: join(stateDir, 'model-rates.json'), runHelper }).catch(unreadable);
 setModelRates(modelRates.all());
 modelRates.subscribe(setModelRates);
@@ -171,19 +143,16 @@ const hub = createHub({
     afterMs: idleCompactAfterMs,
     minTokens: compactFrom > 0 ? Math.max(IDLE_COMPACT_TOKENS_FLOOR, compactFrom) : IDLE_COMPACT_MIN_TOKENS,
   },
-  // The journal a rewind left keeps what was set aside: archived, out of the list, restorable.
-  // One outside omp's sessions (400) is not listed, so there is nothing to put away. What is
-  // scheduled for the conversation goes on with it.
+  // The journal a rewind left is archived; one outside omp's sessions (400) is not listed.
   onRewound: (file, next) => {
     if (next) {
       void schedule.moved(file, next);
       void telegram.moved(file, next).catch((err) => console.error(`[daemon] could not move the Telegram links of ${file}:`, err));
     }
     void history.archive(file).catch((err) => {
-      if (!(err instanceof JournalRefused && err.status === 400)) console.error(`[daemon] could not archive the journal a rewind left (${file}):`, err);
+      if (!(err instanceof Refused && err.status === 400)) console.error(`[daemon] could not archive the journal a rewind left (${file}):`, err);
     });
   },
-  // A rewound conversation goes on under a new id: its forks are still its forks, its plan its plan, its annotations, side questions and reported problems its own.
   onRewoundId: (from, to) => {
     void forks.moved(from, to);
     void plans.moved(from, to).catch((err) => console.error(`[daemon] could not move the plan of conversation ${from}:`, err));
@@ -193,9 +162,7 @@ const hub = createHub({
     void problems.moved(from, to).catch((err) => console.error(`[daemon] could not move the reported problems of conversation ${from}:`, err));
     void origins.moved(from, to);
   },
-  // Each turn handed back is reviewed for decisions (when on) and the conversation recapped, but
-  // for one of quiet scheduled runs alone, which is not for its user to read; the scheduled runs
-  // in it keep their answers.
+  // Quiet scheduled-run turns are not reviewed or recapped.
   onTurnEnded: (transcript, turn, quiet) => {
     if (!quiet) {
       decisions.turnEnded(transcript);
@@ -204,17 +171,12 @@ const hub = createHub({
     void schedule.turnEnded(turn).catch((err) => console.error('[daemon] could not keep the answer of a scheduled run:', err));
   },
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
-  // Plans ask every agent to keep one and give it the tool, while on; "I have ADHD" adds its rules
-  // to every agent's system prompt; memory, its extension package and store; the browser choice, its environment. An agent's shell also
-  // knows which daemon it runs under, so `bun run restart` reaches it. Every agent may schedule
-  // prompts for its own conversation, report problems to its user and turn on a connector its
-  // user agrees to, and while Telegram is connected read and send there; it loads the account
-  // order and its project's connector choices. A new conversation starts with the model and effort last picked.
+  // COCKPIT_PORT in the agent's env lets `bun run restart` reach this daemon.
   launchWith: (cwd) => {
     const { plans: planning, adhd, memory, browser, thinkingLevel, model } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
-      // Memory's extension reads which store from its environment (memory/project-memory.js).
+      // Memory's extension reads which store from its environment.
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: roots.state, ...(memory === 'off' ? {} : { COCKPIT_MEMORY: memory }) },
       hostTools: allHostTools(
         scheduleTools(() => schedule),
@@ -229,31 +191,26 @@ const hub = createHub({
       model,
     };
   },
-  // New MCP servers and skills are noticed as an omp starts in a directory.
   onLaunch: (cwd) => void connectors.notice(cwd).catch((err) => console.error(`[daemon] could not look at the connectors in ${cwd}:`, err)),
 });
-// The effort a user picks in an agent window is the one the next new conversation starts at.
 hub.subscribe((event) => {
   if (event.kind !== 'sent' || event.command.type !== 'set_thinking_level') return;
   const thinkingLevel = event.command.level;
   if (isSettingsPatch({ thinkingLevel })) void settings.set({ thinkingLevel });
 });
-// A model in use without a cost gets its rates looked up as its reply ends.
 hub.subscribe((event) => {
   if (event.kind === 'frame' && event.frame.type === 'message_end' && event.frame.message?.role === 'assistant') noticeUnpriced(event.frame.message);
 });
-// Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
-// a connector choice, and an account order.
+// Launch changes reach a conversation as it next wakes: idle ones go to sleep now.
 settings.subscribe(() => hub.launchChanged());
 connectors.subscribe(() => hub.launchChanged());
 accounts.subscribe(() => hub.launchChanged());
 const stopWatchingConnectors = connectors.watch();
-// The first look also tells improvement hints which skills the user has (improvements.js).
+// The first look also tells improvement hints which skills the user has.
 const firstLook = connectors.notice(tmpdir()).catch((err) => console.error('[daemon] could not look at the connectors:', err));
 
 /**
- * The overlay of the connector choices for an omp launched in `cwd`; none, as before them, when
- * it cannot be made (omp's settings unreadable there), rather than no omp.
+ * Connector overlay for `cwd`; null when it cannot be made, rather than no omp.
  * @param {string} cwd
  */
 function connectorsOverlay(cwd) {
@@ -265,10 +222,7 @@ function connectorsOverlay(cwd) {
   }
 }
 
-/**
- * The overlay of the account order; none when it cannot be written, so omp balances the accounts
- * as it does on its own, rather than no omp.
- */
+/** Account order overlay; null when it cannot be written, rather than no omp. */
 function accountsOverlay() {
   try {
     return accounts.overlay();
@@ -277,8 +231,7 @@ function accountsOverlay() {
     return null;
   }
 }
-// Where a new conversation was started is noted once omp names it (origins.js); omp keeps a
-// `/btw` answer only while its session runs: each is saved as it ends (asides.js).
+// omp keeps a `/btw` answer only while its session runs, so each is saved as it ends.
 hub.subscribe((event) => {
   origins.heard(event);
   if (event.kind !== 'frame' || /** @type {Record<string, any>} */ (event.frame).type !== 'btw_record') return;
@@ -288,8 +241,7 @@ hub.subscribe((event) => {
 stats.follow({ hub, workspaces, unread });
 const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { runHelper }) });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
-// Telegram, through a bot, the user's own account or both: a linked chat's messages reach its conversation,
-// and agents get the telegram tool while it is connected (so connecting or not changes how they launch).
+// Connecting Telegram changes how agents launch (the telegram tool).
 const telegram = await loadTelegram({
   file: join(stateDir, 'telegram.json'),
   dir: join(stateDir, 'telegram'),
@@ -318,10 +270,8 @@ const schedule = await loadSchedule({
 }).catch(unreadable);
 const scratchpadDir = join(stateDir, 'scratchpads');
 const setup = createSetup({ ompPath, ghPath, tailscalePath });
-// An account signed in, from Setup, Accounts or an agent window's own login, takes its place in
-// its provider's order, and can no longer make an order ambiguous; an order kept from before is
-// tried on omp as the daemon starts, as the accounts may have changed while it was not running.
-/** @param {boolean} [recheck] tries the order on omp even if nothing Cockpit sees changed */
+// Accounts may have changed while the daemon was not running: the kept order is retried on start.
+/** @param {boolean} [recheck] */
 const refreshAccounts = (recheck) => accounts.refresh(recheck).catch((err) => console.error('[daemon] could not read the accounts:', err));
 const accountsChecked = refreshAccounts();
 let loginRan = false;
@@ -331,43 +281,34 @@ setup.login.subscribe((login) => {
 });
 hub.subscribe((event) => {
   if (event.kind === 'frame' && event.frame.type === 'response' && event.frame.command === 'login' && event.frame.success === true) void refreshAccounts();
-  // An omp that would not start, or a request omp refused over the account order, may have met an
-  // account signed in outside Cockpit (a terminal's `omp login`) that the order now names twice.
+  // A failure may come from an account signed in outside Cockpit that the order now names twice.
   else if (event.kind === 'session' && event.meta.status === 'failed') void refreshAccounts(true);
   else if (event.kind === 'frame' && event.frame.type === 'message_end' && /auth\.accountPolicies\[\d+\]/.test(event.frame.message?.errorMessage ?? '')) void refreshAccounts(true);
 });
-// Phone access serves the phone page's routes on the tailnet: `daemon` is there by the time it is switched on.
+// `daemon` exists by the time Phone access is switched on.
 const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, lock: phoneLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
   if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);
   else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
 });
-// The phone's notifications: sent while Phone access is on and its owner is away from the Mac.
 const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread, settings }).catch(unreadable);
 const terminals = createTerminals();
-// Whether this checkout is behind the newest `main`, and taking it from the top bar: at once, or
-// the first time no agent is at work (on a turn not waiting on its user, or running shells or
-// subagents), as the restart would cut that work short.
+// An update's restart would cut agents' work short, so it can wait for them to be idle.
 const agentsAtWork = () => Object.values(hub.activity()).some((a) => (a.working && !a.asking) || a.work > 0);
 const updates = createUpdates({ root: ROOT, restart, busy: agentsAtWork });
 hub.onActivity(() => updates.activityChanged());
-// The thresholds in RISKS.md a machine can measure, as the daemon starts and every day: a crossed
-// one shows in the top bar while Risk notices is on, until its user dismisses it.
 const risks = await loadRisks(
   { risks: join(ROOT, 'RISKS.md'), ompPath, ghPath, tailscalePath, agyPath: agyPath ?? 'agy', stateDir, sessionRoots: [ompSessions, archivedSessions] },
   { file: join(stateDir, 'risks-seen.json') },
 ).catch(unreadable);
-// Improvement hints, once a day while switched on: a small model reads how the user works and
-// keeps their catalog of improvements fitted to it (improvements.js).
 const improvements = await loadImprovements({
   file: join(stateDir, 'improvements.json'),
   stats,
   history,
   settings,
   runHelper,
-  // What the user has set up already, so it is not suggested again: omp's global instructions,
-  // Claude Code's (which install.sh has omp follow), and the user-level skills omp finds.
+  // What the user has set up already, so it is not suggested again.
   instructions: [join(ompAgentDir, 'AGENTS.md'), join(roots.claude, 'CLAUDE.md')],
   skills: async () => (await firstLook, connectors.userSkills()),
 }).catch(unreadable);
@@ -444,21 +385,20 @@ try {
 
 console.log(`Cockpit daemon on http://127.0.0.1:${port}`);
 console.log(`Open: http://cockpit.localhost:${port}/?token=${token}`);
-// Asked after the server is up: starting omp just to read its version takes most of a second.
+// After the server is up: starting omp to read its version takes most of a second.
 ompVersion(ompPath).then((version) => {
   if (!version) return console.log(`omp: not found at "${ompPath}": run Cockpit's install.sh (it installs omp), then follow Setup in the workbench`);
   const tooOld = ompTooOld(version);
   console.log(tooOld ? `omp: ${tooOld}` : `omp: ${version}`);
 });
-// The agents a restart (`bun run restart`) cut short carry on, once the account order is tried.
+// Agents a restart cut short carry on once the account order is tried.
 void accountsChecked.then(() => wakeInterrupted(stateDir, delivery.deliver));
-// Every hour (and now): is there a newer Cockpit on GitHub?
 updates.start();
 risks.start();
 improvements.start();
 
 let stopping = false;
-/** Stop writers before replacing data, or on ordinary shutdown. A restore does both. */
+/** Stop writers before replacing data, or on ordinary shutdown. */
 async function stopWork() {
   updates.stop();
   schedule.stop();
@@ -470,7 +410,7 @@ async function stopWork() {
   await stats.close();
 }
 
-/** Stops the daemon, as Ctrl+C does; with `successor`, starts it again once stopped (restart.js). */
+/** Stops the daemon; with `successor`, starts it again once stopped. */
 async function shutdown(successor = false) {
   if (stopping) return process.exit(1); // second Ctrl+C: stop waiting
   stopping = true;
@@ -486,7 +426,7 @@ async function shutdown(successor = false) {
 process.on('SIGINT', () => shutdown());
 process.on('SIGTERM', () => shutdown());
 
-/** Restarts the daemon (`POST /api/restart`), noting the agents it cuts short so they carry on after. */
+/** Restarts the daemon, noting the agents it cuts short so they carry on after. */
 function restart() {
   if (stopping) return;
   setTimeout(async () => {

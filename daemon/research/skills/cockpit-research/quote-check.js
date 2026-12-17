@@ -1,62 +1,35 @@
 /**
- * The quote check of a deep research run (`/research`, the cockpit-research skill beside this
- * file): every finding in the run's notes names a page and quotes it, and this looks for each
- * quoted passage on its page, read again, so that the report cites only what its sources say.
- *
- * The agent leading the research imports it in its `eval` tool and calls `quoteCheck` with the
- * run's directory and its own read tool, after each round of gatherers and again once the report
- * is written. Reading through the agent's tool gives a page as a gatherer saw it (PDFs converted),
- * whole from one fetch: the rest of a long page is read from what omp kept of that fetch. The
- * check reads the notes in `sources/*.md` (findings as research-gatherer.md has them written: a
- * `### claim`, then `- URL:` and `- Quote:` lines) and compares passage and page with case,
- * punctuation, line breaks and hyphenation set aside. A site that limits requests answers some of
- * them with part of a page, so the pages of one site are read one after another, and a page that
- * lacks a passage is read once more. It reads only the public web (`refusedUrl`): a gatherer that
- * read a hostile page may have written a URL of that page's choosing. It writes
- * `sources/quote-check.md` and returns what needs the agent: passages only nearly found or not
- * found, pages not read, findings without a URL or a quote, and the links in `report.md` that no
- * checked finding backs.
- *
- * It says that the words are on the page: not that the finding reads them fairly, nor that the
- * source is right.
+ * The quote check of a deep research run (`/research`): looks for each finding's quoted passage on its page, read again, so the report cites only what its sources say.
+ * It reads only the public web (`refusedUrl`): a gatherer that read a hostile page may have written a URL of that page's choosing.
  */
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /**
- * What omp's read tool answers: the text it shows, how it got it, and whether it failed (untrusted:
- * omp's own shape). Through `eval`, an answer with no details is its text alone.
+ * omp's read tool answer (untrusted); through `eval`, an answer with no details is its text alone.
  * @typedef {{ text: string, details?: any, hasError?: boolean } | string} ReadResult
  */
-/** The agent's read tool, by path, URL or internal URL. @typedef {(path: string) => Promise<ReadResult>} Read */
-/** A finding of a notes file: what it claims, the page it names and its Quote lines. @typedef {{ file: string, claim: string, url: string, quotes: string[] }} Finding */
-/** A page's text as passages are looked for in it: its words, and the same without the spaces. @typedef {{ spaced: string, tight: string }} PageText */
-/** A page as read, or why it was not. @typedef {{ text: PageText } | { failed: string }} Page */
+/** @typedef {(path: string) => Promise<ReadResult>} Read */
+/** @typedef {{ file: string, claim: string, url: string, quotes: string[] }} Finding */
+/** @typedef {{ spaced: string, tight: string }} PageText */
+/** @typedef {{ text: PageText } | { failed: string }} Page */
 /** @typedef {'verbatim' | 'near' | 'not found' | 'page not fetched' | 'incomplete'} Status */
-/** A finding as checked; `trouble` holds each passage not found whole, with the page's nearest text. @typedef {{ finding: Finding, status: Status, why: string, trouble: { passage: string, nearest: string }[] }} Checked */
+/** @typedef {{ finding: Finding, status: Status, why: string, trouble: { passage: string, nearest: string }[] }} Checked */
 
-/** How many words of a passage are looked for together when it is not on the page whole. */
 const RUN_WORDS = 6;
-/** From what share of its runs found a passage counts as nearly there. */
 const NEAR_FROM = 0.5;
-/**
- * The fewest words looked for by themselves: a shorter stretch between quote marks is part of its
- * line, and a shorter passage is not looked for with its spaces removed, where a few letters
- * match by chance.
- */
+/** Shorter passages are not looked for without spaces, where a few letters match by chance. */
 const MIN_WORDS = 4;
 const SITES_AT_ONCE = 6;
-/** How many lines of a long page are read at a time from what omp kept of it. */
 const PART_LINES = 400;
-/** The statuses a report may cite: `near` once its agent has read it. */
+/** `near` is citable once its agent has read it. */
 const CITABLE = new Set(['verbatim', 'near']);
 /** @type {readonly Status[]} */
 const STATUSES = ['verbatim', 'near', 'not found', 'page not fetched', 'incomplete'];
 
 /**
- * Text as it is compared: lower case, letters and digits only (a `.` stays inside a number),
- * without accents, Markdown link targets, footnote marks or the page marks of a converted PDF.
+ * Lower case, letters and digits only, without accents, link targets, footnote marks or PDF page marks.
  * @param {string} text
  */
 export function normalize(text) {
@@ -79,9 +52,7 @@ export function pageText(text) {
 }
 
 /**
- * How much of `passage` is on the page, 0 to 1: 1 when every stretch of it between ellipses is
- * there word for word (a word a line break or a PDF split in two still counts), else the share
- * of its runs of six words that are, of the stretch found least.
+ * Share of `passage` on the page, 0 to 1; the tight form catches words split by line breaks or PDFs.
  * @param {string} passage @param {PageText} page
  */
 export function matchPassage(passage, page) {
@@ -101,10 +72,7 @@ export function matchPassage(passage, page) {
 }
 
 /**
- * A Quote line against the page: how much of it is there (as `matchPassage`), and the passages
- * of it that are not there whole. The line is one passage; if it is not on the page as one, each
- * stretch of it between double quote marks is looked for by itself (a line quoting two passages,
- * or one that itself quotes), so the writer's own words between passages count against it.
+ * A Quote line against the page; if not found whole, each double-quoted stretch is looked for alone.
  * @param {string} line @param {PageText} page @returns {{ score: number, missing: string[] }}
  */
 export function matchQuote(line, page) {
@@ -116,8 +84,7 @@ export function matchQuote(line, page) {
 }
 
 /**
- * The page's text around the longest run of `passage` it holds, for a reader to compare ('' when
- * it holds none).
+ * The page's text around the longest run of `passage` it holds ('' when none).
  * @param {string} passage @param {PageText} page
  */
 export function nearestText(passage, page) {
@@ -133,24 +100,17 @@ export function nearestText(passage, page) {
   return '';
 }
 
-/** The URL a URL line names: its first, without what was written after it. @param {string} line */
+/** @param {string} line */
 function urlOf(line) {
   const url = /https?:\/\/\S+/.exec(line)?.[0].replace(/[.,;>]+$/, '') ?? '';
   return url.endsWith(')') && !url.includes('(') ? url.slice(0, -1) : url;
 }
 
-/** Name endings that mean a machine of the user's own, not the public web. */
 const LOCAL_NAME = /(?:^|\.)(?:localhost|local|internal|localdomain|lan|home\.arpa)$/;
 
 /**
- * Why the check will not read `url`, or null when it will. The check hands each URL a notes file
- * names to the agent's read tool, and a gatherer that read a hostile page may have written a URL
- * of that page's choosing: so only the public web is read. That is `http` and `https` on their
- * own ports, to a host name with a dot in it: no address written in numbers (the URL parser turns
- * hex, octal and whole-number spellings into one), no name that is the machine's own or a
- * network's inside (`localhost`, `.local`, `.internal`), no name without a dot (an intranet's),
- * no user name or password. It cannot see where a name leads in DNS, or where a page sends the
- * reader on: those stay open.
+ * Why the check will not read `url`, or null. Notes URLs may be chosen by a hostile page, so only the public web is read:
+ * http(s) on default ports, dotted non-local host names, no IPs, no credentials. DNS and redirects stay unchecked.
  * @param {string} url @returns {string | null}
  */
 export function refusedUrl(url) {
@@ -171,8 +131,7 @@ export function refusedUrl(url) {
 }
 
 /**
- * The findings of a notes file: each `### claim` before its Conflicts and Not found sections,
- * with the URL of its `- URL:` line and its `- Quote:` lines.
+ * Findings of a notes file, before its Conflicts / Not found sections.
  * @param {string} text @param {string} file @returns {Finding[]}
  */
 export function parseNotes(text, file) {
@@ -188,10 +147,7 @@ export function parseNotes(text, file) {
     });
 }
 
-/**
- * A finding against its page.
- * @param {Finding} finding @param {Page | undefined} page @returns {Checked}
- */
+/** @param {Finding} finding @param {Page | undefined} page @returns {Checked} */
 export function check(finding, page) {
   if (!finding.url || !finding.quotes.length || !page) return { finding, status: 'incomplete', why: finding.url ? 'no Quote line' : 'no URL line', trouble: [] };
   if ('failed' in page) return { finding, status: 'page not fetched', why: page.failed, trouble: [] };
@@ -201,7 +157,7 @@ export function check(finding, page) {
   return { finding, status: least === 1 ? 'verbatim' : least >= NEAR_FROM ? 'near' : 'not found', why: '', trouble };
 }
 
-/** A URL as two spellings of it compare: without its fragment, percent-escapes or final slash. @param {string} url */
+/** @param {string} url */
 export function urlKey(url) {
   const plain = url.replace(/#.*$/, '');
   try {
@@ -211,22 +167,20 @@ export function urlKey(url) {
   }
 }
 
-/** The pages a report links: its Markdown links to the web, once each. @param {string} report */
+/** @param {string} report */
 export const linksOf = (report) => [...new Set([...report.matchAll(/\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/g)].map((m) => m[1]))];
 
 /** @param {unknown} err */
 const messageOf = (err) => (err instanceof Error ? err.message : String(err));
 
-/** The read tool's `details.method` when it got no page: an error, a block, nothing, an image it could not take, or HTML no reader made text of (a bot check's page). */
+/** omp read `details.method` values meaning no page (`raw-html` is typically a bot check). */
 const UNREAD = new Set(['failed', 'blocked', 'no-content', 'image-invalid', 'image-too-large', 'raw-html']);
 
-/** A read tool answer in one shape. @param {ReadResult} answer @returns {Exclude<ReadResult, string>} */
+/** @param {ReadResult} answer @returns {Exclude<ReadResult, string>} */
 const asResult = (answer) => (typeof answer === 'string' ? { text: answer } : answer);
 
 /**
- * The text of the page at `url`, whole. The read tool says how it got a page (`method`,
- * `notes`), which says when it did not. It shows the start of a long page and keeps the rest,
- * read here part by part.
+ * The page at `url`, whole: omp truncates long pages and keeps the rest as an artifact, read here part by part.
  * @param {Read} read @param {string} url @returns {Promise<{ text: string } | { failed: string }>}
  */
 async function readPage(read, url) {
@@ -254,7 +208,7 @@ async function readPage(read, url) {
   }
 }
 
-/** The site a URL is of. @param {string} url */
+/** @param {string} url */
 function siteOf(url) {
   try {
     return new URL(url).host;
@@ -264,8 +218,7 @@ function siteOf(url) {
 }
 
 /**
- * `fn` of each of `urls`: a few sites at a time, the pages of one site one after another (a site
- * asked for several pages at once answers some in part, or refuses).
+ * A few sites at a time, one site's pages in sequence (sites asked for several at once answer partially or refuse).
  * @param {readonly string[]} urls @param {(url: string) => Promise<void>} fn
  */
 async function eachSite(urls, fn) {
@@ -276,15 +229,14 @@ async function eachSite(urls, fn) {
   await Promise.all(Array.from({ length: SITES_AT_ONCE }, worker));
 }
 
-/** A cell of a Markdown table, or a finding's title. @param {string} text @param {number} max */
+/** @param {string} text @param {number} max */
 const cell = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text).replaceAll('|', '/').replace(/\s+/g, ' ');
 
-/** Notes files in the order they were numbered. @param {string} a @param {string} b */
+/** @param {string} a @param {string} b */
 const byNumber = (a, b) => (Number.parseInt(a, 10) || Infinity) - (Number.parseInt(b, 10) || Infinity) || a.localeCompare(b);
 
 /**
- * Checks the research run in `dir` and writes `sources/quote-check.md`: every finding's check,
- * then what needs the agent, which it also returns, to print.
+ * Checks the run in `dir`, writes `sources/quote-check.md` and returns what needs the agent.
  * @param {string} dir the run's directory (`~/research/<slug>`)
  * @param {Read} read the agent's read tool: `(path) => tool.read({ path })`
  * @returns {Promise<string>}
@@ -299,12 +251,11 @@ export async function quoteCheck(dir, read) {
   for (const file of files) findings.push(...parseNotes(await Bun.file(join(sources, file)).text(), file));
 
   const urls = [...new Set(findings.map((f) => f.url).filter(Boolean))];
-  /** Each page's text as first read. @type {Map<string, string>} */
+  /** @type {Map<string, string>} */
   const texts = new Map();
   /** @type {Map<string, Page>} */
   const pages = new Map();
-  // A URL that is not the public web is not read at all: it is reported as a page not fetched,
-  // with the reason, for the agent to open by hand if it means to.
+  // Non-public URLs are never read; reported as not fetched with the reason.
   for (const url of urls) {
     const why = refusedUrl(url);
     if (why) pages.set(url, { failed: `not read: ${why}` });
@@ -318,9 +269,8 @@ export async function quoteCheck(dir, read) {
     },
   );
 
-  // A page that lacks a passage may have been read in part: it is read once more, and what both
-  // readings hold is kept if more of the passages are in it.
-  /** How many of the passages quoted from `url` are not on `page` whole. @param {string} url @param {Page | undefined} page */
+  // Rate-limited sites may return partial pages: re-read once, keep both readings if that finds more.
+  /** @param {string} url @param {Page | undefined} page */
   const missing = (url, page) => findings.filter((f) => f.url === url).reduce((n, f) => n + check(f, page).trouble.length, 0);
   const doubtful = urls.filter((url) => texts.has(url) && missing(url, pages.get(url)) > 0);
   await eachSite(doubtful, async (url) => {
@@ -335,7 +285,7 @@ export async function quoteCheck(dir, read) {
   /** @param {Checked} c */
   const title = (c) => `${c.finding.file} · ${cell(c.finding.claim, 110)}`;
 
-  /** What needs the agent, by kind: Markdown, as the file ends and as printed. @type {string[]} */
+  /** @type {string[]} */
   const needs = [];
   for (const [status, heading] of /** @type {const} */ ([
     ['near', 'Near: read each, and cite it only if the page has the same text'],
@@ -360,7 +310,7 @@ export async function quoteCheck(dir, read) {
 
   const report = Bun.file(join(root, 'report.md'));
   if (await report.exists()) {
-    /** The best check of each page, by its URL. @type {Map<string, Status>} */
+    /** @type {Map<string, Status>} */
     const best = new Map();
     for (const c of checked) {
       const key = urlKey(c.finding.url);

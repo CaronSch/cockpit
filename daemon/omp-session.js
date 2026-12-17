@@ -1,25 +1,7 @@
 /**
  * One omp process in RPC mode: launch, protocol setup, command/response correlation and
  * lifecycle, with everything it does reported as session events.
- *
- * It also asks for a title. omp names sessions by itself only in its TUI, so once a prompt of
- * a session with no name is in its conversation, the daemon sends `/rename` with no title, as a
- * user would: omp's title model names the conversation in the background while the agent works
- * on the turn. (Sent any earlier, omp has nothing to name.) omp declines a prompt with nothing
- * to name it by ("hi", "test"), so the daemon asks again with each prompt until it is named. Its
- * request carries an id of its own (`TITLE_REQUEST`), so windows fold away omp's answer to it,
- * which the user did not ask for (omp/transcript.js).
- * A fork is not asked: it has its source's name, and omp's title model reads a conversation's
- * opening request, which a fork shares with its source; forks.js names it from its own first
- * prompt instead. A bare continue (`.`, omp/message.js) names nothing: the title waits for a
- * prompt that says something.
- *
- * The daemon gives the agent tools of its own (omp's RPC host tools, `HostTools`: the
- * `schedule` tool, schedule.js, the `report_problem` tool, problems.js, the `connectors` tool,
- * connectors.js, and the `plan` tool, plans.js), which omp asks the daemon to run when the agent
- * calls one. And it gives omp what
- * `/research` runs on (research/): the skill saying how deep research is done, the subagent the
- * searching is handed to, and the guard on it.
+ * omp names sessions only in its TUI, so the daemon sends `/rename` (id `TITLE_REQUEST`) after each user prompt until named; forks are named by forks.js.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,14 +12,9 @@ import { createFrameDecoder } from './frame-decoder.js';
 /** @import { PromptBehavior, PromptResult, RpcResponse, SessionEvent, SessionMeta, StopResult } from './wire.js' */
 /** @import { ModelPick } from './settings.js' */
 
-/** A SessionEvent before the hub stamps it. @typedef {SessionEvent extends infer E ? E extends any ? Omit<E, 'seq' | 'at' | 'session'> : never : never} SessionEventBody */
+/** @typedef {SessionEvent extends infer E ? E extends any ? Omit<E, 'seq' | 'at' | 'session'> : never : never} SessionEventBody */
 
-/**
- * Sent by the daemon before a session counts as ready, so every widget sees the same
- * protocol (lossless v2 framing, delta-only message updates, `ask` dialogs enabled), and the
- * log holds the session's state (and so the journal it writes) and which providers omp is
- * logged in to (does its model need a login?) before anything else asks.
- */
+/** Sent before a session counts as ready, so every widget sees the same protocol. */
 const SETUP_COMMANDS = Object.freeze([
   { type: 'negotiate_protocol', protocolVersion: 2 },
   { type: 'set_event_filter', events: null, messageUpdates: 'delta' },
@@ -45,17 +22,7 @@ const SETUP_COMMANDS = Object.freeze([
   { type: 'get_login_providers' },
 ]);
 
-/**
- * Appended to every session's system prompt (`--append-system-prompt`): an agent window shows
- * the agent's text, while its thinking and tool calls sit in collapsed cards or are hidden, so
- * the agent is asked to say what it is doing as it goes (Claude Code's own wording), and told
- * what the window can show (diagrams, charts, images), and to schedule a check it would
- * otherwise ask its user to come back for (the `schedule` tool: schedule.js). It takes the place
- * of any APPEND_SYSTEM.md the user has: omp reads one or the other. With plans on, the ask to
- * keep one for a large task follows it (plans.js `withPlans`); with "I have ADHD" on, that
- * project's rules follow (adhd.js); they give way to it where they disagree (their "a rule
- * fights the harness").
- */
+/** Appended to every session's system prompt; replaces any user APPEND_SYSTEM.md (omp reads one or the other). */
 export const APPEND_SYSTEM_PROMPT =
   "Your text output is what the user reads between tool calls; they usually can't see your thinking or the raw tool results. Write it for a teammate who stepped away and is catching up, not for a log file: they don't know the codenames or shorthand you created along the way, and they didn't watch your process unfold. Before your first tool call, say in a sentence what you're about to do; while working, give brief updates when you find something load-bearing or change direction.\n\n" +
   "The user reads your replies in a rich view, not a terminal: markdown tables, TeX math ($…$, $$…$$), diagrams, charts and images all render. Visuals are very welcome, and cheap: add one whenever it would make something clearer.\n" +
@@ -66,42 +33,22 @@ export const APPEND_SYSTEM_PROMPT =
   "When something has to happen later (CI to finish, a deploy to settle, a review to come in, a long job), schedule the check yourself with the schedule tool rather than asking the user to ping you or come back.\n\n" +
   'Name a pull request or issue with its repository, as owner/name#123 or its full GitHub URL, never a bare #123: the user often works across several repositories, and the view links a bare number to the repository of the directory you started in.';
 
-/** omp settings every session runs with, over the user's own (`--config`): plain titles. */
 const OMP_OVERLAY = join(import.meta.dir, 'omp-overlay.yml');
-/**
- * What deep research runs on, given to every session as an extension package (`-e` of a
- * directory): omp takes the skill and the subagent in its `skills/` and `agents/`, and loads the
- * extension beside them (gatherer-guard.js) into every session and subagent.
- */
+/** Deep research extension package (skill, subagent, gatherer-guard.js). */
 const RESEARCH = join(import.meta.dir, 'research');
-/** Memory's extension package (memory/project-memory.js and its skills), given while memory is on. */
 export const MEMORY = join(import.meta.dir, 'memory');
 
-/** Successful responses after which omp is logged in to other providers. */
 const LOGIN_CHANGING_COMMANDS = new Set(['login', 'logout']);
 
-/**
- * Added to the setup of a session started from a journal (resumed or forked): omp streams
- * none of the conversation so far, so its answer puts that history in the log, ahead of
- * anything the session does once it is ready. Sent again after a rewind (`branch`), whose
- * conversation omp does not stream either: windows replace theirs with that answer.
- */
+/** omp streams no prior conversation on resume/fork or after `branch`, so the daemon asks for it. */
 const HISTORY_COMMAND = Object.freeze({ type: 'get_messages' });
 
-/** Successful responses after which `get_state` reports something else. */
 const STATE_CHANGING_COMMANDS = new Set(['set_model', 'cycle_model', 'set_thinking_level', 'cycle_thinking_level', 'login', 'new_session', 'switch_session', 'fork', 'branch', 'compact']);
 
-/**
- * The commands windows send that only read omp's state, so the phone's page sends them without
- * its passkey (daemon/server.js); a command not named here asks for it.
- */
+/** Read-only commands the phone may send without its passkey (daemon/server.js); others require it. */
 export const READ_COMMANDS = new Set(['get_branch_messages', 'get_available_models', 'get_available_thinking_levels', 'get_login_providers']);
 
-/**
- * Frames after which `get_state` reports something else: a turn's end (context use, todos), a
- * compaction's end (context use: a `/compact` the user typed ends no turn), the model or thinking
- * level changing, and omp emptying the todo list (`todo_auto_clear`).
- */
+/** A `/compact` the user typed ends no turn, hence the compaction frames. */
 const STATE_CHANGING_FRAMES = new Set(['agent_end', 'auto_compaction_end', 'manual_compaction_end', 'model_changed', 'thinking_level_changed', 'config_update', 'todo_auto_clear']);
 
 /** @param {Record<string, any>} frame */
@@ -115,17 +62,7 @@ const MAX_GARBLED_CHARS = 64 * 1024;
 export class SessionNotRunning extends Error {}
 
 /**
- * `command` throws SessionNotRunning unless the session is ready; otherwise it returns the
- * id the daemon gave the request (omp echoes it on its response frame) and the response.
- * `sideQuestion` does the same for a `btw`, which omp answers one at a time, refusing a second
- * with an error every window shows. One marked `guess` (a shell command's progress guess,
- * src/omp/shell-progress.js) is anybody's to take over: any other first cancels the guess omp is
- * answering, from whichever page or window it came, and a guess is not sent at all (null) while
- * another side question is on its way or being answered.
- *
- * `prompt` and `stop` are what every harness's session answers, and `respondUi`: the rest is
- * omp's own. `prompt` answers once the agent took the message (`behavior`: steer the turn under
- * way, or follow it), `stop` once it stopped the turn, with the queued messages it gave back.
+ * omp answers one `btw` at a time; a `guess` side question yields to any other and is not sent (null) while one is pending.
  * @typedef {{
  *   meta(): SessionMeta,
  *   prompt(message: string, behavior?: PromptBehavior | null): Promise<PromptResult>,
@@ -137,23 +74,13 @@ export class SessionNotRunning extends Error {}
  * }} OmpSession
  */
 
-/**
- * What a tool the daemon runs for omp answers the agent: `text`, `details` for whoever reads the
- * tool's result, `isError` when the call is refused.
- * @typedef {{ text: string, details?: unknown, isError?: boolean }} HostToolResult
- */
-/**
- * Tools the daemon gives an omp (omp's RPC host tools): `tools` are their definitions, sent with
- * `set_host_tools` as the session is set up, and the agent calls them as its own; omp then asks
- * the daemon to run one (`host_tool_call`), and `call` answers, for the session as it is then.
- * @typedef {{ tools: readonly Record<string, unknown>[], call(meta: SessionMeta, name: string, args: Record<string, unknown>): Promise<HostToolResult> }} HostTools
- */
+/** @typedef {{ text: string, details?: unknown, isError?: boolean }} HostToolResult */
+/** omp's RPC host tools. @typedef {{ tools: readonly Record<string, unknown>[], call(meta: SessionMeta, name: string, args: Record<string, unknown>): Promise<HostToolResult> }} HostTools */
 
 /** @type {HostTools} */
 export const NO_HOST_TOOLS = Object.freeze({ tools: [], call: () => Promise.resolve({ text: 'no such tool', isError: true }) });
 
 /**
- * The tools of several providers as one: each call goes to the provider whose tool it is.
  * @param {...HostTools} providers
  * @returns {HostTools}
  */
@@ -163,22 +90,12 @@ export const allHostTools = (...providers) => ({
 });
 
 /**
- * How an omp is launched, for the life of the process: `appendSystemPrompt` is appended to its
- * system prompt (the workbench's own, with whatever the daemon's settings add: plans.js, adhd.js),
- * `env` is added to the daemon's environment for it (browser.js), `hostTools` are the
- * daemon's tools it is given (schedule.js, problems.js and connectors.js, and plans.js while plans
- * are on), `extensions` the extension packages it loads beside deep research's (`MEMORY` while
- * memory is on), and `overlays` the settings overlays loaded after the workbench's own, in order, a
- * later one winning, each with the text it holds: Cockpit's account order (accounts.js) and its
- * project's connector choices (connectors.js), each only when it changes something. `thinking`
- * and `model` are for fresh conversations only: resumed and forked conversations keep their journal's settings.
+ * How an omp is launched; `thinking`/`model` apply to fresh conversations only.
  * @typedef {{ appendSystemPrompt: string, env: Readonly<Record<string, string>>, hostTools: HostTools, extensions: readonly string[], overlays: Array<{ file: string, text: string }>, thinking: string | null, model: ModelPick | null }} LaunchWith
  */
 
 /**
- * `resume` continues a journal; `fork` starts a new one from a copy of it (omp's `--fork`
- * only reads the source). At most one of them is set. `hostTools` are the daemon's tools the
- * agent may call.
+ * At most one of `resume`/`fork` is set.
  * @param {{
  *   id: string, cwd: string, resume: string | null, fork: string | null, ompPath: string,
  *   emit: (body: SessionEventBody) => void, now?: () => number, hostTools?: HostTools,
@@ -197,13 +114,12 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   /** @type {PromiseWithResolvers<void>} */
   const closed = Promise.withResolvers();
   let named = false;
-  /** The history asked for last, and the journal holding all of it: at setup the one resumed or forked, after a rewind the one omp moved to. @type {{ id: string, file: string } | null} */
+  /** @type {{ id: string, file: string } | null} */
   let history = null;
-  /** The last progress guess sent: resolves with omp's id for its topic, or null if omp did not take it. @type {Promise<string | null> | null} */
+  /** Resolves with omp's topic id for the last guess, or null. @type {Promise<string | null> | null} */
   let guess = null;
-  /** Side questions sent and not answered yet, or making way to be sent. */
   let asking = 0;
-  /** The side topics omp is answering now, as its `btw_record` frames say. @type {Set<string>} */
+  /** @type {Set<string>} */
   const answering = new Set();
 
   /** @param {Partial<SessionMeta>} patch */
@@ -216,9 +132,9 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   /** @type {import('bun').Subprocess<'pipe', 'pipe', 'pipe'> | null} */
   let child = null;
   try {
-    // `--thinking` outranks the level a journal holds, so only a new conversation is given one.
+    // `--thinking` outranks the journal's level, so only a new conversation gets one.
     const from = resume ? ['--resume', resume] : fork ? ['--fork', fork] : thinking ? ['--thinking', thinking] : [];
-    // omp loads overlays in order, a later one winning: the daemon's own over the workbench's.
+    // Later overlays win.
     const configs = [OMP_OVERLAY, ...overlays.map((o) => o.file)].flatMap((file) => ['--config', file]);
     const packages = [RESEARCH, ...extensions].flatMap((dir) => ['-e', dir]);
     child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...configs, ...packages, '--append-system-prompt', appendSystemPrompt, ...from], {
@@ -250,10 +166,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   }
 
   /**
-   * Puts the whole conversation in omp's answer to the history asked for: omp answers with its
-   * context, which a compaction cut down to a summary and the latest messages, while the window
-   * should show everything said. The journal has it all (`conversation.js`); read at once, so the
-   * answer keeps its place in the log. Unreadable, omp's answer stands.
+   * omp's history is cut by compaction; replace it with the journal's whole conversation, read synchronously to keep log order.
    * @param {Record<string, any>} frame @param {string} file
    */
   function withWholeHistory(frame, file) {
@@ -265,7 +178,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     if (messages?.length) frame.data = { ...frame.data, messages };
   }
 
-  /** Asks omp for the conversation, which journal `file` holds whole. @param {string} file */
+  /** @param {string} file */
   function askHistory(file) {
     const sent = send(HISTORY_COMMAND);
     history = { id: sent.id, file };
@@ -289,14 +202,12 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     }
     if (frame.type === 'ready' && meta.status === 'starting') void setup();
     if (frame.type === 'host_tool_call' && typeof frame.id === 'string') void runHostTool(frame);
-    // Every window shows the session's state from the log: the daemon asks for it again
-    // whenever it changes, once for all of them.
     const stateAsked = meta.status === 'ready' && changesState(frame) ? send({ type: 'get_state' }).response : null;
     stateAsked?.catch(() => {});
     if (meta.status === 'ready' && frame.type === 'response' && frame.success === true && LOGIN_CHANGING_COMMANDS.has(frame.command)) {
       send({ type: 'get_login_providers' }).response.catch(() => {});
     }
-    // After a rewind, once `get_state` names the journal omp moved the conversation to.
+    // After a rewind, wait for `get_state` to name the journal omp moved to.
     if (meta.status === 'ready' && frame.type === 'response' && frame.success === true && frame.command === 'branch') {
       void stateAsked?.then(() => (meta.sessionFile ? askHistory(meta.sessionFile) : undefined)).catch(() => {});
     }
@@ -318,10 +229,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     }
   }
 
-  /**
-   * Reads omp's stdout as frames and its stderr as lines; reports the exit once both ended.
-   * @param {import('bun').Subprocess<'pipe', 'pipe', 'pipe'>} proc
-   */
+  /** @param {import('bun').Subprocess<'pipe', 'pipe', 'pipe'>} proc */
   async function pump(proc) {
     const stdout = (async () => {
       for await (const data of proc.stdout) decoder.push(data).forEach(handle);
@@ -347,11 +255,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     child?.stdin.flush();
   }
 
-  /**
-   * Sends `command` to omp, its id `<prefix><n>` (`ac_` for most, `TITLE_REQUEST` for the
-   * daemon's own title requests).
-   * @param {Record<string, unknown>} command @param {string} [prefix] @returns {{ id: string, response: Promise<RpcResponse> }}
-   */
+  /** @param {Record<string, unknown>} command @param {string} [prefix] @returns {{ id: string, response: Promise<RpcResponse> }} */
   function send(command, prefix = 'ac_') {
     const frame = { ...command, id: `${prefix}${++counter}` };
     if (finished) return { id: frame.id, response: Promise.reject(new SessionNotRunning(`session is ${meta.status}`)) };
@@ -362,7 +266,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     return { id: frame.id, response: response.promise };
   }
 
-  /** Sends side question `command`, counted in `asking` until omp answers it. @param {Record<string, unknown>} command */
+  /** @param {Record<string, unknown>} command */
   function ask(command) {
     const sent = send(command);
     asking++;
@@ -373,11 +277,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     return sent;
   }
 
-  /**
-   * Runs the daemon's tool the agent called, and gives omp its answer; a tool that throws is a
-   * refused call, its message the agent's to read.
-   * @param {Record<string, any>} frame omp's `host_tool_call`
-   */
+  /** @param {Record<string, any>} frame omp's `host_tool_call` */
   async function runHostTool(frame) {
     /** @type {HostToolResult} */
     let result;
@@ -393,11 +293,9 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   }
 
   async function setup() {
-    // A refused setup command leaves its failure in the log; the session still works on
-    // the protocol omp does support, so it becomes ready either way.
+    // A refused setup command still leaves a usable session, so it becomes ready either way.
     const tools = hostTools.tools.length ? [{ type: 'set_host_tools', tools: hostTools.tools }] : [];
-    // A model can disappear from omp's catalog. Unlike `--model` (fatal at startup), a
-    // refused `set_model` leaves the session usable with omp's configured default.
+    // Unlike `--model` (fatal at startup if the model vanished), a refused `set_model` falls back to omp's default.
     const pick = model && !resume && !fork ? [{ type: 'set_model', provider: model.provider, modelId: model.modelId }] : [];
     const commands = [...SETUP_COMMANDS, ...pick, { type: 'get_state' }, ...tools];
     for (const command of commands) await send(command).response.catch(() => {});
@@ -428,7 +326,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     async sideQuestion({ guess: guessing, ...command }) {
       if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
       if (guessing) {
-        // omp would refuse it, with an error every window of the conversation shows: it waits its turn.
+        // omp would refuse it with an error every window shows.
         if (asking || answering.size) return null;
         const sent = ask(command);
         guess = sent.response.then(
@@ -441,7 +339,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
       guess = null;
       asking++; // no guess goes ahead of this question while it makes way
       try {
-        // `btw_cancel` overtakes omp's command queue; one for a guess already over cancels nothing.
+        // `btw_cancel` overtakes omp's command queue.
         const recordId = await held;
         if (recordId) await send({ type: 'btw_cancel', recordId }).response.catch(() => {});
       } finally {

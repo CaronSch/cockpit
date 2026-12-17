@@ -1,21 +1,14 @@
 /**
- * The user's own Telegram account, through MTProto (mtcute, `@mtcute/bun`): the transport
- * telegram.js uses when the user connects their account. Signing in takes the api_id and api_hash
- * of an app the user registers at my.telegram.org, then the code Telegram sends to their other
- * devices, then their two-step verification password if they set one. mtcute keeps the session in
- * an SQLite file in `<dir>` (owner-only, as the state directory is), and resuming reads it.
- *
- * mtcute is imported only once an account is connected: a daemon without one never loads it.
- * Updates start from now (mtcute's catch-up is off): messages that came while the daemon was off
- * are not delivered late.
+ * The user's own Telegram account through MTProto (mtcute, `@mtcute/bun`): the transport telegram.js uses when the user connects their account.
+ * Updates start from now (catch-up is off), so messages sent while the daemon was off are not delivered late.
  */
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TelegramRefused } from './telegram.js';
-/** @import { TelegramClient, Message, Peer, SentCode, User } from '@mtcute/bun' */
+/** @import { Message, Peer, SentCode, User } from '@mtcute/bun' */
 /** @import { TelegramMessage, TelegramTransport, TelegramUserLogin } from './telegram.js' */
 
-/** What Telegram's errors mean to the user, by their text. @type {Readonly<Record<string, string>>} */
+/** @type {Readonly<Record<string, string>>} */
 const MEANINGS = {
   API_ID_INVALID: 'Telegram refused the api_id and api_hash: copy them again from my.telegram.org',
   API_ID_PUBLISHED_FLOOD: 'Telegram refuses this api_id: register your own app at my.telegram.org',
@@ -31,7 +24,7 @@ const MEANINGS = {
   USER_DEACTIVATED_BAN: 'This account is banned',
 };
 const SIGNED_OUT = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'USER_DEACTIVATED', 'USER_DEACTIVATED_BAN']);
-/** A chat's kind as the tool names it, by mtcute's peer type or chat type. @type {Readonly<Record<string, string>>} */
+/** @type {Readonly<Record<string, string>>} */
 const KINDS = {
   user: 'person',
   bot: 'bot',
@@ -44,9 +37,9 @@ const KINDS = {
   monoforum: 'channel direct messages',
 };
 
-/** Telegram's error text (`PHONE_CODE_INVALID`), if `err` is one of its errors. @param {unknown} err */
+/** @param {unknown} err */
 const rpcText = (err) => (err && typeof err === 'object' && 'text' in err && typeof err.text === 'string' ? err.text : null);
-/** `err` as the user should read it: Telegram's errors in words, a refusal where it needs them. @param {unknown} err */
+/** @param {unknown} err */
 function readable(err) {
   const text = rpcText(err);
   if (!text) return err;
@@ -56,9 +49,7 @@ function readable(err) {
 }
 
 /**
- * A client for the session in `dir`. `hooks.signedOut` hears Telegram end the session while it
- * runs: mtcute's update loop only stops quietly on that, so every request's error is looked at,
- * before mtcute's own middlewares (flood waits, internal errors) as before.
+ * mtcute's update loop stops silently when the session ends, so a middleware watches every request's error to fire `hooks.signedOut`.
  * @param {{ apiId: number, apiHash: string, dir: string }} options
  */
 async function client({ apiId, apiHash, dir }) {
@@ -68,7 +59,6 @@ async function client({ apiId, apiHash, dir }) {
   const signedOut = networkMiddlewares.onRpcError((_ctx, error) => {
     if (SIGNED_OUT.has(error.errorMessage)) hooks.signedOut(error.errorMessage);
   });
-  // Errors only: mtcute's own log would fill the daemon's.
   const tg = new TelegramClient({
     apiId,
     apiHash,
@@ -83,13 +73,12 @@ async function client({ apiId, apiHash, dir }) {
 /** @param {Peer} p */
 const peer = (p) => ({ id: p.id, name: p.displayName, username: p.username ?? null });
 
-/** An open, signed-in client as telegram.js takes it. @param {Client} c @param {User} me @param {string} dir @returns {TelegramTransport} */
+/** @param {Client} c @param {User} me @param {string} dir @returns {TelegramTransport} */
 function transport({ tg, hooks }, me, dir) {
   /** @param {Peer} chat */
   const title = (chat) => (chat.id === me.id ? 'Saved Messages' : chat.displayName);
   /**
-   * Who first wrote a forwarded message: mtcute names a user who hides their account, and throws
-   * where Telegram names no one. Null if it is not a forward.
+   * mtcute throws where Telegram names no forward sender.
    * @param {Message} m
    */
   const origin = (m) => {
@@ -101,7 +90,7 @@ function transport({ tg, hooks }, me, dir) {
     }
   };
   /**
-   * The user's own messages are `own` by their sender: mtcute counts Saved Messages as incoming.
+   * `own` goes by sender: mtcute counts Saved Messages as incoming.
    * @param {Message} m @returns {TelegramMessage}
    */
   const message = (m) => ({
@@ -132,7 +121,6 @@ function transport({ tg, hooks }, me, dir) {
   return {
     me: peer(me),
     listen(onMessage, onTrouble) {
-      // A scheduled message is not sent yet; a service message (a join, a pin) says nothing.
       tg.onNewMessage.add((m) => {
         if (!m.isScheduled && !m.isService) onMessage(message(m));
       });
@@ -147,18 +135,15 @@ function transport({ tg, hooks }, me, dir) {
       }),
     history: (chat, limit, { before, around } = {}) =>
       asked(async () => {
-        // Older than `before`, or the messages either side of `around` with it, else the newest.
         const at = around ?? before;
         const page = at === undefined ? {} : { offset: { id: around === undefined ? at : at + 1, date: 0 }, ...(around === undefined ? {} : { addOffset: -Math.floor(limit / 2) }) };
-        // Service messages (a join, a pin) stay, named by their action: dropping them could leave
-        // a page empty, with no id to page back from.
+        // Service messages stay: dropping them could leave a page empty, with no id to page back from.
         return [...(await tg.getHistory(chat, { limit, ...page }))].reverse().map(message);
       }),
     chats: (limit, query) =>
       asked(async () => {
         const wanted = query?.toLowerCase();
         const chats = [];
-        // Every chat when looking one up by name, else only as many as asked for.
         for await (const dialog of tg.iterDialogs({ archived: 'keep', ...(wanted ? {} : { limit }) })) {
           const p = dialog.peer;
           const found = { id: p.id, name: title(p), username: p.username ?? null, kind: KINDS[p.type === 'chat' ? p.chatType : p.id === me.id ? 'self' : p.isBot ? 'bot' : 'user'], unread: dialog.unreadCount };
@@ -180,7 +165,7 @@ function transport({ tg, hooks }, me, dir) {
 }
 
 /**
- * Starts signing in from nothing: any session kept in `dir` is deleted first.
+ * Any session kept in `dir` is deleted first.
  * @param {{ apiId: number, apiHash: string, dir: string }} options @returns {Promise<TelegramUserLogin>}
  */
 export async function startUserLogin({ apiId, apiHash, dir }) {
@@ -225,7 +210,6 @@ export async function startUserLogin({ apiId, apiHash, dir }) {
 }
 
 /**
- * Opens the session kept in `dir`, signed in as it was.
  * @param {{ apiId: number, apiHash: string, dir: string }} options @returns {Promise<TelegramTransport>}
  */
 export async function resumeUser({ apiId, apiHash, dir }) {

@@ -1,22 +1,7 @@
 /**
  * One Antigravity CLI process (`agy acp`, Google's agent) holding one conversation: the daemon
- * speaks the Agent Client Protocol to it (ACP: JSON-RPC 2.0, one message a line, over stdio) and
- * reports everything it does as session events, as omp-session.js does for omp.
- *
- * The agent runs as Antigravity made it: Cockpit adds no system prompt, no tools and no MCP
- * servers, and offers it none of the client's own abilities (files, terminals). Antigravity's own
- * permission settings decide what it asks before doing; each request
- * (`session/request_permission`) becomes a dialog of its options, answered through `respondUi`.
- *
- * Every message either way is an `acp` event (`dir` `in` or `out`), a reply named by the request
- * it answers (`answers`), so a window knows a turn ended (`session/prompt` answered) without
- * keeping track. Each is also kept in the conversation's journal (`agyJournal`), as resuming a
- * conversation (`session/resume`) gives its context back to the agent but shows none of it: woken,
- * a session first emits the journal's traffic as one `acp-history` event, as omp's history comes
- * in one answer. The conversation is named by Antigravity's session id, its journal's too.
- *
- * ACP takes one prompt at a time and has no steering: a message sent while a turn runs is refused
- * (`prompt`), and stopping (`session/cancel`) gives nothing back.
+ * speaks the Agent Client Protocol to it (JSON-RPC 2.0 over stdio) and reports everything it does as session events.
+ * `session/resume` restores the agent's context but replays nothing, so the journal's traffic is emitted as one `acp-history` event.
  */
 import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -31,23 +16,17 @@ import { SessionNotRunning } from './omp-session.js';
 /** @import { AcpEntry, PromptBehavior, PromptResult, SessionMeta, StopResult } from './wire.js' */
 /** @import { SessionEventBody } from './omp-session.js' */
 
-/** The ACP version Cockpit speaks. */
 const PROTOCOL_VERSION = 1;
-/** What Cockpit offers the agent of its own: nothing, so the agent uses its own tools. */
+/** Offer nothing, so the agent uses its own tools. */
 const CLIENT_CAPABILITIES = Object.freeze({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
-/** ACP's code for a request the agent made that the client does not answer. */
 const METHOD_NOT_FOUND = -32601;
-/** ACP's code for a session that needs its user to sign in first. */
 const AUTH_REQUIRED = -32000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_GARBLED_CHARS = 64 * 1024;
 const ONE_AT_A_TIME = 'Antigravity takes one message at a time: wait for its turn to end, or stop it.';
 
 /**
- * A prompt as ACP content: its text, then each file attached to it (the mentions the message box
- * ends it with, src/omp/message.js) as a block of its own, a picture as an image, any other file
- * as a link the agent reads: omp reads a mention itself, an ACP agent takes what it is sent. A
- * path is read as omp reads a mention, from `cwd`.
+ * A prompt as ACP content: text, then each attached file as an image or resource_link (an ACP agent doesn't resolve mentions itself).
  * @param {string} message @param {string} cwd
  */
 async function promptBlocks(message, cwd) {
@@ -63,19 +42,16 @@ async function promptBlocks(message, cwd) {
   return [...(text ? [{ type: 'text', text }] : []), ...attached];
 }
 
-/** ACP config options as their values, by id. @param {Record<string, any>[]} options @returns {Map<string, string>} */
+/** @param {Record<string, any>[]} options @returns {Map<string, string>} */
 const settingsOf = (options) => new Map(options.flatMap((o) => (typeof o?.id === 'string' && typeof o.currentValue === 'string' ? [[o.id, o.currentValue]] : [])));
 
 /**
- * Where an agy conversation's journal goes: `<root>/<project>/<time>_<id>.jsonl`, the project
- * folder named after its directory, as omp names its own (history.js lists both alike).
+ * Journal path `<root>/<project>/<time>_<id>.jsonl`, named like omp's.
  * @param {string} root @param {string} cwd @param {string} id Antigravity's session id @param {number} at
  */
 export const agyJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\//, '').replace(/[^\w.-]+/g, '-')}-`, `${new Date(at).toISOString().replace(/[:.]/g, '-')}_${id}.jsonl`);
 
 /**
- * `prompt`, `stop` and `respondUi` as every harness's session answers them (omp-session.js);
- * `setOption` sets one of the agent's settings (ACP's config options: the thinking level).
  * @typedef {{
  *   meta(): SessionMeta,
  *   prompt(message: string, behavior?: PromptBehavior | null): Promise<PromptResult>,
@@ -89,9 +65,7 @@ export const agyJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
 /** @typedef {{ jsonrpc: '2.0', id?: number | string, method?: string, params?: any, result?: any, error?: { code?: number, message?: string } }} AcpMessage */
 
 /**
- * `resume` continues the conversation in that journal; without it, a new one starts in `cwd`, its
- * journal under `root`. `emit` reports an event and answers the time it stamped on it, which
- * the journal keeps too, so a message read back is the one that was shown.
+ * `emit` returns the timestamp it stamped, which the journal keeps too.
  * @param {{
  *   id: string, cwd: string, resume: string | null, root: string, agyPath: string,
  *   emit: (body: SessionEventBody) => number, now?: () => number,
@@ -103,16 +77,16 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
   let meta = { id, cwd, resume, fork: null, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt: now(), ompId: null, harness: 'agy' };
   /** @type {Map<number, { method: string, done: PromiseWithResolvers<AcpMessage> }>} */
   const pending = new Map();
-  /** Permission requests waiting on the user, by their id as a dialog names it. @type {Map<string, { id: number | string, options: Record<string, any>[] }>} */
+  /** @type {Map<string, { id: number | string, options: Record<string, any>[] }>} */
   const asked = new Map();
   const decoder = createFrameDecoder();
   let counter = 0;
   let finished = false;
-  /** Antigravity's id for the conversation. @type {string | null} */
+  /** @type {string | null} */
   let sessionId = null;
-  /** The turn under way: the answer to its `session/prompt`. @type {Promise<AcpMessage> | null} */
+  /** @type {Promise<AcpMessage> | null} */
   let turn = null;
-  /** The journal, once there is one; what happened before goes in it as it opens. @type {import('node:fs').WriteStream | null} */
+  /** @type {import('node:fs').WriteStream | null} */
   let journal = null;
   /** @type {AcpEntry[]} */
   let early = [];
@@ -126,10 +100,9 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
   };
   emit({ kind: 'session', meta });
 
-  /** The settings the conversation last had, by id (ACP's config options), given back to it as it wakes. @type {Map<string, string>} */
+  /** @type {Map<string, string>} */
   let kept = new Map();
   if (resume) {
-    // What was said before, shown first: the agent is given it back, but shows none of it.
     const entries = journalEntries(readFileSync(resume, 'utf8'));
     sessionId = typeof entries[0]?.id === 'string' ? entries[0].id : null;
     const traffic = /** @type {AcpEntry[]} */ (entries.filter((e) => e.type === 'acp'));
@@ -163,10 +136,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     closed.resolve();
   }
 
-  /**
-   * Reports a message and keeps it in the journal.
-   * @param {'in' | 'out'} dir @param {AcpMessage} message @param {string} [answers] the method of the request a reply answers
-   */
+  /** @param {'in' | 'out'} dir @param {AcpMessage} message @param {string} [answers] */
   function record(dir, message, answers) {
     const at = emit({ kind: 'acp', dir, message, ...(answers ? { answers } : {}) });
     const entry = /** @type {AcpEntry} */ ({ type: 'acp', at, dir, message, ...(answers ? { answers } : {}) });
@@ -181,7 +151,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     child?.stdin.flush();
   }
 
-  /** Sends a request; its answer, an error included. @param {string} method @param {Record<string, unknown>} params @returns {Promise<AcpMessage>} */
+  /** @param {string} method @param {Record<string, unknown>} params @returns {Promise<AcpMessage>} */
   function send(method, params) {
     if (finished) return Promise.reject(new SessionNotRunning(`session is ${meta.status}`));
     const id = ++counter;
@@ -229,7 +199,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     finish(proc.exitCode, proc.signalCode && proc.exitCode === null && meta.status === 'starting' ? `agy was killed (${proc.signalCode})` : null);
   }
 
-  /** Why a request failed, as its user reads it. @param {string} what @param {AcpMessage} answer */
+  /** @param {string} what @param {AcpMessage} answer */
   function refusal(what, answer) {
     const said = answer.error?.message ?? 'refused';
     return answer.error?.code === AUTH_REQUIRED ? `${what}: ${said}. Sign in by running agy once in a Terminal window.` : `${what}: ${said}`;
@@ -241,7 +211,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     if (resume) {
       const resumed = await send('session/resume', { sessionId, cwd, mcpServers: [] });
       if (resumed.error) return stopWith(refusal('Antigravity did not resume the conversation', resumed));
-      // Antigravity starts a resumed conversation on its defaults (its thinking level, say).
+      // Antigravity resumes on its defaults, so reapply the kept settings.
       const now = settingsOf(Array.isArray(resumed.result?.configOptions) ? resumed.result.configOptions : []);
       for (const [configId, value] of kept) {
         if (now.has(configId) && now.get(configId) !== value) await send('session/set_config_option', { sessionId, configId, value });
@@ -261,15 +231,14 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     if (!finished) update({ status: 'ready' });
   }
 
-  /** Ends the session as failed, with why. @param {string} error */
+  /** @param {string} error */
   function stopWith(error) {
     finish(null, error);
     child?.kill();
   }
 
   /**
-   * The journal at `file`, opened to add to (`a`) or to start (`wx`, never over another): a
-   * conversation that cannot be kept ends, as one shown without it would lose what it said.
+   * A journal write failure ends the session, else the conversation would be lost on resume.
    * @param {string} file @param {'a' | 'wx'} flags
    */
   function openJournal(file, flags) {
@@ -283,7 +252,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
     setup().catch((err) => stopWith(err instanceof Error ? err.message : String(err)));
   }
 
-  /** Answers permission request `id` (its dialog's). @param {string} id @param {Record<string, unknown>} outcome */
+  /** @param {string} id @param {Record<string, unknown>} outcome */
   function answer(id, outcome) {
     const request = asked.get(id);
     if (!request) return;
@@ -312,7 +281,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
       ready();
       const running = turn;
       if (!running) return { stopped: false, restored: [] };
-      // ACP: the client answers the permission requests still open as cancelled.
+      // ACP: the client must answer open permission requests as cancelled.
       for (const id of [...asked.keys()]) answer(id, { outcome: 'cancelled' });
       write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
       await running.catch(() => {});
@@ -322,7 +291,7 @@ export function launchAgy({ id, cwd, resume, root, agyPath, emit, now = Date.now
       ready();
       const id = String(response.id);
       const options = asked.get(id)?.options ?? [];
-      // Dismissed, the request is refused: ACP's `cancelled` is for a turn being stopped.
+      // Dismissed means rejected: ACP's `cancelled` is for a turn being stopped.
       const option = response.cancelled === true ? options.find((o) => o.kind === 'reject_once') : options.find((o) => o.name === response.value);
       answer(id, option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' });
     },

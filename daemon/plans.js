@@ -1,19 +1,6 @@
 /**
- * Plans: for a large task, an agent keeps a plan its user watches live beside the conversation
- * (the Plan window, src/widgets/plan.js, and the Plan line at the foot of the agent window): the
- * goal and approach, the steps, and a log of the decisions it took along the way and why. The
- * agent writes the plan and its decisions with the `plan` tool the daemon gives every omp it
- * launches (omp's RPC host tools: omp-session.js `HostTools`); the steps are its omp todo list,
- * which the daemon follows from the session's events (hub.js `onTodo`) rather than asking the
- * agent to say them twice. The Config menu's switch (settings.js `plans`) turns the whole of it
- * off: an omp launched then is neither asked to keep a plan nor given the tool.
- *
- * A conversation has one plan at a time, named by omp's conversation id: a new one replaces the
- * last. Plans are kept per conversation in the state directory, so they outlive windows, sleep
- * and restarts, and a plan window shows one whether its conversation is awake or not.
- *
- * `<dir>/<ompId>.json` (state-file.js): `{ version: 1, plan: Plan | null }` (null once a rewind
- * moved the plan to the conversation's new id).
+ * Plans: for a large task, an agent keeps a plan (goal, approach, steps from its omp todo list, and a log of decisions) that its user watches live
+ * beside the conversation, written via the `plan` host tool the daemon gives every omp it launches.
  */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -25,38 +12,23 @@ import { todoPhases, todoProgress } from '../src/omp/todos.js';
 /** @import { TodoPhase } from '../src/omp/todos.js' */
 
 const VERSION = 1;
-/** The longest title kept: a line, not a paragraph. */
 const MAX_TITLE_CHARS = 120;
-/** The longest plan kept: a page or two, not a document. */
 const MAX_PLAN_CHARS = 20_000;
-/** The longest decision, or reason, kept: a few sentences. */
 const MAX_ENTRY_CHARS = 2_000;
-/** The most decisions and revisions a plan's log keeps, the newest: more than a large task takes, so only a runaway agent loses any. */
 const MAX_LOG_ENTRIES = 100;
 
 /**
- * Something that happened to a plan, in the order it happened: a decision the agent took
- * (`text`), or the plan revised (`text` is the plan before, so the window can show what
- * changed); `why` in the agent's words.
+ * For a revision, `text` is the plan before.
  * @typedef {{ at: number, kind: 'decision' | 'revision', text: string, why: string }} PlanEntry
  */
 /**
- * A conversation's plan: `title` names the task, `body` (Markdown) is the goal and approach,
- * `todo` the agent's todo list as it last reported it, `log` its decisions and revisions, oldest
- * first; `cwd` the directory its session ran in. Times are daemon epoch milliseconds.
  * @typedef {{ title: string, body: string, cwd: string, todo: TodoPhase[], log: PlanEntry[], createdAt: number, updatedAt: number }} Plan
  */
 /**
- * A plan as the Plan window lists them: its conversation, title and directory, when it last
- * changed, and how many of its steps are done.
  * @typedef {{ ompId: string, title: string, cwd: string, updatedAt: number, done: number, total: number }} PlanSummary
  */
 
-/**
- * The tool every omp the daemon launches is given (omp's `set_host_tools`): its description is
- * all the agent knows of it, so it says when to use it and what goes in it. Essential, so it
- * sits in the agent's own tools rather than behind tool discovery.
- */
+/** The description is all the agent knows of the tool. Essential, so it isn't behind tool discovery. */
 const PLAN_TOOL = Object.freeze({
   name: 'plan',
   label: 'Plan',
@@ -101,18 +73,14 @@ export const isPlanFile = (data) => data?.version === VERSION && (data.plan === 
 /** @param {string} message @returns {HostToolResult} */
 const refused = (message) => ({ text: message, isError: true });
 
-/**
- * `value` as text of at most `max` characters, trimmed; throws a reason the agent reads when it
- * is missing or too long.
- * @param {unknown} value @param {string} name @param {number} max
- */
+/** @param {unknown} value @param {string} name @param {number} max */
 function textOf(value, name, max) {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`\`${name}\` is missing`);
   if (value.length > max) throw new Error(`\`${name}\` is longer than ${max} characters`);
   return value.trim();
 }
 
-/** The plan as the agent reads it back (`view`). @param {Plan} plan */
+/** @param {Plan} plan */
 function planText(plan) {
   const progress = todoProgress(plan.todo);
   const lines = [`# ${plan.title}`, '', plan.body, ''];
@@ -122,30 +90,26 @@ function planText(plan) {
   return lines.join('\n');
 }
 
-/** `log` with `entry` after it, keeping the newest MAX_LOG_ENTRIES. @param {readonly PlanEntry[]} log @param {PlanEntry} entry */
+/** @param {readonly PlanEntry[]} log @param {PlanEntry} entry */
 const withEntry = (log, entry) => [...log, entry].slice(-MAX_LOG_ENTRIES);
 
-/** What the agent is told when its new entry pushed the oldest out of the log. @param {readonly PlanEntry[]} before @param {readonly PlanEntry[]} after */
+/** @param {readonly PlanEntry[]} before @param {readonly PlanEntry[]} after */
 const trimmed = (before, after) => (after.length > before.length ? '' : ` The plan keeps its newest ${MAX_LOG_ENTRIES} decisions and revisions: the oldest was dropped.`);
 
 /**
- * @param {{ dir: string, now?: () => number }} options `dir` holds a file per conversation
+ * @param {{ dir: string, now?: () => number }} options
  */
 export function createPlans({ dir, now = Date.now }) {
-  /** Each conversation's stored plan, loaded when first needed. @type {Map<string, ReturnType<typeof loadPlan>>} */
+  /** @type {Map<string, ReturnType<typeof loadPlan>>} */
   const stores = new Map();
-  /** Each awake conversation's todo list as its session last reported it, for a plan started later. @type {Map<string, TodoPhase[]>} */
+  /** Last todo list per awake conversation, for a plan started later. @type {Map<string, TodoPhase[]>} */
   const todos = new Map();
   /** @type {Set<(ompId: string, plan: Plan | null) => void>} */
   const listeners = new Set();
 
-  /**
-   * The plan kept in `file`; a conversation whose plan moved away (a rewind) keeps `"plan": null`.
-   * @param {string} file
-   */
+  /** @param {string} file */
   async function loadPlan(file) {
-    // The file holds `{ plan }`, not the plan itself: a state file's `read` answers null for a file
-    // it cannot read, so a stored null plan would read as a broken file and fail every load of it.
+    // Wrapped as `{ plan }`: a `read` returning null means unreadable, so a stored null plan must not be the top value.
     const stored = await loadStateFile({
       file,
       what: 'a plan file',
@@ -168,10 +132,8 @@ export function createPlans({ dir, now = Date.now }) {
     if (!store) {
       store = loadPlan(join(dir, `${ompId}.json`));
       stores.set(ompId, store);
-      // A file that cannot be read is named again next time, not cached broken. Every branch off a
-      // load handles its failure: one left unhandled ends the daemon, not just this plan's request.
+      // Failed loads aren't cached; every branch handles rejection since an unhandled one kills the daemon.
       store.then(
-        // Every change is heard by every page, with the plan as it is now.
         (s) => s.subscribe((plan) => listeners.forEach((fn) => fn(ompId, plan))),
         () => stores.delete(ompId),
       );
@@ -183,7 +145,7 @@ export function createPlans({ dir, now = Date.now }) {
   const planOf = async (ompId) => (await storeOf(ompId)).get();
 
   /**
-   * The agent of session `meta` called the plan tool with `args` (untrusted: the model wrote them).
+   * `args` are untrusted (model-written).
    * @param {SessionMeta} meta @param {Record<string, unknown>} args @returns {Promise<HostToolResult>}
    */
   async function call(meta, args) {
@@ -228,10 +190,9 @@ export function createPlans({ dir, now = Date.now }) {
 
   return {
     call,
-    /** Conversation `ompId`'s plan, or null if it has none. */
     plan: planOf,
     /**
-     * Every plan kept, most recently changed first.
+     * Most recently changed first.
      * @returns {Promise<PlanSummary[]>}
      */
     async list() {
@@ -250,8 +211,6 @@ export function createPlans({ dir, now = Date.now }) {
         .sort((a, b) => b.updatedAt - a.updatedAt);
     },
     /**
-     * Conversation `ompId`'s session reported its todo list (`phases`): its plan, if it has one,
-     * shows it.
      * @param {string} ompId @param {TodoPhase[]} phases
      */
     async todo(ompId, phases) {
@@ -260,7 +219,7 @@ export function createPlans({ dir, now = Date.now }) {
       const plan = store.get();
       if (plan && JSON.stringify(plan.todo) !== JSON.stringify(phases)) await store.set({ ...plan, todo: phases, updatedAt: now() });
     },
-    /** A rewound conversation goes on under id `to`: its plan goes with it. @param {string} from @param {string} to */
+    /** A rewound conversation continues under id `to`. @param {string} from @param {string} to */
     async moved(from, to) {
       const todo = todos.get(from);
       if (todo) todos.set(to, todo);
@@ -271,7 +230,7 @@ export function createPlans({ dir, now = Date.now }) {
       await (await storeOf(to)).set(plan);
       await source.set(null);
     },
-    /** Hears every change to a conversation's plan, with the plan as it is now (null: none). @param {(ompId: string, plan: Plan | null) => void} fn */
+    /** @param {(ompId: string, plan: Plan | null) => void} fn */
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -279,18 +238,15 @@ export function createPlans({ dir, now = Date.now }) {
   };
 }
 
-/** What every agent is asked, while plans are on (after the workbench's own prompt: omp-session.js `APPEND_SYSTEM_PROMPT`). */
 const PLANS_PROMPT =
   'For a large task (several steps or files), keep a running plan the user can watch live beside the conversation: before starting, lay out the steps with the todo tool and the goal and approach with the plan tool (`new`). As you work, mark each step as it starts and ends, record every decision you take without the user with plan `decide` (what and why), and `revise` the plan when the approach changes. Then carry on as you otherwise would; the plan is for the user to follow along, not a checkpoint to wait at.';
 
-/** `prompt` with the ask to keep a plan after it, while plans are on. @param {string} prompt @param {boolean} on */
+/** @param {string} prompt @param {boolean} on */
 export const withPlans = (prompt, on) => (on ? `${prompt}\n\n${PLANS_PROMPT}` : prompt);
 
 /** @typedef {ReturnType<typeof createPlans>} Plans */
 
 /**
- * The daemon's tools for the omps it launches while plans are on (main.js `launchWith`): the plan
- * tool, run by the plans `get` gives.
  * @param {() => Plans} get @returns {HostTools}
  */
 export const planTools = (get) => ({

@@ -1,16 +1,6 @@
 /**
- * Decision reviews: once the user turns them on in Config, every turn an agent hands back is
- * read by a small model, which lists the decisions the agent took without its user (at most
- * five, a sentence each; src/omp/decisions.js), so none goes by unnoticed. The reviews are
- * kept per conversation in the state directory, so they outlive windows, sleep and restarts.
- *
- * The reviewer is a one-shot omp of its own (`omp -p`) on omp's `smol` role with thinking off,
- * no tools and no session, reading the turn only (the prompt and the agent's replies,
- * thinking and tool calls, not tool output), never the conversation before it: a few
- * thousand tokens of a cheap model per turn, not the conversation's own cache.
- *
- * `<dir>/<ompId>.json` (state-file.js): `{ version: 1, reviews: Reviews }`. A review under way
- * is kept in memory only: one a daemon restart cut short is not tried again.
+ * Decision reviews: once enabled in Config, a small model reads every turn an agent hands back and lists the decisions it took without its user.
+ * A review under way is kept in memory only: one a daemon restart cut short is not tried again.
  */
 /** @import { RunModelHelper } from './model-helper.js' */
 import { join } from 'node:path';
@@ -21,20 +11,18 @@ import { REVIEW_SYSTEM_PROMPT, parseDecisions, turnToReview } from '../src/omp/d
 /** @import { Transcript } from '../src/omp/transcript.js' */
 
 const VERSION = 1;
-/** How long the reviewer may take before it is stopped and the review fails. */
 const REVIEW_TIMEOUT_MS = 120_000;
 
-/** @param {any} review parsed untrusted JSON @returns {review is Review} */
+/** @param {any} review @returns {review is Review} */
 const isStoredReview = (review) =>
   (review?.status === 'done' && Array.isArray(review.decisions) && review.decisions.every((/** @type {unknown} */ d) => typeof d === 'string')) ||
   (review?.status === 'failed' && typeof review.error === 'string');
 
-/** @param {any} data parsed untrusted JSON @returns {data is { version: 1, reviews: Reviews }} */
+/** @param {any} data @returns {data is { version: 1, reviews: Reviews }} */
 export const isReviewsFile = (data) =>
   data?.version === VERSION && data.reviews !== null && typeof data.reviews === 'object' && !Array.isArray(data.reviews) && Object.values(data.reviews).every(isStoredReview);
 
 /**
- * Asks omp's `smol` model for the decisions in `turn` (turnToReview's text).
  * @param {string} turn @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options @returns {Promise<string[]>}
  */
 export async function askReviewer(turn, { runHelper, timeoutMs = REVIEW_TIMEOUT_MS }) {
@@ -44,14 +32,13 @@ export async function askReviewer(turn, { runHelper, timeoutMs = REVIEW_TIMEOUT_
 
 /**
  * @param {{ dir: string, on: () => boolean, ask: (turn: string) => Promise<string[]> }} options
- *   `on`: the user's setting; `ask`: the reviewer (askReviewer)
  */
 export function createDecisionReviews({ dir, on, ask }) {
-  /** Each conversation's stored reviews, loaded when first needed. @type {Map<string, ReturnType<typeof loadReviews>>} */
+  /** @type {Map<string, ReturnType<typeof loadReviews>>} */
   const stores = new Map();
-  /** Reviews under way, by conversation. @type {Map<string, Set<string>>} */
+  /** @type {Map<string, Set<string>>} */
   const pending = new Map();
-  /** Where each session's last reviewed turn ended: its last item's key. @type {WeakMap<Transcript, string>} */
+  /** Last reviewed item key per session. @type {WeakMap<Transcript, string>} */
   const reviewedTo = new WeakMap();
   /** @type {Set<(ompId: string, reviews: Reviews) => void>} */
   const listeners = new Set();
@@ -73,13 +60,13 @@ export function createDecisionReviews({ dir, on, ask }) {
     if (!store) {
       store = loadReviews(join(dir, `${ompId}.json`));
       stores.set(ompId, store);
-      // A file that cannot be read is named again next time, not cached broken.
+      // Don't cache a failed load.
       store.catch(() => stores.delete(ompId));
     }
     return store;
   }
 
-  /** The conversation's reviews: those kept, and those under way. @param {string} ompId @returns {Promise<Reviews>} */
+  /** @param {string} ompId @returns {Promise<Reviews>} */
   async function reviewsOf(ompId) {
     const kept = (await storeOf(ompId)).get();
     const running = pending.get(ompId);
@@ -115,8 +102,6 @@ export function createDecisionReviews({ dir, on, ask }) {
 
   return {
     /**
-     * The agent of `transcript`'s session handed its turn back: reviews it, if the user
-     * wants reviews and the turn has a prompt of the user's to name it by.
      * @param {Transcript} transcript
      */
     turnEnded(transcript) {
@@ -124,13 +109,14 @@ export function createDecisionReviews({ dir, on, ask }) {
       const end = transcript.items.at(-1)?.key;
       if (end) reviewedTo.set(transcript, end);
       const ompId = transcript.meta?.ompId;
+      // ompId becomes a file name: validate it.
       if (!on() || !ompId || !OMP_ID.test(ompId)) return;
       const turn = turnToReview(transcript.items, transcript.tools, since);
       if (!turn) return;
       review(ompId, turn).catch((err) => console.error(`[daemon] could not review the decisions of conversation ${ompId}:`, err));
     },
     reviews: reviewsOf,
-    /** Hears every change to a conversation's reviews, with all of them. @param {(ompId: string, reviews: Reviews) => void} fn */
+    /** @param {(ompId: string, reviews: Reviews) => void} fn */
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

@@ -1,12 +1,6 @@
 /**
- * Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its
- * session runs, so the daemon saves each one omp reports done (its `btw_record`), and an agent
- * window shows it where it was asked after a reload, sleep or restart too (omp/transcript.js
- * `addAsides`). Questions about a quote (Ask) are not kept here: their annotations keep them
- * (annotations.js).
- *
- * `<dir>/<ompId>.json` (state-file.js): `{ version: 1, asides: Aside[] }`, oldest first; moved
- * with a rewind to the conversation's new id.
+ * Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs, so the daemon saves each
+ * one omp reports done (its `btw_record`). Quote questions (Ask) are kept by annotations.js instead.
  */
 import { join } from 'node:path';
 import { loadStateFile } from './state-file.js';
@@ -14,11 +8,10 @@ import { OMP_ID } from './unread.js';
 import { btwAsked } from '../src/omp/message.js';
 
 const VERSION = 1;
-/** How a side question can end; one still running is not kept. */
+/** One still running is not kept. */
 const ENDED = new Set(['complete', 'cancelled', 'error', 'interrupted']);
 
 /**
- * A `/btw` side question and how omp answered it, `createdAt` when it was asked (epoch ms).
  * @typedef {{ id: string, question: string, answer: string, status: 'complete' | 'cancelled' | 'error' | 'interrupted', error: string | null, createdAt: number }} Aside
  */
 
@@ -35,8 +28,7 @@ const isAside = (a) =>
 export const isAsidesFile = (data) => data?.version === VERSION && Array.isArray(data.asides) && data.asides.every(isAside);
 
 /**
- * The `/btw` side question omp's `btw_record` reports, once it has ended; null for one still
- * running, or one about a quote (Ask).
+ * Null for one still running, or one about a quote (Ask).
  * @param {any} record omp's BtwHistoryRecord @returns {Aside | null}
  */
 export function endedAside(record) {
@@ -77,7 +69,7 @@ export function createAsides({ dir }) {
     if (!store) {
       store = load(join(dir, `${ompId}.json`));
       stores.set(ompId, store);
-      // A file that cannot be read is named again next time, not cached broken.
+      // Don't cache a failed load; retry next time.
       store.catch(() => stores.delete(ompId));
     }
     return store;
@@ -89,13 +81,12 @@ export function createAsides({ dir }) {
   };
 
   return {
-    /** Conversation `ompId`'s side questions, oldest first. @param {string} ompId @returns {Promise<Aside[]>} */
+    /** @param {string} ompId @returns {Promise<Aside[]>} */
     async list(ompId) {
       return OMP_ID.test(ompId) ? (await storeOf(ompId)).get() : [];
     },
     /**
-     * omp reported side question `record` in conversation `ompId`: kept once it has ended (a
-     * later report of it replaces it).
+     * Kept once ended; a later report replaces it.
      * @param {string} ompId @param {any} record omp's BtwHistoryRecord
      */
     async heard(ompId, record) {
@@ -109,7 +100,7 @@ export function createAsides({ dir }) {
       await store.set(next);
       changed(ompId, next);
     },
-    /** A rewound conversation goes on under id `to`: its side questions go with it. @param {string} from @param {string} to */
+    /** A rewound conversation goes on under id `to`. @param {string} from @param {string} to */
     async moved(from, to) {
       if (!OMP_ID.test(from) || !OMP_ID.test(to)) return;
       const source = await storeOf(from);
@@ -122,7 +113,7 @@ export function createAsides({ dir }) {
       changed(to, next);
       changed(from, []);
     },
-    /** Hears every change to a conversation's side questions, with all of them. @param {(ompId: string, asides: Aside[]) => void} fn */
+    /** @param {(ompId: string, asides: Aside[]) => void} fn */
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

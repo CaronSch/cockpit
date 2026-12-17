@@ -1,23 +1,15 @@
 /**
- * A suggested reply: once an agent hands its turn back, its window offers the message the user
- * is likely to send next, greyed in the empty message box, and Tab takes it (src/widgets/omp.js),
- * as omp's own composer predictions do in its terminal UI. omp's RPC has no such command, so,
- * like the fork's title (fork-title.js), it is a one-shot omp (`omp -p`) on omp's `smol` role
- * with thinking off, no tools and no session, reading the user's latest few prompts (their
- * voice; the window sends three) and the agent's turn only.
+ * A suggested reply: once an agent hands its turn back, its window offers the message the user is likely to send next, which Tab takes.
+ * omp's RPC has no such command, so it is a one-shot `omp -p` on the `smol` role with no tools and no session.
  */
 import { defuseMentions, restoreMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 
-/** A suggestion that has not come by then is no longer worth showing. */
 const SUGGEST_TIMEOUT_MS = 30_000;
-/** What the model answers when it has no confident guess. */
 const NO_SUGGESTION = 'NONE';
-/** Longer answers ramble: no message the user would type. */
 const MAX_SUGGESTION_CHARS = 300;
-/** How much of each of the user's prompts it reads. */
 const PROMPT_CHARS = 1000;
-/** How much of the turn it reads: its end, where the agent says what it did and asks. */
+/** Reads the turn's end, where the agent says what it did and asks. */
 const REPLY_CHARS = 8000;
 
 const SUGGEST_SYSTEM_PROMPT =
@@ -26,12 +18,10 @@ const SUGGEST_SYSTEM_PROMPT =
   'Follow up on the reply: approve it, pick an option it offers, answer its question, redirect it, or ask for the next step. ' +
   `One line, no quotes, preamble or Markdown. If you have no confident guess, reply exactly: ${NO_SUGGESTION}`;
 
-/** One pair of quotes or backticks around the whole answer. */
 const WRAPPING_QUOTES = /^(?:"([^"]*)"|“([^“”]*)”|`([^`]*)`)$/;
 
 /**
- * What the model reads: the user's latest prompts, then the end of the agent's turn. omp reads
- * a file for every `@path` in a prompt: theirs are defused here (src/omp/defuse-mentions.js).
+ * omp reads a file for every `@path` in a prompt, so mentions are defused.
  * @param {readonly string[]} prompts @param {string} reply
  */
 function suggestionInput(prompts, reply) {
@@ -41,8 +31,7 @@ function suggestionInput(prompts, reply) {
 }
 
 /**
- * The suggestion in the model's answer, on one line, with the mentions it may have copied from
- * what it read restored, so one works once sent; null when it gave none or rambled.
+ * Null when the model gave none or rambled.
  * @param {string} answer
  */
 function parseSuggestion(answer) {
@@ -54,8 +43,7 @@ function parseSuggestion(answer) {
 }
 
 /**
- * The message the user may send next, after `prompts` (theirs, oldest first) and the agent's
- * turn `reply`; null when the small model has no guess, fails or is too slow. Never rejects.
+ * Never rejects.
  * @param {readonly string[]} prompts @param {string} reply
  * @param {{ runHelper: RunModelHelper, timeoutMs?: number }} options
  * @returns {Promise<string | null>}
