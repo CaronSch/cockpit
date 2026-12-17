@@ -7,6 +7,7 @@
  * after the daemon restarts.
  */
 import { loadStateFile } from './state-file.js';
+import { defuseMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 /** @import { TokenRates } from '../src/omp/spend.js' */
 
@@ -15,7 +16,7 @@ import { loadStateFile } from './state-file.js';
 
 const LOOKUP_TIMEOUT_MS = 180_000;
 
-export const MODEL_RATES_SYSTEM_PROMPT = [
+const SYSTEM_PROMPT = [
   'You price AI models. The user names one, as provider/model (the provider may be a subscription, such as openai-codex for ChatGPT plans).',
   "Search the web for the model's official per-token API prices from its vendor, in USD per million tokens, at the standard (shortest-context, non-batch) tier.",
   'If its vendor publishes no per-token price (a local model, or a subscription-only one), use the published price of the most comparable model and say which.',
@@ -30,7 +31,7 @@ const rate = (value) => typeof value === 'number' && Number.isFinite(value) && v
 const isRates = (value) => Boolean(value) && rate(value.input) && rate(value.output) && rate(value.cacheRead) && rate(value.cacheWrite) && value.input + value.output > 0;
 
 /** The rates in a lookup's answer, or null. @param {string} answer @returns {Omit<ModelRate, 'at'> | null} */
-export function parseRates(answer) {
+function parseRates(answer) {
   /** @type {any} */
   let data;
   try {
@@ -51,18 +52,19 @@ function readBook(data) {
   return data;
 }
 
-/** @param {{ file: string, runHelper: RunModelHelper, now?: () => number }} options */
-export async function loadModelRates({ file, runHelper, now = Date.now }) {
+/** @param {{ file: string, runHelper: RunModelHelper }} options */
+export async function loadModelRates({ file, runHelper }) {
   const kept = await loadStateFile({ file, what: 'a model rates file', initial: /** @type {ModelRateBook} */ ({}), read: readBook, write: (book) => book });
   /** Models looked up since the daemon started, found or not. @type {Set<string>} */
   const asked = new Set();
 
   /** @param {string} model */
   async function lookUp(model) {
-    const answer = await runHelper('model-rates', model, { systemPrompt: MODEL_RATES_SYSTEM_PROMPT, timeoutMs: LOOKUP_TIMEOUT_MS, subject: 'price lookup' });
+    // A model id is read from journals: no `@` in it may make omp attach a file.
+    const answer = await runHelper('model-rates', defuseMentions(model), { systemPrompt: SYSTEM_PROMPT, timeoutMs: LOOKUP_TIMEOUT_MS, subject: 'price lookup' });
     const found = parseRates(answer);
     if (!found) throw new Error(`no rates in the answer: ${answer.slice(0, 200)}`);
-    await kept.set({ ...kept.get(), [model]: { ...found, at: now() } });
+    await kept.set({ ...kept.get(), [model]: { ...found, at: Date.now() } });
   }
 
   return {

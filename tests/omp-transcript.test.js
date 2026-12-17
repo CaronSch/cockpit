@@ -601,14 +601,14 @@ describe('bash and resume', () => {
       live('msg-2', assistant([{ type: 'text', text: 'new answer' }])),
       frame({ type: 'notice', level: 'info', message: 'hello' }),
     ]);
-    const cost = state.cost;
+    const cost = tallyCost(state.cost);
     assert.equal(kinds(state).length, 5);
     // The daemon asks again after omp's `branch`; that answer is the conversation as it now stands.
     applyEvent(state, frame({ type: 'response', id: 'ac_9', command: 'branch', success: true, data: { text: 'new question', cancelled: false } }));
     applyEvent(state, messagesReply('ac_10'));
     assert.deepEqual(kinds(state), ['user', 'assistant']);
     assert.equal(state.items[0].kind === 'user' && state.items[0].text, 'old question');
-    assert.equal(state.cost, cost, 'the rewound turns were paid for all the same');
+    assert.equal(tallyCost(state.cost), cost, 'the rewound turns were paid for all the same, and once');
     assert.equal(state.rewinds, 1);
     // A second rewind's items get keys of their own, and a later answer seeds as before.
     applyEvent(state, frame({ type: 'response', id: 'ac_11', command: 'branch', success: true, data: { text: 'old question', cancelled: false } }));

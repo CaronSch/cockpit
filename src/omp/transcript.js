@@ -1099,6 +1099,8 @@ function reseed(state, messages) {
   state.items = [];
   state.index.clear();
   state.toolOwner.clear();
+  // Replayed replies were counted as they came: counted again here, then dropped.
+  state.cost = emptyTally();
   messages.forEach((message, i) => applyMessage(state, message, `rewind${state.rewinds}:${i}`, true));
   state.cost = cost;
 }

@@ -378,7 +378,7 @@
  * which kind of agent it is (`task`, a reviewer…); `status`, `running` while it works, `done` once
  * its run ended in an answer or omp ended it, `stopped` when its conversation's omp went first; when it started and
  * ended (epoch ms; null while running); how many tool calls it made, the tokens its requests
- * worked through and what they cost; and the tool calls under way (none unless running).
+ * worked through; and the tool calls under way (none unless running).
  * @typedef {{
  *   id: string,
  *   agent: string | null,
@@ -387,7 +387,6 @@
  *   endedAt: number | null,
  *   tools: number,
  *   tokens: number,
- *   cost: number,
  *   running: Array<{ toolCallId: string, toolName: string, intent: string | null, startedAt: number | null }>,
  * }} SubagentState
  */

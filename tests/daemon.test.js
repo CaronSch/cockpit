@@ -226,10 +226,6 @@ async function rpc(id, command) {
   return /** @type {RpcResponse} */ (answer.kind === 'frame' && answer.frame);
 }
 
-/** @param {StreamEvent[]} events @param {string} session @returns {SessionEvent[]} */
-const forSession = (events, session) =>
-  /** @type {SessionEvent[]} */ (events.filter((e) => e.kind !== 'hello' && e.kind !== 'scratchpad' && e.kind !== 'history' && e.kind !== 'unread' && e.kind !== 'pins' && e.kind !== 'workspaces' && e.kind !== 'origins' && e.kind !== 'forks' && e.kind !== 'decisions' && e.kind !== 'asides' && e.kind !== 'recap' && e.kind !== 'model-rates' && e.kind !== 'plan' && e.kind !== 'annotations' && e.kind !== 'settings' && e.kind !== 'bugbot' && e.kind !== 'schedule' && e.kind !== 'problems' && e.kind !== 'telegram' && e.kind !== 'connectors' && e.kind !== 'accounts' && e.kind !== 'login' && e.kind !== 'activity' && e.kind !== 'remote' && e.kind !== 'update' && e.kind !== 'risks' && e.kind !== 'terminals' && e.kind !== 'terminal' && e.kind !== 'subagent' && e.session === session));
-
 beforeAll(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'ac-daemon-test-'));
   unread = await loadUnread({ file: join(cwd, 'state', 'unread.json') });

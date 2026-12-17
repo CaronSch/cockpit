@@ -74,7 +74,7 @@ import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
 import { createModelHelper } from './model-helper.js';
 import { loadModelRates } from './model-rates.js';
-import { messageCost, onUnpricedModel, setModelRates } from '../src/omp/spend.js';
+import { noticeUnpriced, onUnpricedModel, setModelRates } from '../src/omp/spend.js';
 import { connectorTools, loadConnectors } from './connectors.js';
 import { loadAccounts } from './accounts.js';
 import { cockpitVersion } from './version.js';
@@ -237,9 +237,9 @@ hub.subscribe((event) => {
   const thinkingLevel = event.command.level;
   if (isSettingsPatch({ thinkingLevel })) void settings.set({ thinkingLevel });
 });
-// Each reply is priced as it ends, so a model in use without a cost gets its rates looked up now.
+// A model in use without a cost gets its rates looked up as its reply ends.
 hub.subscribe((event) => {
-  if (event.kind === 'frame' && event.frame.type === 'message_end' && event.frame.message?.role === 'assistant') messageCost(event.frame.message);
+  if (event.kind === 'frame' && event.frame.type === 'message_end' && event.frame.message?.role === 'assistant') noticeUnpriced(event.frame.message);
 });
 // Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
 // a connector choice, and an account order.

@@ -7,6 +7,7 @@
 /** USD per million tokens. @typedef {{ input: number, output: number, cacheRead: number, cacheWrite: number }} TokenRates */
 /** Rates by qualified provider/model id. @typedef {Record<string, TokenRates>} RatesByModel */
 /** Tokens a model spent without a recorded cost. @typedef {[input: number, output: number, cacheRead: number, cacheWrite: number]} Tokens */
+/** A request's usage as omp records it. @typedef {[input: number, output: number, cacheRead: number, cacheWrite: number, cost: number]} Usage */
 /**
  * Spend summed over messages: the cost of those that had one, and the tokens of those that had
  * none by model, priced only when read, so rates that arrive later price what came before.
@@ -39,6 +40,10 @@ export function ratesOf(model) {
 
 /** @param {unknown} value */
 const number = (value) => typeof value === 'number' && Number.isFinite(value) ? value : 0;
+/** @param {any} usage untrusted JSON @returns {Usage} */
+export const tokensOf = (usage) => [number(usage?.input), number(usage?.output), number(usage?.cacheRead), number(usage?.cacheWrite), number(usage?.cost?.total)];
+/** The qualified id rates are kept by. @param {unknown} provider @param {unknown} model */
+export const modelName = (provider, model) => typeof provider === 'string' ? `${provider}/${model}` : String(model ?? 'unknown');
 
 /** @param {string} model @param {Tokens} tokens */
 function priced(model, [input, output, cacheRead, cacheWrite]) {
@@ -50,20 +55,16 @@ function priced(model, [input, output, cacheRead, cacheWrite]) {
 /**
  * omp's total where it is above zero; else the model's rates, if known yet, times its tokens.
  * @param {string} model qualified provider/model id
- * @param {unknown} input @param {unknown} output @param {unknown} cacheRead @param {unknown} cacheWrite @param {unknown} reported
+ * @param {number} input @param {number} output @param {number} cacheRead @param {number} cacheWrite @param {number} reported
  */
 export function estimatedCost(model, input, output, cacheRead, cacheWrite, reported) {
-  const cost = number(reported);
-  return cost > 0 ? cost : priced(model, [number(input), number(output), number(cacheRead), number(cacheWrite)]);
+  return reported > 0 ? reported : priced(model, [input, output, cacheRead, cacheWrite]);
 }
 
-/** As daemon/model-helper.js names models. @param {any} message untrusted assistant message from omp */
-const modelOf = ({ provider, model }) => (typeof provider === 'string' ? `${provider}/${model}` : String(model ?? 'unknown'));
-
-/** @param {any} message untrusted assistant message from omp */
-export function messageCost(message) {
-  const { usage } = message;
-  return estimatedCost(modelOf(message), usage?.input, usage?.output, usage?.cacheRead, usage?.cacheWrite, usage?.cost?.total);
+/** Asks for the rates of a reply's model, if omp recorded its tokens at no cost and none are known. @param {any} message untrusted assistant message from omp */
+export function noticeUnpriced(message) {
+  const [input, output, cacheRead, cacheWrite, cost] = tokensOf(message.usage);
+  if (cost <= 0 && input + output + cacheRead + cacheWrite > 0) ratesOf(modelName(message.provider, message.model));
 }
 
 /** @returns {Tally} */
@@ -71,18 +72,17 @@ export const emptyTally = () => ({ cost: 0, unpriced: new Map() });
 
 /** Adds an assistant message's spend. @param {Tally} tally @param {any} message untrusted assistant message from omp */
 export function addToTally(tally, message) {
-  const { usage } = message;
-  const cost = number(usage?.cost?.total);
+  const [input, output, cacheRead, cacheWrite, cost] = tokensOf(message.usage);
   if (cost > 0) {
     tally.cost += cost;
     return;
   }
-  const model = modelOf(message);
+  const model = modelName(message.provider, message.model);
   const tokens = tally.unpriced.get(model) ?? /** @type {Tokens} */ ([0, 0, 0, 0]);
-  tokens[0] += number(usage?.input);
-  tokens[1] += number(usage?.output);
-  tokens[2] += number(usage?.cacheRead);
-  tokens[3] += number(usage?.cacheWrite);
+  tokens[0] += input;
+  tokens[1] += output;
+  tokens[2] += cacheRead;
+  tokens[3] += cacheWrite;
   tally.unpriced.set(model, tokens);
 }
 

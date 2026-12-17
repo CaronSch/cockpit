@@ -4,6 +4,8 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFrameDecoder } from './frame-decoder.js';
+import { modelName, tokensOf } from '../src/omp/spend.js';
+/** @import { Usage } from '../src/omp/spend.js' */
 
 /** The extension that keeps Ask to its tools and to the folders it is given (ask-guard.js). */
 const ASK_GUARD = join(import.meta.dir, 'ask-guard.js');
@@ -12,17 +14,9 @@ const NO_MCP_SERVER = 'cockpit-no-mcp-server';
 
 export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask', 'model-rates']);
 /** @typedef {typeof HELPER_FEATURES[number]} HelperFeature */
-/** @typedef {[input: number, output: number, cacheRead: number, cacheWrite: number, cost: number]} Tokens */
 /** @typedef {Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cost' | 'requests', number>} UsageTotals */
 /** @typedef {Record<string, Partial<Record<HelperFeature, Record<string, UsageTotals>>>>} HelperDays */
-/** @typedef {(feature: HelperFeature, at: number, model: string, tokens: Tokens) => void} RecordHelperUsage */
-
-/** @param {unknown} value */
-const num = (value) => typeof value === 'number' && Number.isFinite(value) ? value : 0;
-/** @param {any} usage untrusted JSON @returns {Tokens} */
-export const tokensOf = (usage) => [num(usage?.input), num(usage?.output), num(usage?.cacheRead), num(usage?.cacheWrite), num(usage?.cost?.total)];
-/** @param {unknown} provider @param {unknown} model */
-export const modelName = (provider, model) => typeof provider === 'string' ? `${provider}/${model}` : String(model ?? 'unknown');
+/** @typedef {(feature: HelperFeature, at: number, model: string, tokens: Usage) => void} RecordHelperUsage */
 
 /** @param {UsageTotals} totals @param {number} input @param {number} output @param {number} cacheRead @param {number} cacheWrite @param {number} cost */
 export function addUsage(totals, input, output, cacheRead, cacheWrite, cost) {

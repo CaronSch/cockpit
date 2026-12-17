@@ -29,6 +29,7 @@ import { elapsed, runningWork } from '../omp/running-work.js';
 import { runningChips, tickChips } from '../omp/running-chips.js';
 import { childId, parentOf, subagentId, subagentJournal } from '../omp/subagents.js';
 import { followSubagent } from '../omp/subagent-follow.js';
+import { tallyCost } from '../omp/spend.js';
 import { followConversation } from '../omp/conversation-follow.js';
 import { attachSelectionPopup } from '../omp/selection-popup.js';
 import { btwQuestions } from '../omp/side-questions.js';
@@ -95,6 +96,8 @@ function createSubagentWindow(body, ctx, daemon) {
   };
 
   const sub = followSubagent(daemon, schedule);
+  // Token prices looked up (daemon/model-rates.js): the cost of requests omp recorded at nothing.
+  const offRates = daemon.onModelRates(schedule);
   // Its conversation, followed once something is asked: the answers come in its session's events.
   const conversation = followConversation(
     daemon,
@@ -172,7 +175,8 @@ function createSubagentWindow(body, ctx, daemon) {
     setText(timeEl, info.startedAt === null ? '' : elapsed((info.endedAt ?? Date.now()) - info.startedAt));
     setText(toolsEl, `${info.tools} tool call${info.tools === 1 ? '' : 's'}`);
     setText(tokensEl, info.tokens ? `${shortCount(info.tokens)} tokens` : '');
-    setText(costEl, info.cost > 0 ? `$${info.cost < 1 ? info.cost.toFixed(3) : info.cost.toFixed(2)}` : '');
+    const cost = tallyCost(sub.transcript().cost);
+    setText(costEl, cost > 0 ? `$${cost < 1 ? cost.toFixed(3) : cost.toFixed(2)}` : '');
   }
 
   /** What the window says while there is no conversation to show. @param {string | null} file */
@@ -285,6 +289,7 @@ function createSubagentWindow(body, ctx, daemon) {
       popup.destroy();
       conversation.destroy();
       sub.destroy();
+      offRates();
     },
   };
 }

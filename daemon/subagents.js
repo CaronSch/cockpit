@@ -17,7 +17,7 @@ import { stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { conversationOfEntries, currentPath, journalEntries } from './conversation.js';
 import { JournalRefused } from './history.js';
-import { messageCost } from '../src/omp/spend.js';
+import { noticeUnpriced } from '../src/omp/spend.js';
 /** @import { SubagentState, SubagentView } from './wire.js' */
 
 /**
@@ -86,7 +86,6 @@ export function subagentOf(file, entries, from, awake) {
   const status = endAt >= 0 ? 'done' : awake ? 'running' : 'stopped';
   let tools = 0;
   let tokens = 0;
-  let cost = 0;
   /** @type {Set<string>} */
   const resulted = new Set();
   for (const m of conversation.messages) {
@@ -94,7 +93,7 @@ export function subagentOf(file, entries, from, awake) {
     if (m.role !== 'assistant') continue;
     if (Array.isArray(m.content)) tools += m.content.filter((/** @type {any} */ b) => b?.type === 'toolCall').length;
     tokens += usageTokens(m.usage);
-    cost += messageCost(m);
+    noticeUnpriced(m); // its window prices it (src/omp/spend.js), once its model's rates are known
   }
   // The steps under way: started, no result yet. Nothing is, once it is not running.
   /** @type {SubagentState['running']} */
@@ -117,7 +116,6 @@ export function subagentOf(file, entries, from, awake) {
     endedAt: status === 'running' ? null : endAt >= 0 ? (epoch(path[endAt].data?.recordedAt) ?? epoch(path[endAt].timestamp)) : epoch(last?.timestamp),
     tools,
     tokens,
-    cost,
     running,
   };
   const count = conversation.messages.length;
