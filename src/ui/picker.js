@@ -104,8 +104,10 @@ export function openPicker(anchor, items, { placeholder = 'Search', empty = 'Not
   if (Array.isArray(items)) return show(items);
   list.replaceChildren(el('p', 'picker-note', 'Loading…'));
   root.focus();
+  // A button redrawn while the list loads leaves nothing to sit under: close rather than float at the corner.
+  const still = () => root.matches(':popover-open') && (anchor.isConnected || (close(), false));
   items().then(
-    (loaded) => root.matches(':popover-open') && show(loaded),
-    (err) => root.matches(':popover-open') && list.replaceChildren(el('p', 'picker-note is-error', errorMessage(err))),
+    (loaded) => still() && show(loaded),
+    (err) => still() && list.replaceChildren(el('p', 'picker-note is-error', errorMessage(err))),
   );
 }

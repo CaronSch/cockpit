@@ -144,7 +144,7 @@ body {
 .phone .sessions-menu {
   height: 34px;
   max-width: 60vw;
-  border: 1px solid var(--color-line);
+  background: var(--color-field);
   border-radius: 17px;
   font-size: max(16px, var(--text-sm));
 }
@@ -152,7 +152,7 @@ body {
 .phone-actions .btn {
   min-height: 34px;
   padding-inline: var(--space-3);
-  border-color: var(--color-line);
+  border-color: transparent;
   border-radius: 17px;
   font-size: max(16px, var(--text-sm));
 }
