@@ -212,11 +212,12 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
   last line and outside a code block. Any other last line counts as no line and stays visible.
   - **`you`:** with `notify`, the worker's conversation is marked unread, and so you are notified
     on the desktop and the phone (both follow the unread mark). With `quiet`, it is not.
-  - **`lead`:** with `folded`, the label on the delivered answer opens with the quiet-run mark
-    and note `src/omp/scheduled-runs.js` reads for scheduled runs. The daemon records the choice
-    on the envelope. The lead's turn on that answer is folded and reaches you only if the lead
-    asks you something or reports a problem. A turn that also holds a prompt of yours is never
-    folded.
+  - **`lead`:** with `folded`, the label on the delivered answer is a worker answer's own, opening
+    with a quiet mark that `src/omp/scheduled-runs.js` learns as a second opening. It is read for
+    folding only: Stats and the Scheduled runs window never count it as a scheduled prompt. The
+    daemon records the choice on the envelope. The lead's turn on that answer is folded by the
+    quiet-run rules and reaches you only if the lead asks you something, reports a problem or
+    fails. A turn that also holds a prompt of yours is never folded.
   - **Defaults hide nothing.** A missing, malformed or second line, or a turn that ended stopped
     or failed, means `you=notify lead=shown`.
   - **What a worker cannot quiet:** any dialog or question that reaches you, and the end of a
@@ -506,3 +507,6 @@ Taken on 2026-12-17, after the council:
   - the line counts only in turns another agent prompted, for workers taught it;
   - folding through scheduled runs' label, never with a prompt of the user's;
   - every dialog or question still reaches the user.
+- **Round 9** confirmed them: Claude Opus 9/10, GPT Astra 9/10. Fixed after it: a folded answer
+  has a label of its own, sharing scheduled runs' folding but never counted as one; a failed
+  lead turn always shows.
