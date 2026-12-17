@@ -115,7 +115,7 @@ function transport({ tg, hooks }, me, dir) {
     asChat: m.sender.type === 'chat',
     forwardedFrom: origin(m),
     text: m.text,
-    media: m.media?.type ?? null,
+    media: m.media?.type ?? (m.isService ? (m.action?.type ?? 'service message') : null),
     date: m.date.getTime(),
     replyTo: m.replyToMessage?.id ?? null,
     // mtcute 0.32.9 knows nothing of channels' direct-messages topics.
@@ -150,9 +150,9 @@ function transport({ tg, hooks }, me, dir) {
         // Older than `before`, or the messages either side of `around` with it, else the newest.
         const at = around ?? before;
         const page = at === undefined ? {} : { offset: { id: around === undefined ? at : at + 1, date: 0 }, ...(around === undefined ? {} : { addOffset: -Math.floor(limit / 2) }) };
-        const messages = await tg.getHistory(chat, { limit, ...page });
-        // A join or a pin says nothing to read.
-        return messages.filter((m) => !m.isService).reverse().map(message);
+        // Service messages (a join, a pin) stay, named by their action: dropping them could leave
+        // a page empty, with no id to page back from.
+        return [...(await tg.getHistory(chat, { limit, ...page }))].reverse().map(message);
       }),
     chats: (limit, query) =>
       asked(async () => {

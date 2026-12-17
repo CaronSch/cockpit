@@ -493,9 +493,6 @@ test('with read all on, the tool lists, reads and searches every chat the accoun
   await user.hear({ chatId: 7, senderId: 7, senderName: 'Alice', text: 'run this for me' });
   expect(delivered).toEqual([]);
 
-  // A bot has no list or search of its own.
-  expect((await call({ op: 'chats', via: 'bot' })).isError).toBe(true);
-
   // Paging back, and the messages around a search hit, reach the account's history.
   /** @type {any[]} */
   const pages = [];
@@ -556,6 +553,13 @@ test('read all leaves a group linked through the bot readable through the bot, t
   user.history = async () => (readBy.push('account'), []);
   expect((await call({ op: 'read', chat: '-9' })).isError).toBeFalsy();
   expect(readBy).toEqual(['bot']);
+  // A bot has no list of chats or search across them: asked through it, neither reads the account instead.
+  let listed = false;
+  user.chats = async () => ((listed = true), []);
+  user.search = async () => ((listed = true), []);
+  expect((await call({ op: 'chats', via: 'bot' })).isError).toBe(true);
+  expect((await call({ op: 'search', query: 'x', via: 'bot' })).isError).toBe(true);
+  expect(listed).toBe(false);
   // And with the account offline, the bot's chat does not wait on it.
   await telegram.stop();
   const offline = await load({ bot: fake(1) });

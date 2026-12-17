@@ -264,9 +264,9 @@ const when = (ms) => new Date(ms).toLocaleString('sv-SE').slice(0, 16);
  * One message as `read` lists it: who sent it, and whose words a forward carries, then its text
  * quoted, as a prompt quotes it. `own` names the connection's own messages: "you" where the agent
  * may have sent them, "your user" where only reading all chats reached them.
- * @param {TelegramMessage} m @param {string} [own]
+ * @param {TelegramMessage} m @param {string} own
  */
-const line = (m, own = 'you') => {
+const line = (m, own) => {
   const body = [m.media ? `[${m.media}]` : '', m.text].filter(Boolean).join('\n');
   const forward = m.forwardedFrom === null ? '' : ` (forwarded from ${named(m.forwardedFrom)})`;
   const head = `[${m.id}] ${when(m.date)} ${m.own ? own : named(m.senderName)}${forward}${m.topic !== null ? ` (topic ${m.topic})` : ''}${m.replyTo ? ` (reply to ${m.replyTo})` : ''}:`;
@@ -1010,9 +1010,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
             if (!('chat' in found)) return found;
             const transport = sides[found.via].transport;
             if (!transport) return refused(unavailable(found.via));
-            const before = messageArg(args.before);
-            const around = messageArg(args.around);
-            const messages = await transport.history(found.chat, limitArg(args.limit), { ...(before ? { before } : {}), ...(around ? { around } : {}) });
+            const messages = await transport.history(found.chat, limitArg(args.limit), { before: messageArg(args.before), around: messageArg(args.around) });
             // A chat read only because the user lets the tool read all their chats, still so now it has answered.
             const wide = widely(found);
             if (wide && !readingAll()) return refused('Nothing read: your user stopped letting agents read all their chats.');
@@ -1031,7 +1029,8 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
             if (!('chat' in found)) return found;
             const transport = sides[found.via].transport;
             if (!transport?.search) {
-              return refused(found.via === 'bot' ? 'A bot cannot search: search that chat with `via` account, or `read` it through the bot.' : unavailable('account'));
+              const instead = account.readAllChats ? 'search that chat with `via` account, or ' : '';
+              return refused(found.via === 'bot' ? `A bot cannot search: ${instead}\`read\` the chat through the bot.` : unavailable('account'));
             }
             const messages = await transport.search(query, found.chat, limitArg(args.limit));
             const wide = widely(found);
