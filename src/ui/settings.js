@@ -1,7 +1,9 @@
 /**
  * App-wide settings, picked in the top bar's Config menu and kept per browser. The menu
  * opens while the pointer rests on Config (and closes a moment after it leaves), or on a
- * click, on Config or in the menu, which keeps it open until a click elsewhere or Esc.
+ * click, on Config or in the menu, which keeps it open until a click elsewhere or Esc. A switch's
+ * or choice's description shows only while the pointer rests on its name (or its control has the
+ * keyboard's focus); the Setup window, which builds the same rows, shows them all.
  *
  * Each setting is a switch with its default; only the ones this browser chose are stored, so a
  * page can tell a choice from the default (`storedSetting`). After them comes this browser's
@@ -262,7 +264,7 @@ function choiceGroup(daemon, key, heading, options, choice) {
     radio.checked = option.value === choice;
     // The daemon tells every page, this one too; until then the radio shows the choice.
     radio.addEventListener('change', () => radio.checked && daemon.changeSettings({ [key]: option.value }).catch(() => show(current)));
-    row.append(radio, el('span', '', option.label), el('span', 'config-detail', option.detail));
+    row.append(radio, el('span', 'config-name', option.label), el('span', 'config-detail', option.detail));
     root.append(row);
     return radio;
   });

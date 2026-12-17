@@ -36,7 +36,7 @@ export function switchRow(label, detail, checked, onChange) {
   box.type = 'checkbox';
   box.checked = checked;
   box.addEventListener('change', () => onChange(box.checked, box));
-  row.append(box, el('span', '', label), el('span', 'config-detail', detail));
+  row.append(box, el('span', 'config-name', label), el('span', 'config-detail', detail));
   return { row, box };
 }
 
