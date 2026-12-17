@@ -1,6 +1,5 @@
 /** The row of quiet chips under an agent window's head. */
 import { button, el, setText } from '../ui/dom.js';
-import { clockIcon } from '../ui/icons.js';
 import { agoPrecise } from '../timeline/time.js';
 
 /**
@@ -19,9 +18,7 @@ export function createInfoBar(shown) {
   progress.append(bar, count);
   const context = el('span', 'chip omp-meter');
   const cost = el('span', 'chip omp-meter');
-  const lastText = el('span');
   const last = el('span', 'chip omp-meter');
-  last.append(clockIcon(), lastText);
   const error = el('span', 'chip omp-badge-error', 'error');
   const signIn = button('btn btn-quiet omp-sign-in', 'Sign in');
   root.append(cwd, progress, context, cost, last, error, signIn);
@@ -30,7 +27,7 @@ export function createInfoBar(shown) {
   let lastAt = null;
   const tick = () => {
     last.hidden = lastAt === null;
-    if (lastAt !== null) setText(lastText, `${agoPrecise(Date.now() - lastAt)} ago`);
+    if (lastAt !== null) setText(last, `${agoPrecise(Date.now() - lastAt)} ago`);
   };
   const timer = setInterval(() => shown() && tick(), 1000);
 
@@ -47,7 +44,7 @@ export function createInfoBar(shown) {
         bar.value = info.progress.done;
         setText(count, `${info.progress.done}/${info.progress.total}`);
       }
-      setText(context, info.context !== null ? `ctx ${info.context.toFixed(1)}%` : '');
+      setText(context, info.context !== null ? `${info.context.toFixed(1)}% context` : '');
       setText(cost, info.cost > 0 ? `$${info.cost < 1 ? info.cost.toFixed(3) : info.cost.toFixed(2)}` : '');
       lastAt = info.lastAt;
       tick();

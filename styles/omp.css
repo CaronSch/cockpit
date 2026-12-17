@@ -232,8 +232,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3) var(--space-1);
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 2px var(--space-4);
 }
 
 .omp-info > * {
@@ -246,9 +247,9 @@
   display: none;
 }
 
-/* Readings, not controls: plain faint text, no fill. */
+/* Readings, not controls: one line of plain faint text. */
 .omp-info > .chip:not(.omp-badge-error) {
-  padding-inline: 6px;
+  padding: 0;
   background: transparent;
   color: var(--color-text-faint);
 }
@@ -265,9 +266,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.omp-meter .stroke-icon {
-  width: 12px;
-  height: 12px;
+.omp-meter:not([hidden], :empty) ~ .omp-meter:not([hidden], :empty)::before {
+  content: '·';
+  margin-inline-end: var(--space-2);
 }
 
 .omp-badge-error {
@@ -470,6 +471,8 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
+  /* Text scrolled up fades under the head instead of being cut at its edge. */
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--space-3));
 }
 
 .omp-transcript > * {
