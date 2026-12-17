@@ -120,17 +120,27 @@ flowchart LR
 - **Link.** A conversation started by or tied to another, kept in `<state>/agents.json`, as
   `daemon/forks.js` keeps forks:
   - `{ child, parent, group, role: 'worker' | 'peer' | 'handoff' | 'compare', startedBy: 'agent' | 'user', at }`;
+    `parent` is null for a compare started from an empty window;
   - a group names conversations working together (a compare, a review, a set of peers).
   - Sessions shows a child under its parent; Timeline shows children at work. The agent window's
     Running line gets a chip per live child (`src/ui/window-link.js`).
+  - The registry and persisted envelopes follow a rewind (`moved`), as every other
+    per-conversation store in `daemon/main.js` does, so rewinding a lead strands no child.
 - **Envelope.** One message queued for a conversation:
-  `{ id, to, from: 'user' | 'schedule' | 'telegram' | 'review' | <conversation id>, replyTo, hops, text, attachments, state: 'queued' | 'sent' | 'failed' | 'cancelled' }`.
-  - Stop hands the user's own queued messages back to the draft, as omp's queue does. Other
-    envelopes stay queued and are sent after the stop.
-- **`cockpit` event.** One event kind (journaled as `{ type: 'cockpit' }`) for what the daemon
-  itself does in an ACP conversation: an envelope taken from the queue, a `!` line's output, the
-  label on a prompt another agent sent, an answer routed elsewhere, a permission answered by an
-  agent. Raw omp frames and raw ACP stay on the wire as they are.
+  `{ id, to, from: 'user' | 'schedule' | 'telegram' | 'review' | <conversation id>, replyTo, hops, text, attachments, state: 'queued' | 'sent' | 'failed' | 'cancelled' | 'superseded' }`.
+  - **Stop in a conversation's window** stops its turn and cancels the envelopes other agents
+    queued for it; each sender gets a notice that the user stopped it. The user's own queued
+    messages go back to the draft, as omp's queue does. Scheduled and Telegram envelopes stay
+    queued and are sent after the stop.
+- **`cockpit` event.** One event kind for what the daemon itself does in a conversation: an
+  envelope taken from the queue, a `!` line's output, the label on a prompt another agent sent,
+  an answer routed elsewhere, a permission answered by an agent, a worker's disposition, an
+  escalation to the user.
+  - In an ACP journal it is journaled as `{ type: 'cockpit' }`, in order with the `acp` entries.
+    Every reader of an ACP journal (resume, `daemon/conversation.js`, history) reads both kinds.
+  - omp's journal is omp's own. For an omp conversation the daemon keeps them beside it, in the
+    link registry by envelope, so a sleeping omp worker reads the same.
+  - Raw omp frames and raw ACP stay on the wire as they are.
 
 ## Slice 1: ACP foundation
 
@@ -148,22 +158,39 @@ Shippable alone; changes nothing for omp.
 3. **The queue.** A FIFO of envelopes in the ACP session.
    - It fixes `deliver.js` for every harness, and the window's Send while busy becomes a queued
      message rather than a refusal.
-   - When an answer is followed by a queued prompt, the turn is not handed back: no unread mark,
-     no phone notification. omp's own queue is unchanged.
+   - When an answer is followed by a queued prompt, the turn is not handed back: the hub passes
+     that turn end on as quiet (`signalOf` itself stays stateless), so no unread mark and no
+     notification. omp's own queue is unchanged.
 4. **Capabilities** on `SessionMeta` and in the window (above). The harness union becomes the
    profile registry.
-5. **Safekeeping:**
-   - backups carry `<state>/agy/` and `<state>/archive/agy/`, and every profile's journals;
-   - a reply is emitted and journaled whole as each step ends, and `src/omp/event-log.js` gets a
-     rule that the whole step drops its chunks;
+   - Modes too: an ACP window whose profile offers modes gets a mode menu (`session/set_mode`),
+     and the daemon follows `modes.currentModeId` and `current_mode_update`. agy starts in
+     `default`, which asks before acting.
+   - The provider shown for a model comes from the profile, not from the reducer (agy's reducer
+     says `google` for every ACP model today).
+5. **Turn outcomes, the same for every harness.** The reducers set the facts quiet-run folding
+   judges a turn by, the same way for omp and ACP: whether it failed or was stopped, and whether
+   it asked its user something (a dialog shown, a form, an `ask` call under any MCP prefix).
+   `src/omp/scheduled-runs.js` reads those facts, not omp's `AssistantItem` fields: an ACP prompt
+   error or cancel is a note today, which folding neither sees nor counts as the run's.
+6. **Safekeeping:**
+   - backups carry `<state>/agy/`, `<state>/archive/agy/`, `<state>/acp/` and
+     `<state>/archive/acp/`;
+   - **a reply is journaled whole.** Chunks go on the wire as they come and are spent in
+     `src/omp/event-log.js` by the whole step. The journal gets only the assembled step, written
+     as it ends, at an abort, or as the process exits. Readers still take Phase 1's chunk-only
+     journals;
    - journal readers flag a `version` they do not know.
-6. **Plans as todos.** An ACP `plan` update becomes `transcript.todo`, so todo progress and
+7. **Plans as todos.** An ACP `plan` update becomes `transcript.todo`, so todo progress and
    `onTodo` follow it. The Plan window needs a plan made with the `plan` tool, which comes to ACP
    harnesses in slice 4.
-7. **Launch keys for ACP.** A settings change reaches an ACP conversation by putting it to sleep
+8. **Launch keys for ACP.** A settings change reaches an ACP conversation by putting it to sleep
    once idle, as for omp.
-8. **One get-or-create.** Waking a conversation for a delivery checks for a writer and creates a
+9. **One get-or-create.** Waking a conversation for a delivery checks for a writer and creates a
    session in one step, before producers multiply (`deliver.js` `holder`).
+10. **User profiles live in a file of their own**, `<state>/harnesses.json`, not in
+    `settings.json`. A profile is a command Cockpit runs, so backups carry it in the group that
+    warns its contents can run code.
 
 ## Slice 2: agents
 
@@ -172,27 +199,41 @@ slice 4. It is offered only while Config's *Agents* switch is on, off by default
 
 | Action   | Arguments                                         | Returns |
 | -------- | ------------------------------------------------- | ------- |
-| `start`  | `harness` (a profile, or `omp`), `prompt`, `cwd?`, `model?`, `title?`, `role?`, `group?` | the new conversation's id, at once |
+| `start`  | `harness` (a profile, or `omp`), `prompt`, `cwd?`, `model?`, `title?`, `role?`, `group?` | the conversation's lasting id, once it has started; a launch, sign-in or model error at once |
 | `send`   | `to`, `message`, `replyTo?` (default: the sender) | the envelope's id |
 | `read`   | `id`, `from?`                                     | the conversation's text since `from`, bounded |
-| `list`   | none                                              | linked conversations, their state, pending requests |
-| `stop`   | `id`                                              | stops the turn and drops envelopes it sent |
+| `list`   | none                                              | linked conversations, their state and pending requests; the profiles it may start, with the models each offers |
+| `stop`   | `id`                                              | stops its turn, cancels the envelopes queued for it by the caller, and ends any peer exchange it is in |
 | `answer` | `request`, `option` (`allow` or `deny`)           | done, or why not |
+
+`start` waits for the conversation to start (omp's `get_state`, ACP's `session/new`), never for
+its turn. The `id` it returns lasts across sleep and restarts, unlike the hub's session id.
 
 **Who `agents` reaches.** The daemon knows the caller from the session the host tool call came
 from. `send`, `read`, `stop` and `answer` reach only the caller's links: its children and the
 groups it started. Anything else is refused. The link registry (`<state>/agents.json`) ships in
-this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
+this slice whether *Agents* is on or off: slice 3's handoff and compare use it. Backups carry it
+with the conversations' metadata. Envelopes still queued are restored cancelled, as imported
+schedules are restored paused.
 
 **Routing.**
 - When a turn the daemon prompted ends, its final text goes to the envelope's `replyTo`, through
   `deliver`, labelled: `[Cockpit · answer from ‹title› (‹harness›, ‹id›)]`.
   - Each envelope is settled and routed once, even when more are queued behind it. Only the
     user's notifications are held back between queued prompts.
+  - **Agent envelopes are queued by the daemon for omp too.** omp's `followUp` joins the running
+    turn (`daemon/hub.js`), so two envelopes, or an envelope and the user's message, would share
+    one turn and one answer. The daemon sends an omp conversation one agent envelope at a time,
+    after its turn ends. A message the user sends while an agent envelope's turn runs takes the
+    turn over: the envelope settles `superseded`, and its sender gets a notice saying so.
   - A turn that ends stopped or failed routes a one-line notice saying so, never partial text,
     and only to the coordinator: it ends a peer exchange.
   - Envelopes between agents are written to disk before `send` returns, so a routed answer
-    survives a daemon restart. One whose sending was cut off is never resent blindly.
+    survives a daemon restart. One whose sending was cut off is never resent blindly. A worker
+    turn a restart cut short sends its coordinator a stopped notice.
+  - **An answer with nowhere to go** settles `failed`: its `replyTo` was archived, its profile
+    removed, or it would not wake. The worker is then marked unread, whatever its `you=` said,
+    so finished work is not lost.
 - A prompt one agent sends another is labelled the same way, as scheduled runs are, so a
   transcript never says the user wrote it.
 - Routed text is untrusted data. Its `@` mentions are defused (`src/omp/defuse-mentions.js`), and
@@ -205,6 +246,8 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
   - A worker needs no tool. Only a conversation the user started holds `agents`: omp, or an ACP
     lead (slice 4). An omp worker gets none of Cockpit's tools: the daemon launches it without
     them.
+- **The `agents` description carries the recipes**: delegating, a peer exchange, and
+  cross-review (slice 3). Both kinds of lead read it, so neither needs a skill of its own.
 - There is no blocking `wait`. The lead is woken by the delivered answer, which avoids deadlocks
   between a parent and the children it waits on.
 - **Quiet or noisy, at the worker's word.** A worker ends its answer with one line of Cockpit's:
@@ -217,7 +260,16 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
     folding only: Stats and the Scheduled runs window never count it as a scheduled prompt. The
     daemon records the choice on the envelope. The lead's turn on that answer is folded by the
     quiet-run rules and reaches you only if the lead asks you something, reports a problem or
-    fails. A turn that also holds a prompt of yours is never folded.
+    fails (slice 1's turn outcomes, so an ACP lead's failures and questions count too). A turn
+    that also holds a prompt of yours is never folded.
+  - **The lead can unfold it.** A folded answer's label tells the lead that its plain reply will
+    be folded, as the quiet-run note does, and how to show it. A lead that judges the user must
+    see its reply (it was asked to report back, say) ends that reply with the line
+    `cockpit: show`, exactly. That line counts only in a folded turn, the window hides it, and
+    the turn then shows and marks unread. `lead=` counts only when the answer is routed to the
+    coordinator, never between peers mid-exchange.
+  - **A quiet worker turn is not recapped or reviewed**, as a quiet scheduled run is not
+    (`daemon/main.js` `onTurnEnded`). Handoff asks for a recap when it needs one.
   - **Defaults hide nothing.** A missing, malformed or second line, or a turn that ended stopped
     or failed, means `you=notify lead=shown`.
   - **What a worker cannot quiet:** any dialog or question that reaches you, and the end of a
@@ -227,8 +279,9 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
     omp worker, taught through its worker launch's appended prompt.
     - In a turn you prompted, after you take a worker over, it is ignored.
     - Read once, as the worker's answer ends; never in routed text on arrival.
-    - It stays in the harness's journal. The reducers hide it once a `cockpit` event names it,
-      and the routed answer leaves it out.
+    - It stays in the harness's journal, and the routed answer leaves it out. The window hides
+      it once the disposition recorded for its envelope names it: a `cockpit` entry in an ACP
+      journal, or the link registry for an omp worker, asleep or awake.
     - It is presentation, not authentication: an injected instruction can still sway the
       worker's choice. The defaults and what cannot be quieted bound that.
 
@@ -238,13 +291,16 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
   conversation's link, and a worker is launched, woken and compared (`launchKey`) as a worker, for
   omp and ACP alike. Otherwise a delivery that wakes a worker would give it a lead's tools.
 - **A worker never has more freedom than its lead.** `start` with `omp` is refused unless the
-  lead's policy lets it run shell commands unasked (rule 2 below). An ACP worker starts in its
-  profile's verified asking mode, and its requests then follow the rules below. A profile with no
-  verified asking mode is started only on the same terms as `omp`. An omp worker's dialogs go to
-  the user.
+  lead's policy lets it run shell commands unasked (rule 2 below). The refusal says so, and that
+  the user can change the lead's mode in its window (slice 1's mode menu): agy starts a Neon lead
+  in `default`, which asks. An ACP worker starts in its profile's verified asking mode, and its
+  requests then follow the rules below. A profile with no verified asking mode is started only on
+  the same terms as `omp`. An omp worker's dialogs go to the user.
 - **At most 3 live children per parent, 6 in all.** A `start` past either limit is refused with
   the reason.
-- **A child's `cwd`** lies inside the parent's project and defaults to the parent's directory.
+- **A child's `cwd`** lies, after symlinks are resolved, inside the parent's directory or a
+  worktree of the same repository (`daemon/projects.js` `projectOf`, which maps worktrees to the
+  main checkout). It defaults to the parent's directory.
 - **Stopping or putting a parent to sleep leaves its children alone**, as with forks. `stop`
   stops one child.
 - **Telegram and schedules are not inherited.** A worker holds none of Cockpit's tools. With its
@@ -252,7 +308,12 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 
 **Permission requests from a child.** The owner chose that the parent answers. Bounded:
 1. The dialog shows in the child's window from the start, and the first answer wins
-   (`answer()` already answers a request once).
+   (`answer()` already answers a request once). While the parent may answer it, it marks
+   nothing unread and notifies no one: the hub holds back the `asks` signal it would otherwise
+   act on at once (`daemon/hub.js`, `unread.awaited`). On escalation, the daemon emits a
+   `cockpit` event that `signalOf` reads as `asks`, so unread, the desktop and the phone all
+   follow. Escalation comes at the timeout (rule 6), or at once when the parent fails, exits or
+   cannot be woken.
 2. The parent is asked only when its harness would act unasked itself. For an omp parent, the
    daemon reads its policy as its omp was launched: `tools.approvalMode` and `tools.approval`, in
    its directory and with Cockpit's overlays, recorded at launch.
@@ -272,11 +333,14 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 3. A file request goes to the parent only when all its ACP `toolCall.locations` lie inside the
    child's `cwd`, after symlinks are resolved. A path that does not exist yet is judged by its
    nearest existing parent. A file request with no locations, or one reaching outside, goes to
-   the user. A shell request (`execute`) is judged by rule 2 alone.
+   the user. A shell request (`execute`) is judged by rule 2 alone. agy 1.5.32 sends
+   `locations` on an edit's request, as a resolved path; on reads and searches it is a probe
+   (below).
 4. The parent gets the raw call (`kind`, `rawInput`, `locations`), not only the child's title,
    which the child writes.
 5. The parent may allow or reject once only, bound to the live request and the exact option id.
-   `allow_always` would outlive the parent in the child harness's own settings.
+   `allow_always` would outlive the parent in the child harness's own settings. A request that
+   offers no `allow_once` and `reject_once` goes to the user.
 6. The parent's request arrives as a delivered message, which wakes it if it sleeps. Unanswered
    after 5 minutes, the request goes to the user: unread, with a notification.
 7. The transcript shows who answered: "answered by agent ‹parent›" or "answered by you".
@@ -291,9 +355,9 @@ instructions and the project memory index through the profile's instruction chan
 
 ## Slice 3: workflows and parity
 
-- **Cross-review.** A skill shipped beside deep research (`daemon/research/` holds its kind),
-  `cockpit-cross-review`: omp starts a worker of another harness on a diff, a plan or a pull
-  request, with what to check, and acts on the answer.
+- **Cross-review.** A recipe in the `agents` description: the lead starts a worker of another
+  harness on a diff, a plan or a pull request, with what to check, and acts on the answer. omp
+  and an ACP lead both read it.
 - **Handoff.** *Continue in…* in the agent window's menu starts a linked conversation (`role:
   'handoff'`) in the chosen harness. It starts from the conversation's recap (`daemon/recaps.js`),
   the journal's path, and the last exchange, in a labelled first prompt. The source is left as
@@ -314,6 +378,10 @@ instructions and the project memory index through the profile's instruction chan
   - Each fact carries its harness and provider: prompts, turns from prompt to answer, tool calls,
     and tokens where the harness reports them (agy's `turnUsage`).
   - Context size is not usage. A cost with no rate is shown as unpriced, never $0.
+  - A prompt one agent routed to another is not one of the user's prompts. Its turns' tokens and
+    spend count under an `agents` feature, as subagents' do.
+- **The agent window's folded runs** name a folded worker answer as one (the conversation it
+  came from), not as a "Quiet check" with a clock (`src/omp/items-view.js` `renderRuns`).
 - **Browser.** Each harness uses its own. Config's browser choice is labelled "omp only". agy's
   browser is probed (does it drive the user's own Chrome?) and the answer written in `RISKS.md`
   before the docs claim anything.
@@ -335,14 +403,16 @@ Independent of slice 3, and may ship before it: the owner's Neon lead needs it.
   - Each check has a test in `tests/daemon.test.js`.
 - **Long calls.** `/mcp` requests run with `srv.timeout(req, 0)`, since Bun ends a request idle
   for 10 s. agy's own MCP call timeout is probed. Before it expires, if the user has not answered,
-  `ask` answers "asked: the reply comes as your next message", and the reply is delivered.
+  `ask` answers "asked: the reply comes as your next message", and the reply is delivered. A stop
+  (`session/cancel`) answers a blocked `ask` at once, as cancelled, so agy never waits on it.
 - **The secret.**
   - It goes only in the `mcpServers` headers of `session/new` and `session/resume`.
   - It is revoked when its process exits or *May lead* is turned off.
   - It is redacted from the `acp` event, the journal, errors and stderr before any of them is
     written: `record()` puts every outgoing ACP message on the wire and in the journal.
-  - A profile's environment keeps loopback out of any proxy
-    (`NO_PROXY=127.0.0.1,localhost,::1`), so a wrapper's proxy never carries it.
+  - A profile's environment merges `127.0.0.1,localhost,::1` into both `NO_PROXY` and
+    `no_proxy`, keeping what is there, so a wrapper's proxy never carries the secret. The server's
+    URL is `http://127.0.0.1:<port>/mcp`.
 - **Tools.** One neutral definition per tool (`name`, `description`, `inputSchema`), with omp's
   adapter and MCP's. The server is named `cockpit`, tool names bare. Descriptions say nothing
   omp-only. The daemon knows the caller from the bearer secret, as it knows omp's from its
@@ -352,12 +422,32 @@ Independent of slice 3, and may ship before it: the owner's Neon lead needs it.
 - **The `agy` base** gives a wrapper agy's instruction channel
   (`_meta.antigravity.systemPrompt.append`) and mode mapping (slice 1's profile base).
 - **Order:**
-  - first `agents` (all of slice 2's actions) and `ask` (the window's existing form renderer;
-    one question id, the first answer wins), which a lead needs;
+  - first `agents` (all of slice 2's actions) and `ask`, which a lead needs;
   - then `schedule`, `plan`, `report_problem`, `telegram`;
   - `connectors` stays omp's: it writes omp overlays.
+- **`ask` takes structured questions**, not omp's HTML form dialect, which other models are not
+  trained on: `{ questions: [{ id, text, options?, multiple?, other? }] }`. The daemon shows them
+  with the window's existing dialog views, opened and closed by `cockpit` events, and answered
+  through the same `respondUi` path. One question set at a time; the first answer wins.
 - **The MCP server's `instructions`** carry the switch's text for harnesses without a channel of
   their own.
+
+## Probes before building
+
+Each one is recorded against the real harness, the fake updated to match, before the slice that
+leans on it:
+- **Slice 2:**
+  - whether agy sends `toolCall.locations` on read and search requests (it does on edits);
+  - what each of agy's modes lets it do unasked.
+- **Slice 3:**
+  - whether agy's browser drives the user's own Chrome;
+  - whether `session/fork` leaves its source untouched.
+- **Slice 4:**
+  - whether agy sends the `headers` of an HTTP `mcpServers` entry on `session/new` and
+    `session/resume`;
+  - which Streamable HTTP answers its MCP client needs: `202` for
+    `notifications/initialized`, `405` for `GET /mcp`, an `Mcp-Session-Id`;
+  - its MCP call timeout.
 
 ## What each harness gets
 
@@ -511,3 +601,12 @@ Taken on 2026-12-17, after the council:
   has a label of its own, sharing scheduled runs' folding but never counted as one; a failed
   lead turn always shows.
 - **Round 10** confirmed it: Claude Opus 10/10, GPT Astra 10/10.
+- **The owner's review on the PR** found six bugs against the code and about twenty gaps. All are
+  taken into the spec, among them:
+  - escalation of a child's request that notifies at the timeout, not at once;
+  - turn outcomes the same for every harness, and a lead that can unfold a folded turn;
+  - a mode menu, so a Neon lead can start omp workers;
+  - agent envelopes queued one at a time for omp too;
+  - lasting ids from `start`;
+  - journals that hold whole steps only;
+  - the probes listed before building.
