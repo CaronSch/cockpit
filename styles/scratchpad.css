@@ -286,9 +286,6 @@
 }
 
 .scratchpad-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
   padding: 6px var(--space-4);
   color: var(--color-text-faint);
   font: var(--weight-regular) var(--text-2xs) / 1.4 var(--font-ui);
@@ -299,8 +296,14 @@
   color: var(--color-danger);
 }
 
-.scratchpad-file {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The title's hover card: the pad's name and the file it is kept in. */
+.scratchpad-card-title {
+  margin: 0;
+  font-weight: 500;
+}
+
+.scratchpad-card-path {
+  margin: 2px 0 0;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-code);
 }

@@ -9,7 +9,6 @@ import { conversationMatch, conversationOf, listConversations, listedName, runni
 import { sessionLinks } from '../sessions/links.js';
 import { ago, dayLabel, dueLabel, duration, toLocalInput } from '../timeline/time.js';
 import { elapsed } from '../omp/running-work.js';
-import { orbit } from '../ui/orbit.js';
 import { bellIcon } from '../ui/icons.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -18,7 +17,7 @@ import { bellIcon } from '../ui/icons.js';
 
 const CLOCK_MS = 30_000;
 const DRAG_PX = 4;
-const EDGE_PX = 4;
+const EDGE_PX = 8;
 const MINUTE_MS = 60_000;
 const UNREAD_SHOWN_MS = 7 * 24 * 60 * MINUTE_MS;
 
@@ -211,9 +210,6 @@ function createTimeline(body, ctx, daemon) {
         const note = isAsking(c) ? 'needs you' : isBusyNow || since === null ? '' : ago(Math.max(0, at - since));
         paint(chip, c, `is-conversation${isBusyNow ? ' is-busy' : ''}`, note);
         const running = list === workingList;
-        const ring = chip.querySelector(':scope > .orbit');
-        if (running && !ring) chip.append(orbit());
-        else if (!running) ring?.remove();
         drawSubagents(/** @type {HTMLElement} */ (entry.lastElementChild), running ? subagentsOf(c) : [], at);
         shown.set(chip, { conversation: c, task: null, report: null });
         if (list.children[i] !== entry) list.insertBefore(entry, list.children[i] ?? null);
@@ -237,8 +233,7 @@ function createTimeline(body, ctx, daemon) {
       list.replaceChildren(
         ...subagents.map((s) => {
           const item = el('li', 'timeline-subagent');
-          item.title = s.label;
-          item.append(el('span', 'timeline-subagent-name', s.label), el('span', 'timeline-subagent-time'), orbit());
+          item.append(el('span', 'timeline-dot'), el('span', 'timeline-subagent-name', s.label), el('span', 'timeline-subagent-time'));
           return item;
         }),
         ...(subagents.length ? [el('li', 'timeline-subagent is-more')] : []),
@@ -349,10 +344,8 @@ function createTimeline(body, ctx, daemon) {
     const entries = [...workingList.children];
     for (let stacked = 1; ; stacked += 1) {
       const rows = Math.min(fit, Math.max(1, tallest, stacked));
-      const block = rows * (row + gap) - gap;
       root.style.setProperty('--timeline-rows', String(rows));
       root.style.setProperty('--timeline-working-rows', String(stacked));
-      root.style.setProperty('--timeline-top', `${Math.max(EDGE_PX, Math.floor((height - block) / 2))}px`);
       entries.forEach((entry, i) => {
         const list = /** @type {HTMLElement} */ (entry.lastElementChild);
         const items = /** @type {HTMLElement[]} */ ([...list.children]);

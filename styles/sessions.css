@@ -34,8 +34,16 @@
   opacity: 0.7;
 }
 
+.sessions-filter.is-set {
+  color: var(--color-accent);
+}
+
 .sessions-view {
   margin-left: var(--space-2);
+}
+
+.sessions-filter:not([hidden]) + .sessions-view {
+  margin-left: 0;
 }
 
 .sessions-item:focus-visible {

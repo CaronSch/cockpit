@@ -1,6 +1,6 @@
 /** omp conversations, one list, sortable and narrowed to a directory. */
 import { button, el } from '../ui/dom.js';
-import { archiveIcon, chevronIcon, mailIcon, mailOpenIcon, recapIcon, unarchiveIcon } from '../ui/icons.js';
+import { archiveIcon, chevronIcon, filterIcon, mailIcon, mailOpenIcon, recapIcon, unarchiveIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relativeTime, sortSessions } from '../sessions/order.js';
@@ -16,6 +16,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { Workspace } from '../../daemon/wire.js' */
 /** @import { SortDir, SortKey } from '../sessions/order.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
+/** @import { PickerItem } from '../ui/picker.js' */
 
 export default {
   type: 'sessions',
@@ -55,9 +56,15 @@ function createSessionsWindow(body, ctx, daemon) {
   };
   const workspaces = filterButton('Workspace');
   const directories = filterButton('Directory');
+  // Below NARROW_PX the two filters fold into this one funnel, so the head keeps the window's name readable.
+  const filter = button('btn btn-icon sessions-filter', '');
+  filter.setAttribute('aria-haspopup', 'listbox');
+  filter.setAttribute('aria-label', 'Filter');
+  filter.append(filterIcon());
   const view = button('btn btn-quiet sessions-view', 'View');
   view.setAttribute('aria-haspopup', 'menu');
-  ctx.headActions.replaceChildren(workspaces, directories, view);
+  ctx.headActions.replaceChildren(workspaces, directories, filter, view);
+  let narrow = false;
   const status = el('p', 'sessions-status');
   status.setAttribute('aria-live', 'polite');
   const list = el('ul', 'sessions-list');
@@ -338,45 +345,55 @@ function createSessionsWindow(body, ctx, daemon) {
     node.classList.toggle('is-set', chosen !== null);
   }
 
-  function drawWorkspaces() {
-    const chosen = workspace();
-    label(workspaces, chosen?.name ?? null, 'All workspaces');
-    workspaces.hidden = (daemon.workspaces()?.length ?? 0) < 2 && !chosen;
-  }
+  /** Whether a workspace filter is worth offering: there is more than one workspace, or one is chosen. */
+  const offersWorkspaces = () => (daemon.workspaces()?.length ?? 0) > 1 || workspace() !== null;
 
-  function drawDirectories() {
-    const chosen = directory();
-    label(directories, chosen && shortDir(chosen), 'All directories');
+  function drawFilters() {
+    const chosenWorkspace = workspace();
+    const chosenDirectory = directory();
+    label(workspaces, chosenWorkspace?.name ?? null, 'All workspaces');
+    label(directories, chosenDirectory && shortDir(chosenDirectory), 'All directories');
+    workspaces.hidden = narrow || !offersWorkspaces();
+    directories.hidden = narrow;
+    filter.hidden = !narrow;
+    filter.classList.toggle('is-set', chosenWorkspace !== null || chosenDirectory !== null);
+    const chosen = [chosenWorkspace?.name, chosenDirectory && shortDir(chosenDirectory)].filter(Boolean).join(', ');
+    filter.setAttribute('aria-label', chosen ? `Filter: ${chosen}` : 'Filter');
   }
 
   /** @param {LeafParams} params */
-  const narrow = (params) => {
+  const choose = (params) => {
     ctx.setParams(params);
     draw();
   };
 
-  function openWorkspaces() {
+  /** @returns {PickerItem[]} */
+  function workspaceItems() {
     const chosen = workspace()?.id ?? null;
     const now = candidates();
-    openPicker(
-      workspaces,
-      [
-        { label: 'All workspaces', detail: String(now.length), current: chosen === null, pick: () => narrow({ workspace: null }) },
-        ...(daemon.workspaces() ?? []).map((w) => ({ label: w.name, detail: String(inWorkspace(now, w).length), current: w.id === chosen, pick: () => narrow({ workspace: w.id }) })),
-      ],
-      { placeholder: 'Find a workspace', search: true },
-    );
+    return [
+      { label: 'All workspaces', current: chosen === null, pick: () => choose({ workspace: null }) },
+      ...(daemon.workspaces() ?? []).map((w) => ({ label: w.name, detail: String(inWorkspace(now, w).length), current: w.id === chosen, pick: () => choose({ workspace: w.id }) })),
+    ];
   }
 
-  function openDirectories() {
+  /** @returns {PickerItem[]} */
+  function directoryItems() {
     const chosen = directory();
+    return [
+      { label: 'All directories', current: chosen === null, pick: () => choose({ directory: null }) },
+      ...directoryCounts(sessions, chosen).map((d) => ({ label: shortDir(d.cwd), detail: String(d.count), current: d.cwd === chosen, pick: () => choose({ directory: d.cwd }) })),
+    ];
+  }
+
+  function openFilter() {
     openPicker(
-      directories,
+      filter,
       [
-        { label: 'All directories', detail: String(sessions.length), current: chosen === null, pick: () => narrow({ directory: null }) },
-        ...directoryCounts(sessions, chosen).map((d) => ({ label: shortDir(d.cwd), detail: String(d.count), current: d.cwd === chosen, pick: () => narrow({ directory: d.cwd }) })),
+        ...(offersWorkspaces() ? workspaceItems().map((i) => ({ ...i, group: 'Workspace' })) : []),
+        ...directoryItems().map((i) => ({ ...i, group: 'Directory' })),
       ],
-      { placeholder: 'Find a directory', search: true },
+      { placeholder: 'Find a workspace or directory', search: true },
     );
   }
 
@@ -435,8 +452,7 @@ function createSessionsWindow(body, ctx, daemon) {
 
   function draw() {
     list.setAttribute('aria-label', showArchived() ? 'Archived sessions' : 'Sessions');
-    drawWorkspaces();
-    drawDirectories();
+    drawFilters();
 
     const now = Date.now();
     const sorted = sortSessions(listed(), sortKey(), sortDir());
@@ -547,9 +563,20 @@ function createSessionsWindow(body, ctx, daemon) {
     }
   });
 
-  workspaces.addEventListener('click', openWorkspaces);
-  directories.addEventListener('click', openDirectories);
+  workspaces.addEventListener('click', () => openPicker(workspaces, workspaceItems(), { placeholder: 'Find a workspace', search: true }));
+  directories.addEventListener('click', () => openPicker(directories, directoryItems(), { placeholder: 'Find a directory', search: true }));
+  filter.addEventListener('click', openFilter);
   view.addEventListener('click', openView);
+
+  const NARROW_PX = 420;
+  const widths = new ResizeObserver(([entry]) => {
+    const now = entry.contentRect.width < NARROW_PX;
+    if (now === narrow) return;
+    narrow = now;
+    drawFilters();
+  });
+  // The phone gives the filters a scrolling row of their own, so they never need to fold there.
+  if (!root.closest('.phone')) widths.observe(root);
 
   const offUnread = daemon.onUnread(scheduleDraw);
   const offPins = daemon.onPins(scheduleDraw);
@@ -703,6 +730,7 @@ function createSessionsWindow(body, ctx, daemon) {
       offHistory();
       offScreen();
       ctx.outline([]);
+      widths.disconnect();
       ctx.headActions.replaceChildren();
       requestSeq++;
       offSessions();
