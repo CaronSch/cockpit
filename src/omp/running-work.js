@@ -7,8 +7,7 @@
 import { taskNames } from './transcript.js';
 
 /**
- * `agent`: for a subagent, what its job or task call named it (omp/subagents.js `childId`), else
- * null. `call`: the tool call that runs it, or handed it off to the job that does.
+ * `agent`: for a subagent, what its job or task call named it (omp/subagents.js `childId`), else null.
  * @typedef {{ key: string, kind: string, label: string, agent: string | null, call: string, startedAt: number | null, background: boolean }} Work
  */
 

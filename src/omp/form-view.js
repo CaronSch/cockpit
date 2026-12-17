@@ -1,13 +1,8 @@
 /**
  * An omp `form` request drawn whole (the `ask` tool's question, read by html-form.js): its text,
- * lists, tables, code and pictures as the agent laid them out, every field a control that keeps
- * its answer until Submit, a free-text Other under each radio and checkbox group, and the cards
- * of a `<booldeck>` each answered Yes, No or left skipped.
- *
- * Nothing of the agent's markup reaches the page: the form is rebuilt from what html-form.js read,
- * its text set as text. A picture is shown only from this machine (`/api/file`) or a `data:`
- * image, and an inline `<svg>` only as an image, where it runs nothing and loads nothing; a picture
- * on the web is a link, never fetched, as a reply's is (markdown.js).
+ * lists, tables, code and pictures as the agent laid them out, every field a control that keeps its
+ * answer until Submit, a free-text Other under each radio and checkbox group, and the cards of a
+ * `<booldeck>` each answered Yes, No or left skipped.
  */
 import { button, el } from '../ui/dom.js';
 import { withMentions } from './file-suggest.js';
@@ -79,8 +74,7 @@ export function renderForm(html, options = {}) {
     node,
     data() {
       // One entry per name, as form data has: of the controls sharing a name, the last one answered
-      // (omp's own form keeps the last), else the first giving anything (an empty group's `[]`). A
-      // null prototype keeps a control named `__proto__` an ordinary entry, as omp's does.
+      // (omp's own form keeps the last), else the first giving anything (an empty group's `[]`).
       /** @type {HtmlFormData} */
       const data = Object.create(null);
       for (const { name, value } of answers) {
@@ -253,7 +247,7 @@ function choiceField(field, question) {
     pick.type = type;
     pick.name = group;
     pick.setAttribute('aria-label', OTHER_LABEL);
-    const text = el('input', 'omp-field omp-form-other');
+    const text = el('input', 'field omp-form-other');
     text.type = 'text';
     text.placeholder = `${OTHER_LABEL}…`;
     text.setAttribute('aria-label', `${question}: ${OTHER_LABEL}`);
@@ -285,7 +279,7 @@ function selectField(field, question) {
   const box = frame(field, question, 'group');
   const row = el('label', 'omp-form-row');
   if (field.label.length > 0) row.append(ownLabel(field.label));
-  const select = el('select', 'omp-field omp-form-select');
+  const select = el('select', 'field omp-form-select');
   select.setAttribute('aria-label', question);
   for (const option of field.options) {
     const item = el('option', undefined, spansText(option.label));
@@ -308,11 +302,11 @@ function textField(field, question, listDir) {
   /** @type {HTMLInputElement | HTMLTextAreaElement} */
   let control;
   if (field.multiline) {
-    const area = el('textarea', 'omp-field');
+    const area = el('textarea', 'field');
     area.rows = Math.min(Math.max(field.rows, 2), 12);
     control = area;
   } else {
-    const input = el('input', 'omp-field');
+    const input = el('input', 'field');
     input.type = INPUT_TYPES.has(field.type) ? field.type : 'text';
     if (field.min !== undefined) input.min = String(field.min);
     if (field.max !== undefined) input.max = String(field.max);
@@ -348,7 +342,7 @@ function cardRow(card, draw) {
   sides.setAttribute('role', 'group');
   /** @param {string} label @param {boolean | null} side */
   const side = (label, side) => {
-    const b = button(`omp-form-side is-${side === null ? 'skip' : side ? 'yes' : 'no'}`, label, () => {
+    const b = button(`btn btn-quiet omp-form-side is-${side === null ? 'skip' : side ? 'yes' : 'no'}`, label, () => {
       verdict = side;
       for (const each of sides.children) each.setAttribute('aria-pressed', String(each === b));
     });

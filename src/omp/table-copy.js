@@ -1,10 +1,6 @@
-/**
- * Copy control for a rendered Markdown table: a button whose menu copies the table as Markdown, CSV or a PNG image.
- *
- * The image is drawn on a canvas from the parsed cells (not a screenshot of the page), in the
- * rendered table's fonts and colours.
- */
+/** Copy control for a rendered Markdown table: a button whose menu copies the table as Markdown, CSV or a PNG image. */
 import { button, el } from '../ui/dom.js';
+import { openContextMenu } from '../ui/context-menu.js';
 import { errorMessage } from '../ui/format.js';
 import { inlineText, tableCsv } from './table-text.js';
 /** @import { Align, TableBlock } from './markdown.js' */
@@ -13,35 +9,25 @@ const REPORT_MS = 1500;
 /** Widest a column of the image grows before its text wraps, in CSS px. */
 const MAX_COLUMN = 420;
 
-/**
- * The Copy button and its menu (to be placed right after it), for `table` rendered from `block`.
- * @param {TableBlock} block @param {HTMLTableElement} table @returns {[HTMLButtonElement, HTMLElement]}
- */
+/** The Copy button for `table` rendered from `block`: its menu copies it as Markdown, CSV or a PNG image. @param {TableBlock} block @param {HTMLTableElement} table */
 export function tableCopy(block, table) {
   const copy = button('md-table-copy', 'Copy');
-  const menu = el('div', 'omp-menu md-table-copy-menu');
-  menu.popover = 'auto';
-  copy.popoverTargetElement = menu;
   const report = copyReport(copy);
-  /** @type {[string, () => Promise<void>][]} */
-  const formats = [
-    ['Markdown', async () => navigator.clipboard.writeText(block.source)],
-    ['CSV', async () => navigator.clipboard.writeText(tableCsv(block))],
-    // Handing over the promise keeps the click's user activation while the image is drawn and encoded.
-    ['PNG image', async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': tablePng(block, table) })])],
-  ];
-  menu.append(
-    ...formats.map(([label, write]) =>
-      button('omp-menu-item', label, () => {
-        menu.hidePopover();
-        write().then(
-          () => report('Copied'),
-          (err) => report('Copy failed', errorMessage(err)),
-        );
-      }),
-    ),
+  /** @param {() => Promise<void>} write */
+  const run = (write) => () =>
+    write().then(
+      () => report('Copied'),
+      (err) => report('Copy failed', errorMessage(err)),
+    );
+  copy.addEventListener('click', () =>
+    openContextMenu(copy, [
+      { label: 'Markdown', run: run(async () => navigator.clipboard.writeText(block.source)) },
+      { label: 'CSV', run: run(async () => navigator.clipboard.writeText(tableCsv(block))) },
+      // Handing over the promise keeps the click's user activation while the image is drawn.
+      { label: 'PNG image', run: run(async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': tablePng(block, table) })])) },
+    ]),
   );
-  return [copy, menu];
+  return copy;
 }
 
 /**
@@ -97,11 +83,7 @@ function tableLook(table) {
   };
 }
 
-/**
- * The background the table sits on: that of its first ancestor that paints one, if any.
- * Computed colours may be `oklch(…)` or `color(srgb …)`, so a 1×1 canvas tells whether one is transparent.
- * @param {Element} table @returns {string | null}
- */
+/** The background the table sits on: that of its first ancestor that paints one, if any. @param {Element} table @returns {string | null} */
 function backdrop(table) {
   const probe = /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCanvas(1, 1).getContext('2d'));
   for (let node = table.parentElement; node; node = node.parentElement) {

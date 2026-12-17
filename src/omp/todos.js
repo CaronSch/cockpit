@@ -1,10 +1,4 @@
-/**
- * How far along the agent is, from the todo list omp agents keep with their `todo` tool: how
- * many of its tasks are done and which one it is on.
- *
- * An abandoned task no longer counts; a task the agent adds raises the total, so progress can
- * drop when it finds more work. Work without a list has no progress to show.
- */
+/** How far along the agent is, from the todo list omp agents keep with their `todo` tool: how many of its tasks are done and which one it is on. */
 /** @import { Transcript } from './transcript.js' */
 
 /** @typedef {{ content: string, status: string }} TodoTask */
@@ -35,8 +29,8 @@ export function todoPhases(value) {
 }
 
 /**
- * Tasks done out of those still meant to be done, and the one in progress; null for a list
- * with nothing to do. A status omp adds later counts as not done.
+ * Tasks done out of those still meant to be done, and the one in progress; null for a list with
+ * nothing to do.
  * @param {readonly TodoPhase[]} phases @returns {TodoProgress | null}
  */
 export function todoProgress(phases) {
@@ -50,8 +44,7 @@ export function todoProgress(phases) {
 }
 
 /**
- * The progress of the turn running now, if its agent keeps a list for it. A list that was
- * already finished when the turn started belongs to earlier work, until the agent updates it.
+ * The progress of the turn running now, if its agent keeps a list for it.
  * @param {Pick<Transcript, 'streaming' | 'todo'>} state @returns {TodoProgress | null}
  */
 export function turnProgress({ streaming, todo }) {

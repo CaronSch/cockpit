@@ -1,19 +1,6 @@
 /**
- * The omp transcript's selection highlight, drawn as in Google Docs: while the pointer drags,
- * it already covers whole words (ui/word-snap.js) and its edges glide from word to word. The
- * real selection is the browser's own and is left alone until the pointer lets go, when the
- * selection popup snaps it to the same words; so copying, Comment and Ask are unchanged.
- *
- * The browser's highlight is made transparent in the transcript and one box per line is drawn
- * in a layer over it instead: the layer is not inside the transcript, whose children are its
- * items, so it follows the transcript's scroll by moving its content. Boxes are reused from
- * one draw to the next, which is what lets CSS animate them.
- *
- * Only what is on screen is measured and drawn, again as the transcript scrolls: a drag past a
- * window's edge selects from there to the top of the page, and measuring all of a long
- * transcript on every change of the selection took seconds.
- *
- * Off (the app's "Animated selection" setting), the browser draws the selection as usual.
+ * The omp transcript's selection highlight, drawn as in Google Docs: while the pointer drags, it
+ * already covers whole words (ui/word-snap.js) and its edges glide from word to word.
  */
 import { el } from '../ui/dom.js';
 import { cancel, measure } from '../ui/frame.js';
@@ -23,9 +10,8 @@ import { onSelectionIn } from './selection-watch.js';
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
 
 /**
- * Text boxes merged into one box per line: a line's boxes (a word in bold, a bit of code)
- * overlap vertically by more than half the shorter one's height. Empty boxes, and those outside
- * `view` (the transcript's visible box), are dropped.
+ * Text boxes merged into one box per line: a line's boxes (a word in bold, a bit of code) overlap
+ * vertically by more than half the shorter one's height.
  * @param {Iterable<Box>} boxes @param {DOMRect} view @returns {Box[]} top to bottom
  */
 function lineBoxes(boxes, view) {
@@ -83,10 +69,8 @@ function onScreen(range, transcript, view) {
 }
 
 /**
- * The boxes of the text `range` covers inside `within`, leaving out what cannot be selected
- * (a table's Copy button): the range's own boxes would include whole blocks it spans. Walks
- * from the range's first text node to its last: asking each node whether the range holds it
- * costs as much as the transcript has items, every time.
+ * The boxes of the text `range` covers inside `within`, leaving out what cannot be selected (a table's
+ * Copy button): the range's own boxes would include whole blocks it spans.
  * @param {Range} range @param {Node} within @returns {DOMRect[]}
  */
 function textBoxes(range, within) {

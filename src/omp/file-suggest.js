@@ -1,11 +1,8 @@
 /**
  * Path suggestions in the agent pane's text boxes (`@` file mentions in its draft, its dialogs'
- * answers and its comments and questions on reply text; its Directory field): while the caret ends a path, the suggestion list shows the matching entries of the
- * folder it names, and Tab, Enter or a click completes the path (see `file-mention.js`).
- *
- * Folders are listed by the daemon (relative to the session's directory, or to home before
- * there is a session); one listing serves every keystroke in that folder until the path is
- * finished or abandoned.
+ * answers and its comments and questions on reply text; its Directory field): while the caret ends a
+ * path, the suggestion list shows the matching entries of the folder it names, and Tab, Enter or a
+ * click completes the path (see `file-mention.js`).
  */
 import { el } from '../ui/dom.js';
 import { fileIcon, folderIcon } from '../ui/icons.js';
@@ -110,10 +107,7 @@ export function createFileSuggest({ draft, syntax, foldersOnly = false, enter = 
     list.hide();
   }
 
-  /**
-   * Follows the draft as it now stands: lists the folder of the path the caret ends, if
-   * any. Returns false when it ends none, having closed the list if it showed one.
-   */
+  /** Follows the draft as it now stands: lists the folder of the path the caret ends, if any. */
   function update() {
     const q = current();
     if (!q) {

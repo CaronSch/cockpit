@@ -1,13 +1,7 @@
 /**
- * The agent pane's message box: a draft that starts one line high and grows with its text up
- * to half the pane, cards for what goes with the next message (comments on quoted transcript
- * text, files), and the Send button.
- *
- * Pasted text goes into the draft as typed. Files pasted into it or dropped anywhere on the
- * pane are stored by the daemon as they arrive, and go with the message as omp file mentions. A draft starting with `!` is a shell
- * command: the box switches to shell mode (accent-coloured, marked with the directory it runs
- * in, Run for Send) and shows the cards as waiting, since a command goes without them. Tab
- * indents, as in a code editor (Esc then Tab leaves the box).
+ * The agent pane's message box: a draft that starts one line high and grows with its text up to half
+ * the pane, cards for what goes with the next message (comments on quoted transcript text, files), and
+ * the Send button.
  */
 import { button, carriesFiles, el, svg } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
@@ -19,8 +13,7 @@ import { composeMessage, shellCommand } from './message.js';
 /** @import { QuoteComment } from './message.js' */
 
 /**
- * A file card. `path` stays null until the daemon has stored the file; `stored` settles then
- * (a failed upload removes the card).
+ * A file card.
  * @typedef {{ kind: 'file', name: string, size: number, preview: string | null, path: string | null, stored: Promise<void> }} FileCard
  */
 /**
@@ -80,7 +73,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   draft.rows = 1;
   draft.setAttribute('aria-label', 'Message the agent');
   // Send is an icon: an up arrow, or, while the draft is a `!` command, a terminal prompt.
-  const sendBtn = button('omp-send');
+  const sendBtn = button('btn btn-accent btn-icon omp-send');
   const sendIcon = svg('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' });
   const sendPath = svg('path');
   sendIcon.append(sendPath);
@@ -90,8 +83,12 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     sendBtn.setAttribute('aria-label', isShell ? 'Run' : 'Send');
   };
   sendFace(false);
-  row.append(draft, sendBtn);
-  root.append(cards, editor, mark, row);
+  // Under the draft: controls the window adds (`tools`), then Send.
+  const tools = el('div', 'omp-compose-tools');
+  const foot = el('div', 'omp-compose-foot');
+  foot.append(tools, sendBtn);
+  row.append(cards, editor, draft, foot);
+  root.append(mark, row);
   // Tab indents in the draft and the card editor; an open suggestion list takes it first.
   tabIndent(root);
 
@@ -187,11 +184,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     drawCards();
   }
 
-  /**
-   * A card: a comment (a click edits it) or a file (its thumbnail, if it is an image, and its
-   * name; a click previews it). Its × sits on its corner, shown while the card is pointed at.
-   * @param {Card} card
-   */
+  /** A card: a comment (a click edits it) or a file (its thumbnail, if it is an image, and its name; a click previews it). @param {Card} card */
   function cardView(card) {
     const view = el('div', `omp-card is-${card.kind}`);
     const main = button('omp-card-main');
@@ -273,7 +266,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
    * @param {{ label: string, quote: string, value: string, onSave: (value: string) => void }} options
    */
   function openEditor({ label, quote, value, onSave }) {
-    const box = el('textarea', 'omp-card-input');
+    const box = el('textarea', 'field omp-card-input');
     box.value = value;
     box.setAttribute('aria-label', label);
     const save = button('btn btn-accent', 'Save');
@@ -308,6 +301,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
 
   return {
     root,
+    tools,
     draft,
     sendBtn,
     get text() {
@@ -365,11 +359,9 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
       await Promise.all(items.map((c) => (c.kind === 'file' ? c.stored : null)));
     },
     /**
-     * What Send would send now, without sending it: the draft alone (`withCards` false, for
-     * commands) or with every card whose file is stored; `draft` replaces the draft's text in
-     * it (`/fork <prompt>` sends the prompt). `take()` empties the composer of exactly that (the
-     * draft only if it is unchanged); `restore()` puts it back if the message was refused, unless
-     * something new has been written meanwhile.
+     * What Send would send now, without sending it: the draft alone (`withCards` false, for commands)
+     * or with every card whose file is stored; `draft` replaces the draft's text in it (`/fork
+     * <prompt>` sends the prompt).
      * @param {{ withCards: boolean, draft?: (text: string) => string }} options
      */
     compose({ withCards, draft: sending = (text) => text }) {

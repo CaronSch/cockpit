@@ -1,21 +1,12 @@
 /**
- * Paths typed in the agent pane, as `@` file mentions in its draft or plainly in its Directory
- * field: the path being typed at the caret, the folder entries that match it, and the text that
- * completes it, kept free of the DOM so they can be tested.
- *
- * The path is what follows `@`, read the way omp reads a mention (`utils/file-mentions.ts`):
- * relative to the session's directory, from home with `~/`, or absolute. Its folder part
- * (through the last `/`) names the folder to list; its last segment filters the entries. A
- * path omp would cut short unquoted (a space, an `@`, quotes, punctuation it trims from the
- * ends) is written quoted, `@"…"`, which omp takes verbatim. A plain field holds one path,
- * its whole text, read the same way, and is never quoted.
+ * Paths typed in the agent pane, as `@` file mentions in its draft or plainly in its Directory field:
+ * the path being typed at the caret, the folder entries that match it, and the text that completes it,
+ * kept free of the DOM so they can be tested.
  */
 
 /** One entry of a folder. @typedef {{ name: string, isDir: boolean }} DirEntry */
 /**
- * The mention being typed, from its `@` (`start`) to the caret (`end`). `quote` is the quote
- * it opened with, if any; `dir` its folder part as typed ('' for the session's own folder),
- * `segment` the rest.
+ * The mention being typed, from its `@` (`start`) to the caret (`end`).
  * @typedef {{ start: number, end: number, quote: '' | '"' | "'", dir: string, segment: string }} MentionQuery
  */
 /**
@@ -52,8 +43,8 @@ function mentionAt(text, caret) {
 }
 
 /**
- * The entries `segment` matches, case-insensitively: names starting with it, then names
- * containing it; folders first within each, then by name. Dotfiles only when it starts with `.`.
+ * The entries `segment` matches, case-insensitively: names starting with it, then names containing it;
+ * folders first within each, then by name.
  * @param {readonly DirEntry[]} entries @param {string} segment @returns {DirEntry[]}
  */
 export function matchEntries(entries, segment) {
@@ -109,12 +100,9 @@ function completeEntry(query, entry) {
 const TRAILING_PUNCTUATION = /[.,;:!?)]+$/;
 
 /**
- * Whether a bare mention is done because the sentence goes on after it: what follows the path
- * is punctuation (`@benches/.`, `@src/app.js,`, `@README.md)`), which omp trims from a bare
- * mention's end anyway (see BREAKS_FINISHED). The path before it must be a finished one, a
- * folder (`…/`) or an entry's exact name; as in Claude Code, that ends it even though names
- * hold these characters too: `@src/.e` still lists `.env`, and `@app.js.b` `app.js.bak`. Only
- * `@.` and `@..`, on their way to `./` and `../`, finish nothing.
+ * Whether a bare mention is done because the sentence goes on after it: what follows the path is
+ * punctuation (`@benches/.`, `@src/app.js,`, `@README.md)`), which omp trims from a bare mention's end
+ * anyway (see BREAKS_FINISHED).
  * @param {MentionQuery} query @param {readonly DirEntry[]} entries
  */
 function endedByPunctuation(query, entries) {

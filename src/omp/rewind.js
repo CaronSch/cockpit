@@ -1,12 +1,6 @@
 /**
- * Rewinding an omp conversation to one of the user's prompts, as omp's `/branch` does: what
- * the rewind sets aside, and which of omp's entries the prompt is.
- *
- * The transcript keys messages by the ids omp's frames carry (`msg-N`), which are not the
- * entry ids `branch` takes; `get_branch_messages` lists the user messages of the conversation
- * with theirs, oldest first. A prompt is matched to its entry by its place among the user
- * messages counted from the end, and only if the texts agree: when they do not, this window
- * no longer shows the conversation omp has, and rewinding would cut it somewhere else.
+ * Rewinding an omp conversation to one of the user's prompts, as omp's `/branch` does: what the rewind
+ * sets aside, and which of omp's entries the prompt is.
  */
 /** @import { Item } from './transcript.js' */
 

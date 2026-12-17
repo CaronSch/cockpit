@@ -1,9 +1,7 @@
 /**
- * Unsent messages, one per conversation: what is in an agent window's message box (its text,
- * and its comment and file cards) waits while the window shows another conversation, or the
- * page reloads, and is back when the conversation is shown again (in any window of this
- * browser). Kept per browser (ui/prefs.js), under the conversation's key
- * (sessions/running.js `conversationKey`); an empty box keeps nothing.
+ * Unsent messages, one per conversation: what is in an agent window's message box (its text, and its
+ * comment and file cards) waits while the window shows another conversation, or the page reloads, and
+ * is back when the conversation is shown again (in any window of this browser).
  */
 import { readPref, writePref } from '../ui/prefs.js';
 /** @import { Kept, KeptCard } from './composer.js' */
@@ -18,11 +16,7 @@ const isCard = (c) =>
 /** A comment card kept before comments had annotations has none. @param {any} c */
 const upgraded = (c) => (c?.kind === 'comment' && c.annotation === undefined ? { ...c, annotation: null } : c);
 
-/**
- * The message left unsent in conversation `key`; an empty one if none (or unreadable). An
- * older draft kept as bare text is read as that text.
- * @param {string} key @returns {Kept}
- */
+/** The message left unsent in conversation `key`; an empty one if none (or unreadable). @param {string} key @returns {Kept} */
 export function readDraft(key) {
   const raw = readPref(PREFIX + key);
   if (raw === null) return { text: '', cards: [] };

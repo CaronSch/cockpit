@@ -1,18 +1,6 @@
 /**
- * What an agent's events mean for its user (`signalOf`): a turn starting, a turn ending (handed
- * back to the user, or carried on), a question the agent stops to ask. The one place a harness's
- * events are read for that (omp's frames; Antigravity's ACP messages: a prompt sent, its answer,
- * a permission request), so unread marks, notifications on the desktop and the phone, the
- * suggested reply and the daemon's turn bookkeeping (daemon/hub.js) agree.
- *
- * A session is "unread" (`waitsOnUser`) at the agent's final response, when it hands the turn
- * back, or at a question it stops to ask. Nothing in between counts (thinking, intermediate
- * replies, tool runs, notices, command output): the user only needs to come back when the agent
- * is done or waiting on them. The daemon marks the conversation unread at each such event
- * (daemon/unread.js), for every window, but for the end of a turn of quiet scheduled runs alone
- * (daemon/hub.js); an agent window reads at once what lands while its user is looking at it. What
- * a notification of one says (`alertOf`, `alertText`) is the same on the desktop
- * (sessions/notify.js) and the phone (daemon/push.js).
+ * What an agent's events mean for its user (`signalOf`): a turn starting, a turn ending (handed back
+ * to the user, or carried on), a question the agent stops to ask.
  */
 import { handsTurnBack } from './transcript.js';
 import { permissionQuestion } from '../agy/transcript.js';
@@ -22,9 +10,7 @@ import { permissionQuestion } from '../agy/transcript.js';
 export const ASKING = new Set(['select', 'confirm', 'input', 'editor', 'ask', 'form']);
 
 /**
- * What an event means for its user. `turnEnd`: `handsBack` when the turn is the user's again (not
- * when the agent carries on), `resumes` when a background job's result will carry it on. `asks`:
- * the question, or the HTML of a form that holds it (read where there is an HTML parser).
+ * What an event means for its user.
  * @typedef {{ kind: 'turnStart' } | { kind: 'turnEnd', handsBack: boolean, resumes: boolean } | { kind: 'asks', question: string | null, form: string | null }} Signal
  */
 
@@ -72,12 +58,7 @@ export const awaitedAfter = (awaitedAt, event) => (waitsOnUser(signalOf(event)) 
 
 /** What a notification says: the agent is done, or asks something (the question, if it gave one). @typedef {{ kind: 'done' | 'asking', question: string | null }} Alert */
 
-/**
- * What a signal that `waitsOnUser` tells its user. A form's question is read from its HTML by
- * `readForm` (omp/html-form.js `formQuestion`), where there is an HTML parser to read it with:
- * without one, a form gives no question.
- * @param {Signal} signal @param {(html: string) => string | null} [readForm] @returns {Alert}
- */
+/** What a signal that `waitsOnUser` tells its user. @param {Signal} signal @param {(html: string) => string | null} [readForm] @returns {Alert} */
 export function alertOf(signal, readForm) {
   if (signal.kind !== 'asks') return { kind: 'done', question: null };
   return { kind: 'asking', question: signal.form === null ? signal.question : textOf(readForm?.(signal.form)) };

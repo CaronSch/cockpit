@@ -1,10 +1,7 @@
 /**
  * The directories an agent window's setup screen offers to start in: those of the user's
- * conversations, most recently active first, so the few repositories they work in are a click
- * away instead of typed again; kept free of the DOM so they can be tested.
- *
- * The conversations are the Sessions window's (sessions/running.js `listConversations`): every
- * journal omp kept that is not archived, and the sessions awake now omp has not written yet.
+ * conversations, most recently active first, so the few repositories they work in are a click away
+ * instead of typed again; kept free of the DOM so they can be tested.
  */
 
 /** How many directories the setup screen offers. */

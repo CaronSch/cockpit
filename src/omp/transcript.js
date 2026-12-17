@@ -1,16 +1,7 @@
 /**
- * Transcript reducer for one agent session: folds the daemon's SessionEvents into display
- * items plus derived session state, with no DOM. omp's events are read here; an Antigravity
- * conversation's ACP messages by agy/transcript.js, into the same items.
- *
- * `applyEvent` mutates the state it is given (the stream is high-frequency; copying the
- * whole transcript per delta would be wasteful) and bumps each changed item's `rev`, so a
- * view can redraw only what changed. Replaying the same events into a
- * fresh `createTranscript()` always yields the same state.
- *
- * Invariant: no frame is silently dropped. Every frame type, message role, assistant
- * stream event, content block and UI method is either handled, listed in a
- * `KNOWN_UNRENDERED` set with the reason, or surfaced as an `unrecognised` item.
+ * Transcript reducer for one agent session: folds the daemon's SessionEvents into display items
+ * plus derived session state, with no DOM. No frame is silently dropped: each is handled, listed
+ * in a `KNOWN_UNRENDERED` set with the reason, or surfaced as an `unrecognised` item.
  */
 import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
@@ -34,18 +25,15 @@ import { applyAcp } from '../agy/transcript.js';
  */
 
 /**
- * The background job a tool call was handed off to (`details.async` on its result, which then
- * comes at once): omp's id for the job, how it ended (omp's status: `completed`, `failed`,
- * `cancelled`; null until omp says) and what it printed, as omp delivered it to the agent (an
- * `async-result` message) or a `wait` or `proc://` reported it (null: neither said).
- * `state.handoffs` names, by job id, the call whose job has not been reported ended.
+ * The background job a tool call was handed off to (`details.async` on its result, which then comes at
+ * once): omp's id for the job, how it ended (omp's status: `completed`, `failed`, `cancelled`; null
+ * until omp says) and what it printed, as omp delivered it to the agent (an `async-result` message) or
+ * a `wait` or `proc://` reported it (null: neither said).
  * @typedef {{ job: string, ended: string | null, result: string | null }} Handoff
  */
 
 /**
- * A tool call's execution, shown as one card. Keyed by tool call id in `state.tools`. A call
- * handed off (`handoff`) has its result at once and goes on in the background: `output` is then
- * what its job has printed so far (omp reports a job's progress after its call has ended).
+ * A tool call's execution, shown as one card.
  * @typedef {{
  *   id: string, name: string, args: unknown, intent: string | null,
  *   status: 'pending' | 'running' | 'ok' | 'error',
@@ -54,19 +42,18 @@ import { applyAcp } from '../agy/transcript.js';
  */
 
 /**
- * A background job omp runs for the agent while it goes on: a shell or a subagent its tool
- * call handed off (`details.async` on the call's result), until omp delivers the job's result
- * (an `async-result` message) or a `wait` reports it ended. `startedAt` is in daemon time.
+ * A background job omp runs for the agent while it goes on: a shell or a subagent its tool call handed
+ * off (`details.async` on the call's result), until omp delivers the job's result (an `async-result`
+ * message) or a `wait` reports it ended.
  * @typedef {{ id: string, type: string, label: string, toolCallId: string, startedAt: number }} Job
  */
 
 /** @typedef {'info' | 'warning' | 'error' | 'muted'} NoteLevel */
 
 /**
- * `byAgent` marks a user message the user did not write (another agent's, omp's nudges);
- * `continues` marks omp's continue directive (a `.` sent from the box, message.js), which is
- * `byAgent` too and never shown. It stays an item, as omp lists it among the user messages
- * (rewind.js counts them).
+ * `byAgent` marks a user message the user did not write (another agent's, omp's nudges); `continues`
+ * marks omp's continue directive (a `.` sent from the box, message.js), which is `byAgent` too and
+ * never shown.
  * @typedef {{ key: string, rev: number }} ItemBase
  * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, at: number | null }} UserItem
  * @typedef {ItemBase & {
@@ -99,10 +86,7 @@ import { applyAcp } from '../agy/transcript.js';
  */
 
 /**
- * A compaction as it runs and once it ended. `startedAt` and `endedAt` are in daemon time,
- * live only; `tokensBefore` is the context's size before it (as the last `get_state` said while
- * it runs, then as omp's result says), `tokensAfter` its size after (the next `get_state`, or
- * the journal); `error` says why one failed.
+ * A compaction as it runs and once it ended.
  * @typedef {{
  *   kind: 'compaction', cause: CompactionCause,
  *   status: 'running' | 'done' | 'skipped' | 'aborted' | 'failed',
@@ -120,7 +104,6 @@ import { applyAcp } from '../agy/transcript.js';
 
 /**
  * A pending dialog: an omp `extension_ui_request` awaiting an `extension_ui_response`.
- * Fields are as omp sent them (see omp's rpc docs, "Extension UI Sub-Protocol").
  * @typedef {{ id: string, method: 'select' | 'confirm' | 'input' | 'editor' | 'ask' | 'form' } & Record<string, any>} Dialog
  */
 
@@ -144,10 +127,8 @@ import { applyAcp } from '../agy/transcript.js';
  */
 
 /**
- * One turn of a side topic asked with omp's `btw` (see omp/message.js `composeAsk`): the
- * answer to the topic's first question or to a follow-up. Topics are keyed by omp's record
- * id and live beside the chat, never in it: omp answers from the session's context without
- * adding the questions or the answers to it.
+ * One turn of a side topic asked with omp's `btw` (see omp/message.js `composeAsk`): the answer to the
+ * topic's first question or to a follow-up.
  * @typedef {{ answer: string, status: 'running' | 'complete' | 'cancelled' | 'error' | 'interrupted', error: string | null }} SideAnswer
  */
 
@@ -307,9 +288,8 @@ export function addNote(state, level, source, text) {
 }
 
 /**
- * Puts kept `/btw` side questions (daemon/asides.js) the transcript does not show yet where they
- * were asked: after the last prompt or reply before them. One the transcript shows already (asked
- * while its window was open, from omp's own `btw_record`) is left as it is.
+ * Puts kept `/btw` side questions (daemon/asides.js) the transcript does not show yet where they were
+ * asked: after the last prompt or reply before them.
  * @param {Transcript} state @param {readonly Aside[]} asides
  */
 export function addAsides(state, asides) {
@@ -359,11 +339,7 @@ export function askAnswers(questions, picks) {
  */
 const withoutIcons = (text) => text.replace(/\p{Co} ?/gu, '').trim();
 
-/**
- * Whether an `agent_end` hands the turn back to the user; `yielded: false` means the agent
- * carries on. Older runtimes omit `yielded`: treat those as yielded only when terminal.
- * @param {Record<string, any>} frame
- */
+/** Whether an `agent_end` hands the turn back to the user; `yielded: false` means the agent carries on. @param {Record<string, any>} frame */
 export const handsTurnBack = (frame) => (typeof frame.yielded === 'boolean' ? frame.yielded : frame.isTerminal !== false);
 
 const NAME_CHARS = 80;
@@ -502,10 +478,8 @@ function applyFrame(state, frame, at) {
       state.commands = Array.isArray(frame.commands) ? frame.commands.map(slashCommand) : [];
       return;
     case 'command_output': {
-      // One line ("Session renamed to …", whoever ran the command) is a quiet note; longer
-      // output is a slash command's answer to read, shown open. The answer to the daemon's own
-      // request for a title (omp-session.js: a name, or that a prompt such as "hi" gave nothing
-      // to name it by) is omp's business, not the user's: folded away as omp's hidden notes are.
+      // One line ("Session renamed to …", whoever ran the command) is a quiet note; longer output is a
+      // slash command's answer to read, shown open.
       const output = withoutIcons(String(frame.text ?? ''));
       if (state.titleAsked) {
         state.titleAsked = false;
@@ -516,9 +490,7 @@ function applyFrame(state, frame, at) {
     case 'session_info_update':
       if (typeof frame.title === 'string') state.session.name = withoutIcons(frame.title) || null;
       return;
-    // Side questions: each topic's answers, one per turn, go to `sideAnswers`, never into the
-    // chat. One asked with `/btw` (not about a quote: Ask shows those in its own box) is also an
-    // item of the transcript, where it was asked, with its answer.
+    // Side questions: each topic's answers, one per turn, go to `sideAnswers`, never into the chat.
     case 'btw_record': {
       const record = frame.record;
       if (typeof record?.id !== 'string') return unrecognised(state, type, frame);
@@ -584,9 +556,6 @@ const compactionLine = (cause, status, startedAt = null, tokensBefore = null) =>
 
 /**
  * Starts a compaction's line at `at`, its size so far the context's as `get_state` last said.
- * omp tries another way when one fails (`auto_compaction_end` with an error, then a new
- * `auto_compaction_start`): one that starts right after another ended without compacting, with
- * nothing between them, carries on the same line.
  * @param {Transcript} state @param {CompactionCause} cause @param {number} at
  */
 function startCompaction(state, cause, at) {
@@ -601,8 +570,7 @@ function startCompaction(state, cause, at) {
 
 /**
  * Ends the compaction under way at `at` as omp's end frame (or the answer to `compact`) says: its
- * result (omp 19's `CompactionResult`) once it compacted. The next `get_state` says how large the
- * context is after it. An end with no start is a line of its own.
+ * result (omp 19's `CompactionResult`) once it compacted.
  * @param {Transcript} state
  * @param {{ result?: any, aborted?: unknown, skipped?: unknown, errorMessage?: unknown }} end
  * @param {number} at
@@ -675,8 +643,8 @@ function applyResponse(state, frame, at) {
       return note(state, 'info', 'login', `Logged in${frame.data?.providerId ? ` to ${frame.data.providerId}` : ''}`);
     case 'compact':
       // Only the daemon's idle compaction sends `compact` (daemon/idle-compaction.js); a user's
-      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames, as omp 18.19
-      // and later also report this one, which then ended its line already.
+      // `/compact` is a prompt, reported by omp's own `manual_compaction_*` frames, as omp 18.19 and
+      // later also report this one, which then ended its line already.
       if (runningCompaction(state)?.cause === 'idle') endCompaction(state, { result: frame.data }, at);
       return;
     default:
@@ -686,10 +654,8 @@ function applyResponse(state, frame, at) {
 }
 
 /**
- * Whether the session has to log in before it can talk to its model: it has no model, or the
- * model's provider is one omp logs in to (`get_login_providers`) and it is not logged in. omp
- * only starts with, or switches to, a model whose provider has credentials (a key, or a
- * login), so a model from any other provider can be used as it is.
+ * Whether the session has to log in before it can talk to its model: it has no model, or the model's
+ * provider is one omp logs in to (`get_login_providers`) and it is not logged in.
  * @param {Transcript} state
  */
 export function needsLogin(state) {
@@ -792,10 +758,9 @@ function applySent(state, command, at) {
   if (command?.type === 'prompt') {
     // The daemon's own request for a title (omp-session.js): its answer is the next command output.
     state.titleAsked = typeof command.id === 'string' && command.id.startsWith(TITLE_REQUEST);
-    // A prompt is the user's from the moment it goes, though omp adds it to the conversation only
-    // once it starts on it, after any compaction it needs first: until then it waits, shown at the
-    // transcript's end and in Up's history. Not a steer (omp's queue shows those), nor a slash
-    // command, which omp may run itself.
+    // A prompt is the user's from the moment it goes, though omp adds it to the conversation only once
+    // it starts on it, after any compaction it needs first: until then it waits, shown at the
+    // transcript's end and in Up's history.
     const text = typeof command.message === 'string' ? command.message : '';
     if (typeof command.id === 'string' && !command.streamingBehavior && text.trim() && !text.startsWith('/')) state.waiting.push({ id: command.id, text });
   }
@@ -872,10 +837,8 @@ function applyMessage(state, message, key, final, at = null) {
   if (key === null && !final) return;
   switch (role) {
     case 'assistant': {
-      // A reply aborted before it said anything (the user stopped the turn, or its omp was
-      // ended mid-turn) has nothing to show. Live, the prompt's result says the turn was
-      // aborted (a `prompt` note); a journal keeps no prompt results, so there the reply
-      // leaves that note in its place.
+      // A reply aborted before it said anything (the user stopped the turn, or its omp was ended
+      // mid-turn) has nothing to show.
       if (final && message.stopReason === 'aborted' && !(Array.isArray(message.content) && message.content.length)) {
         if (key) removeItem(state, key);
         if (at === null) note(state, 'muted', 'prompt', 'Aborted');
@@ -1066,10 +1029,9 @@ export function seedConversation(state, { messages, title, model, thinkingLevel,
 }
 
 /**
- * Adds a journal's messages from the `from`-th on, as a conversation no window's omp holds grows
- * (a subagent's: widgets/subagent.js), each keyed by where it is in the conversation, as `seed`
- * keys them, so a message read again is the same item. Each comes with its own time, so the
- * background jobs it starts and ends are followed as live ones are.
+ * Adds a journal's messages from the `from`-th on, as a conversation no window's omp holds grows (a
+ * subagent's: widgets/subagent.js), each keyed by where it is in the conversation, as `seed` keys
+ * them, so a message read again is the same item.
  * @param {Transcript} state @param {any[]} messages @param {number} from
  */
 export function appendMessages(state, messages, from) {
@@ -1087,9 +1049,8 @@ export function startTool(state, { toolCallId, toolName, intent, startedAt }) {
 }
 
 /**
- * Replaces the transcript with the conversation omp has after a rewind (`branch`), in every
- * window alike. Each rewind's items get keys of their own, so none clashes with an earlier
- * seed's; the cost spent so far stays as it was, rewound turns included.
+ * Replaces the transcript with the conversation omp has after a rewind (`branch`), in every window
+ * alike.
  * @param {Transcript} state @param {any[]} messages
  */
 function reseed(state, messages) {
@@ -1129,10 +1090,9 @@ function ensureTool(state, id, name) {
 }
 
 /**
- * The jobs a tool result tells of: those its call started (they went on in the background),
- * parked subagents a message set going again (a `write` to `agent://`), and those it reports ended (a `wait`'s `jobs`, or a read or write of `proc://`'s, such as a
- * job cancelled). Which job a call was handed off to is kept whenever it was (`handoff`); that
- * it runs now (`state.jobs`) only live.
+ * The jobs a tool result tells of: those its call started (they went on in the background), parked
+ * subagents a message set going again (a `write` to `agent://`), and those it reports ended (a
+ * `wait`'s `jobs`, or a read or write of `proc://`'s, such as a job cancelled).
  * @param {Transcript} state @param {ToolRun} run @param {any} details @param {number | null} at
  */
 function noteJobs(state, run, details, at) {
@@ -1163,12 +1123,8 @@ function noteJobs(state, run, details, at) {
 const JOB_ENDED = new Set(['completed', 'failed', 'cancelled']);
 
 /**
- * Ends the jobs call `run` was handed off to when its progress says its job ended
- * (`details.async` in an ended state): omp's last progress frame for a handed-off call, which
- * comes however the job ended. It is the only word of a job cancelled from a shell
- * (`> proc://<job>/kill` inside a `bash` command), which no `async-result` delivers and whose
- * call's result names no `proc` jobs, so without it such a job would show running for good.
- * Every job the call started ends with it (a `task` starting several names only the first).
+ * Ends the jobs call `run` was handed off to when its progress says its job ended (`details.async` in
+ * an ended state): omp's last progress frame for a handed-off call, which comes however the job ended.
  * @param {Transcript} state @param {ToolRun} run @param {any} job
  */
 function endHandedOff(state, run, job) {
@@ -1185,9 +1141,8 @@ export function taskNames(args) {
 }
 
 /**
- * Whether agent `id` is a subagent this conversation's task calls started (named by its task
- * call or its job, or in full under the subagent that started it: `<its id>.<name>`). A message
- * also wakes a peer, another conversation's agent (`agent://<pid>`), which runs in an omp of its own.
+ * Whether agent `id` is a subagent this conversation's task calls started (named by its task call or
+ * its job, or in full under the subagent that started it: `<its id>.<name>`).
  * @param {Transcript} state @param {string} id
  */
 function startedHere(state, id) {
@@ -1199,14 +1154,8 @@ function startedHere(state, id) {
 }
 
 /**
- * Forgets the jobs `jobs` (omp's job records) reports as ended: every one listed, or with
- * `byStatus` only those whose status is no longer `running`. A subagent's record also names
- * its agent (`agentId`, or `agentUrlId` in a `wait`'s or `proc://`'s), which is how a subagent
- * a message revived is known here: omp runs the revival as a job of its own (`<agent>-2`).
- * The call each was handed off from keeps how it ended and what it printed: the record's own
- * `resultText` (a `wait`'s), else `delivered`, the message that brought it (an `async-result`).
- * omp names a job from its command (`sh-1`, `bun-test`; on 19.4.0 `bg_1`), and a woken
- * conversation may name one again, so a job is its call's only until it is reported ended.
+ * Forgets the jobs `jobs` (omp's job records) reports as ended: every one listed, or with `byStatus`
+ * only those whose status is no longer `running`.
  * @param {Transcript} state @param {unknown} jobs @param {boolean} byStatus @param {string | null} [delivered]
  */
 function endJobs(state, jobs, byStatus, delivered = null) {

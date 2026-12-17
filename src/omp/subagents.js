@@ -1,9 +1,4 @@
-/**
- * Subagents as omp names them, what agents say to them, and the chips that open one in a
- * Subagent window (widgets/subagent.js). omp keeps a subagent's journal in the folder beside its
- * parent's, named by its id (daemon/subagents.js); a subagent's own subagents are named after it
- * (`<its id>.<name>`), the main agent's by the name its task call gave them.
- */
+/** Subagents as omp names them, what agents say to them, and the chips that open one in a Subagent window (widgets/subagent.js). */
 import { linkWindow } from '../ui/window-link.js';
 import { contentText } from './transcript.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */

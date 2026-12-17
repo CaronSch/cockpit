@@ -1,8 +1,6 @@
 /**
  * Side questions about selected text, through omp's `btw` (selection-popup.js `SideQuestions`):
- * answered from the conversation's context and never added to it. For the agent window, and for
- * the windows that show something else of a conversation and ask its agent about it (a
- * subagent's work, a shell command it runs).
+ * answered from the conversation's context and never added to it.
  */
 import { errorMessage } from '../ui/format.js';
 import { composeAsk, composeSideQuestion } from './message.js';

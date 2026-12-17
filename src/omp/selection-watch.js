@@ -18,8 +18,8 @@ function dispatch() {
 }
 
 /**
- * Calls `handler` on each selection change that touches `within`, or that takes the selection
- * out of it. Returns what stops it.
+ * Calls `handler` on each selection change that touches `within`, or that takes the selection out of
+ * it.
  * @param {Node} within @param {() => void} handler @returns {() => void}
  */
 export function onSelectionIn(within, handler) {

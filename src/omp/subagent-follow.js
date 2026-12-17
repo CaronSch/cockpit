@@ -12,11 +12,7 @@ import { asSent, parentOf } from './subagents.js';
 /** @import { SubagentState, SubagentView } from '../../daemon/wire.js' */
 /** @import { Transcript } from './transcript.js' */
 
-/**
- * Follows the journal `show` names, until it names another (or none). `onChange` hears every
- * change to what is known of it.
- * @param {DaemonClient} daemon @param {() => void} onChange
- */
+/** Follows the journal `show` names, until it names another (or none). @param {DaemonClient} daemon @param {() => void} onChange */
 export function followSubagent(daemon, onChange) {
   /** The journal followed. @type {string | null} */
   let shown = null;

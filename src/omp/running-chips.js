@@ -1,9 +1,7 @@
 /**
- * The Running line at the foot of an agent window and of a subagent window: a chip for each
- * shell and subagent running now (running-work.js), with how long it has run and a light going
- * round its outline. A subagent's chip follows its work in a Subagent window, a shell's shows its
- * command and output in a Shell command window (widgets/shell.js): a click shows one as a tab, a
- * drag places it (ui/window-link.js).
+ * The Running line at the foot of an agent window and of a subagent window: a chip for each shell and
+ * subagent running now (running-work.js), with how long it has run and a light going round its
+ * outline.
  */
 import { button, el } from '../ui/dom.js';
 import { orbit } from '../ui/orbit.js';

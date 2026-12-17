@@ -1,44 +1,5 @@
-/* shell command window: a shell command an agent runs, and its output, read only
-   (widgets/shell.js). Its frame is the agent window's (omp.css); its head says how it stands. */
+/* The Shell command window (widgets/shell.js): a command over its output, in one scroll. */
 
-.shell-status {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  font-weight: 600;
-}
-
-.shell-status::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  align-self: center;
-  background: currentColor;
-}
-
-.shell-status.is-running {
-  color: var(--color-accent);
-}
-
-.shell-status.is-done {
-  color: var(--color-ok);
-}
-
-.shell-status.is-failed {
-  color: var(--color-danger);
-}
-
-.shell-status.is-stopped {
-  color: var(--color-text-faint);
-}
-
-.shell-tool {
-  color: var(--color-text);
-  font-family: var(--font-code);
-}
-
-/* The command over its output: one scroll for both, so a long output reads as a terminal's. */
 .shell-body {
   flex: 1;
   min-height: 0;
@@ -47,11 +8,6 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-}
-
-.shell-empty {
-  margin: auto;
-  text-align: center;
 }
 
 .shell-part {
@@ -86,7 +42,6 @@
   background: var(--color-inset);
 }
 
-/* The agent's guess at how far along a running command is (omp/shell-progress.js). */
 .shell-progress-head {
   display: flex;
   align-items: baseline;
@@ -104,7 +59,6 @@
   height: 6px;
 }
 
-/* Ask about the whole command, at the window's foot where an agent window's message box is. */
 .shell-foot {
   flex: none;
   display: flex;

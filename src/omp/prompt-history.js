@@ -1,10 +1,6 @@
 /**
- * Up and Down in the agent pane's message box step through what was sent in its conversation,
- * as omp's own editor and a shell do: the user's prompts and `!` commands, newest first.
- *
- * Browsing starts only from an empty box, so Up never replaces a draft. Up steps back while
- * the caret is on the box's first line, Down forward while it is on the last, and Down past the
- * newest empties the box again. Any other change to the text ends browsing and keeps the text.
+ * Up and Down in the agent pane's message box step through what was sent in its conversation, as omp's
+ * own editor and a shell do: the user's prompts and `!` commands, newest first.
  */
 import { isContinueDirective } from './message.js';
 /** @import { Item, WaitingPrompt } from './transcript.js' */

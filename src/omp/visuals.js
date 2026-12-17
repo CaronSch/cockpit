@@ -1,43 +1,13 @@
 /**
- * Diagrams and charts in agent replies: a closed ```mermaid fence is drawn by Mermaid, a
- * closed ```vega-lite fence (a Vega-Lite spec, JSON) by Vega. They are what an agent can add
- * in passing, written inline with no tool call, so a reply streams in with its visuals.
- *
- * The libraries are big, so each loads (a classic script, its UMD build) the first time a
- * reply needs it, and a drawing is drawn only once its card comes within about a screen of
- * being seen: not in a tab stacked behind another, nor far up a long transcript. A reply is
- * redrawn whenever it changes, so each drawing is kept as SVG by its source and shown again
- * at once, with no flicker and no work; drawn ones are also kept across reloads (IndexedDB,
- * the latest few hundred), so a reload or a workspace shown again draws none of them anew. A
- * kept drawing is named by the UI's version too (daemon/ui-files.js: every file served, the
- * libraries included), so an update of the drawing code or a library draws each again.
- * A drawing sits in a shadow root of its own, so its styles (Mermaid writes a `<style>` into
- * each) stay out of the page's. A chart turns live (its tooltips) when the pointer first rests
- * on it. Each sits in a card whose Save control (on hover) saves the drawing as an SVG or PNG
- * file, or copies it as an image. A card fires `load` once its drawing is in (or, failed, its
- * source), as an image does, so a transcript kept at its bottom (widgets/omp.js) stays there.
- *
- * Nothing reaches the network, and nothing a chart read leaves the page. Mermaid runs at its
- * `strict` security level (its output sanitised, no click handlers), with Cockpit's look locked
- * (`secure`: a diagram's directives and front matter cannot write CSS or turn on HTML labels);
- * a diagram with a picture that does not load (the page's CSP refuses one from elsewhere) is
- * not drawn. Vega's loader takes only files on this machine, through the daemon
- * (`/api/file`), and only where the caller allows it (`dataFiles`: what an agent wrote, its
- * replies, plans and scheduled answers) and never on the phone, whose daemon gives it no data
- * files; elsewhere (a pull request's text, a prompt sent from Telegram, a Markdown file) a chart
- * that names a file is not drawn. Vega has ways out besides its loader, which chart-spec.js closes
- * before a chart is built: a mark's `blend` is written into a `style` attribute, and its
- * `cursor` (or a `cursor` signal) becomes the pointer's CSS, either able to name a URL; its
- * `href` is a link a click follows. A mark's `fill` or `stroke`, written as given, may name a
- * picture to paint with: a drawing keeps no such attribute, nor any link (`contained`), and the
- * live chart's renderer paints none (`ownPaintRenderer`). Behind all this stands the page's
- * Content-Security-Policy (daemon/server.js), which lets images come only from the page
- * itself. A drawing that fails shows its source, with the reason.
+ * Diagrams and charts in agent replies: a closed ```mermaid fence is drawn by Mermaid, a closed
+ * ```vega-lite fence by Vega, each loaded on first need and drawn once near view, kept as SVG
+ * (IndexedDB, by source and UI version) and shown in a shadow root of its own.
  */
 import { getDaemon } from '../daemon/client.js';
 import { button, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { showDrawing } from '../ui/image-viewer.js';
+import { openContextMenu } from '../ui/context-menu.js';
 import { renderCode } from './code-copy.js';
 import { safeSpec } from './chart-spec.js';
 import { copyReport } from './table-copy.js';
@@ -173,11 +143,7 @@ function localFile(uri) {
 /** Whether this page is the phone's (phone.html, served at `/phone`): its daemon gives it images, never data files (daemon/server.js). */
 const onPhone = () => location.pathname === '/phone';
 
-/**
- * Why a chart that reads `uri` is not drawn here: not on the phone, nor in text an agent did not
- * write. Named by the file's base name: the source, shown above the line, has the rest.
- * @param {string} uri
- */
+/** Why a chart that reads `uri` is not drawn here: not on the phone, nor in text an agent did not write. @param {string} uri */
 function refusal(uri) {
   const name = uri.split('/').pop() || uri;
   return new Error(onPhone() ? `it reads a file on the Mac (${name}), which the phone cannot` : `it reads a file (${name}), and only charts an agent wrote may`);
@@ -304,12 +270,11 @@ function ownUrl(url) {
 const OUTWARD = /url\s*\(\s*['"]?\s*(?!#)|\\/i;
 
 /**
- * A drawing with nothing in it that leaves the page: no links (Mermaid keeps a diagram's `click
- * … href`, which a click meant to show the drawing larger would follow), pictures only from
- * this page or `data:` URLs (Mermaid writes an image shape's picture as it was given), and no
- * other attribute naming a URL (a Vega mark's `fill` or `stroke` is written as given, and a
- * paint server named by URL is loaded). Parsed as the drawing is shown (`innerHTML`), in a
- * template, where nothing loads; a drawing with none of these is kept as it was drawn.
+ * A drawing with nothing in it that leaves the page: no links (Mermaid keeps a diagram's `click …
+ * href`, which a click meant to show the drawing larger would follow), pictures only from this page or
+ * `data:` URLs (Mermaid writes an image shape's picture as it was given), and no other attribute
+ * naming a URL (a Vega mark's `fill` or `stroke` is written as given, and a paint server named by URL
+ * is loaded).
  * @param {string} svg @returns {string}
  */
 function contained(svg) {
@@ -340,10 +305,8 @@ async function vegaLibs() {
 }
 
 /**
- * Vega's SVG renderer, but leaving unpainted a mark whose `fill` or `stroke` could load
- * something (OUTWARD): Vega writes them as given, so a colour computed from the data could
- * name a URL. What `contained` does for a drawing, done for the live chart as it redraws.
- * Vega's own gradients are objects, never strings, and are painted.
+ * Vega's SVG renderer, but leaving unpainted a mark whose `fill` or `stroke` could load something
+ * (OUTWARD): Vega writes them as given, so a colour computed from the data could name a URL.
  * @param {any} vega @returns {any}
  */
 function ownPaintRenderer(vega) {
@@ -426,9 +389,8 @@ async function vegaView(source, dataFiles) {
 }
 
 /**
- * Bars on a log scale, drawn at all: Vega-Lite stacks a bar from zero, which a log scale has
- * no place for, so every bar is empty (it warns, and draws the axes). A channel on a log
- * scale that does not say how to stack is not stacked, so its bars run from the axis' start.
+ * Bars on a log scale, drawn at all: Vega-Lite stacks a bar from zero, which a log scale has no place
+ * for, so every bar is empty (it warns, and draws the axes).
  * @param {any} spec parsed JSON, changed in place @returns {any}
  */
 function unstackLogScales(spec) {
@@ -481,10 +443,9 @@ function hash(text) {
 }
 
 /**
- * What a drawing is kept by: the UI's version (so a new Mermaid, Vega or drawing code draws
- * again), the settings it is drawn with, whether it may read files (a chart drawn from one is
- * never shown where it may not), its language and its source. Null before the daemon has said
- * which UI this is: kept for this page only, then.
+ * What a drawing is kept by: the UI's version (so a new Mermaid, Vega or drawing code draws again),
+ * the settings it is drawn with, whether it may read files (a chart drawn from one is never shown
+ * where it may not), its language and its source.
  * @param {VisualLang} lang @param {string} source @param {boolean} dataFiles
  */
 function drawingKey(lang, source, dataFiles) {
@@ -581,12 +542,9 @@ function drawingStyle() {
 }
 
 /**
- * The block a closed ```mermaid or ```vega-lite fence shows: its drawing in a card, once drawn
- * (at once if it was before, else once the card nears the window), with Save; else its source
- * with why it could not be drawn. A click on the drawing (or Enter on it) shows it in the
- * image viewer, as large as the window allows; one that ends a text selection does not.
- * `dataFiles` lets a chart read the files on this machine it names: only for an agent's own
- * replies, never for text from elsewhere.
+ * The block a closed ```mermaid or ```vega-lite fence shows: its drawing in a card, once drawn (at
+ * once if it was before, else once the card nears the window), with Save; else its source with why it
+ * could not be drawn.
  * @param {VisualLang} lang @param {string} source @param {{ dataFiles?: boolean }} [options]
  * @returns {HTMLElement}
  */
@@ -604,7 +562,7 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
     view.adoptedStyleSheets = [drawingStyle()];
     view.innerHTML = svg; // Mermaid's sanitised output, or Vega's own: never the agent's markup
     fit(view);
-    card.append(...saveControl(svg, kind));
+    card.append(saveControl(svg, kind));
     if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void goLive(view, source, dataFiles), { once: true });
     box.setAttribute('role', 'button');
     box.setAttribute('aria-label', `${name}: show it larger`);
@@ -636,33 +594,21 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   return card;
 }
 
-/**
- * The Save button and its menu (shown while the card is pointed at, as a table's Copy): the
- * drawing as an SVG file or a PNG file, or a PNG image on the clipboard.
- * @param {string} svg @param {string} kind @returns {[HTMLButtonElement, HTMLElement]}
- */
+/** The Save button (shown while the card is pointed at): the drawing as an SVG or PNG file, or a PNG on the clipboard. @param {string} svg @param {string} kind */
 function saveControl(svg, kind) {
   const save = button('md-table-copy md-visual-save', 'Save');
-  const menu = el('div', 'omp-menu md-table-copy-menu');
-  menu.popover = 'auto';
-  save.popoverTargetElement = menu;
   const report = copyReport(save, 'Save');
-  /** @type {[string, () => Promise<unknown>][]} */
-  const actions = [
-    ['SVG file', async () => download(new Blob([svg], { type: 'image/svg+xml' }), `${kind}.svg`)],
-    ['PNG file', async () => download(await pngOf(svg), `${kind}.png`)],
-    // Handing over the promise keeps the click's user activation while the image is drawn.
-    ['Copy image', async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': pngOf(svg) })]).then(() => report('Copied'))],
-  ];
-  menu.append(
-    ...actions.map(([label, act]) =>
-      button('omp-menu-item', label, () => {
-        menu.hidePopover();
-        act().catch((err) => report('Save failed', errorMessage(err)));
-      }),
-    ),
+  /** @param {() => Promise<unknown>} act */
+  const run = (act) => () => void act().catch((err) => report('Save failed', errorMessage(err)));
+  save.addEventListener('click', () =>
+    openContextMenu(save, [
+      { label: 'SVG file', run: run(async () => download(new Blob([svg], { type: 'image/svg+xml' }), `${kind}.svg`)) },
+      { label: 'PNG file', run: run(async () => download(await pngOf(svg), `${kind}.png`)) },
+      // Handing over the promise keeps the click's user activation while the image is drawn.
+      { label: 'Copy image', run: run(async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': pngOf(svg) })]).then(() => report('Copied'))) },
+    ]),
   );
-  return [save, menu];
+  return save;
 }
 
 /** Hands `blob` to the browser as a download named `name`. @param {Blob} blob @param {string} name */

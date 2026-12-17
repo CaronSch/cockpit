@@ -1,21 +1,10 @@
 /**
- * What of a session's events a later window still needs, so the daemon's log and a page's
- * buffers stay about as long as the conversation instead of growing with every token streamed:
- * a message's deltas go once `message_end` carries it whole, a tool's progress once a newer
- * progress frame or `tool_execution_end` carries it (a subagent run in the background reports
- * progress long after its call has ended, each frame all of it so far), and a session's events
- * once it has ended (windows then read the conversation from its journal), bar the event saying
- * how it ended.
- *
- * Only frames the transcript reduces to the same result without go, so whichever frames a
- * window has seen, it shows the same (omp/transcript.js).
- *
- * Frames are also kept without what omp records of each message for itself and no window reads
- * (`slimFrame`): an assistant message's `inputTransformations` (which earlier thinking omp left
- * out of the request: it grows with the conversation, so a long one's messages carry tens of
- * megabytes of it), its `requestControls` (the request's tool list) and each thinking block's
- * `thinkingSignature` (the provider's opaque proof, sent back to it), and a tool result's
- * `details.trace` (how omp parsed a shell command).
+ * What of a session's events a later window still needs, so the daemon's log and a page's buffers stay
+ * about as long as the conversation instead of growing with every token streamed: a message's deltas
+ * go once `message_end` carries it whole, a tool's progress once a newer progress frame or
+ * `tool_execution_end` carries it (a subagent run in the background reports progress long after its
+ * call has ended, each frame all of it so far), and a session's events once it has ended (windows then
+ * read the conversation from its journal), bar the event saying how it ended.
  */
 /** @import { SessionEvent } from '../../daemon/wire.js' */
 
@@ -68,8 +57,8 @@ function slimMessages(list) {
 }
 
 /**
- * Frame `frame` as the log keeps it: every message and tool result it carries without what no
- * window reads (see above). The frame itself when nothing goes.
+ * Frame `frame` as the log keeps it: every message and tool result it carries without what no window
+ * reads (see above).
  * @param {Record<string, any>} frame @returns {Record<string, any>}
  */
 export function slimFrame(frame) {

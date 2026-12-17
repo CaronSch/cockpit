@@ -13,26 +13,21 @@ import { splitAttachments } from './message.js';
 import { readScheduled } from './scheduled-runs.js';
 import { isNarration } from './visibility.js';
 import { timeOfDay } from '../timeline/time.js';
+import { elapsed } from './running-work.js';
 /** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
-/** @import { WorkItem } from './visibility.js' */
+/** @import { TurnItem, WorkItem } from './visibility.js' */
 /** @import { RunsItem } from './scheduled-runs.js' */
 
 /**
- * `open` remembers which collapsible parts the user expanded, so redrawing an item while
- * it streams keeps them as they were. `sender`, if given, names who sent a prompt another
- * agent sent (a subagent window knows: its parent, or an agent writing to it).
+ * `open` remembers which collapsible parts the user expanded, so redrawing an item while it streams
+ * keeps them as they were.
  * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string>, sender?: (item: Extract<Item, { kind: 'user' }>) => string }} ItemContext
  */
 
 /** One turn of a spinner, in ms (styles/omp.css `.omp-spin`). */
 const SPIN_MS = 1400;
-/**
- * A run still going shows a small spinner before it; how one ended shows in its colour. A work
- * line is redrawn with every event of its run: each new spinner takes up the page clock's phase,
- * so the spin carries on through the redraws instead of starting over each time.
- * @param {string} status
- */
+/** A run still going shows a small spinner before it; how one ended shows in its colour. @param {string} status */
 function spinnerIf(status) {
   if (status !== 'running') return [];
   const spin = el('span', 'omp-spin');
@@ -128,7 +123,7 @@ export function renderItem(item, ctx) {
 
 /** What the daemon's idle compaction (daemon/idle-compaction.js) says while it runs, and once it did. */
 export const IDLE_COMPACTING = 'Compacting while idle, before the prompt cache expires…';
-export const IDLE_COMPACTED = 'Compacted while idle, before the prompt cache expired · turn off in Config';
+export const IDLE_COMPACTED = 'Compacted while idle, before the prompt cache expired · turn off in Settings';
 
 /**
  * What a compaction's line says while it runs and once it compacted, by why it ran; one read
@@ -152,11 +147,7 @@ function took(ms) {
 }
 
 /**
- * A compaction: a line across the transcript, what happened in its middle. While it runs, a
- * light sweeps in along the line from both sides, and the middle says how large the context is
- * and how long it has run (`tickCompactions` keeps that current: omp reports nothing more until
- * it is done). Once done, how far it shrank the context, the summary the agent now works from a
- * click away; one that failed says why a click away.
+ * A compaction: a line across the transcript, what happened in its middle.
  * @param {CompactionItem} item @param {ItemContext} ctx @returns {HTMLElement}
  */
 function renderCompaction(item, ctx) {
@@ -238,11 +229,10 @@ const PENDING_SAYS = {
 
 /**
  * A prompt not yet in the conversation, at the end of the transcript, as the prompt it will be,
- * dimmed, with when it goes beside it: one omp holds to send later (a steer reaches the agent at
- * its next step, a follow-up once the turn ends; Send now stops the step under way and sends it,
- * Cancel takes it back), or one sent that omp has yet to start on (`sending`, `compacting`: omp
- * compacts the conversation first). A continue reads as the `.` it was sent as, and a scheduled
- * prompt as its line.
+ * dimmed, with when it goes beside it: one omp holds to send later (a steer reaches the agent at its
+ * next step, a follow-up once the turn ends; Send now stops the step under way and sends it, Cancel
+ * takes it back), or one sent that omp has yet to start on (`sending`, `compacting`: omp compacts the
+ * conversation first).
  * @param {string} text @param {keyof typeof PENDING_SAYS} which @param {boolean} continues
  * @param {{ sendNow: () => void, cancel: () => void } | null} actions
  */
@@ -250,7 +240,7 @@ export function renderPending(text, which, continues, actions) {
   const node = el('div', `omp-msg omp-user is-pending${actions ? '' : ' is-sent'}`);
   const side = el('div', 'omp-pending-side');
   side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
-  if (actions) side.append(button('omp-pending-btn', 'Send now', actions.sendNow), button('omp-pending-btn', 'Cancel', actions.cancel));
+  if (actions) side.append(button('btn btn-quiet', 'Send now', actions.sendNow), button('btn btn-quiet', 'Cancel', actions.cancel));
   const scheduled = continues ? null : readScheduled(text);
   /** @type {HTMLElement} */
   let body;
@@ -270,12 +260,9 @@ export function renderPending(text, which, continues, actions) {
 const scheduledLine = ({ quiet, title }) => [clockIcon(), el('span', 'omp-scheduled-kind', quiet ? 'Scheduled · quiet' : 'Scheduled'), el('span', 'omp-scheduled-title', title)];
 
 /**
- * A stretch of the agent's work as one line: how it went (still going, how many failed), how
- * many tool calls and which (`edit ×2`), opening to the thinking and tool calls themselves, and
- * the notes omp sent meanwhile but does not display. A stretch of thinking alone (`Thought`)
- * opens to the thought itself, not to a fold of its own. A stretch of those notes alone (as a
- * session starts: the tools omp mounted) says where they came from: `From omp · xdev`.
- * `live`: the turn is still running and this is its latest stretch, so the agent is still at it.
+ * A stretch of the agent's work as one line: how it went (still going, how many failed), how many tool
+ * calls and which (`edit ×2`), opening to the thinking and tool calls themselves, and the notes omp
+ * sent meanwhile but does not display.
  * @param {WorkItem} work @param {ItemContext} ctx @param {boolean} [live] @returns {HTMLElement}
  */
 export function renderWork(work, ctx, live = false) {
@@ -326,12 +313,17 @@ export function renderWork(work, ctx, live = false) {
   return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
 }
 
+/** A finished turn's work, folded: "Worked for 36s · 5 steps ›", opening in place. @param {TurnItem} turn @param {ItemContext} ctx */
+export function renderTurn(turn, ctx) {
+  const label = [turn.ms === null || turn.ms < 1000 ? 'Worked' : `Worked for ${elapsed(turn.ms)}`, turn.steps ? `${turn.steps} step${turn.steps === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
+  const head = [el('span', 'omp-work-summary', label), el('span', 'omp-turn-chevron', '›')];
+  return collapsible(ctx, turn.key, 'omp-turn', head, () => turn.parts.map((p) => (p.kind === 'work' ? renderWork(p, ctx) : renderItem(p, ctx))));
+}
+
 /**
- * Quiet scheduled runs in a row (scheduled-runs.js `foldQuietRuns`) as one line, as quiet as a
- * stretch of work: a clock, how many checks ran and between which times, and the first line of
- * the last one's answer, or a spinner while it is still going. A click opens it, the runs' own
- * items then following it, and another folds them again. The line shows which at once and tells
- * `onToggle`, so it keeps the focus while the transcript draws the runs, or takes them away.
+ * Quiet scheduled runs in a row (scheduled-runs.js `foldQuietRuns`) as one line, as quiet as a stretch
+ * of work: a clock, how many checks ran and between which times, and the first line of the last one's
+ * answer, or a spinner while it is still going.
  * @param {RunsItem} item @param {(open: boolean) => void} onToggle @returns {HTMLElement}
  */
 export function renderRuns(item, onToggle) {
@@ -440,9 +432,6 @@ let folds = 0;
 
 /**
  * A fold: a head that opens and closes it, and a body built only once it is first opened.
- * Not a `<details>`: Chrome walks the whole document to insert a closed one (its body is
- * `content-visibility: hidden`), 40–250 ms in a busy page, and the live work row is inserted
- * anew with every streaming draw; a button and a div cost what any element does.
  * @param {ItemContext} ctx @param {string} id @param {string} className
  * @param {Array<string | Node>} summary @param {() => Node[]} body
  */
@@ -502,9 +491,8 @@ function askSummary(args) {
 const clip = (text) => (text.length > 120 ? `${text.slice(0, 119)}…` : text).replace(/\s+/g, ' ');
 
 /**
- * Where a response starts after the agent's work (visibility.js `responseStarts`): a quiet
- * label and a hairline across the transcript, so the answer stands apart from what led to it.
- * `coming`, for a message still coming in that may yet be one: the mark's room, nothing shown.
+ * Where a response starts after the agent's work (visibility.js `responseStarts`): a quiet label and a
+ * hairline across the transcript, so the answer stands apart from what led to it.
  * @param {boolean} [coming]
  */
 export function renderResponseMark(coming = false) {

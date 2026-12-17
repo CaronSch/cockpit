@@ -139,10 +139,10 @@ export function unlockPhone(view) {
     };
     /** @param {Challenge} given */
     const offer = (given) => {
-      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: on the Mac, open Config → Set up a phone and scan its QR code again.`);
+      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: on the Mac, open Settings → Set up a phone and scan its QR code again.`);
       // Opened from the QR code: a passkey is made, unless this phone has one already.
       let made = ticket === null;
-      if (made && given.passkeys.length === 0) return stop('This phone has no passkey for Cockpit yet: on the Mac, open Config → Set up a phone and scan its QR code.');
+      if (made && given.passkeys.length === 0) return stop('This phone has no passkey for Cockpit yet: on the Mac, open Settings → Set up a phone and scan its QR code.');
       detail.textContent = made ? 'Its fingerprint or face unlocks Cockpit.' : 'Make a passkey on this phone: from now on, its fingerprint or face unlocks Cockpit, and confirms what you send.';
       go.textContent = made ? 'Unlock' : 'Make a passkey';
       go.hidden = false;
@@ -173,7 +173,7 @@ export function unlockPhone(view) {
           stop('Can’t reach the Mac: trying again…');
           return setTimeout(attempt, RETRY_MS);
         }
-        if (err.status !== 404) return stop(err.status === 401 ? 'Signed out: on the Mac, open Config → Set up a phone and scan its QR code.' : err.message);
+        if (err.status !== 404) return stop(err.status === 401 ? 'Signed out: on the Mac, open Settings → Set up a phone and scan its QR code.' : err.message);
         screen.remove();
         resolve({});
       });

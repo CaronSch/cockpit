@@ -1,13 +1,7 @@
 /**
  * What a new conversation's empty transcript shows, as omp's own TUI does in a new session: the
- * Cockpit mark and wordmark drawn in pixels, the version, and a tip picked at random, one per
- * window, about something the workbench does that is easy to miss. While the daemon has an
- * improvement hint to offer (daemon/improvements.js), the hint takes the tip's place: what it
- * would change, why it fits, the `/improve` command that sets it up, and Set it up, Later and
- * Never.
- *
- * The pixels are SVG rects in the theme's colours (styles/omp.css), so the card follows the
- * theme and stays crisp at any zoom. A tip's `backticks` show as code.
+ * Cockpit mark and wordmark drawn in pixels, the version, and a tip picked at random, one per window,
+ * about something the workbench does that is easy to miss.
  */
 import { button, el, svg } from '../ui/dom.js';
 
@@ -57,11 +51,7 @@ export function pickTip(roll, omp) {
  */
 const MARK = ['.######.', '########', '########', '########', '########', '########', '########', '.######.'];
 
-/**
- * The wordmark's letters on a nine-row grid: rows 0–1 ascenders, 2–6 the x-height, 7–8 the
- * descender. Each row is as wide as its letter.
- * @type {Record<string, string[]>}
- */
+/** The wordmark's letters on a nine-row grid: rows 0–1 ascenders, 2–6 the x-height, 7–8 the descender. @type {Record<string, string[]>} */
 const FONT = {
   c: ['....', '....', '.###', '#...', '#...', '#...', '.###', '....', '....'],
   o: ['....', '....', '.##.', '#..#', '#..#', '#..#', '.##.', '....', '....'],
@@ -82,8 +72,8 @@ function mark() {
   const last = MARK.length - 1;
   const icon = svg('svg', { class: 'omp-welcome-mark', viewBox: `0 0 ${MARK[0].length * size} ${MARK.length * size}`, 'shape-rendering': 'crispEdges', 'aria-hidden': 'true' });
   // Light and violet at the top left, deep and blue at the bottom right, a band at a time: the
-  // accent's chroma, its lightness stepped from 10 points over it to 16 under and its hue from
-  // 25° on one side of it to 25° on the other.
+  // accent's chroma, its lightness stepped from 10 points over it to 16 under and its hue from 25° on
+  // one side of it to 25° on the other.
   /** @param {number} band */
   const shade = (band) => {
     const t = band / last;

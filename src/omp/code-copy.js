@@ -1,8 +1,6 @@
 /**
- * A fenced code block as rendered Markdown shows it, with a Copy button in its top-right
- * corner that copies the code itself (the fence's contents, not its language label). A
- * ```diff (or ```patch) block shows its added lines green and its removed ones red, as the
- * pull request window does, its text as written.
+ * A fenced code block as rendered Markdown shows it, with a Copy button in its top-right corner that
+ * copies the code itself (the fence's contents, not its language label).
  */
 import { button, el } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
@@ -13,13 +11,7 @@ const DIFF_LANGS = new Set(['diff', 'patch']);
 
 /** What a line of a diff is. @typedef {'add' | 'del' | 'hunk' | 'meta' | 'context'} DiffLine */
 
-/**
- * What each line of `lines` is, by its first characters. A `--- `/`+++ ` pair names the files
- * compared; either alone is a removed or added line (a removed SQL comment, `--- note`, is one).
- * Agents write diffs loosely (no hunk headers, `...` for what was left out), so nothing more is
- * required of them.
- * @param {readonly string[]} lines @returns {DiffLine[]}
- */
+/** What each line of `lines` is, by its first characters. @param {readonly string[]} lines @returns {DiffLine[]} */
 export function diffLines(lines) {
   /** @type {DiffLine[]} */
   const kinds = [];
@@ -36,11 +28,7 @@ export function diffLines(lines) {
   return kinds;
 }
 
-/**
- * The code block for `text`, labelled with `lang` if it has one. Long lines scroll the `pre`
- * sideways; the Copy button sits outside it, so it stays in the block's corner meanwhile.
- * @param {string} text @param {string} lang @returns {HTMLElement}
- */
+/** The code block for `text`, labelled with `lang` if it has one. @param {string} text @param {string} lang @returns {HTMLElement} */
 export function renderCode(text, lang) {
   const pre = el('pre', 'md-code');
   if (lang) pre.dataset.lang = lang;

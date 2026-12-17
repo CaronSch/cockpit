@@ -1,9 +1,7 @@
 /**
- * When an agent window dims: its conversation has been quiet past the point at which idle
- * compaction (daemon/idle-compaction.js) compacts a long one, 54 minutes after the last model
- * request, so its prompt cache is about to expire and the next message reads the conversation
- * in full. It applies to every conversation, whatever its length, and whether that setting is
- * on or not. Kept free of the DOM so it can be tested.
+ * When an agent window dims: its conversation has been quiet past the point at which idle compaction
+ * (daemon/idle-compaction.js) compacts a long one, 54 minutes after the last model request, so its
+ * prompt cache is about to expire and the next message reads the conversation in full.
  */
 /** @import { Transcript } from './transcript.js' */
 

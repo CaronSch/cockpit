@@ -1,14 +1,6 @@
 /**
- * Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form);
- * each one answers through a single `respond(payload)` call. Their text fields suggest
- * paths after `@` as the message box does.
- *
- * A dialog is a card set like the message box under it, saying what the agent waits for
- * ("Needs your answer", "Needs your approval") over its question. A choice's options are quiet
- * rows, numbered: in the dialog, 1–9 pick one, ↑ and ↓ move between them, and Esc dismisses
- * the dialog (as Dismiss at its foot does). A form (the `ask` tool's question, form-view.js) is
- * drawn whole and sent with Submit (or ⌘↵/Ctrl+↵); Esc does not dismiss one, since that would
- * throw away every answer typed into it and cut the agent's turn short.
+ * Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form); each one
+ * answers through a single `respond(payload)` call.
  */
 import { button, el } from '../ui/dom.js';
 import { withMentions } from './file-suggest.js';
@@ -36,7 +28,7 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
   const actions = el('div', 'omp-dialog-actions');
   const dismiss = () => respond({ cancelled: true });
   // In its top-right corner, so a choice (its options its answers) needs no foot.
-  const cancel = button('omp-dialog-dismiss', 'Dismiss', dismiss);
+  const cancel = button('btn btn-quiet omp-dialog-dismiss', 'Dismiss', dismiss);
   const esc = el('kbd', 'omp-dialog-key', 'Esc');
   esc.setAttribute('aria-hidden', 'true');
   if (dialog.method !== 'form') cancel.append(esc);
@@ -90,7 +82,7 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
       break;
     }
     case 'input': {
-      const input = el('input', 'omp-field');
+      const input = el('input', 'field');
       input.type = 'text';
       input.placeholder = typeof dialog.placeholder === 'string' ? dialog.placeholder : '';
       const submit = () => respond({ value: input.value });
@@ -103,7 +95,7 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
       break;
     }
     case 'editor': {
-      const area = el('textarea', 'omp-field');
+      const area = el('textarea', 'field');
       area.rows = 6;
       area.value = typeof dialog.prefill === 'string' ? dialog.prefill : '';
       node.append(withMentions(area, listDir));
@@ -168,7 +160,7 @@ function askQuestion(q, pick, listDir) {
   const group = `omp-ask-${++uid}`;
   /** @type {HTMLInputElement[]} */
   const inputs = [];
-  const custom = el('input', 'omp-field');
+  const custom = el('input', 'field');
   (q.options ?? []).forEach((option, i) => {
     const row = el('label', 'omp-choice');
     const input = el('input');

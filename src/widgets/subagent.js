@@ -1,24 +1,8 @@
 /**
  * A subagent at work, followed live from its journal (omp/subagent-follow.js), read only: the
- * assignment its parent gave it and what agents wrote to it since, each as a prompt from that
- * agent (`Main → Reviewer`); each step it takes, folded as an agent window folds work; and each
- * answer it handed back (`Reviewer → Main`). Its head says how it stands: running, done, or
- * stopped (its conversation's omp went first), which kind of agent it is, its model, how long it
- * has run, its tool calls, tokens and cost. While it runs, a Running line lists the shells and
- * subagents it runs itself; a chip opens that one as a tab here, as the agent window's chips
- * open its own (omp/running-chips.js).
- *
- * Opened from a subagent's chip in an agent window's Running line (a click shows it as a tab of
- * that window, a drag places it). A reply shows as it ends, not as it streams: omp's journal
- * holds a message once it is whole.
- *
- * Selected text offers Ask, as an agent window's does (omp/selection-popup.js): a side question
- * about what the subagent is doing, or why. No one can prompt a subagent, so its conversation's
- * agent answers (omp's `btw`, told which subagent the quote is from; woken if it sleeps), from
- * what it knows: the work it handed out and what came back. The answer shows in a box at the
- * window's foot and joins no conversation.
- *
- * Params (persisted with the layout): `file`, the subagent's journal.
+ * assignment its parent gave it and what agents wrote to it since, each as a prompt from that agent
+ * (`Main → Reviewer`); each step it takes, folded as an agent window folds work; and each answer it
+ * handed back (`Reviewer → Main`).
  */
 import { el, setText } from '../ui/dom.js';
 import { shortCount } from '../ui/format.js';
@@ -64,14 +48,14 @@ function createSubagentWindow(body, ctx, daemon) {
 
   const root = el('div', 'omp subagent');
   const session = el('div', 'omp-session');
-  const head = el('div', 'omp-toolbar subagent-head');
-  const statusEl = el('span', 'subagent-status');
-  const agentEl = el('span', 'subagent-agent');
-  const modelEl = el('span', 'omp-meter');
-  const timeEl = el('span', 'omp-meter subagent-time');
-  const toolsEl = el('span', 'omp-meter');
-  const tokensEl = el('span', 'omp-meter');
-  const costEl = el('span', 'omp-meter');
+  const head = el('div', 'omp-info');
+  const statusEl = el('span', 'omp-status');
+  const agentEl = el('span', 'omp-status-name');
+  const modelEl = el('span', 'chip omp-meter');
+  const timeEl = el('span', 'chip omp-meter');
+  const toolsEl = el('span', 'chip omp-meter');
+  const tokensEl = el('span', 'chip omp-meter');
+  const costEl = el('span', 'chip omp-meter');
   head.append(statusEl, agentEl, modelEl, timeEl, toolsEl, tokensEl, costEl);
   const transcript = el('div', 'omp-transcript');
   transcript.setAttribute('role', 'log');
@@ -79,7 +63,7 @@ function createSubagentWindow(body, ctx, daemon) {
   const working = el('div', 'omp-working', 'Working…');
   // Where a question about its work is asked and answered: out of the transcript, which is drawn again as it works.
   const dock = el('div', 'omp-quote-dock');
-  const running = el('div', 'omp-running');
+  const running = el('div', 'omp-line');
   running.hidden = true;
   session.append(head, transcript, dock, running);
   root.append(session);
@@ -168,7 +152,7 @@ function createSubagentWindow(body, ctx, daemon) {
     const model = sub.model();
     head.hidden = !info;
     if (!info) return;
-    statusEl.className = `subagent-status is-${info.status}`;
+    statusEl.className = `omp-status is-${info.status}`;
     setText(statusEl, STATUS[info.status]);
     setText(agentEl, info.agent ?? '');
     setText(modelEl, model ? model.slice(model.indexOf('/') + 1) : '');
@@ -194,11 +178,11 @@ function createSubagentWindow(body, ctx, daemon) {
       for (const entry of drawn.values()) entry.node.remove();
       drawn.clear();
       working.remove();
-      const note = el('p', 'omp-muted subagent-empty', empty);
+      const note = el('p', 'omp-muted omp-empty', empty);
       transcript.replaceChildren(note);
       return;
     }
-    transcript.querySelector(':scope > .subagent-empty')?.remove();
+    transcript.querySelector(':scope > .omp-empty')?.remove();
     const state = sub.transcript();
     const senders = sub.senders();
     const self = subagentId(file);

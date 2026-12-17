@@ -17,10 +17,8 @@ export function relatives(forks, id) {
 }
 
 /**
- * The family conversation `id` belongs to, named by the conversation its line of forks started
- * from (that one, too, is in it); null for one neither forked nor forked from. A fork whose
- * source was forked from it in turn (which omp cannot make, but a hand-edited registry can)
- * ends the line where it comes round.
+ * The family conversation `id` belongs to, named by the conversation its line of forks started from
+ * (that one, too, is in it); null for one neither forked nor forked from.
  * @param {Forks} forks @param {string | null} id
  */
 export function familyOf(forks, id) {

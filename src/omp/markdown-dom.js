@@ -1,21 +1,4 @@
-/**
- * Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML).
- *
- * TeX math becomes MathML, which the browser typesets itself, through Temml's `render`: it
- * builds the elements with `createElementNS` and text nodes, never markup. TeX it cannot
- * read stays as its source, in the code style, with Temml's reason as the tooltip.
- *
- * Pull requests named in text are marked (github/pr-refs.js), so a window can let them be
- * dragged out, or clicked open on GitHub (github/pull-window.js): a link to one gets
- * `md-pr-link` with its `repo` and `number`, and a `#123` or `owner/repo#123` in plain text
- * (not in code) is a `md-pr-ref` span with its `number` (and `repo`).
- *
- * So are text files (files/file-refs.js) where `files` asks for them, for the file window
- * (files/file-window.js): a path to one in plain text is a `md-file-ref` span, and a code span
- * holding just one gets the class, each with its `path` as written and the `line` named after
- * it, if any. An Obsidian wiki link (`[[note]]`) there is a `md-wiki-link` span with its `wiki`
- * target, which the window finds in a vault; elsewhere it is its text.
- */
+/** Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML). */
 import temml from 'temml';
 import { el } from '../ui/dom.js';
 import { parseMarkdown } from './markdown.js';
@@ -28,13 +11,11 @@ import { opensInViewer } from '../ui/image-viewer.js';
 /** @import { Block, Inline, TableBlock } from './markdown.js' */
 
 /**
- * How a reply is rendered: `reply` names the reply (its item and block), so the images it
- * shows are its own (see renderImage); `files` marks the text files it names; `dataFiles` lets
- * its charts read the files on this machine they name (visuals.js): only what an agent wrote
- * (its replies, plans, scheduled answers), never text from elsewhere (a prompt, which may come
- * from Telegram or a pull request, a pull request's text, a Markdown file). `lastRepo` (set by
- * renderMarkdown) is the repository the text last named, through a pull request link or an
- * `owner/name#123`: a bare `#123` after it is of that repository, not the conversation's.
+ * How a reply is rendered: `reply` names the reply (its item and block), so the images it shows are
+ * its own (see renderImage); `files` marks the text files it names; `dataFiles` lets its charts read
+ * the files on this machine they name (visuals.js): only what an agent wrote (its replies, plans,
+ * scheduled answers), never text from elsewhere (a prompt, which may come from Telegram or a pull
+ * request, a pull request's text, a Markdown file).
  * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null } }} RenderOptions
  */
 
@@ -74,7 +55,7 @@ export function renderTable(block, options = {}) {
   const wrap = el('div', 'md-table-wrap');
   wrap.append(table);
   const tableBlock = el('div', 'md-table-block');
-  tableBlock.append(...tableCopy(block, table), wrap);
+  tableBlock.append(tableCopy(block, table), wrap);
   return tableBlock;
 }
 
@@ -195,13 +176,8 @@ function markFile(node, file) {
 }
 
 /**
- * An image file on this machine, served by the daemon (`/api/file`): a click shows it in the
- * image viewer (ui/image-viewer.js). One that cannot be shown (gone, unreadable) says so, with its path.
- *
- * Its address names the reply too: a page shows the image it already loaded from an address
- * however the response said not to keep it, so an agent's chart redrawn under the same name
- * would show its old picture in the new reply. Each reply loads its own once, and keeps it as
- * the reply redraws. An agent's form shows its pictures with it too (form-view.js).
+ * An image file on this machine, served by the daemon (`/api/file`): a click shows it in the image
+ * viewer (ui/image-viewer.js).
  * @param {string} path @param {string} alt @param {RenderOptions} [options] @returns {HTMLElement}
  */
 export function renderImage(path, alt, options = {}) {
@@ -239,9 +215,8 @@ function renderMath(tex, display) {
     try {
       render(tex);
     } catch (err) {
-      // Models often write a bare `&` in text (`\text{P&L}`), which TeX reads as a column
-      // separator and rejects; escaped, it reads as meant. Only tried once that has failed, so
-      // the `&`s of an aligned environment that rendered are left alone.
+      // Models often write a bare `&` in text (`\text{P&L}`), which TeX reads as a column separator
+      // and rejects; escaped, it reads as meant.
       const escaped = tex.replace(/(?<!\\)&/g, '\\&');
       if (escaped === tex) throw err;
       render(escaped);

@@ -1,94 +1,10 @@
 /**
- * Which transcript items an agent pane shows: everything, each stretch of work folded into one
- * line (`compactWork`); or only prompts and responses: what the user said and ran, and what the
- * agent finally answered, without the work in between. A view over `transcript.js` items, computed at render time: switching back
- * shows everything again, because nothing is ever removed from the transcript. Either way, quiet
- * scheduled runs come folded into a line of their own (scheduled-runs.js `foldQuietRuns`), which shows.
- *
- * Shown:
- * - the user's prompts (`user` items the agent did not write); comments travel inside the
- *   prompt, attached files as the `files` note omp's `fileMention` message becomes
- * - the user's `!` shell runs (`bash` items: omp records bash and python executions only
- *   for commands the user runs; the agent's shell runs are tool calls)
- * - every response (below), and the agent's narration between tool calls (what it says
- *   it is doing, as Claude Code shows it), both without their thinking and tool calls
- * - errors (every `error` note: a failed prompt, command, attachment, exhausted retries)
- *   and how a prompt ended (`prompt` notes: failed or aborted)
- * - slash-command output (`command` notes): the answer to what the user typed
- * - compactions (`compaction` items): from there on the agent works from a summary of what
- *   came before, whether omp compacted near its context's limit or the daemon while idle
- * - unrecognised items: the pane cannot tell work from answer in what it does not know,
- *   and never hides it (CLAUDE.md, Invariants)
- * Dialogs waiting for an answer are not transcript items: the pane always shows them.
- *
- * Hidden: thinking, tool calls and their output, messages injected into the conversation (`byAgent` user items: another agent's prompts,
- * omp's own nudges), and every other note.
- *
- * A response is an assistant message that ended (`message_end`) without asking for tools:
- * its `stopReason` is `stop`, `length`, `error` or `aborted`, not `toolUse`; the agent
- * spoke and was done. Every one is shown, not only a turn's last: omp may carry on after
- * one (a todo nudge, an injected message), and the answer the user asked for is then not
- * the last thing the agent said. Narration is a message that goes on to call tools: its
- * text shows, the calls do not. A message still streaming shows its text so far; one cut
- * off for good (omp exited mid-stream) is neither. While a turn runs, the work since the
- * user's prompt is summarised as `working`.
+ * Which transcript items an agent pane shows: each stretch of work folded into one line
+ * (`compactWork`), and each finished turn's work and narration folded into one more (`foldTurns`),
+ * so a turn reads as its prompt, "Worked for 36s", and its response.
  */
 /** @import { AssistantItem, Item, NoteItem, ToolItem } from './transcript.js' */
 /** @import { RunsItem } from './scheduled-runs.js' */
-
-/**
- * `working` is set while a turn runs: its work so far, counted in steps (assistant
- * messages, each one model call with the tool calls it made).
- * @typedef {{ items: Array<Item | RunsItem>, working: { steps: number } | null }} PromptsAndResponses
- */
-
-/**
- * @param {ReadonlyArray<Item | RunsItem>} items a transcript's items, in order, quiet runs folded
- * @param {boolean} streaming whether the agent is still running its turn (transcript `streaming`)
- * @returns {PromptsAndResponses}
- */
-export function promptsAndResponses(items, streaming) {
-  /** @type {Array<Item | RunsItem>} */
-  const shown = [];
-  /** Assistant messages since the user's last prompt. */
-  let steps = 0;
-  for (const item of items) {
-    switch (item.kind) {
-      case 'user':
-        if (item.byAgent) break;
-        shown.push(item);
-        steps = 0;
-        break;
-      // A fold of quiet runs: the work after it is for those runs, not for the user's last prompt.
-      case 'runs':
-        shown.push(item);
-        steps = 0;
-        break;
-      case 'assistant':
-        steps++;
-        if (isResponse(item) || saysSomething(item, streaming)) shown.push(withoutWork(item));
-        break;
-      case 'bash':
-      case 'unrecognised':
-        shown.push(item);
-        break;
-      case 'note':
-        if (item.level === 'error' || NOTE_SOURCES.has(item.source)) shown.push(item);
-        break;
-      // A `/btw` is the user's own question and its answer; a compaction, a mark across the conversation.
-      case 'side':
-      case 'compaction':
-        shown.push(item);
-        break;
-      case 'tool':
-        break;
-    }
-  }
-  return { items: shown, working: streaming ? { steps } : null };
-}
-
-/** Notes that belong to the conversation, not to the work: see the module comment. */
-const NOTE_SOURCES = new Set(['files', 'prompt', 'command', 'send']);
 
 /**
  * Whether an assistant message is a response (see the module comment): the pane's
@@ -98,20 +14,16 @@ const NOTE_SOURCES = new Set(['files', 'prompt', 'command', 'send']);
 export const isResponse = (item) => item.ended && item.stopReason !== 'toolUse';
 
 /**
- * Narration: what the agent said on its way, in a message that went on to call tools (or the
- * piece of one before its work, compactWork). Shown softer than a response.
+ * Narration: what the agent said on its way, in a message that went on to call tools (or the piece of
+ * one before its work, compactWork).
  * @param {AssistantItem} item
  */
 export const isNarration = (item) => item.ended && item.stopReason === 'toolUse';
 
 /**
- * The responses the transcript marks where they start: those with text that come after tool
- * calls or narration since the user's last prompt, where the eye cannot tell otherwise where the
- * answer begins. A response straight after the prompt, or after thinking alone, needs no mark.
- * A message still coming in after such work may yet be a response: it is `coming`, and gets the
- * mark's room without the mark, so that a mark arriving as it ends does not push down text being
- * read (the pane holds a long reply where it starts). A fold of quiet runs starts afresh, as a prompt does.
- * @param {ReadonlyArray<Item | WorkItem | RunsItem>} items as shown (compactWork's, or promptsAndResponses')
+ * The responses the transcript marks where they start: those with text that come after tool calls or
+ * narration since the user's last prompt, where the eye cannot tell otherwise where the answer begins.
+ * @param {ReadonlyArray<Item | WorkItem | RunsItem | TurnItem>} items as shown
  * @param {boolean} streaming whether the agent is still running its turn (transcript `streaming`)
  * @returns {Map<string, 'here' | 'coming'>} by their keys
  */
@@ -136,28 +48,8 @@ export function responseStarts(items, streaming) {
 }
 
 /**
- * Narration, or a message still streaming, with text to show.
- * @param {AssistantItem} item @param {boolean} streaming
- */
-const saysSomething = (item, streaming) =>
-  (item.ended || streaming) && item.blocks.some((b) => b.kind === 'text' && b.text.trim() !== '');
-
-/**
- * The response as the user reads it: its text (and images or blocks the pane does not
- * know), without the thinking and tool calls that led to it.
- * @param {AssistantItem} item @returns {AssistantItem}
- */
-function withoutWork(item) {
-  const blocks = item.blocks.filter((b) => b.kind === 'text' || b.kind === 'other');
-  return blocks.length === item.blocks.length ? item : { ...item, blocks };
-}
-
-/**
- * A stretch of the agent's work between two things it said: its thinking and tool calls, shown
- * as one line that opens to show them (items-view.js `renderWork`). `parts` are assistant
- * messages holding only that work, tool runs, and the notes omp sends but does not display
- * (`hidden`: the tools it mounted, reminders to the model), which are omp's business, not the
- * conversation's.
+ * A stretch of the agent's work between two things it said: its thinking and tool calls, shown as one
+ * line that opens to show them (items-view.js `renderWork`).
  * @typedef {{ kind: 'work', key: string, rev: string, parts: Array<AssistantItem | ToolItem | NoteItem> }} WorkItem
  */
 
@@ -165,11 +57,8 @@ function withoutWork(item) {
 const isWork = (block) => block.kind === 'thinking' || block.kind === 'toolCall';
 
 /**
- * The items with the agent's work folded: every run of thinking and tool calls between two
- * things it said (or the user did) becomes one WorkItem; what it says stays as it is. An
- * assistant message is split where its text and its work meet; how it ended (an error, aborted)
- * shows after its last piece, outside any fold. A fold of quiet runs (the agent pane's
- * transcript has them) stays as it is.
+ * The items with the agent's work folded: every run of thinking and tool calls between two things it
+ * said (or the user did) becomes one WorkItem; what it says stays as it is.
  * @overload
  * @param {readonly Item[]} items @returns {Array<Item | WorkItem>}
  */
@@ -229,5 +118,59 @@ export function compactWork(items) {
     }
   }
   flush();
+  return out;
+}
+
+/**
+ * A finished turn's work and narration, before its response, as one line that opens to them
+ * (items-view.js `renderTurn`). `ms` runs from its prompt to its last message; null without times.
+ * @typedef {{ kind: 'turn', key: string, rev: string, parts: Array<AssistantItem | WorkItem>, ms: number | null, steps: number }} TurnItem
+ */
+
+/**
+ * `items` (compactWork's) with every finished turn's work folded into a TurnItem, placed where its
+ * first part was; the turn still running while `streaming` shows its work as it goes.
+ * @param {ReadonlyArray<Item | WorkItem | RunsItem>} items @param {boolean} streaming
+ * @returns {Array<Item | WorkItem | RunsItem | TurnItem>}
+ */
+export function foldTurns(items, streaming) {
+  /** @type {Array<Item | WorkItem | RunsItem | TurnItem>} */
+  const out = [];
+  /** @type {number | null} */
+  let since = null;
+  let start = 0;
+  const close = (/** @type {number} */ end, /** @type {boolean} */ live) => {
+    const turn = items.slice(start, end);
+    const response = turn.findLastIndex((i) => i.kind === 'assistant' && !isNarration(i));
+    const folds = (/** @type {Item | WorkItem | RunsItem} */ i, /** @type {number} */ at) =>
+      (response === -1 || at < response) && (i.kind === 'work' || (i.kind === 'assistant' && isNarration(i)));
+    const parts = /** @type {Array<AssistantItem | WorkItem>} */ (turn.filter(folds));
+    if (live || !parts.length) return void out.push(...turn);
+    const times = turn.flatMap((i) => (i.kind === 'assistant' && i.at !== null ? [i.at] : []));
+    const steps = parts
+      .flatMap((p) => (p.kind === 'work' ? p.parts : []))
+      .reduce((n, q) => n + (q.kind === 'tool' ? 1 : q.kind === 'assistant' ? q.blocks.filter((b) => b.kind === 'toolCall').length : 0), 0);
+    /** @type {TurnItem} */
+    const fold = {
+      kind: 'turn',
+      key: `turn:${parts[0].key}`,
+      rev: parts.map((p) => `${p.key}@${p.rev}`).join(','),
+      parts,
+      ms: since !== null && times.length ? Math.max(...times) - since : null,
+      steps,
+    };
+    turn.forEach((item, at) => {
+      if (item === parts[0]) out.push(fold);
+      else if (!folds(item, at)) out.push(item);
+    });
+  };
+  items.forEach((item, i) => {
+    if (!((item.kind === 'user' && !item.byAgent) || item.kind === 'runs')) return;
+    close(i, false);
+    out.push(item);
+    since = item.kind === 'user' ? item.at : null;
+    start = i + 1;
+  });
+  close(items.length, streaming);
   return out;
 }

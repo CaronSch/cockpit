@@ -1,14 +1,7 @@
 /**
- * Safe markdown subset for agent text: parses into a small block/inline tree, never HTML.
- *
- * Supported: paragraphs (newlines kept as line breaks), ATX headings, fenced code with a
- * language, inline code, bold/italic, bullet and numbered lists, block quotes, horizontal
- * rules, links and autolinks, Obsidian wiki links (`[[note]]`, `[[note#heading|label]]`, embeds `![[note]]`; not a citation link `[[1]](url)` nor code such as `a[[0]]`), `mermaid` diagrams and `vega-lite` charts (a closed fence), images on this machine (`![alt](/abs/or/~/path.png)`), and GFM tables (column alignment, inline formatting in cells;
- * a table may start right under a paragraph line), and TeX math: `$$…$$` and `\[…\]` on their
- * own as display math, `$…$` and `\(…\)` inline (markdown-dom.js renders it). Raw HTML is
- * plain text. Only
- * http, https and mailto targets become links; anything else stays text. An unterminated
- * fence (text still streaming) runs to the end of the input.
+ * Safe markdown subset for agent text: parses into a small block/inline tree, never HTML. Raw HTML
+ * stays plain text, only http, https and mailto targets become links, and an unterminated fence
+ * (text still streaming) runs to the end of the input.
  */
 
 /**
@@ -415,11 +408,7 @@ const MATH = /** @type {const} */ ([
 ]);
 
 /**
- * TeX math starting at `start`, or null. Display math may span lines; inline math may not.
- * A single `$` only counts as Pandoc has it, so prices stay text ("$5 and $10"): the opening
- * `$` has no space after it, and the next `$` closes it only with no space before it and no
- * digit after it (else neither is math).
- * Without its closing delimiter, a `\[` or `\(` is the Markdown escape it also is.
+ * TeX math starting at `start`, or null.
  * @param {string} text @param {number} start
  * @returns {{ node: Inline, next: number } | null}
  */
@@ -441,8 +430,7 @@ function parseMath(text, start) {
 }
 
 /**
- * `**strong**`, `__strong__`, `*em*`, `_em_` starting at `start`. Underscores only count
- * at word boundaries, so snake_case identifiers stay intact.
+ * `**strong**`, `__strong__`, `*em*`, `_em_` starting at `start`.
  * @param {string} text @param {number} start
  * @returns {{ node: Inline, next: number } | null}
  */
@@ -484,12 +472,9 @@ const WIKI_LINK = /^!?\[\[(?!\s)([^[\]\n]+)(?<!\s)\]\](?!\()/;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 /**
- * An Obsidian wiki link at `start`: the note it names (`target`, as written: the reader finds it
- * in a vault) and the text it shows, as Obsidian shows it: its label after a `|` (written `\|` in
- * a table), else the note and the heading after a `#`, `Note > Heading`. An embed (`![[…]]`) is a
- * link too: the workbench shows no note inside another. A link to a heading of the same note has no
- * target. Null where `[[…]]` is more likely code or a link than a wiki link (WIKI_LINK, WORD_CHAR),
- * so it reads as it would without wiki links.
+ * An Obsidian wiki link at `start`: the note it names (`target`, as written: the reader finds it in a
+ * vault) and the text it shows, as Obsidian shows it: its label after a `|` (written `\|` in a table),
+ * else the note and the heading after a `#`, `Note > Heading`.
  * @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null}
  */
 function parseWikiLink(text, start) {
@@ -522,7 +507,7 @@ function parseImage(text, start) {
 }
 
 /**
- * `[label](target)`. Unsafe targets keep their label as plain text.
+ * `[label](target)`.
  * @param {string} text @param {number} start
  * @returns {{ nodes: Inline[], next: number } | null}
  */

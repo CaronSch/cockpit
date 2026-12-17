@@ -1,10 +1,6 @@
 /**
- * The suggestion list above the agent pane's message box (slash commands, `@` file entries),
- * driven from the draft's keys so focus never leaves it.
- *
- * Arrows move the selection, Tab completes (the selected row, unless the rows say otherwise),
- * Enter picks the selected row when the rows take it, and a click picks a row. Closing it is
- * the owner's (Esc, sending): `hide()`.
+ * The suggestion list above the agent pane's message box (slash commands, `@` file entries), driven
+ * from the draft's keys so focus never leaves it.
  */
 import { button, el } from '../ui/dom.js';
 

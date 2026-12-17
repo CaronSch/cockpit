@@ -167,7 +167,7 @@ body {
   font-size: max(16px, var(--text-sm));
 }
 
-.phone-actions .omp-tool-btn {
+.phone-actions .btn {
   min-height: 34px;
   padding-inline: var(--space-3);
   border-color: var(--color-line);
@@ -191,14 +191,13 @@ body {
   display: none;
 }
 
-/* The conversation's facts under the bar (directory, model, thinking, cost) are each kept whole,
-   the row scrolling sideways when they outgrow it. */
-.phone .omp-agent-bar {
+/* The conversation's chips under the bar are kept whole, the row scrolling sideways. */
+.phone .omp-info {
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.phone .omp-agent-bar > :is(.omp-cwd, .omp-model) {
+.phone .omp-info > .omp-cwd {
   flex-shrink: 0;
   overflow: visible;
 }
@@ -251,9 +250,7 @@ body {
   font-size: var(--text-sm);
 }
 
-/* ── a new conversation: the Agent window's start form, at the top, its recent directories one
-   to a row, each a thumb's height ── */
-/* At the top, scrolling once the keyboard or a turned phone leaves it too little room. */
+/* ── a new conversation: the start form at the top, scrolling when the keyboard leaves too little room ── */
 .phone .omp-setup {
   flex: 1;
   min-height: 0;
@@ -261,30 +258,20 @@ body {
   overflow-y: auto;
 }
 
-.phone .omp-setup :is(.omp-field, .btn) {
-  min-height: 44px;
+.phone .omp-setup-box {
+  min-height: 48px;
+}
+
+.phone .omp-setup-box .btn {
+  min-height: 38px;
 }
 
 .phone .omp-recent {
   flex: none;
-  flex-flow: column nowrap;
-  align-items: stretch;
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-base);
-}
-
-.phone .omp-recent > .omp-label {
-  flex-basis: auto;
-  padding: 0 0 var(--space-1);
 }
 
 .phone .omp-recent-dir {
-  max-width: none;
-  min-height: 48px;
-  padding-inline: var(--space-3);
-  border-bottom: 1px solid var(--color-line);
-  border-radius: 0;
-  text-align: left;
+  min-height: 52px;
 }
 
 .phone .omp-recent-dir:active {
@@ -306,7 +293,7 @@ body {
 
 /* No Plan or Scheduled prompt window on the phone: the Plan line only says how far the plan is,
    and a scheduled prompt's chip only removes it. */
-.phone .omp-chip.is-plan,
+.phone .omp-plan-chip,
 .phone .omp-chip-open {
   pointer-events: none;
 }

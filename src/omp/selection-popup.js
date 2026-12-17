@@ -1,24 +1,6 @@
 /**
- * Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons
- * appear at the end of the selection; C and A press them while they show. A selection dragged
- * with the pointer snaps out to whole words when it is let go, so a rough drag quotes clean text.
- * Either button opens a box in the transcript itself, right under the block the selection ends
- * in (a paragraph, a list, a table, a diff line), the width of the transcript and set like the
- * message box: the quote, a field, and the action clicked, which Enter does too. Comment hands
- * the comment to the composer with the selected text as its quote. Ask asks a side question
- * about it, whose short answer streams into the box and never enters the chat (omp's `btw`);
- * follow-up questions continue the same topic there, one at a time. Where questions are queued
- * instead (the pull request window's review), Ask hands the question over as Comment does.
- *
- * In an agent window a comment or a question on an agent's reply is kept as an annotation
- * (daemon/annotations.js), which keeps its text highlighted (annotation-marks.js): `open` shows
- * the same box again for it, the comment in its field to edit (emptied, it goes), or the
- * questions with their answers, a field for another and Remove.
- *
- * A window with nowhere to send a comment offers Ask alone (no `onComment`), and one whose
- * transcript is drawn again as its agent works, or grows (a subagent's work, a shell's output),
- * gives the box a place of its own (`dock`) where no redraw takes it away. A window may also
- * open the Ask box on something with nothing selected (`askAbout`: a whole shell command).
+ * Actions on highlighted transcript text: select part of a reply and Comment and Ask buttons appear at
+ * the end of the selection; C and A press them while they show.
  */
 import { button, el } from '../ui/dom.js';
 import { autosize } from '../ui/autosize.js';
@@ -131,11 +113,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     return mode === 'thread' && newest !== undefined && newest.error === null && (answerTo(newest)?.status ?? 'running') === 'running';
   };
 
-  /**
-   * Keeps the shown thread in its annotation, made with the first question omp takes. An answer
-   * on its way is kept as interrupted, without its text, until it ends (`stopping`: it is being
-   * stopped, with what it said so far).
-   */
+  /** Keeps the shown thread in its annotation, made with the first question omp takes. */
   function saveThread(stopping = false) {
     if (!annotations || !quoteAnchor) return;
     /** @type {AnnotationQA[]} */
@@ -242,7 +220,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
 
   /** @param {string} label @param {string} key the letter that presses it too @param {() => void} onClick */
   function actionButton(label, key, onClick) {
-    const action = button('omp-quote-btn', label, onClick);
+    const action = button('btn btn-quiet', label, onClick);
     action.title = `${label} (${key.toUpperCase()})`;
     action.setAttribute('aria-keyshortcuts', key.toUpperCase());
     // Keep the selection (and its highlight) while the button is pressed.
@@ -299,8 +277,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   }
 
   /**
-   * The box for a comment or a question on the quote, as `action` chose; Enter sends it. With
-   * `editing`, the comment kept for it, there to edit: emptied, it goes.
+   * The box for a comment or a question on the quote, as `action` chose; Enter sends it.
    * @param {{ below: Element } | { inside: Element }} at @param {'comment' | 'ask'} action
    * @param {Annotation | null} [editing]
    */
@@ -348,9 +325,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   }
 
   /**
-   * Shows the side questions about the quote in the box, each with its answer as it streams
-   * in, and a field for a follow-up that is available whenever no answer is on its way.
-   * Reopened on annotation `reopened`, it also offers to remove it.
+   * Shows the side questions about the quote in the box, each with its answer as it streams in, and a
+   * field for a follow-up that is available whenever no answer is on its way.
    * @param {string | null} [reopened]
    */
   function openThread(reopened = null) {
@@ -500,12 +476,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     e.stopPropagation(); // not the pane's Esc-to-stop
     close();
   };
-  /**
-   * C or A while the buttons show presses Comment or Ask. Wherever focus is: a selection in the
-   * transcript means no field is being typed in, but a field that has the key anyway keeps it.
-   * The key is taken, so the box it opens and focuses does not get the letter.
-   * @param {KeyboardEvent} e
-   */
+  /** C or A while the buttons show presses Comment or Ask. @param {KeyboardEvent} e */
   const onShortcut = (e) => {
     if (mode !== 'buttons' || pop.hidden || e.defaultPrevented || e.isComposing || e.repeat) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return; // ⌘C copies the selection
@@ -537,10 +508,9 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
 
   return {
     /**
-     * Shows the box for `annotation` again, under the block its text (`range`) ends in: the
-     * comment to edit, or the questions and their answers, with a field for another (asked in
-     * a new topic about the quote, as omp's topic may be gone). Nothing changes while a box holds
-     * something written or an answer on its way.
+     * Shows the box for `annotation` again, under the block its text (`range`) ends in: the comment to
+     * edit, or the questions and their answers, with a field for another (asked in a new topic about
+     * the quote, as omp's topic may be gone).
      * @param {Annotation} annotation @param {Range} range
      */
     open(annotation, range) {
@@ -559,9 +529,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       openThread(annotation.id);
     },
     /**
-     * Opens the box to ask about `about` with nothing selected (in the dock, else at the
-     * transcript's end), showing `shown` in place of the quote: a whole shell command, say.
-     * Nothing changes while a box holds something written or an answer on its way.
+     * Opens the box to ask about `about` with nothing selected (in the dock, else at the transcript's
+     * end), showing `shown` in place of the quote: a whole shell command, say.
      * @param {string} about @param {string} shown
      */
     askAbout(about, shown) {

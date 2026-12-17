@@ -1,20 +1,9 @@
 /**
- * The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen,
- * then Back, for a phone reaching the daemon over its owner's tailnet (daemon/remote.js).
- *
- * It mounts the workbench's own Sessions and Agent widgets, one at a time, with a context of its
- * own instead of the grid's: no grid or workspace, as a phone shows one widget at a time.
- * Opening a conversation pushes a history entry holding its params,
- * so the back gesture returns to the list and a reload reopens the conversation. The page's
- * daemon client is scoped: it streams the events of the conversations opened here only. The
- * list's + starts a conversation (the Agent window's own start form, a step Back undoes), and its
- * bell turns the phone's notifications on and off (sessions/phone-notify.js), a tapped one showing
- * its conversation. A conversation's top bar keeps only its name and, while the agent works, Stop:
- * its other controls, and Show work, are in the ⋯ menu.
+ * The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen, then
+ * Back, for a phone reaching the daemon over its owner's tailnet (daemon/remote.js).
  */
 import { getDaemon, useScopedDaemon } from './daemon/client.js';
 import { unlockPhone } from './phone-lock.js';
-import { setSetting, settings, storedSetting } from './ui/settings.js';
 import { el } from './ui/dom.js';
 import { openContextMenu } from './ui/context-menu.js';
 import { bellIcon } from './ui/icons.js';
@@ -30,8 +19,6 @@ import { WIDGETS } from './widgets/registry.js';
 // Nothing is asked of the daemon until the phone's passkey unlocks the page.
 useScopedDaemon(await unlockPhone(/** @type {HTMLElement} */ (document.querySelector('.phone-view'))));
 const daemon = getDaemon();
-// Prompts and responses only, until this browser chooses otherwise: a phone is for reading.
-if (storedSetting('onlyResponses') === null) setSetting('onlyResponses', true);
 
 /** @template {HTMLElement} T @param {string} selector @returns {T} */
 function query(selector) {
@@ -61,7 +48,7 @@ notifyBtn.append(bellIcon());
 /** What the top bar says while the page cannot use the daemon. @type {Partial<Record<ConnectionStatus, string>>} */
 const STATUS_TEXT = {
   down: 'Can’t reach the Mac',
-  unauthorized: 'Scan the QR code in Config → Phone access on the Mac',
+  unauthorized: 'Scan the QR code in Settings → Phone access on the Mac',
 };
 
 /** The list's own settings (sort, directory, grouping), kept for as long as the page is open. @type {LeafParams} */
@@ -85,9 +72,8 @@ function show(widget, params) {
 }
 
 /**
- * Draws what the history entry names as an app moves between its screens: `forward` slides the
- * new one in over what was shown, `back` slides what was shown away. Still, where the phone's own
- * back gesture has animated it already, or its user asks for less motion.
+ * Draws what the history entry names as an app moves between its screens: `forward` slides the new one
+ * in over what was shown, `back` slides what was shown away.
  * @param {'forward' | 'back'} way @param {boolean} [animated]
  */
 function slide(way, animated = false) {
@@ -145,6 +131,7 @@ function mount(type, params) {
     setLabel(text) {
       label.textContent = text ?? untitled();
     },
+    setCrumb: noop,
     headActions: actionsEl,
     screen: SCREEN,
     outline: noop,
@@ -169,14 +156,11 @@ function render() {
   else mount('sessions', listParams);
 }
 
-/** The ⋯ menu: the conversation's own controls it holds (IN_MENU) that can act now, then Show work. */
+/** The ⋯ menu: the conversation's own controls it holds (IN_MENU) that can act now. */
 function openMore() {
   const own = /** @type {HTMLButtonElement[]} */ ([...actionsEl.querySelectorAll(IN_MENU)]).filter((b) => !b.hidden && !b.disabled);
   /** @type {MenuItem[]} */
   const items = own.map((b) => ({ label: b.getAttribute('aria-label') ?? b.textContent ?? '', run: () => b.click() }));
-  if (items.length) items.push('separator');
-  const work = !settings.get().onlyResponses;
-  items.push({ label: 'Show work', checked: work, run: () => setSetting('onlyResponses', work) });
   openContextMenu(moreBtn, items);
 }
 
@@ -207,8 +191,8 @@ notifyBtn.addEventListener('click', async () => {
 });
 window.addEventListener('popstate', (event) => slide('back', event.hasUAVisualTransition));
 // iOS lays its keyboard over the page instead of shrinking it (it ignores the viewport's
-// interactive-widget), and scrolls the page to the box being typed in: the page takes the height
-// the keyboard leaves and stays at the top, so the message box sits on the keyboard, under the bar.
+// interactive-widget), and scrolls the page to the box being typed in: the page takes the height the
+// keyboard leaves and stays at the top, so the message box sits on the keyboard, under the bar.
 const viewport = window.visualViewport;
 if (viewport) {
   const fit = () => {

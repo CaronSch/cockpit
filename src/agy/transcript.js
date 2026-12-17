@@ -1,15 +1,7 @@
 /**
- * Transcript reducer for an Antigravity conversation (daemon/agy-session.js): folds its ACP
- * messages (`acp` events, and a woken conversation's `acp-history`) into the display items and
- * state omp's reducer makes (omp/transcript.js), so an agent window draws either alike.
- *
- * A prompt sent is the user's message and starts a turn, which its answer ends (a reply named
- * by the request it answers); the agent's text and thoughts come in pieces, one assistant item
- * per step (`messageId`); each tool call is a card of its own, its status and output as updates
- * report them; a permission request is a `select` dialog of its options until its answer goes
- * out. Context use, the title, the slash commands and the settings the agent offers (ACP's config
- * options: its model and thinking level) are session state. As omp's reducer, it drops nothing:
- * a message it does not know is an unrecognised item.
+ * Transcript reducer for an Antigravity conversation (daemon/agy-session.js): folds its ACP messages
+ * (`acp` events, and a woken conversation's `acp-history`) into the display items and state omp's
+ * reducer makes (omp/transcript.js), so an agent window draws either alike.
  */
 import { mention } from '../omp/message.js';
 import { addNote, addUnrecognised, ensureTool, pushItem, touchItem, touchTool, upsertNote } from '../omp/transcript.js';

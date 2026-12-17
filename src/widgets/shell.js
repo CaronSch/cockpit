@@ -1,30 +1,6 @@
 /**
- * A shell command an agent runs, read only: the command (or the code, for `eval`), where it
- * runs, and its output as it comes, live while it runs and whole once it has ended. Its head says
- * how it stands: running, in the background (a job omp handed it off to), done, failed, or
- * stopped (cut short with its turn, or its omp went first), and how long it has run.
- *
- * Opened from a shell's chip in the Running line of an agent window or of a subagent window (a
- * click shows it as a tab there, a drag places it). It reads the call from the conversation as
- * an agent window does (its session's events while awake, else its journal:
- * omp/conversation-follow.js), or, for a subagent's call, from the subagent's journal
- * (omp/subagent-follow.js), where a call's output is written only once it has ended. A call
- * handed off to the background answers at once: its output is what its job prints after
- * (omp reports a job's progress), then what omp delivered to the agent once it ended.
- *
- * Ask, at the window's foot, asks a side question about the whole command and its output, and
- * selected text offers Ask too, as an agent window's does (omp/selection-popup.js): answered by
- * the conversation's agent (omp's `btw`, told which command it is about and how its output ends;
- * woken if it sleeps) in a box at the window's foot, and joining no conversation.
- *
- * While a conversation's own command runs, a bar between the command and its output says how far
- * along it is, as the agent guesses, asked again as it runs on (omp/shell-progress.js). A
- * subagent's command has none: its output is read only once it has ended, and the conversation's
- * agent never saw it.
- *
- * Params (persisted with the layout): `call`, the tool call; `sessionFile` and `session`, its
- * conversation (its journal, and the session last holding it), or `subagent`, the journal of the
- * subagent that runs it; `name`, what the window is called until the call is read.
+ * A shell command an agent runs, read only: the command (or the code, for `eval`), where it runs, and
+ * its output as it comes, live while it runs and whole once it has ended.
  */
 import { button, el, setText } from '../ui/dom.js';
 import { json } from '../ui/format.js';
@@ -82,11 +58,7 @@ const asked = (line) => {
  */
 const printedBy = (run) => (run.handoff ? (run.handoff.result ?? run.output) : (run.result ?? run.output));
 
-/**
- * What call `run` runs: its command or code, and where and in which language when its arguments
- * say. Arguments still on their way (the call is being written) give no command yet.
- * @param {ToolRun} run
- */
+/** What call `run` runs: its command or code, and where and in which language when its arguments say. @param {ToolRun} run */
 function commandOf(run) {
   const args = /** @type {Record<string, unknown> | null} */ (run.args && typeof run.args === 'object' ? run.args : null);
   const command = text(args?.command) ?? text(args?.code);
@@ -127,14 +99,14 @@ function createShellWindow(body, ctx, daemon) {
 
   const root = el('div', 'omp shell');
   const session = el('div', 'omp-session');
-  const head = el('div', 'omp-toolbar shell-head');
-  const statusEl = el('span', 'shell-status');
-  const toolEl = el('span', 'shell-tool');
-  const whoEl = el('span', 'omp-meter');
-  const timeEl = el('span', 'omp-meter');
+  const head = el('div', 'omp-info');
+  const statusEl = el('span', 'omp-status');
+  const toolEl = el('span', 'omp-status-name');
+  const whoEl = el('span', 'chip omp-meter');
+  const timeEl = el('span', 'chip omp-meter');
   head.append(statusEl, toolEl, whoEl, timeEl);
   const view = el('div', 'shell-body');
-  const emptyEl = el('p', 'omp-muted shell-empty');
+  const emptyEl = el('p', 'omp-muted omp-empty');
   const intentEl = el('p', 'shell-intent');
   const commandEl = el('pre', 'shell-pre shell-command');
   const whereEl = el('p', 'omp-muted shell-where');
@@ -326,7 +298,7 @@ function createShellWindow(body, ctx, daemon) {
     }
     const stands = standing(found, state());
     since = stands.since;
-    statusEl.className = `shell-status is-${stands.kind}`;
+    statusEl.className = `omp-status is-${stands.kind}`;
     setText(statusEl, stands.says);
     setText(toolEl, found.name);
     setText(whoEl, shown.subagent ? subagentId(shown.subagent) : '');

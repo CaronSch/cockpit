@@ -1,15 +1,7 @@
 /**
- * Scheduled runs as a conversation holds them: the opening the daemon gives every scheduled
- * prompt it sends (daemon/schedule.js), read back from the prompt's text, and the agent window's
- * fold of quiet runs. The text alone says which prompts were scheduled, what each is for and which
- * ran quiet, so the daemon, the window and Stats tell them apart the same way, live or from a journal.
- *
- * A quiet run is a check an agent scheduled for itself: its turn hands nothing back to its user
- * (daemon/hub.js marks no unread), and the agent window folds it into one line, unless it failed
- * or its agent asked its user something. A notify run is one its user asked for, its answer shown
- * as any is. Either way the window shows the prompt as its title, the prompt itself a click away.
- * Older journals hold prompts opened `Scheduled prompt, set …`, from before runs were either: they
- * read as notify runs, without an id; prompts from before titles are named by their first line.
+ * Scheduled runs as a conversation holds them: the opening the daemon gives every scheduled prompt it
+ * sends (daemon/schedule.js), read back from the prompt's text, and the agent window's fold of quiet
+ * runs.
  */
 import { isResponse } from './visibility.js';
 /** @import { AssistantItem, Item, UserItem } from './transcript.js' */
@@ -63,9 +55,8 @@ const startsRun = (item) => item.kind === 'user' && !item.byAgent;
 const RUN_NOTES = new Set(['retry', 'async-result', 'todo', 'rules', 'developer']);
 
 /**
- * Whether `item` is its agent's own work on a run: what it says, the tools it runs, and the notes
- * omp raises along the way or keeps from view. Anything else (the user's `!` command, a `/btw`,
- * a message from another agent, a compaction) is not the run's, and ends it.
+ * Whether `item` is its agent's own work on a run: what it says, the tools it runs, and the notes omp
+ * raises along the way or keeps from view.
  * @param {Item} item
  */
 const runWork = (item) => item.kind === 'assistant' || item.kind === 'tool' || (item.kind === 'note' && (item.hidden || RUN_NOTES.has(item.source)));
@@ -98,11 +89,7 @@ const textOf = (item) =>
     .join('\n\n')
     .trim();
 
-/**
- * Whether a run failed: its last message ended in an error or was aborted. An error omp retried
- * stays in the transcript before the message that followed it, and is not how the run ended.
- * @param {readonly Item[]} items
- */
+/** Whether a run failed: its last message ended in an error or was aborted. @param {readonly Item[]} items */
 export function runFailed(items) {
   const last = items.findLast((i) => i.kind === 'assistant' && i.ended);
   return last?.kind === 'assistant' && (last.errorMessage !== null || last.stopReason === 'aborted' || last.stopReason === 'error');
@@ -124,8 +111,8 @@ export function scheduledRuns(items) {
 }
 
 /**
- * Whether a turn (the items since its agent started, daemon/hub.js) was quiet runs alone: every
- * prompt in it a quiet scheduled one, and it did not fail. Such a turn hands nothing back to its user.
+ * Whether a turn (the items since its agent started, daemon/hub.js) was quiet runs alone: every prompt
+ * in it a quiet scheduled one, and it did not fail.
  * @param {readonly Item[]} turn
  */
 export function quietTurn(turn) {
@@ -145,10 +132,9 @@ export function quietTurn(turn) {
  */
 
 /**
- * The items with each stretch of quiet runs in a row folded into one RunsItem: a run is its
- * prompt and its agent's work on it; one that failed, or whose agent asked its user something,
- * is shown as any prompt is, and so is whatever else comes between runs, which ends the
- * stretch. A stretch whose key is in `open` keeps its items after its line.
+ * The items with each stretch of quiet runs in a row folded into one RunsItem: a run is its prompt and
+ * its agent's work on it; one that failed, or whose agent asked its user something, is shown as any
+ * prompt is, and so is whatever else comes between runs, which ends the stretch.
  * @param {readonly Item[]} items @param {{ open: ReadonlySet<string>, streaming: boolean }} options
  * @returns {Array<Item | RunsItem>}
  */

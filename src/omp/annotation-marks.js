@@ -1,14 +1,8 @@
 /**
  * Highlights on the parts of agent replies the user commented on or asked about
  * (daemon/annotations.js), as in Google Docs: drawn with the CSS Custom Highlight API, so the
- * transcript's DOM is never touched, comments in the accent and questions in their own teal,
- * and a plain click on one opens it again (selection-popup.js `open`).
- *
- * An annotation names its reply by the message's `at` (items-view.js tags each rendered piece of
- * an assistant message with it, `data-at`) and its part by the quoted text and which occurrence
- * of it in the reply's text it is. Text is matched without its whitespace, which differs between
- * a selection's text (a line break between blocks) and the DOM's (nothing between them); a quote
- * no longer found (a rewound conversation, a view that hides it) is simply not drawn.
+ * transcript's DOM is never touched, comments in the accent and questions in their own teal, and a
+ * plain click on one opens it again (selection-popup.js `open`).
  */
 /** @import { Annotation } from '../../daemon/annotations.js' */
 
@@ -151,7 +145,7 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
     },
     /**
      * Highlights `annotations` where the transcript shows them; call after every redraw of the
-     * transcript. A reply not redrawn since keeps its ranges.
+     * transcript.
      * @param {readonly Annotation[]} annotations
      */
     draw(annotations) {

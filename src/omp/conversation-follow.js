@@ -1,9 +1,7 @@
 /**
- * A conversation followed by a window that is not its agent window: one showing a part of it (a
- * shell command its agent runs: widgets/shell.js), or asking its agent a side question about
- * something else (a subagent's work: widgets/subagent.js). Its transcript is built as the agent
- * window builds its own: from its session's events while a session holds it, else read from its
- * journal; `wake` starts a session for it when something needs omp.
+ * A conversation followed by a window that is not its agent window: one showing a part of it (a shell
+ * command its agent runs: widgets/shell.js), or asking its agent a side question about something else
+ * (a subagent's work: widgets/subagent.js).
  */
 import { DaemonError } from '../daemon/client.js';
 import { errorMessage } from '../ui/format.js';
@@ -37,8 +35,8 @@ export const untilReady = (daemon, id) =>
  */
 
 /**
- * Follows the conversation `target` names, once `start` (or `wake`) is called; `reset` drops it
- * when `target` names another. `onChange` hears every change to what is known of it.
+ * Follows the conversation `target` names, once `start` (or `wake`) is called; `reset` drops it when
+ * `target` names another.
  * @param {DaemonClient} daemon @param {() => Followed} target @param {() => void} onChange
  */
 export function followConversation(daemon, target, onChange) {
@@ -71,11 +69,7 @@ export function followConversation(daemon, target, onChange) {
     return own && isRunning(own) ? own.id : null;
   }
 
-  /**
-   * Builds the transcript from session `id`'s events, from its start. While it starts (woken
-   * from its journal, its history not replayed yet), what was read stays until it is ready.
-   * @param {string} id
-   */
+  /** Builds the transcript from session `id`'s events, from its start. @param {string} id */
   function follow(id) {
     unsubscribe();
     reads++; // a journal being read is no longer wanted
@@ -178,11 +172,7 @@ export function followConversation(daemon, target, onChange) {
     reading: () => journal === 'reading' || (session !== null && state.items.length === 0 && daemon.meta(session)?.status === 'starting'),
     /** Why its journal could not be read, if it could not. */
     error: () => (typeof journal === 'object' ? journal.error : null),
-    /**
-     * The session holding the conversation, once it is ready: the one that does, else a new one
-     * resuming its journal. Rejects when there is no journal to resume, or omp cannot start.
-     * @returns {Promise<string>}
-     */
+    /** The session holding the conversation, once it is ready: the one that does, else a new one resuming its journal. @returns {Promise<string>} */
     wake() {
       start();
       if (session && daemon.meta(session)?.status === 'ready') return Promise.resolve(session);

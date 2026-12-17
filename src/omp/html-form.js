@@ -1,30 +1,10 @@
-/**
- * The HTML `<form>` an omp `form` request carries (the `ask` tool's question), read as omp reads it,
- * and the data a filled-in one submits.
- *
- * This is omp's own reader, ported (omp 19.4.9: `tools/html-form/parse.ts` and `data.ts`), so the
- * form drawn has the fields omp checks the answer against: which controls make one field (a radio
- * or checkbox group shares its type and name), which field submits an array, which one gets a
- * free-text "Other", and what each field asks. omp refuses an answer that names a field it does
- * not have or gives one the wrong shape, and the whole `ask` call fails with it. Keep it in step
- * with those files when omp changes them. The HTML is parsed into an inert document (`DOMParser`)
- * and only read: nothing of it reaches the page as markup.
- *
- * The tree comes from the browser's parser, not omp's (pi-utils `dom/parser.ts`, a lenient one
- * with no HTML insertion modes). Its character references are first made the ones omp decodes
- * (`asOmpDecodes`), so an option's text reads the same on both sides. Well-formed forms read the
- * same; malformed ones may not: a control straight in a `<table>`'s row (not a cell) or in a
- * `<select>` the browser moves out, and a `<form>` straight in a `<table>` it empties.
- */
+/** The HTML `<form>` an omp `form` request carries (the `ask` tool's question), read as omp reads it, and the data a filled-in one submits. */
 
 /** Inline emphasis a span keeps from `<code>`, `<strong>`/`<b>`, `<em>`/`<i>` and `<mark>`. @typedef {'code' | 'strong' | 'em' | 'mark'} SpanStyle */
 /** A run of inline text; `"\n"` in it is a hard line break (`<br>`). @typedef {{ text: string, style?: SpanStyle }} Span */
 /** One answer of a choice field. @typedef {{ value: string, label: Span[], checked: boolean, disabled: boolean }} ChoiceOption */
 /**
  * A radio group (`multi: false`), checkbox group (`multi: true`) or `<select>` (`select: true`).
- * `other`: the form offers a free-text "Other" answer (radio and checkbox groups of two or more
- * options that have none of their own). `label` is the control's own label: empty for a radio or
- * checkbox group, whose question is the text around it.
  * @typedef {{ kind: 'choice', name: string, multi: boolean, select: boolean, other: boolean, label: Span[], options: ChoiceOption[], required: boolean }} ChoiceField
  */
 /**
@@ -35,8 +15,7 @@
  */
 /** @typedef {ChoiceField | TextField} FormField */
 /**
- * A part of a section, in document order. A radio or checkbox group whose later options come after
- * other blocks of its section (text between options) has `optionsEnd`, the index past the last.
+ * A part of a section, in document order.
  * @typedef {{ kind: 'text', spans: Span[], heading: boolean }
  *   | { kind: 'list', items: Span[][], ordered: boolean }
  *   | { kind: 'pre', text: string }
@@ -49,7 +28,6 @@
 /** A `<fieldset>` (titled by its `<legend>`) or the loose content between fieldsets. @typedef {{ title: Span[], blocks: FormBlock[], fieldset: boolean }} FormSection */
 /**
  * One yes/no question of a `<booldeck>`: answered `true` (yes), `false` (no) or skipped (no answer).
- * `name` is empty when the card has none; `yes` and `no` are what its sides say.
  * @typedef {{ name: string, blocks: FormBlock[], yes: string, no: string }} SwipeCard
  */
 /**
@@ -180,11 +158,8 @@ const OMP_ENTITIES = Object.fromEntries(
 );
 
 /**
- * `html` with only the character references omp decodes left for the browser to decode the same:
- * a `;`-ended numeric one, or one of omp's names (another case of one becomes the character omp
- * reads). Any other (`&rarr;`, `&copy` without its `;`, a bare `&`) is escaped, so it stays as
- * written, as omp leaves it; a C1 numeric one (`&#150;`) becomes the control character omp reads,
- * not the windows-1252 one the browser would.
+ * `html` with only the character references omp decodes left for the browser to decode the same: a
+ * `;`-ended numeric one, or one of omp's names (another case of one becomes the character omp reads).
  * @param {string} html
  */
 function asOmpDecodes(html) {
@@ -606,9 +581,9 @@ export function parseHtmlForm(html) {
 export const isArrayChoice = (field) => field.multi && field.options.length > 1;
 
 /**
- * What a choice field submits, given the indices of its checked options and, when its "Other"
- * answer is chosen, that answer's text: the text stands in for a radio's value, or joins a
- * checkbox group's array. Undefined when it submits nothing; blank Other text is no answer.
+ * What a choice field submits, given the indices of its checked options and, when its "Other" answer
+ * is chosen, that answer's text: the text stands in for a radio's value, or joins a checkbox group's
+ * array.
  * @param {ChoiceField} field @param {ReadonlySet<number>} checked @param {string} [other]
  * @returns {HtmlFormValue | undefined}
  */
@@ -630,8 +605,7 @@ export function textValue(field, text) {
 
 /**
  * Why `value` breaks one of `field`'s rules (`required`, a number's `min`/`max`,
- * `minlength`/`maxlength`, an email's or URL's shape, `pattern`), or undefined when it breaks
- * none. omp only flags these, as the form does: a broken answer is still sent.
+ * `minlength`/`maxlength`, an email's or URL's shape, `pattern`), or undefined when it breaks none.
  * @param {FormField} field @param {HtmlFormValue | undefined} value
  */
 export function fieldError(field, value) {

@@ -1,13 +1,8 @@
 /**
- * Decisions an agent took without its user: what of a turn the reviewer reads, what it is
- * asked and how its answer becomes at most five one-sentence decisions, and where each
- * review shows in the transcript, kept free of the DOM and of I/O so they can be tested
- * (the daemon runs the reviewer: daemon/decisions.js).
- *
- * A turn is named by its prompt: the time omp took the user's prompt (`UserItem.at`, the
- * message's `timestamp`), which is the same while the conversation runs and once it is read
- * from its journal. A turn the user steered names its last prompt, and its review shows
- * where the turn ends: before the user's next prompt.
+ * Decisions an agent took without its user: what of a turn the reviewer reads, what it is asked and
+ * how its answer becomes at most five one-sentence decisions, and where each review shows in the
+ * transcript, kept free of the DOM and of I/O so they can be tested (the daemon runs the reviewer:
+ * daemon/decisions.js).
  */
 import { defuseMentions } from './defuse-mentions.js';
 /** @import { Item, ToolRun } from './transcript.js' */
@@ -51,10 +46,6 @@ const isPrompt = (item) => item.kind === 'user' && !(/** @type {Extract<Item, { 
 
 /**
  * The turn that just ended, for the reviewer: its prompt's time and the turn as text.
- * `since` is the last item the previous turn ended with; the turn starts at the user's first
- * prompt after it. Without it (the conversation was resumed or rewound since, or this is its
- * first turn here) the turn is the user's last prompt and what followed. Null when the user
- * prompted nothing since (the agent went on by itself) or the prompt has no time to be named by.
  * @param {readonly Item[]} items @param {ReadonlyMap<string, ToolRun>} tools @param {string | null} since
  * @returns {{ promptAt: number, text: string } | null}
  */

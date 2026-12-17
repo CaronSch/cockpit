@@ -1,14 +1,8 @@
 /**
- * Pull request suggestions in the agent pane's message box: while the caret ends a `#`
- * mention and the conversation's directory is in a GitHub repository, the suggestion list
- * shows the pull requests it names, each with its title, and Tab, Enter or a click completes it
- * as GitHub writes it (see `github/pr-mention.js`). Typing part of a repository's name after the
- * `#` suggests the repositories of the conversation's repository's owner too; picking one
- * leaves `name#` to go on with, listing its pull requests. Without GitHub (no `gh`, signed out,
- * no repository), `#` is plain text.
- *
- * The repositories, and each repository's pull requests, are read once per mention typed,
- * however many keystrokes it takes.
+ * Pull request suggestions in the agent pane's message box: while the caret ends a `#` mention and the
+ * conversation's directory is in a GitHub repository, the suggestion list shows the pull requests it
+ * names, each with its title, and Tab, Enter or a click completes it as GitHub writes it (see
+ * `github/pr-mention.js`).
  */
 import { el } from '../ui/dom.js';
 import { completePull, completeRepo, matchPulls, matchRepos, pullQueryAt, resolveRepo } from '../github/pr-mention.js';
@@ -67,11 +61,7 @@ export function createPullSuggest({ draft, list, repos, pulls, replace }) {
     hide();
   }
 
-  /**
-   * Follows the draft as it now stands: lists the pull requests (and repositories) the mention
-   * the caret ends names, if any. Returns false when it ends none, having closed the list if it
-   * showed one.
-   */
+  /** Follows the draft as it now stands: lists the pull requests (and repositories) the mention the caret ends names, if any. */
   function update() {
     const q = current();
     if (!q) {
