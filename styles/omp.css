@@ -2071,6 +2071,10 @@ img.omp-form-image,
   flex-basis: 100%;
 }
 
+.omp-compose-row.is-wide > .omp-draft {
+  flex-basis: 100%;
+}
+
 .omp-compose-foot {
   flex: none;
   display: flex;

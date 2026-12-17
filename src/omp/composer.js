@@ -87,7 +87,16 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const previews = new Set();
 
   const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE);
-  const fit = () => autosize(draft, { max: maxHeight() });
+  // The controls sit beside a one-line draft; once its text would wrap there, they move below it.
+  const fit = () => {
+    row.classList.remove('is-wide');
+    autosize(draft, { max: maxHeight() });
+    const style = getComputedStyle(draft);
+    const oneLine = parseFloat(style.lineHeight) * 1.5 + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    if (draft.scrollHeight <= oneLine) return;
+    row.classList.add('is-wide');
+    autosize(draft, { max: maxHeight() });
+  };
   const changed = () => {
     fit();
     drawMode();
