@@ -61,10 +61,10 @@ export function openContextMenu(anchor, items, at) {
   // Shown from its anchor (the row right-clicked), so a menu that row is in stays open under it.
   menu.showPopover({ source: anchor });
   if (at) {
-    // At the pointer, kept inside the viewport.
+    // At the pointer, kept inside the viewport (app.css places it from these).
     const { width, height } = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(0, Math.min(at.x, innerWidth - width))}px`;
-    menu.style.top = `${Math.max(0, Math.min(at.y, innerHeight - height))}px`;
+    menu.style.setProperty('--at-x', `${Math.max(0, Math.min(at.x, innerWidth - width))}px`);
+    menu.style.setProperty('--at-y', `${Math.max(0, Math.min(at.y, innerHeight - height))}px`);
   }
   entries[0]?.focus();
 }

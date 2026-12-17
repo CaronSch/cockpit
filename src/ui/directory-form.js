@@ -79,7 +79,8 @@ export function directoryForm({ daemon, title, startLabel, recentLabel, cwd, sta
       .then((c) => {
         if (typed || input.value) return;
         input.value = c.defaultCwd;
-        input.select(); // kept when the field is focused later
+        // Selected, so the field keeps it once focused, but not focused: that would raise a phone's keyboard.
+        input.setSelectionRange(0, input.value.length);
         folders.update();
       })
       .catch(() => {});
@@ -137,6 +138,7 @@ export function directoryForm({ daemon, title, startLabel, recentLabel, cwd, sta
   const row = el('div', 'omp-row');
   row.append(field, submit);
   form.append(el('p', 'omp-setup-title', title), ...(note ? [el('p', 'omp-muted', note)] : []), ...(choice ? [choice] : []), label, row, recent, error);
-  queueMicrotask(() => input.focus());
+  // A touch screen keeps its keyboard down, so the recent directories stay in view, until the field is tapped.
+  if (matchMedia('(pointer: fine)').matches) queueMicrotask(() => input.focus());
   return form;
 }

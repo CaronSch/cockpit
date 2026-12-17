@@ -11,9 +11,11 @@
  * The window's top bar holds its controls: a workspace menu (with more than one workspace: the
  * conversations started in one, daemon/origins.js, open or not; one from before that was kept
  * counts as the workspace's whose windows show it), a directory menu (narrowing runs here) and
- * View, a menu of the sort order, its direction and the archived list. They are this window's own
- * settings, so two Sessions windows can show different slices. Searching is Spotlight's
- * (ui/spotlight.js). The list follows the daemon as journals change, so nothing refreshes it.
+ * View, a menu of the sort order, its direction, grouping by status and the archived list. They
+ * are this window's own settings, so two Sessions windows can show different slices. Searching is
+ * Spotlight's (ui/spotlight.js). The list follows the daemon as journals change, so nothing
+ * refreshes it. Grouped by status, the conversations that need their user come first (asking, or
+ * news unread), then those at work, then the rest, each group under a heading, in the window's order.
  *
  * Archive moves a conversation out of omp's sessions into the daemon's archive (omp's own
  * resume no longer offers it); "Archived" switches the window to the archived ones, each with
@@ -68,6 +70,9 @@ export default {
   },
 };
 
+/** The groups of "Group by status", in the order they are listed. */
+const GROUPS = ['Needs you', 'Working', 'Idle'];
+
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
 function createSessionsWindow(body, ctx, daemon) {
   const root = el('div', 'sessions');
@@ -80,6 +85,7 @@ function createSessionsWindow(body, ctx, daemon) {
   const showArchived = () => ctx.params.archived === true;
   /** The one directory this window shows, or null for all. */
   const directory = () => (typeof ctx.params.directory === 'string' && ctx.params.directory ? ctx.params.directory : null);
+  const grouped = () => ctx.params.grouped === true;
   /** The workspace whose conversations this window shows, or null for all (and for one deleted since). */
   const workspace = () => daemon.workspaces()?.find((w) => w.id === ctx.params.workspace) ?? null;
 
@@ -101,6 +107,13 @@ function createSessionsWindow(body, ctx, daemon) {
   const list = el('ul', 'sessions-list');
   list.setAttribute('aria-label', 'Sessions');
   root.append(status, list);
+  /** Each group's heading, as "Group by status" lists them. */
+  const headings = GROUPS.map(() => {
+    const heading = el('li', 'sessions-group');
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '2');
+    return heading;
+  });
 
   /** @type {PastSession[]} */
   let sessions = [];
@@ -203,6 +216,13 @@ function createSessionsWindow(body, ctx, daemon) {
 
   /** How many shells and subagents an awake conversation has running (omp/running-work.js). @param {Listed} c */
   const workOf = (c) => (c.meta ? (daemon.activity(c.meta.id)?.work ?? 0) : 0);
+
+  /** Which of `GROUPS` `c` is listed in, grouped by status. @param {Listed} c */
+  const group = (c) => {
+    const state = stateOf(c);
+    if (state === 'asking' || isUnread(c)) return 0;
+    return state === 'working' || state === 'starting' ? 1 : 2;
+  };
 
   /**
    * Whether Archive is offered for `c`: a listed journal, or a new session omp has not written
@@ -448,6 +468,14 @@ function createSessionsWindow(body, ctx, daemon) {
           draw();
         },
       },
+      {
+        label: 'Group by status',
+        checked: grouped(),
+        run: () => {
+          ctx.setParams({ grouped: !grouped() });
+          draw();
+        },
+      },
       'separator',
       { label: 'Archived sessions', checked: showArchived(), run: toggleArchived },
     ]);
@@ -469,15 +497,26 @@ function createSessionsWindow(body, ctx, daemon) {
     drawDirectories();
 
     const now = Date.now();
-    // Pinned ones come first.
+    // Pinned ones come first; grouped, within their group (the sort is stable).
     const sorted = sortSessions(listed(), sortKey(), sortDir());
     const conversations = [...sorted.filter(isPinned), ...sorted.filter((c) => !isPinned(c))];
+    const groupOf = new Map(conversations.map((c) => [c.key, grouped() ? group(c) : 0]));
+    conversations.sort((a, b) => (groupOf.get(a.key) ?? 0) - (groupOf.get(b.key) ?? 0));
     shown = new Map(conversations.map((c) => [c.key, c]));
     drawStatus(conversations.length);
     // Rows are rebuilt only when what they show changed, so a redraw does not steal focus.
     const live = new Set();
+    // Headings only where they tell groups apart.
+    const several = grouped() && new Set(groupOf.values()).size > 1;
+    /** The list's nodes in order: rows, and grouped, each group's heading before its first row. @type {HTMLElement[]} */
+    const nodes = [];
     conversations.forEach((c, i) => {
       live.add(c.key);
+      const g = groupOf.get(c.key) ?? 0;
+      if (several && g !== groupOf.get(conversations[i - 1]?.key)) {
+        headings[g].textContent = `${GROUPS[g]} · ${conversations.filter((o) => groupOf.get(o.key) === g).length}`;
+        nodes.push(headings[g]);
+      }
       const signature = JSON.stringify([nameOf(c), c.firstPrompt, c.cwd, c.prompts, relativeTime(c.modifiedAt, now), home, showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file)]);
       let entry = rows.get(c.key);
       if (!entry || entry.signature !== signature) {
@@ -490,15 +529,15 @@ function createSessionsWindow(body, ctx, daemon) {
         entry = { signature, node };
         rows.set(c.key, entry);
       }
-      const at = list.children[i];
-      if (at !== entry.node) list.insertBefore(entry.node, at ?? null);
+      nodes.push(entry.node);
     });
-    for (const [key, entry] of rows) {
-      if (!live.has(key)) {
-        entry.node.remove();
-        rows.delete(key);
-      }
-    }
+    nodes.forEach((node, i) => {
+      const at = list.children[i];
+      if (at !== node) list.insertBefore(node, at ?? null);
+    });
+    // What is left after them: rows gone, and headings of groups now empty.
+    while (list.children.length > nodes.length) list.lastElementChild?.remove();
+    for (const key of rows.keys()) if (!live.has(key)) rows.delete(key);
     drawLinks();
     // The card follows its row: drawn again (under the row's new node, if it was rebuilt), or gone with it.
     if (cardOpen()) {

@@ -33,7 +33,7 @@ replaying a recorded session in your browser, with nothing to install.
   or Cursor Bugbot's, to the agent working on it.
 - **Workspaces.** Named layouts, like macOS desktops: **⌃⌥←** / **⌃⌥→** switch, and agents keep
   running in the ones not shown.
-- **Your phone.** Read and answer your agents from an Android phone over
+- **Your phone.** Start, read and answer your agents from an Android phone over
   [Tailscale](https://tailscale.com), as an app of its own, which can buzz when an agent finishes
   or asks you something while you're away from the Mac.
 
