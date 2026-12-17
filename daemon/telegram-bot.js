@@ -159,8 +159,14 @@ export async function connectBot({ token, offset, fetcher = fetch }) {
       remember(sent, true);
       return { id: sent.message_id, chatId: sent.chat.id };
     },
-    async history(chat, limit) {
-      return (seen.get(chat) ?? []).slice(-limit);
+    async history(chat, limit, { before, around } = {}) {
+      const kept = seen.get(chat) ?? [];
+      if (around !== undefined) {
+        const at = kept.findIndex((m) => m.id >= around);
+        const from = Math.max(0, (at === -1 ? kept.length : at) - Math.floor(limit / 2));
+        return kept.slice(from, from + limit);
+      }
+      return (before === undefined ? kept : kept.filter((m) => m.id < before)).slice(-limit);
     },
     async stop() {
       abort.abort();

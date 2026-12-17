@@ -1,4 +1,4 @@
-/** Element construction helpers: elements, SVG elements, buttons that never submit a form, text that keeps a selection, and file-drag checks. */
+/** Element construction helpers: elements, SVG elements, buttons that never submit a form, switch rows, text that keeps a selection, and file-drag checks. */
 /**
  * @template {keyof HTMLElementTagNameMap} K
  * @param {K} tag @param {string} [className] @param {string} [text]
@@ -27,6 +27,17 @@ export function button(className, text, onClick) {
   node.type = 'button';
   if (onClick) node.addEventListener('click', onClick);
   return node;
+}
+
+/** A switch with its label and a detail line under it, as Config and Setup draw one. @param {string} label @param {string} detail @param {boolean} checked @param {(on: boolean, box: HTMLInputElement) => void} onChange */
+export function switchRow(label, detail, checked, onChange) {
+  const row = el('label', 'config-setting');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = checked;
+  box.addEventListener('change', () => onChange(box.checked, box));
+  row.append(box, el('span', 'config-name', label), el('span', 'config-detail', detail));
+  return { row, box };
 }
 
 /** Whether a drag carries files (as opposed to text or elements). @param {DragEvent} event */

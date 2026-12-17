@@ -8,10 +8,10 @@
  * Tailscale runs here) and the daemon's switches. An empty screen opens it until the checks
  * first pass (the daemon's `setupDone`); the palette opens it any time.
  */
-import { button, el, setText } from '../ui/dom.js';
+import { button, el, setText, switchRow } from '../ui/dom.js';
 import { errorMessage } from '../ui/format.js';
 import { createLogin } from '../ui/login.js';
-import { DAEMON_SETTINGS, browserChoice, memoryChoice, phoneAccess, switchRow } from '../ui/settings.js';
+import { DAEMON_SETTINGS, browserChoice, memoryChoice, phoneAccess } from '../ui/settings.js';
 import { getDaemon } from '../daemon/client.js';
 import { backupAvailable } from './backup.js';
 /** @import { SetupCheck, SetupStatus } from '../../daemon/setup.js' */
