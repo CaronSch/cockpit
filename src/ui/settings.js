@@ -17,7 +17,7 @@
  * The Setup window (widgets/setup.js) offers the same ones but Telegram, Phone access in a step of
  * its own.
  */
-import { button, el } from './dom.js';
+import { button, el, switchRow } from './dom.js';
 import { openPhoneSetup, remoteText } from './phone-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
@@ -185,17 +185,6 @@ export function setSetting(key, on) {
   } catch {
     // Not kept: it stays as chosen until the page reloads.
   }
-}
-
-/** @param {string} label @param {string} detail @param {boolean} checked @param {(on: boolean, box: HTMLInputElement) => void} onChange */
-export function switchRow(label, detail, checked, onChange) {
-  const row = el('label', 'config-setting');
-  const box = el('input');
-  box.type = 'checkbox';
-  box.checked = checked;
-  box.addEventListener('change', () => onChange(box.checked, box));
-  row.append(box, el('span', 'config-name', label), el('span', 'config-detail', detail));
-  return { row, box };
 }
 
 /** Phone access (the daemon's `remote`, daemon/remote.js), as Config offers it. */

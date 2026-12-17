@@ -31,6 +31,19 @@ const MEANINGS = {
   USER_DEACTIVATED_BAN: 'This account is banned',
 };
 const SIGNED_OUT = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'USER_DEACTIVATED', 'USER_DEACTIVATED_BAN']);
+/**
+ * Telegram's service accounts, never a private chat agents read: Telegram (777000, the account's
+ * login codes), Verification Codes (489000, other services' codes) and Replies (1271266957,
+ * replies from groups and channels).
+ */
+const SERVICE_IDS = new Set([777000, 489000, 1271266957]);
+
+/**
+ * Whether `p` is a person the account chats with: not a bot, a group or a channel, the account
+ * itself (`meId`), or one of Telegram's service accounts.
+ * @param {{ id: number, type: string, isBot?: boolean }} p @param {number} meId
+ */
+export const isPersonPeer = (p, meId) => p.type === 'user' && !p.isBot && p.id !== meId && !SERVICE_IDS.has(p.id);
 
 /** Telegram's error text (`PHONE_CODE_INVALID`), if `err` is one of its errors. @param {unknown} err */
 const rpcText = (err) => (err && typeof err === 'object' && 'text' in err && typeof err.text === 'string' ? err.text : null);
@@ -134,6 +147,21 @@ function transport({ tg, hooks }, me, dir) {
         return { id: sent.id, chatId: sent.chat.id };
       }),
     history: (chat, limit) => asked(async () => [...(await tg.getHistory(chat, { limit }))].reverse().map(message)),
+    privateChats: (limit) =>
+      asked(async () => {
+        const chats = [];
+        for await (const dialog of tg.iterDialogs({ archived: 'keep' })) {
+          if (!isPersonPeer(dialog.peer, me.id)) continue;
+          chats.push(peer(dialog.peer));
+          if (chats.length >= limit) break;
+        }
+        return chats;
+      }),
+    async isPerson(chat) {
+      if (chat <= 0) return false;
+      const [user] = await asked(() => tg.getUsers(chat));
+      return user ? isPersonPeer(user, me.id) : false;
+    },
     stop: () => tg.destroy(),
     async forget() {
       await tg.logOut().catch((err) => console.error('[telegram] could not log the account out:', err));

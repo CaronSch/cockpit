@@ -258,16 +258,16 @@ widget list below name the rest, and the modules' leading comments hold the deta
   everywhere, as in omp. It is a modal dialog rather than a grid widget by the owner's choice, as
   Stats is.
 - Telegram (`src/ui/telegram-setup.js`, opened from Config; `daemon/telegram.js`,
-  `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram through a
+  `daemon/telegram-bot.js`, `daemon/telegram-user.js`): agents reached from Telegram via a
   bot, the user's own account (read only if they choose), or both. A chat is linked to a
   conversation only by a one-time code its agent's `telegram` tool gives, sent as `/link CODE`
   from Telegram: on an account only the user's own message links, and a bot's link waits for the
   user to allow it in Telegram setup, so no agent binds itself to a chat. Only who sent it prompts
   the conversation, unless the user lets anyone in the chat do so; a forward reaches the agent as
-  its author's words. The tool reaches only its conversation's linked chats (and an account's
-  Saved Messages). Kept in `~/.cockpit/telegram.json` and `~/.cockpit/telegram/`, never in a
-  backup (they hold its secrets). A popup from Config rather than a grid widget by the owner's
-  choice, as Phone setup is.
+  its author's words. The tool reaches its conversation's linked chats and Saved Messages, and
+  reads all chats with people if let. Kept in `~/.cockpit/telegram.json` and
+  `~/.cockpit/telegram/`, never in a backup. A popup from Config rather
+  than a grid widget by the owner's choice, as Phone setup is.
 
 Not built yet: saved-context pins, process view,
 telemetry views, cmux-parity features beyond the above.
@@ -591,7 +591,7 @@ each line of it is paid for in every session.
 - `src/ui/connectors.js` — Connectors: which MCP servers, skills and omp settings the agents of each project load, in a window floating over the workbench, opened from the top bar.
 - `src/ui/context-menu.js` — A small menu of actions on one thing, as a right-click, the ContextMenu key or Shift+F10 opens it
 - `src/ui/directory-form.js` — The form a window starts something in a directory from
-- `src/ui/dom.js` — Element construction helpers: elements, SVG elements, buttons that never submit a form, text that keeps a selection, and file-drag checks.
+- `src/ui/dom.js` — Element construction helpers: elements, SVG elements, buttons that never submit a form, switch rows, text that keeps a selection, and file-drag checks.
 - `src/ui/format.js` — Text formatters shared across the UI: error messages, home-relative paths, JSON dumps and counts, with no DOM.
 - `src/ui/frame.js` — One animation frame for every window that draws
 - `src/ui/full-name.js` — A window's whole name while the pointer rests on it, where its tab or its head's title cuts it short
