@@ -172,6 +172,7 @@ body {
   padding-inline: var(--space-3);
   border-color: var(--color-line);
   border-radius: 17px;
+  font-size: max(16px, var(--text-sm));
 }
 
 /* A conversation's controls are in its ⋯ menu (IN_MENU in phone.js), but Stop, which stays in
@@ -254,6 +255,8 @@ body {
    to a row, each a thumb's height ── */
 /* At the top, scrolling once the keyboard or a turned phone leaves it too little room. */
 .phone .omp-setup {
+  flex: 1;
+  min-height: 0;
   margin: 0 auto;
   overflow-y: auto;
 }

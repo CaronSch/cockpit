@@ -113,13 +113,14 @@ function mount(type, params) {
   actionsEl.replaceChildren();
   const def = WIDGETS[type];
   const body = el('div', 'widget-body');
-  // A conversation is named by its own name alone; until it has one, by the widget's, or as new.
-  const fallback = type !== 'omp' ? '' : params.session || params.sessionFile ? def.title : 'New conversation';
-  const label = el('span', 'phone-label', fallback);
+  const label = el('span', 'phone-label');
   titleEl.replaceChildren(...(type === 'omp' ? [] : [def.title]), label);
   phoneEl.dataset.view = type;
   /** @type {View} */
   const view = { type, params, instance: { destroy: noop } };
+  // A conversation is named by its own name alone; until it has one, by the widget's, or as new.
+  const untitled = () => (type !== 'omp' ? '' : view.params.session || view.params.sessionFile ? def.title : 'New conversation');
+  label.textContent = untitled();
   /** @type {WidgetContext} */
   const ctx = {
     get params() {
@@ -142,7 +143,7 @@ function mount(type, params) {
     // No glyph here: the transcript's own Working line says it.
     setActivity: noop,
     setLabel(text) {
-      label.textContent = text ?? fallback;
+      label.textContent = text ?? untitled();
     },
     headActions: actionsEl,
     screen: SCREEN,
