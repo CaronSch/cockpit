@@ -25,6 +25,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { conversationOf } from './conversation.js';
 import { isContinueDirective } from '../src/omp/message.js';
+import { OMP_CAPABILITIES } from '../src/acp/profile.js';
 import { TITLE_REQUEST, contentText } from '../src/omp/transcript.js';
 import { createFrameDecoder } from './frame-decoder.js';
 /** @import { PromptBehavior, PromptResult, RpcResponse, SessionEvent, SessionMeta, StopResult } from './wire.js' */
@@ -128,7 +129,7 @@ export class SessionNotRunning extends Error {}
  * way, or follow it), `stop` once it stopped the turn, with the queued messages it gave back.
  * @typedef {{
  *   meta(): SessionMeta,
- *   prompt(message: string, behavior?: PromptBehavior | null): Promise<PromptResult>,
+ *   prompt(message: string, behavior?: PromptBehavior | null, options?: { from?: string }): Promise<PromptResult>,
  *   stop(): Promise<StopResult>,
  *   command(command: Record<string, unknown>): { id: string, response: Promise<RpcResponse> },
  *   sideQuestion(command: Record<string, unknown>): Promise<{ id: string, response: Promise<RpcResponse> } | null>,
@@ -188,7 +189,7 @@ export const allHostTools = (...providers) => ({
 export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, extensions = [], overlays = [], thinking = null, model = null }) {
   const startedAt = now();
   /** @type {SessionMeta} */
-  let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null, harness: 'omp' };
+  let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null, harness: 'omp', capabilities: OMP_CAPABILITIES };
   /** @type {Map<string, PromiseWithResolvers<RpcResponse>>} */
   const pending = new Map();
   const decoder = createFrameDecoder();

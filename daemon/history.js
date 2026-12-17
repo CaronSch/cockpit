@@ -60,7 +60,12 @@ const oneLine = (text) => {
 
 /** Whether a journal line can matter to a summary: most lines are tool output, not worth parsing. @param {string} line */
 const mayMatter = (line) =>
-  line.includes('"role":"user"') || line.includes('"role":"assistant"') || line.includes('"session/prompt"') || line.includes('agent_message_chunk') || line.includes('session_info_update');
+  line.includes('"role":"user"') ||
+  line.includes('"role":"assistant"') ||
+  line.includes('"session/prompt"') ||
+  line.includes('agent_message_chunk') ||
+  line.includes('session_info_update') ||
+  line.includes('"event":"step"');
 
 /**
  * Reads one journal. Lines that are not JSON (a torn last write) are skipped, not fatal.
@@ -89,13 +94,26 @@ async function summarise(file, info) {
     }
     // omp's auto-titles start with a nerd-font icon (a private-use character); browsers show a box.
     if (entry?.type === 'title' && typeof entry.title === 'string') title = entry.title.replace(/\p{Co}/gu, '').trim() || null;
-    else if (entry?.type === 'session' && header === null) header = entry;
-    else if (entry?.type === 'message' && entry.message?.role === 'user' && entry.message.attribution !== 'agent') {
+    else if (entry?.type === 'session' && header === null) {
+      header = entry;
+      // An ACP journal with a format version we do not understand is flagged, never misread.
+      if (typeof entry.harness === 'string' && entry.harness !== 'omp' && entry.version !== undefined && entry.version !== 1) {
+        lines.close();
+        break;
+      }
+    } else if (entry?.type === 'message' && entry.message?.role === 'user' && entry.message.attribution !== 'agent') {
       const text = textOf(entry.message.content).trim();
       if (!text || isContinueDirective(text)) continue;
       prompts.push(text);
     } else if (entry?.type === 'message' && entry.message?.role === 'assistant') {
       const text = textOf(entry.message.content).trim();
+      if (text) replies.push(text);
+    } else if (entry?.type === 'cockpit' && entry.event === 'step' && Array.isArray(entry.blocks)) {
+      const text = entry.blocks
+        .map((/** @type {any} */ b) => (b?.kind === 'text' && typeof b.text === 'string' ? b.text : ''))
+        .filter(Boolean)
+        .join('\n')
+        .trim();
       if (text) replies.push(text);
     } else if (entry?.type === 'acp') {
       const { message } = entry;
@@ -117,6 +135,21 @@ async function summarise(file, info) {
     }
   }
   if (!header || typeof header.id !== 'string') return null;
+  if (typeof header.harness === 'string' && header.harness !== 'omp' && header.version !== undefined && header.version !== 1) {
+    const created = Date.parse(header.timestamp);
+    const label = `Unsupported journal version ${header.version}`;
+    return {
+      file,
+      id: header.id,
+      title: title ?? label,
+      cwd: typeof header.cwd === 'string' ? header.cwd : null,
+      createdAt: Number.isFinite(created) ? created : null,
+      modifiedAt: info.mtimeMs,
+      prompts: 1,
+      firstPrompt: label,
+      index: indexText({ title: title ?? label, names: [typeof header.cwd === 'string' ? header.cwd : '', header.id], texts: [label] }),
+    };
+  }
 
   const created = Date.parse(header.timestamp);
   const index = indexText({ title: title ?? '', names: [typeof header.cwd === 'string' ? header.cwd : '', header.id], texts: [...prompts, ...replies] });

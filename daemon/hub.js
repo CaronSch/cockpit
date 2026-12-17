@@ -47,11 +47,12 @@
  * made it, so nothing above about what an omp is given, or idle compaction, applies to it.
  */
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { daemonNow } from './clock.js';
 import { IDLE_COMPACT, createIdleCompaction, followIdleCompaction, idleCompactionNow } from './idle-compaction.js';
 import { APPEND_SYSTEM_PROMPT, NO_HOST_TOOLS, SessionNotRunning, launchOmp } from './omp-session.js';
-import { launchAgy } from './agy-session.js';
+import { launchAcp } from './acp-session.js';
 import { SLEEP_AFTER_MS, sleepsNow } from './sleep.js';
 import { OMP_ID } from './unread.js';
 import { signalOf, waitsOnUser } from '../src/omp/activity.js';
@@ -60,19 +61,21 @@ import { applyEvent, conversationName, createTranscript } from '../src/omp/trans
 import { runningWork } from '../src/omp/running-work.js';
 import { quietTurn } from '../src/omp/scheduled-runs.js';
 /** @import { Harness, SessionActivity, SessionEvent, SessionMeta } from './wire.js' */
-/** @import { AgySession } from './agy-session.js' */
+/** @import { AcpSession } from './acp-session.js' */
+/** @import { AcpProfile, Harnesses } from './harnesses.js' */
 /** @import { Item, Transcript } from '../src/omp/transcript.js' */
 /** @import { TodoPhase } from '../src/omp/todos.js' */
 /** @import { HostTools, LaunchWith, OmpSession, SessionEventBody } from './omp-session.js' */
 /** @import { IdleCompaction, IdleCompactionOptions } from './idle-compaction.js' */
 /** @import { UnreadStore } from './unread.js' */
 
-/** A session of either harness: omp's answers omp's own commands too (`command`, `sideQuestion`). @typedef {OmpSession | AgySession} Session */
+/** A session of any harness: omp's answers omp's own commands too (`command`, `sideQuestion`). @typedef {OmpSession | AcpSession} Session */
 
 /**
  * @typedef {{
  *   bootId: string,
  *   create(options: { cwd: string, resume: string | null, fork: string | null, harness?: Harness }): SessionMeta,
+ *   wake(options: { cwd: string, resume: string, harness?: Harness }): { session: SessionMeta, created: boolean },
  *   get(id: string): Session | null,
  *   harnessOf(file: string): Harness,
  *   list(): SessionMeta[],
@@ -120,15 +123,14 @@ const sameActivity = (a, b) =>
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript, turn: Item[], quiet: boolean) => void,
  *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string) => LaunchWith, onLaunch?: (cwd: string) => void,
- *   agy?: { path: string | null, root: string } | null,
+ *   harnesses?: Harnesses | null,
  * }} options `idleCompaction`: compacts while `on()` (the user's setting); none when null.
  *   `onTurnEnded` hears each time a session's agent hands its turn back, with the session as its events tell it,
  *   the items of that turn (empty if the hub did not see it start) and whether it was quiet scheduled runs alone.
- *   `launchWith` is how an omp launched now runs. `agy` is the Antigravity CLI to run (null when it
- *   is not installed) and where its conversations' journals go.
+ *   `launchWith` is how an omp launched now runs. `harnesses` is the ACP profile registry.
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, agy = null }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, harnesses = null }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
@@ -219,21 +221,39 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   const metas = () => [...sessions.values()].map((s) => s.meta());
   /** Awake with nothing under way. @param {Session} session @param {Transcript} transcript */
   const idleNow = (session, transcript) => sleepsNow({ meta: session.meta(), transcript, usedAt: 0 }, 0, 0);
-  /** Whether `file` is an Antigravity conversation's journal. @param {string} file */
-  const agyJournal = (file) => agy !== null && resolve(file).startsWith(agy.root + sep);
+  /** Which harness a journal belongs to, from its root and (for user ACP profiles) its header. @param {string} file @returns {Harness} */
+  function harnessOf(file) {
+    if (!harnesses) return 'omp';
+    const abs = resolve(file);
+    if (abs.startsWith(resolve(harnesses.agyRoot) + sep)) return 'agy';
+    if (abs.startsWith(resolve(harnesses.acpRoot) + sep)) {
+      try {
+        const first = readFileSync(abs, 'utf8').split('\n', 1)[0];
+        const header = JSON.parse(first);
+        if (typeof header?.harness === 'string' && header.harness) return header.harness;
+      } catch {}
+      return 'acp';
+    }
+    return 'omp';
+  }
   /** How an omp runs for the life of its process (its tools by name), excluding the model and effort a fresh conversation starts with. @param {LaunchWith} launch */
   const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name), launch.extensions, launch.overlays.map((o) => o.text)]);
-  /** How each session's omp was launched (`launchKey`), by session. @type {Map<string, string>} */
+  /** How an ACP profile runs for the life of its process; changing or removing the profile puts idle sessions to sleep. @param {AcpProfile | null} profile */
+  const acpLaunchKey = (profile) => (profile ? JSON.stringify(['acp', profile.id, profile.base, profile.command]) : 'removed');
+  /** How each session was launched (`launchKey` or `acpLaunchKey`), by session. @type {Map<string, string>} */
   const launchedWith = new Map();
   /**
-   * Puts session `id` to sleep if it is idle and runs otherwise than an omp launched now would:
-   * it wakes as that one.
+   * Puts session `id` to sleep if it is idle and runs otherwise than a session launched now would:
+   * it wakes with the updated settings or profile.
    * @param {string} id
    */
   function sleepIfOutdated(id) {
     const session = sessions.get(id);
     const seen = activity.get(id);
-    if (session && seen && launchedWith.has(id) && launchedWith.get(id) !== launchKey(launchWith(session.meta().cwd)) && idleNow(session, seen.transcript)) void session.close();
+    if (!session || !seen || !launchedWith.has(id) || !idleNow(session, seen.transcript)) return;
+    const meta = session.meta();
+    const current = meta.harness === 'omp' ? launchKey(launchWith(meta.cwd)) : acpLaunchKey(harnesses?.acp(meta.harness) ?? null);
+    if (launchedWith.get(id) !== current) void session.close();
   }
   const sweep = setInterval(() => {
     const at = now();
@@ -241,7 +261,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       const seen = activity.get(id);
       if (!seen) continue;
       const compaction = idleCompaction?.on() ? idleCompactionNow(seen.compaction, at) : null;
-      if (compaction === 'due' && 'command' in session && idleNow(session, seen.transcript)) {
+      if (compaction === 'due' && session.meta().capabilities.includes('compaction') && 'command' in session && idleNow(session, seen.transcript)) {
         seen.compaction.dueAt = null;
         session.command(IDLE_COMPACT).response.catch(() => {});
       } else if (compaction !== 'waiting' && sleepsNow({ meta: session.meta(), ...seen }, at, sleepAfterMs)) {
@@ -253,33 +273,51 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   }, Math.min(SWEEP_MS, sleepAfterMs, idleCompaction?.afterMs ?? SWEEP_MS));
   sweep.unref();
 
+  /** @param {{ cwd: string, resume: string | null, fork: string | null, harness?: Harness }} options */
+  function create({ cwd, resume, fork, harness = 'omp' }) {
+    const targetHarness = resume ? harnessOf(resume) : harness;
+    /** @type {AcpProfile | null} */
+    let profile = null;
+    if (targetHarness !== 'omp') {
+      profile = harnesses?.acp(targetHarness) ?? null;
+      if (!profile) throw new SessionNotRunning(`Harness profile "${targetHarness}" was removed; add it back in Config to continue this conversation`);
+      if (!profile.installed) throw new SessionNotRunning(`${profile.name} is not installed (${profile.command[0] || targetHarness})`);
+    }
+    const id = `s_${randomBytes(4).toString('hex')}`;
+    // Followed before launching: the launch reports the session's first events at once.
+    activity.set(id, { transcript: createTranscript(), usedAt: now(), compaction: createIdleCompaction() });
+    /** @type {Session} */
+    let session;
+    if (profile) {
+      launchedWith.set(id, acpLaunchKey(profile));
+      session = launchAcp({ id, cwd, resume, profile, now, emit: (body) => emit(id, body) });
+    } else {
+      const how = launchWith(cwd);
+      launchedWith.set(id, launchKey(how));
+      session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
+      onLaunch(cwd);
+    }
+    sessions.set(id, session);
+    return session.meta();
+  }
+
+  // Two processes must never write one journal: resuming it twice, or archiving it under one.
+  /** @param {string} file */
+  const writing = (file) => metas().find((m) => (m.status === 'starting' || m.status === 'ready') && m.sessionFile === file) ?? null;
+
   return {
     bootId,
-    create({ cwd, resume, fork, harness = 'omp' }) {
-      const onAgy = resume ? agyJournal(resume) : harness === 'agy';
-      if (onAgy && !agy?.path) throw new SessionNotRunning('the Antigravity CLI (agy) is not installed');
-      const id = `s_${randomBytes(4).toString('hex')}`;
-      // Followed before launching: the launch reports the session's first events at once.
-      activity.set(id, { transcript: createTranscript(), usedAt: now(), compaction: createIdleCompaction() });
-      /** @type {Session} */
-      let session;
-      if (onAgy && agy?.path) {
-        session = launchAgy({ id, cwd, resume, root: agy.root, agyPath: agy.path, now, emit: (body) => emit(id, body) });
-      } else {
-        const how = launchWith(cwd);
-        launchedWith.set(id, launchKey(how));
-        session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
-        onLaunch(cwd);
-      }
-      sessions.set(id, session);
-      return session.meta();
+    create,
+    /** Checks for an existing writer on `resume` and launches a session in one synchronous step. */
+    wake({ cwd, resume, harness = 'omp' }) {
+      const existing = writing(resume);
+      if (existing) return { session: existing, created: false };
+      return { session: create({ cwd, resume, fork: null, harness }), created: true };
     },
-    // Which harness a conversation's journal is for: agy's are kept apart from omp's.
-    harnessOf: (file) => (agyJournal(file) ? 'agy' : 'omp'),
+    harnessOf,
     get: (id) => sessions.get(id) ?? null,
     list: metas,
-    // Two omp processes must never write one journal: resuming it twice, or archiving it under one.
-    writing: (file) => metas().find((m) => (m.status === 'starting' || m.status === 'ready') && m.sessionFile === file) ?? null,
+    writing,
     // A journal one of this daemon's sessions wrote, wherever omp keeps it, may be read back.
     wrote: (file) => metas().some((m) => m.sessionFile === file),
     seen(id) {

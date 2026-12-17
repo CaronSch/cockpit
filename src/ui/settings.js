@@ -22,6 +22,7 @@ import { openPhoneSetup, remoteText } from './phone-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
 import { openAccounts } from './accounts.js';
+import { harnessesSummary, openHarnesses } from './harnesses.js';
 import { openOnHover } from './hover-menu.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Notifier } from '../sessions/notify.js' */
@@ -352,6 +353,18 @@ function accountsGroup(open) {
   return root;
 }
 
+/** Harnesses: one row summarizing installed profiles, opening the Harnesses window through `open`. @param {DaemonClient} daemon @param {() => void} open */
+function harnessesGroup(daemon, open) {
+  const root = el('div', 'config-accounts');
+  const detail = el('span', 'config-detail');
+  root.append(el('span', 'config-accounts-label', 'Harnesses'), detail, button('btn', 'Manage harnesses', open));
+  const show = () => {
+    detail.textContent = harnessesSummary(daemon.harnesses());
+  };
+  show();
+  return { root, show };
+}
+
 /** A heading over a group of settings: whose they are. @param {string} text */
 const heading = (text) => el('p', 'config-heading', text);
 
@@ -391,6 +404,8 @@ export function createConfigMenu({ daemon, notifier, openBackup, show, openAgent
   let phone = null;
   /** Telegram, while the menu is open with the daemon's settings. @type {ReturnType<typeof telegramGroup> | null} */
   let telegram = null;
+  /** Harnesses, while the menu is open with the daemon's settings. @type {ReturnType<typeof harnessesGroup> | null} */
+  let harnesses = null;
   function render() {
     const now = settings.get();
     const atDaemon = daemon.settings();
@@ -417,6 +432,13 @@ export function createConfigMenu({ daemon, notifier, openBackup, show, openAgent
           openAccounts(daemon);
         })
       : null;
+    harnesses = atDaemon
+      ? harnessesGroup(daemon, () => {
+          toggle.focus();
+          menu.hidePopover();
+          openHarnesses(daemon);
+        })
+      : null;
     menu.replaceChildren(
       ...(backup && atDaemon ? [backup] : []),
       heading('This browser'),
@@ -437,6 +459,7 @@ export function createConfigMenu({ daemon, notifier, openBackup, show, openAgent
       ...(telegram ? [telegram.root] : []),
       ...(browser ? [browser.root] : []),
       ...(memory ? [memory.root] : []),
+      ...(harnesses ? [harnesses.root] : []),
       ...(accounts ? [accounts] : []),
     );
   }
@@ -455,6 +478,9 @@ export function createConfigMenu({ daemon, notifier, openBackup, show, openAgent
   });
   daemon.onRemote(() => {
     if (menu.matches(':popover-open')) phone?.show();
+  });
+  daemon.onHarnesses(() => {
+    if (menu.matches(':popover-open')) harnesses?.show();
   });
   return { root };
 }

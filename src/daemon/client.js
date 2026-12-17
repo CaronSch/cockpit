@@ -53,6 +53,8 @@ import { setModelRates } from '../omp/spend.js';
 /** @import { Origins } from '../../daemon/origins.js' */
 /** @import { Forks } from '../../daemon/forks.js' */
 /** @import { DaemonSettings } from '../../daemon/settings.js' */
+/** @import { HarnessInfo } from '../../daemon/harnesses.js' */
+/** @import { AcpBase } from '../acp/profile.js' */
 /** @import { Reviews } from '../omp/decisions.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
 /** @import { RecapState, Recaps } from '../../daemon/recaps.js' */
@@ -124,6 +126,11 @@ export class DaemonError extends Error {
  *   settings(): DaemonSettings | null,
  *   onSettings(fn: () => void): () => void,
  *   changeSettings(patch: Partial<DaemonSettings>): Promise<void>,
+ *   harnesses(): readonly HarnessInfo[],
+ *   onHarnesses(fn: () => void): () => void,
+ *   addHarness(input: { name: string, command: string[], base: AcpBase, id?: string }): Promise<HarnessInfo>,
+ *   updateHarness(id: string, input: { name: string, command: string[], base: AcpBase }): Promise<HarnessInfo>,
+ *   removeHarness(id: string): Promise<void>,
  *   history(query?: string, options?: { archived?: boolean }): Promise<PastSession[]>,
  *   ask(question: string): Promise<{ answer: string, sessions: PastSession[] }>,
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
@@ -174,6 +181,7 @@ export class DaemonError extends Error {
  *   prompt(session: string, message: string, behavior?: PromptBehavior | null): Promise<PromptResult>,
  *   stop(session: string): Promise<StopResult>,
  *   setOption(session: string, configId: string, value: string): Promise<PromptResult>,
+ *   setMode(session: string, modeId: string): Promise<PromptResult>,
  *   rpc(session: string, command: Record<string, unknown>): Promise<RpcResponse>,
  *   respondUi(session: string, response: Record<string, unknown>): Promise<void>,
  *   listFiles(dir: string): Promise<DirListing>,
@@ -535,6 +543,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     terminals = next;
     for (const fn of terminalsListeners) fn();
   };
+  /** Harness profiles (built-in and user-defined), as the daemon last said. @type {readonly HarnessInfo[]} */
+  let harnesses = [];
+  /** @type {Set<() => void>} */
+  const harnessesListeners = new Set();
+  /** @param {readonly HarnessInfo[]} next */
+  const setHarnesses = (next) => {
+    harnesses = next;
+    for (const fn of harnessesListeners) fn();
+  };
   /** What the stream open now is called, for watching terminals on it (`hello`'s `stream`). @type {string | null} */
   let streamId = null;
   /** The windows showing each terminal: they hear its output. @type {Map<string, Set<(event: TerminalEvent) => void>>} */
@@ -615,6 +632,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setRecaps(hello.recaps ?? {});
     setRates(hello.modelRates ?? {});
     setSettings(hello.settings);
+    if (Array.isArray(hello.harnesses)) setHarnesses(hello.harnesses);
     setWatches(hello.bugbot);
     setScheduled(hello.schedule);
     setProblems(hello.problems);
@@ -663,6 +681,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'recap') return setRecaps({ ...recaps, [event.ompId]: event.state });
     if (event.kind === 'model-rates') return setRates(event.rates);
     if (event.kind === 'settings') return setSettings(event.settings);
+    if (event.kind === 'harnesses') return setHarnesses(event.harnesses);
     if (event.kind === 'bugbot') return setWatches(event.watches);
     if (event.kind === 'schedule') return setScheduled({ tasks: event.tasks, mainChat: event.mainChat, runCounts: event.runCounts });
     if (event.kind === 'problems') return setProblems(event.reports);
@@ -1256,6 +1275,17 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     prompt: (session, message, behavior = null) => request(`${sessionPath(session)}/prompt`, { method: 'POST', body: JSON.stringify({ message, behavior }) }),
     stop: (session) => request(`${sessionPath(session)}/stop`, { method: 'POST' }),
     setOption: (session, configId, value) => request(`${sessionPath(session)}/option`, { method: 'POST', body: JSON.stringify({ configId, value }) }),
+    setMode: (session, modeId) => request(`${sessionPath(session)}/mode`, { method: 'POST', body: JSON.stringify({ modeId }) }),
+    harnesses: () => harnesses,
+    onHarnesses(fn) {
+      harnessesListeners.add(fn);
+      return () => harnessesListeners.delete(fn);
+    },
+    addHarness: async (input) => (await request('/api/harnesses', { method: 'POST', body: JSON.stringify(input) })).harness,
+    updateHarness: async (id, input) => (await request(`/api/harnesses/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) })).harness,
+    async removeHarness(id) {
+      await request(`/api/harnesses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
     async rpc(session, command) {
       const { id } = await request(`${sessionPath(session)}/rpc`, { method: 'POST', body: JSON.stringify(command) });
       return streamedResponse(session, id);

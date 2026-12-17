@@ -630,25 +630,29 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
 
 ## When a third harness is added, or Antigravity is used for real work
 
-- **The adapter is shaped around omp.** If omp's rpc vocabulary leaks into the
-  UI, another harness means rewriting widgets. *Response:* define the daemon's
-  own event vocabulary from what the harnesses have in common; make each an adapter onto it,
-  abstracting only what the new harness needs. In place: what an event means for its user is
-  read in one place (`signalOf`, `src/omp/activity.js`); sending, stopping and a setting are
-  routes every harness answers (`/prompt`, `/stop`, `/option` for agy); agy has a reducer of its
-  own (`src/agy/transcript.js`) folding into omp's items; every other command is still omp's.
-- **An Antigravity conversation is not carried everywhere an omp one is.** Backups leave its
-  journals (`<state>/agy/`, `<state>/archive/agy/`) out, and Stats reads omp's only. Recaps,
-  decision reviews, suggested replies and Spotlight's Ask do read it, on omp's helper or default
-  model, so its text also reaches that model's provider. *Response:* add the two directories to
-  `daemon/backup-files.js` first (a restore that loses conversations is the costly one), then
-  Stats as it is wanted.
-- **Every piece of an Antigravity reply is kept.** ACP streams a reply in chunks and sends no
-  whole message after them, so each chunk stays in the daemon's log, each page's replay and the
-  journal (omp's deltas go once its `message_end` carries the message, `src/omp/event-log.js`).
-  A long conversation replays slowly once it is woken or a page loads. *Response:* have the
-  session emit and journal each step whole as it ends (another step, a tool call, the prompt's
-  answer), with an `event-log.js` rule that the whole step spends its chunks.
+- **Raw harness events stay on the wire.** omp frames and ACP messages go on the event stream
+  raw, folded by their reducers (`src/omp/transcript.js`, `src/acp/transcript.js`) into shared
+  `Transcript` items, while capabilities (`SessionMeta.capabilities`) and harness-neutral routes
+  (`/prompt`, `/stop`, `/option`, `/mode`) decouple the window and server from any single harness.
+  *Response:* keep the shared `Transcript` items and capability flags rather than inventing a
+  third wire vocabulary.
+- **Stats reads omp's journals only.** Backups now carry `<state>/agy/`, `<state>/archive/agy/`,
+  `<state>/acp/`, `<state>/archive/acp/` and `<state>/harnesses.json`, and recaps, decision
+  reviews, suggested replies and Spotlight's Ask read ACP conversations through the shared
+  reducer (on omp's helper or default model, so their text reaches that model's provider). Stats
+  does not count ACP journals yet. *Response:* add an ACP reader to `daemon/stats-journals.js`
+  in multi-harness slice 3.
+
+## When a user ACP profile is added
+
+- **A user profile runs any command it names as the user.** Profiles in `<state>/harnesses.json`
+  are configured only by the user in Config (never by a model), and backups carry `harnesses.json`
+  in Agent setup with its code-execution warning. *Response:* keep credentials inside wrapper
+  scripts rather than profile arguments, and restore Agent setup only from trusted backups.
+- **Unknown ACP agents and journals.** A custom ACP harness may emit message or update kinds
+  Cockpit does not recognise, or a newer Cockpit may write a journal format version older builds
+  cannot read. *Response:* unknown ACP/journal entries surface as unrecognised items (never
+  dropped), and journals with an unknown `version` are flagged rather than misread.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 

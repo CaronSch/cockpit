@@ -67,6 +67,7 @@ import { loadPhoneLock } from './phone-lock.js';
 import { loadPhoneTls } from './phone-tls.js';
 import { loadPush } from './push.js';
 import { isSettingsPatch, loadSettings } from './settings.js';
+import { loadHarnesses } from './harnesses.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
 import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
@@ -135,7 +136,9 @@ const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).
 const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');
 const agyPlace = { root: join(roots.state, 'agy', 'sessions'), archive: join(roots.state, 'archive', 'agy') };
-const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace] });
+const acpPlace = { root: join(roots.state, 'acp', 'sessions'), archive: join(roots.state, 'archive', 'acp') };
+const harnesses = await loadHarnesses({ file: join(stateDir, 'harnesses.json'), agyPath, agyRoot: agyPlace.root, acpRoot: acpPlace.root }).catch(unreadable);
+const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace, acpPlace] });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
 const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);
 // Helpers spend from the same accounts, in the same order, as the agents.
@@ -163,7 +166,7 @@ const asides = createAsides({ dir: join(stateDir, 'asides') });
 const recaps = await loadRecaps({ file: join(stateDir, 'recaps.json'), ask: (input) => askRecap(input, { runHelper }) }).catch(unreadable);
 const hub = createHub({
   ompPath,
-  agy: { path: agyPath, root: agyPlace.root },
+  harnesses,
   unread,
   ...(sleepAfter > 0 ? { sleepAfterMs: sleepAfter } : {}),
   idleCompaction: {
@@ -245,6 +248,7 @@ hub.subscribe((event) => {
 // Switched, a setting reaches a conversation as it next wakes: idle ones go to sleep now. So does
 // a connector choice, and an account order.
 settings.subscribe(() => hub.launchChanged());
+harnesses.subscribe(() => hub.launchChanged());
 connectors.subscribe(() => hub.launchChanged());
 accounts.subscribe(() => hub.launchChanged());
 const stopWatchingConnectors = connectors.watch();
@@ -313,7 +317,7 @@ const bugbot = await loadBugbot({
 }).catch(unreadable);
 const schedule = await loadSchedule({
   file: join(stateDir, 'schedule.json'),
-  deliver: delivery.deliver,
+  deliver: (target, message) => delivery.deliver(target, message, 'schedule'),
   archivedFrom: (file) => history.archivedFrom(file),
 }).catch(unreadable);
 const scratchpadDir = join(stateDir, 'scratchpads');
@@ -401,6 +405,7 @@ const daemon = createDaemon({
   recaps,
   modelRates,
   settings,
+  harnesses,
   github,
   delivery,
   bugbot,

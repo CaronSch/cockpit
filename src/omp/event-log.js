@@ -28,6 +28,11 @@ const setsOutput = (frame) => frame.type === 'tool_execution_update' || (frame.t
 /** Which earlier events of its session `event` makes unneeded, if any. @param {SessionEvent} event @returns {((earlier: SessionEvent) => boolean) | null} */
 function spentBy(event) {
   if (event.kind === 'session') return event.meta.status === 'exited' || event.meta.status === 'failed' ? () => true : null;
+  if (event.kind === 'cockpit') {
+    if (event.event === 'step') return (e) => e.kind === 'acp' && e.step === event.step;
+    if (event.event === 'queue') return (e) => e.kind === 'cockpit' && e.event === 'queue';
+    return null;
+  }
   if (event.kind !== 'frame') return null;
   const { frame } = event;
   if (frame.type === 'message_end') {

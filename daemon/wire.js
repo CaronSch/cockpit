@@ -67,6 +67,10 @@
  *   PUT    /api/settings               Partial<DaemonSettings> → DaemonSettings: the daemon's settings
  *                                      changed (see `settings.js`); 400 for anything but known keys
  *                                      with values they may take
+ *   GET    /api/harnesses              → { harnesses: HarnessInfo[] }: built-in and user ACP profiles
+ *   POST   /api/harnesses              { name, command, base, id? } → 201 { harness: HarnessInfo }
+ *   PUT    /api/harnesses/:id          { name, command, base } → { harness: HarnessInfo }
+ *   DELETE /api/harnesses/:id          → 204: removes a user ACP profile (its conversations stay readable)
  *   GET    /api/setup                  → SetupStatus: whether omp runs, has a model provider signed
  *                                      in, and `gh` is signed in (see `setup.js`; takes seconds)
  *   POST   /api/setup/login            { provider? } → 202 { login: LoginState }: `omp login` started,
@@ -92,6 +96,8 @@
  *   POST   /api/sessions/:id/seen      → 204: a window is being used on the session: it stays awake
  *   POST   /api/sessions/:id/prompt    { message, behavior? } → PromptResult, once the agent took it
  *   POST   /api/sessions/:id/stop      → StopResult: the turn stopped, its queued messages given back
+ *   POST   /api/sessions/:id/option    { configId, value } → PromptResult: sets an ACP config option
+ *   POST   /api/sessions/:id/mode      { modeId } → PromptResult: sets an ACP mode
  *   POST   /api/sessions/:id/rpc       omp command without `id` (not `prompt` or
  *                                      `abort_and_restore_queue`: the two above) → 202 { id }: the id the daemon gave
  *                                      the command; omp's response frame, carrying it, arrives on
@@ -304,19 +310,21 @@
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
 /** @import { TelegramView } from './telegram.js' */
+/** @import { AcpProfileHint, Capability } from '../src/acp/profile.js' */
+/** @import { HarnessInfo } from './harnesses.js' */
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
-/** The program running a conversation's agent: omp, or Google's Antigravity CLI (agy-session.js). @typedef {'omp' | 'agy'} Harness */
+/** The harness profile running a conversation's agent (`omp`, `agy`, or a user ACP profile id). @typedef {string} Harness */
 
 /**
- * One agent process the daemon launched (omp, or agy for `harness: 'agy'`), started from the
- * journal `resume` (continuing it) or `fork` (a new session copied from it, omp only), or from
- * nothing. `sessionFile` is the journal it writes, learned from omp's `get_state` answers (the
- * resumed file until then; agy's as its conversation starts); it changes on /new or /fork.
- * `ompId` is the harness's id for the conversation it holds (omp's `get_state` `sessionId`, its
- * journal header's `id`: PastSession `id`; agy's session id), which names it in the unread marks
- * (`unread.js`); null until the harness has said.
+ * One agent process the daemon launched (omp, or an ACP profile for `harness !== 'omp'`), started
+ * from the journal `resume` (continuing it) or `fork` (a new session copied from it, omp only), or
+ * from nothing. `sessionFile` is the journal it writes, learned from omp's `get_state` answers
+ * (the resumed file until then; ACP's as its conversation starts); it changes on /new or /fork.
+ * `ompId` is the conversation's id (`PastSession.id`), which names it in unread marks, pins and
+ * recaps; null until the harness has started. `capabilities` lists what the session offers (from
+ * its profile, narrowed by `initialize` once awake).
  * @typedef {{
  *   id: string,
  *   cwd: string,
@@ -330,6 +338,8 @@
  *   startedAt: number,
  *   ompId: string | null,
  *   harness: Harness,
+ *   capabilities: readonly Capability[],
+ *   acp?: AcpProfileHint,
  * }} SessionMeta
  */
 
@@ -351,11 +361,13 @@
  */
 
 /**
- * A conversation as its journal has it, for a window to show while no omp holds it (see
- * `conversation.js`), `archived` when its journal is in the archive: `messages` as omp's `get_messages` answers once it is resumed, `model`
- * (`provider/id`) and `thinkingLevel` as the journal last recorded them, `id` as PastSession's.
- * An agy conversation (`harness: 'agy'`) is its ACP traffic (`entries`) instead, which its reader
- * folds as its window does; its `messages` are empty.
+ * A conversation as its journal has it, for a window to show while no session holds it (see
+ * `conversation.js`), `archived` when its journal is in the archive: `messages` as omp's
+ * `get_messages` answers once it is resumed, `model` (`provider/id`) and `thinkingLevel` as the
+ * journal last recorded them, `id` as PastSession's. An ACP conversation (`harness !== 'omp'`)
+ * carries its journaled ACP and `cockpit` traffic (`entries`) instead, plus its profile's
+ * capabilities and reducer hint (`acp`); `unsupportedVersion` flags a journal format newer than
+ * this Cockpit understands.
  * @typedef {{
  *   file: string,
  *   id: string,
@@ -366,15 +378,35 @@
  *   messages: Record<string, any>[],
  *   archived?: boolean,
  *   harness?: Harness,
- *   entries?: AcpEntry[],
+ *   capabilities?: readonly Capability[],
+ *   acp?: AcpProfileHint,
+ *   entries?: AcpJournalEntry[],
+ *   unsupportedVersion?: number,
  * }} Conversation
  */
 
 /**
- * One ACP message as an agy conversation's journal keeps it (agy-session.js): when, which way
- * (`in` from the agent, `out` to it), and for a reply the method of the request it answers.
- * @typedef {{ type: 'acp', at: number, dir: 'in' | 'out', message: Record<string, any>, answers?: string }} AcpEntry
+ * One ACP message as an ACP conversation's journal keeps it (acp-session.js): when, which way
+ * (`in` from the agent, `out` to it), for a reply the method of the request it answers, `more`
+ * when another queued prompt immediately follows a `session/prompt` answer, and `step` tagging
+ * live streamed chunks that a closing `cockpit` `step` event will spend.
+ * @typedef {{ type: 'acp', at: number, dir: 'in' | 'out', message: Record<string, any>, answers?: string, more?: true, step?: string }} AcpEntry
  */
+
+/**
+ * One event emitted by the daemon itself in a conversation: an assembled reply step (`step`),
+ * live queue state (`queue`), a mode change (`mode`), or a daemon note (`note`).
+ * @typedef {(
+ *   | { event: 'step', step: string, messageId: string | null, blocks: Array<{ kind: 'text', text: string } | { kind: 'thinking', text: string, redacted: boolean }> }
+ *   | { event: 'queue', queue: Array<{ id: string, from: string, text: string }> }
+ *   | { event: 'mode', modeId: string, userSet: boolean }
+ *   | { event: 'note', level: 'info' | 'warning' | 'error' | 'muted', source: string, text: string }
+ * )} CockpitEventBody
+ */
+
+/** A `cockpit` event as an ACP journal keeps it in order with `acp` entries. @typedef {({ type: 'cockpit', at: number } & CockpitEventBody)} CockpitEntry */
+
+/** One entry in an ACP journal (known `acp` / `cockpit`, or an unknown record shown as unrecognised). @typedef {AcpEntry | CockpitEntry | ({ type: string, at?: number } & Record<string, any>)} AcpJournalEntry */
 
 /**
  * How a subagent stands, from its journal (`subagents.js`): `id`, what its parent named it; `agent`,
@@ -414,8 +446,9 @@
  *   | { kind: 'sent', command: Record<string, any> }
  *   | { kind: 'stderr', line: string }
  *   | { kind: 'garbled', line: string, error: string }
- *   | { kind: 'acp', dir: 'in' | 'out', message: Record<string, any>, answers?: string }
- *   | { kind: 'acp-history', entries: AcpEntry[] }
+ *   | { kind: 'acp', dir: 'in' | 'out', message: Record<string, any>, answers?: string, more?: true, step?: string }
+ *   | { kind: 'acp-history', entries: AcpJournalEntry[] }
+ *   | ({ kind: 'cockpit' } & CockpitEventBody)
  * ) & { seq: number, at: number, session: string }} SessionEvent
  */
 
@@ -435,7 +468,7 @@
  * hints to offer and the catalog `/improve` reads (`improvements.js`; none on the phone).
  * `terminals` are the terminals running (`terminals.js`); `recaps` every conversation's recap
  * (`recaps.js`); `modelRates` the token prices looked up for models omp records at no cost (`model-rates.js`); `stream` names this connection, for watching a terminal on it (PUT /api/terminals/:id/watchers/:stream).
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, harnesses: HarnessInfo[], bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, stream: string }} HelloEvent
  */
 
 /**
@@ -517,6 +550,7 @@
 /** Sent to every page after a conversation's annotations changed (one added, edited or deleted, or moved away by a rewind), with all of them. @typedef {{ kind: 'annotations', ompId: string, annotations: Annotation[] }} AnnotationsEvent */
 
 /** Sent to every page after the daemon's settings changed, with all of them. @typedef {{ kind: 'settings', settings: DaemonSettings }} SettingsEvent */
+/** Sent to every page after harness profiles changed, with all of them. @typedef {{ kind: 'harnesses', harnesses: HarnessInfo[] }} HarnessesEvent */
 
 /** Sent to every page after a Bugbot watch started or changed, with all of them. @typedef {{ kind: 'bugbot', watches: BugbotWatch[] }} BugbotEvent */
 
@@ -545,7 +579,7 @@
 /** Subagent journal `file` changed (or the stream began watching it), sent only to the streams watching it: read it again. @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** A session event too large for the stream, in its place: read it from GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | HarnessesEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * `idleCompactAfterMs`: how long after its last request a conversation is compacted while idle

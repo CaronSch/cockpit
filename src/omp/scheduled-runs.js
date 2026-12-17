@@ -57,10 +57,11 @@ export function readScheduled(text) {
 const startsRun = (item) => item.kind === 'user' && !item.byAgent;
 
 /**
- * Notes omp raises inside its agent's own turn: a retry, a background job's result, a reminder
- * (read back from a journal, omp's reminders are its `developer` messages).
+ * Notes raised inside an agent's own turn: a retry, a background job's result, a reminder
+ * (read back from a journal, omp's reminders are its `developer` messages), or how a prompt
+ * ended (`prompt`: an ACP prompt error or abort).
  */
-const RUN_NOTES = new Set(['retry', 'async-result', 'todo', 'rules', 'developer']);
+const RUN_NOTES = new Set(['retry', 'async-result', 'todo', 'rules', 'developer', 'prompt']);
 
 /**
  * Whether `item` is its agent's own work on a run: what it says, the tools it runs, and the notes
@@ -99,17 +100,16 @@ const textOf = (item) =>
     .trim();
 
 /**
- * Whether a run failed: its last message ended in an error or was aborted. An error omp retried
- * stays in the transcript before the message that followed it, and is not how the run ended.
+ * Whether a run failed or was stopped, from the harness-neutral outcome the reducer recorded on
+ * its prompt(s) (omp/transcript.js, acp/transcript.js).
  * @param {readonly Item[]} items
  */
 export function runFailed(items) {
-  const last = items.findLast((i) => i.kind === 'assistant' && i.ended);
-  return last?.kind === 'assistant' && (last.errorMessage !== null || last.stopReason === 'aborted' || last.stopReason === 'error');
+  return items.some((i) => startsRun(i) && (i.outcome?.failed === true || i.outcome?.stopped === true));
 }
 
-/** Whether a run's agent asked its user something (omp's `ask` tool). @param {readonly Item[]} items */
-const runAsked = (items) => items.some((i) => i.kind === 'assistant' && i.blocks.some((b) => b.kind === 'toolCall' && b.name === 'ask'));
+/** Whether a run's agent asked its user something (a dialog, form or `ask` call), from its prompt's outcome. @param {readonly Item[]} items */
+const runAsked = (items) => items.some((i) => startsRun(i) && i.outcome?.asked === true);
 
 /**
  * The scheduled runs among `items` (a turn's), in order: each scheduled prompt's task id (null in

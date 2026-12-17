@@ -17,11 +17,19 @@ import { todoPhases } from './todos.js';
 import { btwAsked, isContinueDirective } from './message.js';
 import { addToTally, emptyTally } from './spend.js';
 /** @import { Tally } from './spend.js' */
-import { applyAcp } from '../agy/transcript.js';
-/** @import { AcpEntry, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
-/** @import { ConfigOption } from '../agy/transcript.js' */
+import { applyAcp, applyCockpit, isAskTool } from '../acp/transcript.js';
+/** @import { AcpJournalEntry, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
+/** @import { ConfigOption, ModeState } from '../acp/transcript.js' */
+/** @import { AcpProfileHint } from '../acp/profile.js' */
 /** @import { TodoPhase } from './todos.js' */
 /** @import { Aside } from '../../daemon/asides.js' */
+
+/**
+ * Harness-neutral facts quiet-run folding judges a turn by, set on the turn's `UserItem` by both
+ * omp's and ACP's reducers: whether it ended failed or stopped, and whether it asked its user
+ * something (a dialog shown, a form, or an `ask` call under any MCP prefix).
+ * @typedef {{ failed: boolean, stopped: boolean, asked: boolean }} TurnOutcome
+ */
 
 /**
  * One block of an assistant message, in content order.
@@ -68,7 +76,7 @@ import { applyAcp } from '../agy/transcript.js';
  * `byAgent` too and never shown. It stays an item, as omp lists it among the user messages
  * (rewind.js counts them).
  * @typedef {{ key: string, rev: number }} ItemBase
- * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, at: number | null }} UserItem
+ * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, at: number | null, outcome?: TurnOutcome }} UserItem
  * @typedef {ItemBase & {
  *   kind: 'assistant', blocks: Block[], stopReason: string | null, errorMessage: string | null,
  *   model: string | null, ended: boolean, at: number | null,
@@ -188,6 +196,8 @@ import { applyAcp } from '../agy/transcript.js';
  *   counted: Set<string>,
  *   nextKey: number,
  *   options: ConfigOption[],
+ *   modes: ModeState | null,
+ *   acp: AcpProfileHint | null,
  * }} Transcript
  */
 
@@ -253,7 +263,22 @@ export function createTranscript() {
     counted: new Set(),
     nextKey: 0,
     options: [],
+    modes: null,
+    acp: null,
   };
+}
+
+/** Fresh turn outcome (nothing failed, stopped or asked yet). @returns {TurnOutcome} */
+export const emptyOutcome = () => ({ failed: false, stopped: false, asked: false });
+
+/**
+ * Updates the outcome on the current turn's `UserItem` (the newest non-`byAgent` prompt, if any).
+ * @param {Transcript} state @param {Partial<TurnOutcome>} patch
+ */
+export function markTurnOutcome(state, patch) {
+  const prompt = state.items.findLast((i) => i.kind === 'user' && !i.byAgent);
+  if (prompt?.kind !== 'user') return;
+  prompt.outcome = { ...(prompt.outcome ?? emptyOutcome()), ...patch };
 }
 
 /**
@@ -264,6 +289,7 @@ export function applyEvent(state, event) {
   switch (event.kind) {
     case 'session':
       state.meta = event.meta;
+      if (event.meta.acp) state.acp = event.meta.acp;
       if (event.meta.status === 'exited' || event.meta.status === 'failed') {
         // The process is gone: nothing is streaming, no dialog can be answered, no job runs,
         // no prompt is held and no compaction goes on.
@@ -291,6 +317,9 @@ export function applyEvent(state, event) {
     case 'acp':
     case 'acp-history':
       applyAcp(state, event);
+      return state;
+    case 'cockpit':
+      applyCockpit(state, event, event.at);
       return state;
     default:
       push(state, { kind: 'unrecognised', label: `event ${String(/** @type {any} */ (event).kind)}`, raw: json(event) });
@@ -405,6 +434,7 @@ function applyFrame(state, frame, at) {
     case 'tool_execution_start': {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
+      if (isAskTool(frame.toolName)) markTurnOutcome(state, { asked: true });
       if (frame.args !== undefined) run.args = frame.args;
       if (typeof frame.intent === 'string') run.intent = frame.intent;
       if (run.status === 'pending') run.status = 'running';
@@ -726,12 +756,16 @@ function applyPromptResult(state, frame) {
   if (frame.status === 'error') {
     const message = String(frame.error?.message ?? 'prompt failed');
     state.lastError = message;
+    markTurnOutcome(state, { failed: true });
     // A prompt that failed before reaching the agent already got an error response.
     if (id && state.failedRequests.has(id)) return;
     const where = [frame.error?.provider, frame.error?.model].filter(Boolean).join('/');
     return note(state, 'error', 'prompt', where ? `${message} (${where})` : message);
   }
-  if (frame.status === 'aborted') return note(state, 'muted', 'prompt', 'Aborted');
+  if (frame.status === 'aborted') {
+    markTurnOutcome(state, { stopped: true });
+    return note(state, 'muted', 'prompt', 'Aborted');
+  }
   state.lastError = null;
 }
 
@@ -745,6 +779,7 @@ function applyUiRequest(state, frame) {
     case 'editor':
     case 'ask':
     case 'form':
+      markTurnOutcome(state, { asked: true });
       if (!state.dialogs.some((d) => d.id === id)) state.dialogs = [...state.dialogs, /** @type {Dialog} */ (frame)];
       return;
     case 'cancel':
@@ -877,6 +912,7 @@ function applyMessage(state, message, key, final, at = null) {
       // aborted (a `prompt` note); a journal keeps no prompt results, so there the reply
       // leaves that note in its place.
       if (final && message.stopReason === 'aborted' && !(Array.isArray(message.content) && message.content.length)) {
+        markTurnOutcome(state, { stopped: true });
         if (key) removeItem(state, key);
         if (at === null) note(state, 'muted', 'prompt', 'Aborted');
         return;
@@ -891,6 +927,12 @@ function applyMessage(state, message, key, final, at = null) {
         item.ended = true;
         item.stopReason = typeof message.stopReason === 'string' ? message.stopReason : null;
         item.errorMessage = typeof message.errorMessage === 'string' ? message.errorMessage : null;
+        const asked = item.blocks.some((b) => b.kind === 'toolCall' && isAskTool(b.name));
+        markTurnOutcome(state, {
+          failed: item.errorMessage !== null || item.stopReason === 'error',
+          stopped: item.stopReason === 'aborted',
+          ...(asked ? { asked: true } : {}),
+        });
         if (!state.counted.has(item.key)) {
           state.counted.add(item.key);
           addToTally(state.cost, message);
@@ -900,7 +942,7 @@ function applyMessage(state, message, key, final, at = null) {
       return touch(item);
     }
     case 'user': {
-      const item = upsert(state, key, () => ({ kind: 'user', text: '', images: 0, byAgent: false, continues: false, at: null }));
+      const item = upsert(state, key, () => ({ kind: 'user', text: '', images: 0, byAgent: false, continues: false, at: null, outcome: emptyOutcome() }));
       if (item.kind !== 'user') return unrecognised(state, 'user (id clash)', message);
       item.text = contentText(message.content);
       item.images = Array.isArray(message.content) ? message.content.filter((/** @type {any} */ c) => c?.type === 'image').length : 0;
@@ -1047,13 +1089,18 @@ function seed(state, messages) {
 }
 
 /**
- * Shows a conversation read from its journal while no omp holds it (daemon/conversation.js):
+ * Shows a conversation read from its journal while no session holds it (daemon/conversation.js):
  * its messages as `get_messages` would seed them, and what the journal says of the session,
- * the model as `provider/id`; an Antigravity conversation's ACP messages (`entries`) as they came.
+ * the model as `provider/id`; an ACP conversation's entries as they came.
  * @param {Transcript} state
- * @param {{ messages: any[], title: string | null, model: string | null, thinkingLevel: string | null, entries?: AcpEntry[] }} conversation
+ * @param {{ messages: any[], title: string | null, model: string | null, thinkingLevel: string | null, entries?: AcpJournalEntry[], acp?: AcpProfileHint, unsupportedVersion?: number }} conversation
  */
-export function seedConversation(state, { messages, title, model, thinkingLevel, entries }) {
+export function seedConversation(state, { messages, title, model, thinkingLevel, entries, acp, unsupportedVersion }) {
+  if (acp) state.acp = acp;
+  if (unsupportedVersion !== undefined) {
+    addNote(state, 'error', 'journal', `This conversation's journal uses format version ${unsupportedVersion}, which this version of Cockpit does not know how to read.`);
+    return;
+  }
   if (entries) return void applyAcp(state, { kind: 'acp-history', entries, seq: 0, at: 0, session: '' });
   seed(state, messages);
   const [provider, ...id] = model?.split('/') ?? [];

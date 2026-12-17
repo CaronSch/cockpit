@@ -18,6 +18,7 @@ import { loadPush } from '../daemon/push.js';
 import { loadToken } from '../daemon/token.js';
 import { loadUnread } from '../daemon/unread.js';
 import { loadSettings } from '../daemon/settings.js';
+import { loadHarnesses } from '../daemon/harnesses.js';
 import { loadPins } from '../daemon/pins.js';
 import { loadOrigins } from '../daemon/origins.js';
 import { createForker, loadForks } from '../daemon/forks.js';
@@ -55,6 +56,7 @@ import { fakePasskey } from './fixtures/fake-passkey.js';
 
 const ROOT = resolve(import.meta.dir, '..');
 const FAKE_OMP = join(ROOT, 'tests/fixtures/fake-omp.js');
+const FAKE_AGY = join(ROOT, 'tests/fixtures/fake-agy.js');
 const FAKE_GH = join(ROOT, 'tests/fixtures/fake-gh.js');
 const FAKE_TAILSCALE = join(ROOT, 'tests/fixtures/fake-tailscale.js');
 /** The fake behind a shell script that starts it as its child, as the Mac app's `tailscale` starts the real CLI. */
@@ -241,8 +243,12 @@ beforeAll(async () => {
     ask: (turn) => askReviewer(turn, { runHelper }),
   });
   recaps = await loadRecaps({ file: join(cwd, 'state', 'recaps.json'), ask: (input) => askRecap(input, { runHelper }) });
+  const agyPlace = { root: join(cwd, 'state', 'agy', 'sessions'), archive: join(cwd, 'state', 'archive', 'agy') };
+  const acpPlace = { root: join(cwd, 'state', 'acp', 'sessions'), archive: join(cwd, 'state', 'archive', 'acp') };
+  const harnesses = await loadHarnesses({ file: join(cwd, 'state', 'harnesses.json'), agyPath: FAKE_AGY, agyRoot: agyPlace.root, acpRoot: acpPlace.root });
   hub = createHub({
     ompPath: FAKE_OMP,
+    harnesses,
     unread,
     onRewoundId: (from, to) => void forks.moved(from, to),
     onTurnEnded: (transcript) => {
@@ -252,7 +258,7 @@ beforeAll(async () => {
     launchWith: () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: scheduleTools(() => schedule), extensions: [], overlays: [], thinking: null, model: settings.all().model }),
   });
   forker = createForker({ hub, forks, scratchDir: join(cwd, 'state', 'fork-sources'), nameFork: (prompt, title) => nameFork(prompt, title, { runHelper }) });
-  const history = createHistory({ places: [{ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') }] });
+  const history = createHistory({ places: [{ root: join(cwd, 'omp-sessions'), archive: join(cwd, 'state', 'archive', 'sessions') }, agyPlace, acpPlace] });
   github = createGithub({ ghPath: FAKE_GH });
   delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
   bugbot = await loadBugbot({ file: join(cwd, 'state', 'bugbot.json'), github, delivery, pollMs: 100 });
@@ -301,6 +307,7 @@ beforeAll(async () => {
     recaps,
     modelRates: await loadModelRates({ file: join(cwd, 'state', 'model-rates.json'), runHelper }),
     settings,
+    harnesses,
     history,
     github,
     delivery,
@@ -1166,5 +1173,52 @@ describe('subagents', () => {
     );
     // Set going again by that message: it is not done; its conversation sleeps, so it is stopped.
     assert.equal((await read(file)).json.subagent.status, 'stopped');
+  });
+});
+
+describe('ACP harnesses, modes, capabilities and atomic wake', () => {
+  test('CRUD on /api/harnesses persists custom profiles, rejects built-in edits, and removed profiles stay readable but cannot wake', async () => {
+    const created = await call({ method: 'POST', path: '/api/harnesses', body: { name: 'Custom ACP', command: [FAKE_AGY], base: 'generic' } });
+    assert.equal(created.status, 201);
+    const id = created.json.harness.id;
+    assert.equal(id, 'custom-acp');
+
+    // Start a session on the custom profile, send a prompt, set mode, and check capability refusals.
+    const started = await call({ method: 'POST', path: '/api/sessions', body: { cwd, harness: id } });
+    assert.equal(started.status, 201);
+    const sid = started.json.session.id;
+    for (let i = 0; i < 200 && hub.get(sid)?.meta().status === 'starting'; i++) await Bun.sleep(10);
+    assert.equal(hub.get(sid)?.meta().status, 'ready');
+    const file = /** @type {string} */ (hub.get(sid)?.meta().sessionFile);
+
+    // ACP refuses steer and omp /rpc, accepts /mode and followUp.
+    assert.equal((await call({ method: 'POST', path: `/api/sessions/${sid}/prompt`, body: { message: 'hi', behavior: 'steer' } })).status, 400);
+    assert.equal((await call({ method: 'POST', path: `/api/sessions/${sid}/rpc`, body: { type: 'get_state' } })).status, 400);
+    const modeRes = await call({ method: 'POST', path: `/api/sessions/${sid}/mode`, body: { modeId: 'auto' } });
+    assert.equal(modeRes.status, 200);
+    assert.deepEqual(modeRes.json, { ok: true });
+    assert.equal((await call({ method: 'POST', path: `/api/sessions/${sid}/prompt`, body: { message: 'hello custom' } })).status, 200);
+    for (let i = 0; i < 200 && hub.working(sid); i++) await Bun.sleep(10);
+
+    // Put it to sleep and fire two concurrent deliveries: atomic wake starts only one session.
+    await hub.get(sid)?.close();
+    const [d1, d2] = await Promise.all([
+      delivery.deliver({ sessionFile: file, session: null, cwd }, 'first concurrent', 'review'),
+      delivery.deliver({ sessionFile: file, session: null, cwd }, 'second concurrent', 'review'),
+    ]);
+    assert.equal(d1, d2, 'concurrent deliveries wake only one session');
+    for (let i = 0; i < 200 && hub.working(d1); i++) await Bun.sleep(10);
+    await hub.get(d1)?.close();
+
+    // Remove the custom profile: built-in removal is refused, custom removal succeeds.
+    assert.equal((await call({ method: 'DELETE', path: '/api/harnesses/agy' })).status, 400);
+    assert.equal((await call({ method: 'DELETE', path: `/api/harnesses/${id}` })).status, 204);
+
+    // Its conversation stays readable, but waking it is refused.
+    const conv = await call({ path: `/api/conversation?file=${encodeURIComponent(file)}` });
+    assert.equal(conv.status, 200);
+    assert.equal(conv.json.harness, id);
+    const wake = await call({ method: 'POST', path: '/api/sessions', body: { cwd, resume: file } });
+    assert.equal(wake.status, 409);
   });
 });

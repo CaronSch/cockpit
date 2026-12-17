@@ -74,7 +74,7 @@ export async function loadBugbot({ file, github, delivery, pollMs = BUGBOT_POLL_
       const comments = await github.reviewComments(watch.repo, watch.number, review.id);
       const message = bugbotMessage({ number: watch.number, url: watch.url, review, comments });
       try {
-        await delivery.deliver(watch.target, message);
+        await delivery.deliver(watch.target, message, 'review');
         change(watch.id, { status: 'delivered', error: null });
       } catch (err) {
         change(watch.id, { status: 'failed', error: `Bugbot reviewed, but the review did not reach the agent: ${err instanceof Error ? err.message : err}` });

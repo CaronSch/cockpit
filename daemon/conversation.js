@@ -15,12 +15,14 @@
  * Model and thinking level are the path's last changes. A journal whose
  * entries carry no ids (one written by hand, or the test fake) is a single path, in order.
  *
- * An Antigravity conversation's journal (agy-session.js: a `session` header with `harness:
- * 'agy'`, then ACP messages) is no tree: it is its messages (`entries`) as they came, which a
- * reader folds as the agent window does (src/agy/transcript.js).
+ * An ACP conversation's journal (acp-session.js: a `session` header with `harness` other than
+ * `'omp'`, then `acp` and `cockpit` entries) is no tree: it is its entries as they came, which
+ * a reader folds as the agent window does (src/acp/transcript.js). A journal format version
+ * newer than `1` is flagged (`unsupportedVersion`) and never misread.
  */
+import { ACP_BASE_CAPABILITIES, acpHint } from '../src/acp/profile.js';
 import { slimMessage } from '../src/omp/event-log.js';
-/** @import { AcpEntry, Conversation } from './wire.js' */
+/** @import { AcpJournalEntry, Conversation } from './wire.js' */
 
 /** @param {unknown} timestamp ISO time, as journals write it @returns {number} */
 const epoch = (timestamp) => {
@@ -84,9 +86,38 @@ export const conversationOf = (file, text) => conversationOfEntries(file, journa
 export function conversationOfEntries(file, entries) {
   const header = entries.find((e) => e.type === 'session');
   if (typeof header?.id !== 'string') return null;
-  if (header.harness === 'agy') {
-    const acp = /** @type {AcpEntry[]} */ (entries.filter((e) => e.type === 'acp'));
-    return { file, id: header.id, cwd: typeof header.cwd === 'string' ? header.cwd : null, title: null, model: null, thinkingLevel: null, messages: [], harness: 'agy', entries: acp };
+  if (typeof header.harness === 'string' && header.harness !== 'omp') {
+    const acp = acpHint(header.harness, header.base);
+    if (header.version !== undefined && header.version !== 1) {
+      return {
+        file,
+        id: header.id,
+        cwd: typeof header.cwd === 'string' ? header.cwd : null,
+        title: null,
+        model: null,
+        thinkingLevel: null,
+        messages: [],
+        harness: header.harness,
+        capabilities: ACP_BASE_CAPABILITIES,
+        acp,
+        entries: [],
+        unsupportedVersion: Number(header.version),
+      };
+    }
+    const rest = /** @type {AcpJournalEntry[]} */ (entries.filter((e) => e.type !== 'session'));
+    return {
+      file,
+      id: header.id,
+      cwd: typeof header.cwd === 'string' ? header.cwd : null,
+      title: null,
+      model: null,
+      thinkingLevel: null,
+      messages: [],
+      harness: header.harness,
+      capabilities: ACP_BASE_CAPABILITIES,
+      acp,
+      entries: rest,
+    };
   }
   const title = entries.find((e) => e.type === 'title' && typeof e.title === 'string')?.title;
   const path = currentPath(entries.filter((e) => e.type !== 'title' && e.type !== 'session'));
@@ -101,31 +132,4 @@ export function conversationOfEntries(file, entries) {
     thinkingLevel: last('thinking_level_change', 'thinkingLevel'),
     messages: path.flatMap((e) => messageOf(e) ?? []),
   };
-}
-
-/** The text of ACP content blocks. @param {unknown} blocks */
-const textOf = (blocks) => (Array.isArray(blocks) ? blocks.map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '');
-
-/**
- * An Antigravity conversation from its journal's header and ACP messages.
- * @param {string} file @param {Record<string, any>} header @param {AcpEntry[]} entries @returns {Conversation}
- */
-function agyConversation(file, header, entries) {
-  /** @type {Record<string, any>[]} */
-  const messages = [];
-  let title = null;
-  for (const { at, dir, message } of entries) {
-    const update = message.params?.update;
-    if (dir === 'out' && message.method === 'session/prompt') {
-      messages.push({ role: 'user', content: [{ type: 'text', text: textOf(message.params?.prompt) }], timestamp: at });
-    } else if (update?.sessionUpdate === 'agent_message_chunk') {
-      const last = messages.at(-1);
-      const text = textOf([update.content]);
-      if (last?.role === 'assistant') last.content[0].text += text;
-      else messages.push({ role: 'assistant', content: [{ type: 'text', text }], timestamp: at });
-    } else if (update?.sessionUpdate === 'session_info_update' && typeof update.title === 'string') {
-      title = update.title.trim() || title;
-    }
-  }
-  return { file, id: header.id, cwd: typeof header.cwd === 'string' ? header.cwd : null, title, model: null, thinkingLevel: null, messages, harness: 'agy', entries };
 }

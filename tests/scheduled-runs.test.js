@@ -7,8 +7,8 @@ import { foldQuietRuns, quietTurn, readScheduled, scheduledText } from '../src/o
 import { loadSchedule } from '../daemon/schedule.js';
 /** @import { Item } from '../src/omp/transcript.js' */
 
-/** A prompt as the transcript keeps one. @param {string} text @param {number} n @returns {Item} */
-const prompt = (text, n) => ({ kind: 'user', key: `u${n}`, rev: 0, text, images: 0, byAgent: false, continues: false, at: n });
+/** A prompt as the transcript keeps one. @param {string} text @param {number} n @param {Partial<import('../src/omp/transcript.js').TurnOutcome>} [outcome] @returns {Item} */
+const prompt = (text, n, outcome = {}) => ({ kind: 'user', key: `u${n}`, rev: 0, text, images: 0, byAgent: false, continues: false, at: n, outcome: { failed: false, stopped: false, asked: false, ...outcome } });
 /** The agent's answer. @param {string} text @param {number} n @param {Partial<Extract<Item, { kind: 'assistant' }>>} [rest] @returns {Item} */
 const answer = (text, n, rest = {}) => ({ kind: 'assistant', key: `a${n}`, rev: 0, blocks: [{ kind: 'text', text }], stopReason: 'stop', errorMessage: null, model: null, ended: true, at: n, ...rest });
 /** @param {string} id @param {string} text */
@@ -39,8 +39,9 @@ test('a turn of quiet runs alone hands nothing back; the user’s own prompt in 
   // A prompt the user sent while the check ran joins the same turn (omp's follow-up).
   assert.equal(quietTurn([prompt('Why is it slow?', 1), answer('Looking', 2), prompt(quiet('00000001', 'Check CI'), 3), answer('Still running', 4)]), false);
   assert.equal(quietTurn([prompt(notify('00000001', 'Daily summary'), 1), answer('Summary', 2)]), false);
-  assert.equal(quietTurn([prompt(quiet('00000001', 'Check CI'), 1), answer('', 2, { stopReason: 'error', errorMessage: 'overloaded' })]), false);
-  // An error omp retried is not how the run ended.
+  assert.equal(quietTurn([prompt(quiet('00000001', 'Check CI'), 1, { failed: true }), answer('', 2, { stopReason: 'error', errorMessage: 'overloaded' })]), false);
+  assert.equal(quietTurn([prompt(quiet('00000001', 'Check CI'), 1, { stopped: true })]), false);
+  // An error omp retried clears `failed` on the prompt's outcome once the retried answer succeeds.
   assert.equal(quietTurn([prompt(quiet('00000001', 'Check CI'), 1), answer('', 2, { stopReason: 'error', errorMessage: 'overloaded' }), answer('Still running', 3)]), true);
   assert.equal(quietTurn([]), false, 'a turn the hub did not see start marks unread, as before');
 });
@@ -57,7 +58,7 @@ test('quiet runs in a row fold into one line; what else comes between them, or a
     prompt(quiet('00000002', 'Check deploy'), 4),
     answer('Done: all green', 5),
     shell,
-    prompt(quiet('00000003', 'Check deploy'), 6),
+    prompt(quiet('00000003', 'Check deploy'), 6, { asked: true }),
     asked,
   ];
   const folded = foldQuietRuns(items, { open: new Set(), streaming: false });

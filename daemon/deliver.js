@@ -46,7 +46,8 @@ export function createDelivery({ hub, isArchived }) {
 
   /**
    * The session holding `target`'s conversation: the one awake on it, else a new one resuming
-   * its journal.
+   * its journal. Checking for an existing writer and creating a session happen in one synchronous
+   * step (`hub.wake`) so concurrent deliveries never start two sessions on one journal.
    * @param {ConversationTarget} target @returns {Promise<string>}
    */
   async function holder(target) {
@@ -54,25 +55,26 @@ export function createDelivery({ hub, isArchived }) {
     // The session the window last saw holds the conversation still, unless it moved onto another journal.
     if (own && awake(own) && (!target.sessionFile || own.sessionFile === target.sessionFile)) return own.id;
     const file = target.sessionFile;
-    const writing = file ? hub.writing(file) : null;
+    if (!file) throw new DeliveryRefused(404, 'the conversation is gone: nothing was said in it, or its journal was moved');
+    const writing = hub.writing(file);
     if (writing) return writing.id;
-    if (!file || !(await Bun.file(file).exists())) throw new DeliveryRefused(404, 'the conversation is gone: nothing was said in it, or its journal was moved');
+    if (!(await Bun.file(file).exists())) throw new DeliveryRefused(404, 'the conversation is gone: nothing was said in it, or its journal was moved');
     if (isArchived(file)) throw new DeliveryRefused(409, 'the conversation is archived: restore it to carry it on');
     const dir = await Bun.file(target.cwd).stat().catch(() => null);
-    return hub.create({ cwd: dir?.isDirectory() ? target.cwd : homedir(), resume: file, fork: null }).id;
+    return hub.wake({ cwd: dir?.isDirectory() ? target.cwd : homedir(), resume: file }).session.id;
   }
 
   return {
     /**
      * Sends `message` to `target`'s conversation, waking it if need be: the session that took it.
-     * @param {ConversationTarget} target @param {string} message @returns {Promise<string>}
+     * @param {ConversationTarget} target @param {string} message @param {string} [from] @returns {Promise<string>}
      */
-    async deliver(target, message) {
+    async deliver(target, message, from = 'delivery') {
       const id = await holder(target);
       await untilReady(id);
       const session = hub.get(id);
       if (!session) throw new DeliveryRefused(409, 'the agent exited before it took the message');
-      const res = await session.prompt(message, 'followUp');
+      const res = await session.prompt(message, 'followUp', { from });
       if (!res.ok) throw new DeliveryRefused(409, `the agent did not take the message: ${res.error}`);
       return id;
     },

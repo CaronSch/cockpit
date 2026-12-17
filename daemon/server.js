@@ -12,6 +12,8 @@ import { JournalRefused, readConversation } from './history.js';
 import { READ_COMMANDS, SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
 import { isSettingsPatch } from './settings.js';
+import { HarnessRefused } from './harnesses.js';
+import { OMP_CAPABILITIES } from '../src/acp/profile.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
 import { findWikiTarget } from './vaults.js';
 import { DeliveryRefused } from './deliver.js';
@@ -58,6 +60,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Origins, OriginsStore } from './origins.js' */
 /** @import { Forker, Forks, ForksStore } from './forks.js' */
 /** @import { DaemonSettings, SettingsStore } from './settings.js' */
+/** @import { HarnessInfo, Harnesses } from './harnesses.js' */
 /** @import { Github } from './github.js' */
 /** @import { Delivery } from './deliver.js' */
 /** @import { BugbotStore } from './bugbot.js' */
@@ -220,6 +223,7 @@ const PHONE_ROUTES = new Set([
   '/api/sessions/:id/rpc',
   '/api/sessions/:id/ui',
   '/api/sessions/:id/option',
+  '/api/sessions/:id/mode',
   '/api/schedule/main-chat',
   '/api/schedule/:id',
   // What the message box's `@` file and `#` pull request suggestions list: names, never a file's contents.
@@ -388,7 +392,7 @@ async function compressed(req, res) {
 /** @param {unknown} err */
 function errorResponse(err) {
   const status =
-    err instanceof HttpError || err instanceof BackupRefused || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof AccountsRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TelegramRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused
+    err instanceof HttpError || err instanceof BackupRefused || err instanceof JournalRefused || err instanceof DeliveryRefused || err instanceof LoginRefused || err instanceof AccountsRefused || err instanceof ScheduleRefused || err instanceof ProblemRefused || err instanceof TelegramRefused || err instanceof TerminalRefused || err instanceof AnnotationRefused || err instanceof UpdateRefused || err instanceof RemoteRefused || err instanceof HarnessRefused
       ? err.status
       : err instanceof SessionNotRunning
         ? 409
@@ -404,14 +408,19 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, harnesses?: Harnesses, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, ask: Ask, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /**
  * The daemon's routes, served on any listener: `serve` starts one (throws if its port is taken).
  * @param {DaemonOptions} options
  */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, harnesses, github, delivery, bugbot, schedule, problems, telegram, setup, remote, phoneLock, push, terminals, ask, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+  /** Fallback harness list when tests construct `createDaemon` without a `harnesses` store. @returns {HarnessInfo[]} */
+  const harnessList = () =>
+    harnesses?.list() ?? [
+      { id: 'omp', name: 'omp', builtin: true, kind: 'omp', base: null, provider: null, command: [], installed: true, capabilities: OMP_CAPABILITIES },
+    ];
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -459,7 +468,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), harnesses: harnessList(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -491,6 +500,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           write(`data: ${JSON.stringify({ kind: 'annotations', ompId, annotations: all })}\n\n`),
         );
         const offSettings = settings.subscribe((/** @type {DaemonSettings} */ all) => write(`data: ${JSON.stringify({ kind: 'settings', settings: all })}\n\n`));
+        const offHarnesses = harnesses ? harnesses.subscribe((/** @type {HarnessInfo[]} */ all) => write(`data: ${JSON.stringify({ kind: 'harnesses', harnesses: all })}\n\n`)) : nothing;
         const offBugbot = bugbot.subscribe((/** @type {readonly BugbotWatch[]} */ watches) => write(`data: ${JSON.stringify({ kind: 'bugbot', watches })}\n\n`));
         const offSchedule = schedule.subscribe((/** @type {ScheduleView} */ view) => write(`data: ${JSON.stringify({ kind: 'schedule', ...view })}\n\n`));
         const offProblems = problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => write(`data: ${JSON.stringify({ kind: 'problems', reports })}\n\n`));
@@ -528,6 +538,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           offPlans();
           offAnnotations();
           offSettings();
+          offHarnesses();
           offBugbot();
           offSchedule();
           offProblems();
@@ -938,6 +949,24 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return json(settings.all());
           },
         }),
+        '/api/harnesses': api({
+          GET: () => json({ harnesses: harnessList() }),
+          POST: async (req) => {
+            if (!harnesses) throw new HttpError(400, 'harness profiles are not configured');
+            return json({ harness: await harnesses.add(await readJson(req)) }, 201);
+          },
+        }),
+        '/api/harnesses/:id': api({
+          PUT: async (req) => {
+            if (!harnesses) throw new HttpError(400, 'harness profiles are not configured');
+            return json({ harness: await harnesses.update(req.params.id, await readJson(req)) });
+          },
+          DELETE: async (req) => {
+            if (!harnesses) throw new HttpError(400, 'harness profiles are not configured');
+            await harnesses.remove(req.params.id);
+            return noContent();
+          },
+        }),
         '/api/remote': api({ GET: () => json(remote.info()) }),
         '/api/remote/devices': api({ GET: async () => json({ devices: await remote.devices() }) }),
         '/api/remote/certificate': api({
@@ -1129,17 +1158,24 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               const cwd = await existingPath(body?.cwd, 'directory', 'cwd');
               if (body?.resume != null && body?.fork != null) throw new HttpError(400, 'resume and fork cannot be combined');
               if (body?.prompt != null && (body?.fork == null || typeof body.prompt !== 'string')) throw new HttpError(400, 'a prompt goes with a fork, as a string');
-              if (body?.harness != null && body.harness !== 'omp' && body.harness !== 'agy') throw new HttpError(400, "harness is 'omp' or 'agy'");
+              if (body?.harness != null && (typeof body.harness !== 'string' || !(harnesses ? harnesses.has(body.harness) : body.harness === 'omp'))) {
+                throw new HttpError(400, `unknown harness: ${String(body.harness)}`);
+              }
               const resume = body?.resume == null ? null : await existingPath(body.resume, 'file', 'resume');
               const fork = body?.fork == null ? null : await existingPath(body.fork, 'file', 'fork');
-              if (fork && hub.harnessOf(fork) === 'agy') throw new HttpError(409, 'an Antigravity conversation cannot be forked');
+              if (fork) {
+                const caps = harnesses ? harnesses.capabilitiesOf(hub.harnessOf(fork)) : OMP_CAPABILITIES;
+                if (!caps.includes('fork')) throw new HttpError(409, 'this conversation cannot be forked');
+              }
               if (resume && history.isArchived(resume)) throw new HttpError(409, 'the conversation is archived: restore it to carry it on');
-              const running = resume && hub.writing(resume);
-              if (running) return json({ session: running });
+              if (resume) {
+                const { session, created } = hub.wake({ cwd, resume });
+                return json({ session }, created ? 201 : 200);
+              }
               // Where a new conversation (or fork) is started; a resumed one keeps where it began.
               const workspace = typeof body?.workspace === 'string' && workspaces.all().some((w) => w.id === body.workspace) ? body.workspace : null;
-              const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume, fork: null, harness: body?.harness ?? 'omp' });
-              if (workspace && !resume) origins.expect(session.id, workspace);
+              const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume: null, fork: null, harness: body?.harness ?? 'omp' });
+              if (workspace) origins.expect(session.id, workspace);
               return json({ session }, 201);
             },
           },
@@ -1169,6 +1205,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             if (typeof message !== 'string' || !(behavior === null || behavior === 'steer' || behavior === 'followUp')) {
               throw new HttpError(400, "expected { message: string, behavior?: 'steer' | 'followUp' }");
             }
+            const caps = session.meta().capabilities;
+            if (behavior === 'steer' && !caps.includes('steer')) throw new HttpError(400, 'this agent does not support steering');
+            if (behavior === 'followUp' && !caps.includes('queue')) throw new HttpError(400, 'this agent does not support queueing');
             const result = await session.prompt(message, behavior);
             tally(`rpc:${promptKind(message, behavior)}`);
             return json(result);
@@ -1182,21 +1221,36 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return json(result);
           },
         }),
-        // One of an Antigravity conversation's settings (ACP's config options: its thinking level).
+        // One of an ACP conversation's settings (config options: model, thinking level).
         '/api/sessions/:id/option': api({
           POST: async (req) => {
             const session = sessionOf(req);
-            if (!('setOption' in session)) throw new HttpError(400, 'only an Antigravity conversation has options to set');
+            if (!('setOption' in session)) throw new HttpError(400, 'only an ACP conversation has options to set');
             const { configId, value } = (await readJson(req)) ?? {};
             if (typeof configId !== 'string' || typeof value !== 'string') throw new HttpError(400, 'expected { configId: string, value: string }');
             return json(await session.setOption(configId, value));
           },
         }),
+        // One of an ACP conversation's modes (`session/set_mode`).
+        '/api/sessions/:id/mode': api({
+          POST: async (req) => {
+            const session = sessionOf(req);
+            if (!('setMode' in session)) throw new HttpError(400, 'only an ACP conversation has modes to set');
+            const { modeId } = (await readJson(req)) ?? {};
+            if (typeof modeId !== 'string' || !modeId) throw new HttpError(400, 'expected { modeId: string }');
+            return json(await session.setMode(modeId, { user: true }));
+          },
+        }),
         '/api/sessions/:id/rpc': api({
           POST: async (req) => {
             const session = sessionOf(req);
-            if (!('command' in session)) throw new HttpError(400, 'an Antigravity conversation takes no omp commands');
+            if (session.meta().harness !== 'omp' || !('command' in session)) throw new HttpError(400, 'this harness takes no omp commands');
             const command = asCommand(await readJson(req));
+            const caps = session.meta().capabilities;
+            if (command.type === 'bash' && !caps.includes('shell')) throw new HttpError(400, 'this agent does not support shell commands');
+            if ((command.type === 'btw' || command.type === 'btw_cancel') && !caps.includes('btw')) throw new HttpError(400, 'this agent does not support side questions');
+            if ((command.type === 'branch' || command.type === 'get_branch_messages') && !caps.includes('rewind')) throw new HttpError(400, 'this agent does not support rewind');
+            if (command.type === 'compact' && !caps.includes('compaction')) throw new HttpError(400, 'this agent does not support compaction');
             if (command.type === 'extension_ui_response') throw new HttpError(400, 'send dialog answers to /ui');
             if (command.type === 'prompt' || command.type === 'abort_and_restore_queue') throw new HttpError(400, 'send messages to /prompt and stop turns with /stop');
             // omp's answer travels on the stream, never in this request: some commands answer only
@@ -1218,7 +1272,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           POST: async (req) => {
             const body = (await readJson(req)) ?? {};
             if (typeof body.message !== 'string' || !body.message.trim()) throw new HttpError(400, 'expected a message to send');
-            return json({ session: await delivery.deliver(asTarget(body.target), body.message) }, 202);
+            return json({ session: await delivery.deliver(asTarget(body.target), body.message, 'review') }, 202);
           },
         }),
         '/api/restart': api({

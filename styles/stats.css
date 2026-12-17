@@ -10,7 +10,8 @@
 
 .stats,
 .connectors,
-.accounts {
+.accounts,
+.harnesses {
   margin: 0 auto;
   padding: 0;
   overflow: hidden;
@@ -24,7 +25,8 @@
 
 .stats[open],
 .connectors[open],
-.accounts[open] {
+.accounts[open],
+.harnesses[open] {
   display: flex;
   flex-direction: column;
   animation: stats-in var(--duration-fast) var(--ease-snap);
@@ -39,7 +41,8 @@
 
 .stats::backdrop,
 .connectors::backdrop,
-.accounts::backdrop {
+.accounts::backdrop,
+.harnesses::backdrop {
   background: oklch(0% 0 0 / 0.45);
   backdrop-filter: blur(2px);
 }

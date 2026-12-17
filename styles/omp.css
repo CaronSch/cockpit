@@ -227,11 +227,17 @@
   white-space: nowrap;
 }
 
-.omp-toolbar > .omp-model {
+.omp-toolbar > .omp-model,
+.omp-toolbar > .omp-mode {
   flex: 0 1 auto;
   min-width: 4em;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.omp-toolbar > .omp-harness-tag {
+  color: var(--color-text-dim);
+  white-space: nowrap;
 }
 
 .omp-toolbar > .omp-spacer {
@@ -856,8 +862,8 @@
   color: var(--color-text);
 }
 
-/* An Antigravity conversation has no rewind (omp's `branch`). */
-.omp-session.is-agy .omp-rewind-btn {
+/* A conversation without the `rewind` capability hides rewind controls. */
+.omp-session.no-rewind .omp-rewind-btn {
   display: none;
 }
 

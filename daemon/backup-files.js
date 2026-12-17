@@ -23,14 +23,14 @@ export class BackupRefused extends Error {
 
 export const GROUPS = [
   { id: 'memories', label: 'Memories', detail: 'Cockpit’s memory of each project, every Claude project’s memory folder, and omp’s memories, lessons and learned skills. Learned skills can run code.' },
-  { id: 'sessions', label: 'Conversations', detail: 'Active omp journals, subagents and their files, including tool output.' },
-  { id: 'archive', label: 'Archived conversations', detail: 'Both the Cockpit and omp archives, including compressed journals and their files.' },
+  { id: 'sessions', label: 'Conversations', detail: 'Active omp and ACP journals, subagents and their files, including tool output.' },
+  { id: 'archive', label: 'Archived conversations', detail: 'Cockpit, ACP and omp archives, including compressed journals and their files.' },
   { id: 'blobs', label: 'Shared conversation files', detail: 'All omp blobs, including images and compaction pages. Shared by active and archived conversations.' },
   { id: 'notes', label: 'Notes', detail: 'Scratchpads and the images and files in them.' },
   { id: 'attachments', label: 'Attachments', detail: 'Files dropped or pasted into agent messages.' },
   { id: 'workspaces', label: 'Workspaces', detail: 'Window layouts, their settings and where conversations started.' },
   { id: 'settings', label: 'Cockpit settings', detail: 'Daemon preferences, connector choices, account order and nicknames, dismissed risk notices, and your improvement catalog and answers to its hints.' },
-  { id: 'agent', label: 'Agent setup', detail: 'omp and Claude settings, instructions, skills, commands, agents and extensions. May contain secrets or run code.' },
+  { id: 'agent', label: 'Agent setup', detail: 'omp and Claude settings, custom ACP harness profiles, instructions, skills, commands, agents and extensions. May contain secrets or run code.' },
   { id: 'metadata', label: 'Conversation details', detail: 'Pins, unread marks, forks, recaps, plans, comments, side questions, reviews, problems and stats.' },
   { id: 'automation', label: 'Automation', detail: 'Scheduled prompts and past runs, and Bugbot watches. These can send messages to agents.' },
   { id: 'browser', label: 'This browser', detail: 'Unsent drafts and preferences from this browser profile.' },
@@ -40,6 +40,7 @@ const ROOTS = /** @type {const} */ (['state', 'agent', 'sessions', 'claude']);
 const STATE = new Map([
   ['workspaces.json', 'workspaces'], ['origins.json', 'workspaces'],
   ['settings.json', 'settings'], ['connectors.json', 'settings'], ['accounts.json', 'settings'], ['risks-seen.json', 'settings'], ['improvements.json', 'settings'],
+  ['harnesses.json', 'agent'],
   ['pins.json', 'metadata'], ['unread.json', 'metadata'], ['forks.json', 'metadata'],
   ['recaps.json', 'metadata'], ['problems.json', 'metadata'], ['stats.json', 'metadata'],
   ['schedule.json', 'automation'], ['bugbot.json', 'automation'],
@@ -83,12 +84,14 @@ function groupOf(parts, directory) {
   const [root, folder, name, child] = parts;
   const depth = parts.length;
   const archive = (root === 'agent' || root === 'state') && folder === 'archive';
-  if (root === 'sessions' || archive) {
-    if (archive && depth === 2) return directory ? 'archive' : undefined;
-    if (archive && name !== 'sessions') return;
+  const acpSessions = root === 'state' && (folder === 'agy' || folder === 'acp');
+  if (root === 'sessions' || archive || acpSessions) {
+    if ((archive || acpSessions) && depth === 2) return directory ? (archive ? 'archive' : 'sessions') : undefined;
+    if (archive && name !== 'sessions' && !(root === 'state' && (name === 'agy' || name === 'acp'))) return;
+    if (acpSessions && name !== 'sessions') return;
     const group = archive ? 'archive' : 'sessions';
-    // [<project>, <journal>.jsonl[.gz]] or [<project>, <journal>, …]: what omp keeps of a conversation.
-    const tree = parts.slice(archive ? 3 : 1);
+    // [<project>, <journal>.jsonl[.gz]] or [<project>, <journal>, …]: what omp or ACP keeps of a conversation.
+    const tree = parts.slice(archive || acpSessions ? 3 : 1);
     // omp reads `.mcp.json`, `.omp/` and the like in a directory as its project's configuration.
     if (tree.some(part => part.startsWith('.'))) return;
     if (tree.length < 2) return directory ? group : undefined;

@@ -1,5 +1,6 @@
 import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
+import { OMP_CAPABILITIES } from '../src/acp/profile.js';
 import { addNote, applyEvent, askAnswers, conversationName, createTranscript, needsLogin, seedConversation } from '../src/omp/transcript.js';
 import { CONTINUE_DIRECTIVE, composeAsk, composeSideQuestion } from '../src/omp/message.js';
 import { sentPrompts } from '../src/omp/prompt-history.js';
@@ -554,7 +555,7 @@ describe('bash and resume', () => {
   /** @param {string | null} resume @returns {SessionEvent} */
   const session = (resume) => ({
     kind: 'session',
-    meta: { id: 's1', cwd: '/w', resume, fork: null, sessionFile: resume, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 0, ompId: null, harness: 'omp' },
+    meta: { id: 's1', cwd: '/w', resume, fork: null, sessionFile: resume, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 0, ompId: null, harness: 'omp', capabilities: OMP_CAPABILITIES },
     seq: ++seq,
     at: 0,
     session: 's1',

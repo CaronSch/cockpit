@@ -1,7 +1,7 @@
 # Cockpit
 
 An open-source, in-browser workbench for agentic development with AI coding
-harnesses. It drives omp, and Google's Antigravity CLI with fewer features.
+harnesses (`omp`, Antigravity, and user ACP profiles).
 
 ## The point: everything is a module
 
@@ -26,15 +26,9 @@ widget instead.
   notifications with jump-to-unread, a browser pane beside the agent, a command
   palette with project commands, session restore, and scripting.
 
-Planned capabilities:
+Planned capabilities (not yet built):
 
-- **Structured agent panes**: omp sessions rendered from its event stream, not
-  screen-scraped. Several open at once, side by side, each bound to a session.
-- **Saved context**: pin parts of a chat into their own windows; fork a session
-  into a new pane to compare.
-- **Notes**: free-form notes with screenshots next to the agents, any
-  number of them, each openable in several windows.
-- **Terminal panes**: a real shell (and omp's own TUI, if wanted).
+- **Saved context**: pin parts of a chat into their own windows.
 - **Process view**: the processes each agent runs, and their CPU, memory and I/O. A first
   ledger of what agents left running was built and reverted: omp already ends a conversation's
   jobs and services when it sleeps, so little is ever left; a process whose parent is gone is
@@ -68,8 +62,8 @@ Planned capabilities:
   It also runs the Terminal windows' shells (`daemon/terminals.js`): the user's login shell in a
   pseudo-terminal of Bun's own (`Bun.spawn`'s `terminal`), owned like omp, never by a window.
   The workbench is self-contained: it shows agents it launched and does not attach
-  to sessions started in other terminals. An Agent window may run Google's Antigravity CLI
-  instead (`agy acp`, `daemon/agy-session.js`), with nothing added.
+  to sessions started in other terminals. An Agent window may also run ACP harnesses
+  (`daemon/acp-session.js`, `daemon/harnesses.js`).
 - **Wire** (`daemon/wire.js`): a JSON API for commands and one Server-Sent Events
   stream per page carrying every session's events in order: each omp stdout frame (less what
   only omp reads), each frame the daemon wrote to omp, each ACP message to or from agy, stderr lines, undecodable stdout
@@ -170,8 +164,9 @@ widget list below name the rest, and the modules' leading comments hold the deta
     without changing omp's defaults. Resumed and forked conversations keep their own settings.
   - Forks (`daemon/forks.js`) are sessions of their own on omp's `--fork`; the fork registry,
     not the journals, says what each came from.
-  - Antigravity (`src/agy/transcript.js`) has none of omp's own commands (rewind, fork, `/btw`,
-    `!`, `/research`, the queue) and takes one message at a time; backups leave its journals out.
+  - ACP harnesses (`daemon/acp-session.js`, `daemon/harnesses.js`): `agy` and user profiles
+    (`harnesses.json`, base `agy`/`generic`, in backups' Agent setup); capability-gated UI, FIFO
+    queue, modes, plans as todos, whole-step journals; removed profiles stay readable.
   - Deep research (`/research`): an ordinary prompt telling the agent to follow the
     `cockpit-research` skill, which with its `research-gatherer` subagent and the guard on it
     lives in `daemon/research/`. Each gatherer's model requests are bounded
@@ -495,7 +490,8 @@ each line of it is paid for in every session.
 
 ### Modules (`src/` browser, `daemon/` local daemon)
 
-- `src/agy/transcript.js` — Transcript reducer for an Antigravity conversation
+- `src/acp/profile.js` — Harness capabilities and ACP profile bases
+- `src/acp/transcript.js` — Transcript reducer for an ACP conversation
 - `src/app.js` — Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together.
 - `src/backup/contents.js` — Backup contents: category selection and sizes for export and restore, then the verified archive’s project paths, changes and conflict choices.
 - `src/daemon/client.js` — Browser side of the daemon connection: one event stream per page, shared by every widget.
@@ -595,6 +591,7 @@ each line of it is paid for in every session.
 - `src/ui/format.js` — Text formatters shared across the UI: error messages, home-relative paths, JSON dumps and counts, with no DOM.
 - `src/ui/frame.js` — One animation frame for every window that draws
 - `src/ui/full-name.js` — A window's whole name while the pointer rests on it, where its tab or its head's title cuts it short
+- `src/ui/harnesses.js` — Harnesses modal: built-in and user-defined ACP profiles, opened from Config
 - `src/ui/hover-menu.js` — Top bar menus that open while the pointer rests on their button
 - `src/ui/icons.js` — The small line icons buttons show in place of words
 - `src/ui/image-viewer.js` — An image viewer over the workbench: a click on an image
@@ -633,8 +630,8 @@ each line of it is paid for in every session.
 - `src/workspace/model.js` — Workspaces, kept free of the DOM and shared with the daemon
 - `src/workspace/shown.js` — The workspace this browser window shows: picked as the page opens, switched from the top bar or the keyboard, saved back as its layout changes, and kept in step with other browser windows showing the same one.
 - `daemon/accounts.js` — Accounts: each provider's accounts, balanced or in fallback order, for the Accounts window
+- `daemon/acp-session.js` — One ACP agent process holding one conversation
 - `daemon/adhd.js` — "I have ADHD" (the Config menu's switch, settings.js `adhd`)
-- `daemon/agy-session.js` — One Antigravity CLI process (`agy acp`, Google's agent) holding one conversation
 - `daemon/annotations.js` — Annotations: the comments and questions the user left on parts of an agent's replies, as in Google Docs
 - `daemon/asides.js` — Side questions asked with `/btw`, kept: omp keeps a side question's answer only while its session runs
 - `daemon/ask-guard.js` — The guard on Spotlight's Ask (ask.js): an omp extension the daemon loads
@@ -659,6 +656,7 @@ each line of it is paid for in every session.
 - `daemon/frame-decoder.js` — Decodes omp's stdout: newline-delimited JSON frames, with protocol-v2 `rpc_chunk` sequences reassembled into the one frame they carry.
 - `daemon/github.js` — GitHub, through the user's own `gh` CLI (https://cli.github.com), signed in as they are
 - `daemon/guard.js` — Request guard: decides which requests may reach the daemon, on each of its listeners
+- `daemon/harnesses.js` — Harness profiles: built-in (`omp`, `agy`) and user-defined ACP profiles in `harnesses.json`.
 - `daemon/history.js` — Past conversations, read from their journals
 - `daemon/hub.js` — The daemon's omp sessions and the single ordered event log the browser replays.
 - `daemon/idle-compaction.js` — Idle compaction, as Claude Code does it: a long conversation left idle is compacted shortly before its prompt cache expires, while the summary request can still read the conversation from the cache
@@ -743,6 +741,6 @@ each line of it is paid for in every session.
 
 ### Test suites
 
-`tests/accounts.test.js`, `tests/agy-session.test.js`, `tests/agy-transcript.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/improvements.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
+`tests/accounts.test.js`, `tests/acp-session.test.js`, `tests/acp-transcript.test.js`, `tests/annotation-marks.test.js`, `tests/ask-guard.test.js`, `tests/backup-files.test.js`, `tests/backup.test.js`, `tests/chart-spec.test.js`, `tests/compute-layout.test.js`, `tests/connectors.test.js`, `tests/daemon.test.js`, `tests/drop-zone.test.js`, `tests/frame-decoder.test.js`, `tests/gatherer-guard.test.js`, `tests/grid-model.test.js`, `tests/improvements.test.js`, `tests/markdown.test.js`, `tests/neighbors.test.js`, `tests/omp-transcript.test.js`, `tests/phone-lock.test.js`, `tests/phone-tls.test.js`, `tests/plans.test.js`, `tests/push.test.js`, `tests/qr.test.js`, `tests/quote-check.test.js`, `tests/recaps.test.js`, `tests/remote.test.js`, `tests/scheduled-runs.test.js`, `tests/settings.test.js`, `tests/snap.test.js`, `tests/stats.test.js`, `tests/subagents.test.js`, `tests/telegram.test.js`, `tests/tool-files.test.js`, `tests/unread-line.test.js`, `tests/updates.test.js`, `tests/vaults.test.js`, `tests/version.test.js`, `tests/workspaces.test.js`
 
 <!-- END GENERATED -->

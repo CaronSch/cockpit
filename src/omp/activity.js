@@ -15,7 +15,7 @@
  * (sessions/notify.js) and the phone (daemon/push.js).
  */
 import { handsTurnBack } from './transcript.js';
-import { permissionQuestion } from '../agy/transcript.js';
+import { permissionQuestion } from '../acp/transcript.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
 
 /** Dialogs that hold the agent until the user answers (not `notify`, a passing toast); Stats counts each kind. */
@@ -39,8 +39,8 @@ export function signalOf(event) {
   if (event.kind === 'acp') {
     const { dir, message } = event;
     if (dir === 'out' && message.method === 'session/prompt') return TURN_START;
-    // ACP's turn is its prompt's: answered, the turn is the user's.
-    if (dir === 'in' && event.answers === 'session/prompt') return { kind: 'turnEnd', handsBack: true, resumes: false };
+    // ACP's turn is its prompt's: answered, the turn is the user's unless another queued prompt follows.
+    if (dir === 'in' && event.answers === 'session/prompt') return { kind: 'turnEnd', handsBack: event.more !== true, resumes: false };
     if (dir === 'in' && message.method === 'session/request_permission') return { kind: 'asks', question: permissionQuestion(message.params), form: null };
     return null;
   }
