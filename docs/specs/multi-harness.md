@@ -207,8 +207,8 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 - **A child's `cwd`** lies inside the parent's project and defaults to the parent's directory.
 - **Stopping or putting a parent to sleep leaves its children alone**, as with forks. `stop`
   stops one child.
-- **Telegram, schedules and memory writes are not inherited.** A worker holds none of Cockpit's
-  tools, and until open question 2 is answered it gets the memory index read only.
+- **Telegram and schedules are not inherited.** A worker holds none of Cockpit's tools. With its
+  harness's switch on, it writes the project memory as the agent the user talks to does.
 
 **Permission requests from a child.** The owner chose that the parent answers. Bounded:
 1. The dialog shows in the child's window from the start, and the first answer wins
@@ -237,9 +237,8 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 **The per-harness switch** (Config, one per profile, off by default). It adds Cockpit's worker
 instructions and the project memory index through the profile's instruction channel:
 - the instructions say the final answer returns to whoever asked;
-- the memory index, built from `daemon/memory/project-memory.js`'s `memoryDir` and `block` moved
-  to a shared module, comes read only: none of its instructions to create, update, fix or delete
-  memories, until open question 2 is answered;
+- the project memory, built from `daemon/memory/project-memory.js`'s `memoryDir` and `block`
+  moved to a shared module: the same index and the same instructions on keeping it as omp gets;
 - a profile with no channel offers no switch until slice 4.
 
 ## Slice 3: workflows and parity
@@ -368,19 +367,19 @@ it has:
     loops (the hop cap);
   - "When a user ACP profile is added": unknown agents, unknown journals.
 - Widen the memory entry: an instruction planted in memory reaches every harness with its switch
-  on.
+  on, and workers and scheduled runs write memory unattended.
 
-## Open questions for the owner
+## Owner decisions
 
-1. **Cross-provider helpers on other harnesses.** Recaps, decision reviews, suggested replies and
-   Spotlight's Ask read non-omp conversations on omp's models today, and slice 3's `/btw` would
-   too. Keep them on, or turn them on per harness?
-2. **Memory written by unattended agents.** Can workers and scheduled runs write the project
-   memory, or only propose an entry for the user to accept?
-3. **The default limits:** 3 live children per parent, 6 in all, a hop cap of 8, and a 5-minute
-   approval timeout.
-4. **omp stays required.** Under omp leadership, Setup still needs omp and a signed-in provider.
-   Confirm.
+Taken on 2026-12-17, after the council:
+1. **Cross-provider helpers stay on for every harness.** Recaps, decision reviews, suggested
+   replies, Spotlight's Ask, and slice 3's `/btw` read non-omp conversations on omp's models, as
+   today. Config says so where *Agents* and the harness switches are turned on.
+2. **Workers and scheduled runs write the project memory** as the agent the user talks to does,
+   with their harness's switch on.
+3. **Default limits:** 3 live children per parent, 6 in all, a hop cap of 8, and a 5-minute
+   approval timeout, all editable in Config.
+4. **omp stays required.** Setup still needs omp and a signed-in provider before a first agent.
 
 ## Council record
 
@@ -415,3 +414,5 @@ it has:
   - shell requests are judged by the parent's policy alone;
   - workers get no instructions to change memories;
   - workers reach the phone in slice 2.
+- **After the council**, the owner let workers write memory (owner decision 2), which lifts the
+  read-only index rounds 2 and 3 had put on them.
