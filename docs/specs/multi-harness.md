@@ -51,8 +51,8 @@ chose omp leadership, with the collaboration itself kept in the daemon:
 - **An ACP session may lead too (slice 4).** The owner leads with Gemini 4 Neon, which he reaches
   only through Antigravity, run by a wrapper around `agy` that points it at an API-key proxy. So
   a conversation of a profile whose *May lead* switch is on gets the same `agents` actions, and
-  Cockpit's other tools, through a Cockpit MCP server. omp stays the default lead: it keeps its
-  tools as essential host tools, and the collaboration underneath is the same daemon code.
+  Cockpit's other tools, through a Cockpit MCP server. omp stays the default lead: its tools keep
+  their existing host-tool load modes, and the collaboration underneath is the same daemon code.
 
 ```mermaid
 flowchart LR
@@ -104,11 +104,14 @@ flowchart LR
     every `session/new` and `session/resume`; otherwise none);
   - its quirks (agy's `name`/`args` on tool calls, its `messageId`).
 
-  Profiles are built in (`agy`) or added by the user in Config: a name and an argument array.
-  A profile's command comes only from the user, never from a model; `agents.start` names a
-  profile the user has made. Built-in profiles keep their own journal directory. User profiles
-  share `<state>/acp/sessions`, with the profile named in each journal's header. A removed
-  profile's conversations stay listed and readable, but do not wake.
+  Profiles are built in (`agy`) or added by the user in Config: a name, an argument array, and a
+  base, `agy` or `generic`, from slice 1. A user profile with base `agy` (a wrapper around `agy`)
+  runs with the `agy` profile's reducer quirks, instruction channel and mode mapping from its first
+  conversation; base `generic` has none of them. A profile's command comes only from the user,
+  never from a model; `agents.start` names a profile the user has made. Credentials a wrapper
+  needs stay in the wrapper, never in the profile's arguments. Built-in profiles keep their own
+  journal directory. User profiles share `<state>/acp/sessions`, with the profile named in each
+  journal's header. A removed profile's conversations stay listed and readable, but do not wake.
 - **Capabilities.** `SessionMeta.capabilities`, a list of names: `queue`, `steer`, `rewind`,
   `fork`, `btw`, `shell`, `models`, `thinking`, `compaction`, `todo`, `cost`, `forms`.
   - A conversation asleep takes them from its profile; once awake, `initialize` can narrow them.
@@ -207,6 +210,13 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 
 **Limits** (Config, with these defaults):
 - **Depth 1:** conversations `agents` starts never get `agents` themselves.
+- **Launch settings are chosen per conversation, not per directory.** `launchWith` takes the
+  conversation's link, and a worker is launched, woken and compared (`launchKey`) as a worker, for
+  omp and ACP alike. Otherwise a delivery that wakes a worker would give it a lead's tools.
+- **A worker never has more freedom than its lead.** `start` with `omp` is refused unless the
+  lead's policy lets it run shell commands unasked (rule 2 below). An ACP worker starts in its
+  profile's asking mode, and its requests then follow the rules below. An omp worker's dialogs go
+  to the user.
 - **At most 3 live children per parent, 6 in all.** A `start` past either limit is refused with
   the reason.
 - **A child's `cwd`** lies inside the parent's project and defaults to the parent's directory.
@@ -218,19 +228,22 @@ this slice whether *Agents* is on or off: slice 3's handoff and compare use it.
 **Permission requests from a child.** The owner chose that the parent answers. Bounded:
 1. The dialog shows in the child's window from the start, and the first answer wins
    (`answer()` already answers a request once).
-2. The parent is asked only when its omp would act unasked itself. The daemon reads the
-   parent's policy as its omp was launched: `tools.approvalMode` and `tools.approval`, in its
-   directory and with Cockpit's overlays, recorded at launch.
+2. The parent is asked only when its harness would act unasked itself. For an omp parent, the
+   daemon reads its policy as its omp was launched: `tools.approvalMode` and `tools.approval`, in
+   its directory and with Cockpit's overlays, recorded at launch.
    - Any per-tool rule in `tools.approval`, `always-ask…`, or a policy it cannot read: the
      request goes to the user.
    - `write`: the parent answers the ACP kinds `read` and `search` only.
    - `yolo`: the parent answers file requests (`read`, `search`, `edit`) and shell requests
      (`execute`). A yolo parent could run the same command itself, so answering it adds nothing
      it lacks. Any other kind goes to the user.
-   - **An ACP lead** (slice 4): its policy is its ACP mode when the request comes. A profile maps
-     its modes onto these rules; agy's `auto` counts as `yolo`, `accept-edits` answers `read`,
-     `search` and `edit`, and `default`, `plan`, or a mode with no mapping send the request to
-     the user.
+   - **An ACP lead** (slice 4): its policy is its ACP mode when the request comes. The daemon
+     follows `modes.currentModeId` from `session/new` and `session/resume`, and
+     `current_mode_update`, and checks the mode again before taking the lead's answer. A profile
+     maps mode ids, as `session/new` lists them and as the fake records them, onto these rules,
+     but only for modes whose meaning a probe has verified. An unknown, unverified or unknowable
+     mode sends the request to the user. Until the window sets modes, a lead runs in the mode agy
+     starts it in.
 3. A file request goes to the parent only when all its ACP `toolCall.locations` lie inside the
    child's `cwd`, after symlinks are resolved. A path that does not exist yet is judged by its
    nearest existing parent. A file request with no locations, or one reaching outside, goes to
@@ -294,25 +307,29 @@ Independent of slice 3, and may ship before it: the owner's Neon lead needs it.
   - a per-launch bearer secret compared in constant time;
   - no cookie, no CORS.
   - Each check has a test in `tests/daemon.test.js`.
-- **The secret stays out of the record.** It is redacted from the `acp` event and the journal
-  before either is written: `record()` puts every outgoing ACP message on the wire and in the
-  journal.
+- **Long calls.** `/mcp` requests run with `srv.timeout(req, 0)`, since Bun ends a request idle
+  for 10 s. agy's own MCP call timeout is probed. Past it, `ask` answers "asked: the reply comes
+  as your next message", and the reply is delivered.
+- **The secret.**
+  - It goes only in the `mcpServers` headers of `session/new` and `session/resume`.
+  - It is revoked when its process exits or *May lead* is turned off.
+  - It is redacted from the `acp` event, the journal, errors and stderr before any of them is
+    written: `record()` puts every outgoing ACP message on the wire and in the journal.
+  - A profile's environment keeps loopback out of any proxy
+    (`NO_PROXY=127.0.0.1,localhost,::1`), so a wrapper's proxy never carries it.
 - **Tools.** One neutral definition per tool (`name`, `description`, `inputSchema`), with omp's
   adapter and MCP's. The server is named `cockpit`, tool names bare. Descriptions say nothing
   omp-only. The daemon knows the caller from the bearer secret, as it knows omp's from its
   session.
 - **Who gets it.** A conversation of a profile with *May lead* on (Config, per profile, off by
   default), started by the user, gets all of it. A worker started by `agents` never does.
-- **A user profile names a base.** A wrapper around `agy` runs with the `agy` profile's quirks
-  and instruction channel (`_meta.antigravity.systemPrompt.append`) and its mode mapping; a
-  profile with base `generic` has none of them.
+- **The `agy` base** gives a wrapper agy's instruction channel
+  (`_meta.antigravity.systemPrompt.append`) and mode mapping (slice 1's profile base).
 - **Order:**
   - first `agents` (all of slice 2's actions) and `ask` (the window's existing form renderer;
     one question id, the first answer wins), which a lead needs;
   - then `schedule`, `plan`, `report_problem`, `telegram`;
-  - `connectors` stays omp's: it writes omp overlays;
-  - last, a narrow `message` tool for workers, only if peers need to address each other
-    themselves rather than through routing.
+  - `connectors` stays omp's: it writes omp overlays.
 - **The MCP server's `instructions`** carry the switch's text for harnesses without a channel of
   their own.
 
@@ -371,7 +388,7 @@ it has:
 - **None of this is a sandbox.** Agents run as the user and can read `~/.cockpit/token`
   (`RISKS.md`). The bounds on parent approvals are policy, and the transcript says who answered.
 - **Spend and provider crossing.** Workers spend on other providers' accounts, and a
-  conversation's text moves between providers: to a worker, back to omp, and through the
+  conversation's text moves between providers: to a worker, back to the lead, and through the
   helpers. Config says so when *Agents* or a harness switch is turned on.
 - **A profile's command is the user's**, set in Config. No tool call can name a command.
 - **Every fact keeps its source:** `harness` for what the harness said, `cockpit` for the
@@ -418,7 +435,7 @@ Taken on 2026-12-17, after the council:
 - **The follow-up** put the owner's answers and his note on omp leadership to them:
   - both chose omp-led orchestration with the collaboration owned by Cockpit;
   - Astra wanted a narrow MCP messaging tool for peers, while Opus showed that reply-to routing
-    covers them. Routing was chosen, the tool kept for slice 4;
+    covers them. Routing was chosen; round 5 dropped the tool, as workers never get MCP;
   - both accepted the owner's parent-approval choice in the bounded form above.
 - **Round 2** reviewed this spec: Claude Opus 7/10, GPT Astra 7.5/10. Fixed after it:
   - Telegram for ACP moved to slice 4;
@@ -437,7 +454,16 @@ Taken on 2026-12-17, after the council:
   - shell requests are judged by the parent's policy alone;
   - workers get no instructions to change memories;
   - workers reach the phone in slice 2.
+- **Round 4** confirmed those fixes: Claude Opus 10/10, GPT Astra 10/10.
 - **After the council**, the owner let workers write memory (owner decision 2), which lifts the
   read-only index rounds 2 and 3 had put on them.
 - **After the council (2)**, owner decision 5 made slice 4 unconditional and let an ACP session
   lead.
+- **Round 5**, on that change: Claude Opus 7/10, GPT Astra 7.5/10. Fixed after it:
+  - launch settings per conversation, so a woken worker never gets a lead's tools;
+  - a worker never has more freedom than its lead;
+  - ACP modes mapped only once verified, and followed live;
+  - the secret's lifecycle and `NO_PROXY`;
+  - long `/mcp` calls;
+  - the profile base moved to slice 1;
+  - omp workers' dialogs go to the user.
