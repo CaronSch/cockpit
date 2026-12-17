@@ -83,7 +83,7 @@
 
 .pad-text,
 .pad-marks {
-  font: var(--weight-regular) var(--text-sm) / 1.65 var(--font-code);
+  font: var(--weight-regular) var(--text-xs) / 1.65 var(--font-code);
   font-synthesis: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
