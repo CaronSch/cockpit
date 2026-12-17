@@ -4,8 +4,8 @@ import { el } from './dom.js';
 const REST_MS = 400;
 const NAMES = '.widget-tab-name, .widget-title';
 
-/** @param {HTMLElement} gridEl */
-export function attachFullNames(gridEl) {
+/** @param {HTMLElement} gridEl @param {(id: string) => boolean} named whether window `id` shows its whole name this way (not by a card of its own) */
+export function attachFullNames(gridEl, named) {
   const label = el('div', 'full-name');
   label.popover = 'manual';
   label.setAttribute('aria-hidden', 'true');
@@ -25,7 +25,8 @@ export function attachFullNames(gridEl) {
     const name = /** @type {Element} */ (e.target).closest?.(NAMES) ?? null;
     if (name === over) return;
     hide();
-    if (!name || ![name, ...name.children].some((n) => n.scrollWidth > n.clientWidth) || document.body.classList.contains('is-dragging')) return;
+    const owner = /** @type {HTMLElement | null} */ (name?.closest('.widget-tab') ?? name?.closest('.widget') ?? null);
+    if (!name || !named(owner?.dataset.id ?? '') || ![name, ...name.children].some((n) => n.scrollWidth > n.clientWidth) || document.body.classList.contains('is-dragging')) return;
     over = name;
     timer = window.setTimeout(() => {
       label.textContent = /** @type {HTMLElement} */ (name).innerText.replace(/\s+/g, ' ').trim();

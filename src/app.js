@@ -8,6 +8,7 @@ import { createDropIndicator } from './render/drop-indicator.js';
 import { createTabStrips, panelId, tabId } from './render/tab-strip.js';
 import { attachSashController } from './interaction/sash-controller.js';
 import { attachFullNames } from './ui/full-name.js';
+import { attachHoverCards } from './ui/hover-card.js';
 import { createDragController } from './interaction/drag-controller.js';
 import { createPalette } from './ui/palette.js';
 import { createWorkspaceSwitcher } from './ui/workspace-switcher.js';
@@ -114,6 +115,7 @@ export async function createApp(root) {
   }
   layoutAtom.subscribe(refreshScreen);
   const indicator = createDropIndicator(gridEl);
+  const hoverCards = attachHoverCards(gridEl);
 
   let bounds = { x: 0, y: 0, w: 0, h: 0 };
   let layout = computeLayout(null, bounds, LAYOUT_OPTIONS);
@@ -223,6 +225,7 @@ export async function createApp(root) {
         drawCrumb();
       },
       headActions: actions,
+      setHoverCard: (/** @type {((card: HTMLElement) => void) | null} */ fill) => hoverCards.set(leaf.id, fill),
       screen: screenAtom,
       outline(/** @type {readonly string[]} */ ids) {
         outlines.set(leaf.id, ids);
@@ -267,6 +270,7 @@ export async function createApp(root) {
       shownChanged: () => instance.shownChanged?.(),
       destroy() {
         offParams();
+        hoverCards.set(leaf.id, null);
         instance.destroy?.();
         closers.delete(leaf.id);
         faces.delete(leaf.id);
@@ -547,7 +551,7 @@ export async function createApp(root) {
   });
 
   attachSashController(api);
-  attachFullNames(gridEl);
+  attachFullNames(gridEl, (id) => !hoverCards.has(id));
   const drag = createDragController(api);
 
   /** @param {EventTarget | null} target */
