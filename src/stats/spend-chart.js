@@ -20,6 +20,7 @@ const FEATURES = {
   'session-titles': 'Session titles',
   'fork-titles': 'Fork titles',
   'connector-suggestions': 'Connector suggestions',
+  improvements: 'Improvement hints',
   'spotlight-ask': 'Spotlight Ask',
   'model-rates': 'Model price lookups',
   'cache-warm': 'Cache warming',

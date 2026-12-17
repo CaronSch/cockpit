@@ -49,7 +49,7 @@ const SETTINGS = [
   },
 ];
 
-/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
+/** The daemon's settings that are switches. @typedef {'idleCompaction' | 'decisionReview' | 'improvementHints' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
 /** @typedef {{ key: DaemonSwitch, label: string, detail: string }} DaemonSetting */
 
 /** The daemon's switches, in the order the menu lists them. @type {readonly DaemonSetting[]} */
@@ -63,6 +63,11 @@ export const DAEMON_SETTINGS = [
     key: 'decisionReview',
     label: 'Review decisions',
     detail: 'List the decisions an agent took without you, under each reply',
+  },
+  {
+    key: 'improvementHints',
+    label: 'Improvement hints',
+    detail: 'Once a day, a small model reads your usage counts, recent conversation openings and agent setup, and suggests one change to try on a new conversation',
   },
   {
     key: 'plans',

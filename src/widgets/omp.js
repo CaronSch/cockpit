@@ -47,7 +47,7 @@ import { addAsides, addNote, applyEvent, conversationName, createTranscript, nee
 import { renderItem, renderPending, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { pickTip, renderWelcome } from '../omp/welcome.js';
 import { attachSelectionPopup } from '../omp/selection-popup.js';
 import { btwQuestions } from '../omp/side-questions.js';
@@ -115,14 +115,15 @@ const agyBusy = (asking) =>
 
 /**
  * Why a message cannot go to an Antigravity conversation as typed, or null when it can: the
- * workbench's own commands but /new and /archive (forks, side questions, deep research, `!`
- * shell runs) are omp's.
+ * workbench's own commands but /new and /archive (forks, side questions, deep research,
+ * improvements, `!` shell runs) are omp's.
  * @param {string} text what the message box holds
  */
 function agyRefusal(text) {
   if (forkPrompt(text) !== null) return 'an Antigravity conversation cannot be forked.';
   if (btwQuestion(text) !== null) return 'side questions (/btw) are omp’s. Ask Antigravity in the conversation instead.';
   if (researchPrompt(text) !== null) return 'deep research (/research) runs on omp.';
+  if (improveId(text) !== null) return 'improvements (/improve) are set up by an omp agent.';
   if (shellCommand(text) !== null) return '! commands run through omp. Ask Antigravity to run it, or use a Terminal window.';
   return null;
 }
@@ -130,7 +131,7 @@ function agyRefusal(text) {
 /** @typedef {{ label: string, detail?: string, current?: boolean, pick: () => void, drag?: (event: PointerEvent, close: () => void) => void }} MenuEntry */
 /**
  * News the daemon broadcasts about some conversation (daemon/client.js), not always this window's.
- * @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates'} News
+ * @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements'} News
  */
 /** A part of the window that news redraws on its own, where the rest need not be. @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** One thing the transcript draws, by key; `rev` says when it must be built again. @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
@@ -168,8 +169,10 @@ const AFRESH_COMMANDS = [
 const BTW_COMMAND = { name: 'btw', aliases: [], hint: '<question>', description: 'Ask a side question; the answer stays out of the conversation' };
 /** The workbench's own: deep research, by the skill the daemon gives every omp (daemon/research/). @type {SlashCommand} */
 const RESEARCH_COMMAND = { name: 'research', aliases: [], hint: '<question>', description: 'Deep research: subagents search the web, every quote is checked against its page, then a sourced report' };
+/** The workbench's own: an improvement from the user's catalog, set up by this agent (daemon/improvements.js). @type {SlashCommand} */
+const IMPROVE_COMMAND = { name: 'improve', aliases: [], hint: '<id>', description: 'Have this agent set up an improvement from your catalog, fitted to you' };
 /** omp's commands the suggestions leave out: those the workbench has its own of, and the skill `/research` starts. */
-const OWN_COMMANDS = new Set(['fork', 'new', 'archive', 'btw', 'research', 'skill:cockpit-research']);
+const OWN_COMMANDS = new Set(['fork', 'new', 'archive', 'btw', 'research', 'improve', 'skill:cockpit-research']);
 
 /**
  * Whether the page is going away: its requests are cut off then, which says nothing of whether
@@ -288,6 +291,8 @@ function createPane(body, ctx, daemon) {
   const offUnread = daemon.onUnread(() => heard('unread'));
   // Decision reviews (daemon/decisions.js) arrive after the turn, for any conversation.
   const offDecisions = daemon.onDecisions(() => heard('decisions'));
+  // Improvement hints (daemon/improvements.js): a new conversation's welcome card offers the first.
+  const offImprovements = daemon.onImprovements(() => heard('improvements'));
   // Kept `/btw` side questions (daemon/asides.js), shown where they were asked after a reload or sleep.
   const offAsides = daemon.onAsides(() => heard('asides'));
   // The daemon's settings: plans switched off hide the Plan line.
@@ -1357,6 +1362,20 @@ function createPane(body, ctx, daemon) {
       return true;
     }
 
+    /**
+     * The prompt a `/improve <id>` draft sends: its catalog entry's brief, with why it was
+     * suggested when it is a hint now; '' for an id the catalog does not hold, null for any
+     * other draft.
+     * @param {string} text
+     */
+    function improvementPrompt(text) {
+      const id = improveId(text);
+      if (id === null) return null;
+      const { catalog, hints } = daemon.improvements();
+      const entry = catalog.find((e) => e.id === id);
+      return entry ? improvePrompt(entry, hints.find((h) => h.id === id)?.why ?? null) : '';
+    }
+
     async function send() {
       // An Antigravity conversation has none of the workbench's omp commands but /new and
       // /archive, and takes one message at a time (ACP has no steering).
@@ -1388,8 +1407,20 @@ function createPane(body, ctx, daemon) {
         addNote(state, 'error', 'research', 'Nothing sent: say what to research, as in /research how do heat pumps compare with gas boilers in running cost.');
         return schedule();
       }
-      // `/command` and `!shell` go as typed; comments and attachments wait for the next prompt.
-      const command = research === null && isCommand(draft.value);
+      // `/improve <id>` too: the brief of an entry of its user's improvement catalog, for the agent
+      // to set up (daemon/improvements.js).
+      const improvement = improvementPrompt(draft.value);
+      if (improvement === '') {
+        hideSuggestions();
+        const ids = daemon.improvements().catalog.map((e) => e.id);
+        addNote(state, 'error', 'improve', `Nothing sent: /improve takes an id from your improvement catalog${ids.length ? `, one of ${ids.join(', ')}` : ', which is empty'}.`);
+        return schedule();
+      }
+      const improving = improvement ? improveId(draft.value) : null;
+      const rewritten = research ?? improvement;
+      // `/command` and `!shell` go as typed; comments and attachments wait for the next prompt, as
+      // they do for `/improve`, whose brief is about the user's setup, not what they attached.
+      const command = rewritten === null && isCommand(draft.value);
       // A file dropped a moment ago may still be on its way to the daemon: send it too.
       if (!command) await composer.settled();
       // Asleep, the message waits in the box while the conversation wakes, then goes.
@@ -1402,7 +1433,7 @@ function createPane(body, ctx, daemon) {
         }
       }
       // The box may have been edited while the conversation woke: what it holds now is what goes.
-      const outgoing = composer.compose(research ? { withCards: true, draft: (text) => researchPrompt(text) ?? text } : { withCards: !command });
+      const outgoing = composer.compose(rewritten ? { withCards: research !== null, draft: (text) => (researchPrompt(text) ?? improvementPrompt(text)) || text } : { withCards: !command });
       const text = outgoing.message;
       if (!text) return;
       // A command runs as it would anyway; the rewind waits for a prompt.
@@ -1430,6 +1461,8 @@ function createPane(body, ctx, daemon) {
               return res?.ok === true;
             });
       void taking.then((took) => {
+        // A hint taken up, once the agent has it, is never offered again, sent from its card or typed.
+        if (took && improving) void daemon.answerImprovement(improving, 'taken').catch(() => {});
         // Give it all back if the agent refused it and nothing new has been written since.
         if (!took && !leaving) taken.restore();
       });
@@ -1777,9 +1810,9 @@ function createPane(body, ctx, daemon) {
       const q = match[1].toLowerCase();
       const starts = (/** @type {SlashCommand} */ c) => [c.name, ...c.aliases].some((n) => n.toLowerCase().startsWith(q));
       const contains = (/** @type {SlashCommand} */ c) => [c.name, ...c.aliases].some((n) => n.toLowerCase().includes(q));
-      // `/fork`, `/btw`, `/new`, `/archive` and `/research` are the workbench's own (send()): omp's `/btw` is its terminal UI's only.
+      // `/fork`, `/btw`, `/new`, `/archive`, `/research` and `/improve` are the workbench's own (send()): omp's `/btw` is its terminal UI's only.
       // An Antigravity conversation has only `/new` and `/archive` of them, beside its own commands.
-      const all = agy() ? [...AFRESH_COMMANDS, ...state.commands] : [FORK_COMMAND, BTW_COMMAND, ...AFRESH_COMMANDS, RESEARCH_COMMAND, ...state.commands.filter((c) => !OWN_COMMANDS.has(c.name))];
+      const all = agy() ? [...AFRESH_COMMANDS, ...state.commands] : [FORK_COMMAND, BTW_COMMAND, ...AFRESH_COMMANDS, RESEARCH_COMMAND, IMPROVE_COMMAND, ...state.commands.filter((c) => !OWN_COMMANDS.has(c.name))];
       const commands = [...all.filter(starts), ...all.filter((c) => !starts(c) && contains(c))].slice(0, MAX_SUGGESTIONS);
       suggestions.show(
         commands.map((c) => {
@@ -1894,8 +1927,8 @@ function createPane(body, ctx, daemon) {
     // dropped, continuing a copy of this conversation (named anew by its first prompt, by the
     // daemon). This box lets go of it once it is placed.
     sendBtn.addEventListener('pointerdown', (e) => {
-      // A bare `/research` is no prompt, here as on Send.
-      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '') return;
+      // A bare `/research` is no prompt, here as on Send; `/improve` is set up in this conversation.
+      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
       // A fork takes `/fork`'s prompt, or `/research`'s, as Send here would send it.
       const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
       const outgoing = prompt !== null ? composer.compose({ withCards: true, draft: () => prompt }) : composer.compose({ withCards: !isCommand(draft.value) });
@@ -2039,7 +2072,34 @@ function createPane(body, ctx, daemon) {
       /** @type {Entry[]} */
       const entries = [];
       // A new conversation, nothing said in it yet, opens on the welcome card, as omp's TUI does.
-      if (fresh()) entries.push({ key: 'welcome', rev: `${version ?? ''}:${agy()}`, render: () => renderWelcome(pickTip(tipRoll, !agy()), version) });
+      if (fresh()) {
+        // An improvement hint takes the tip's place: omp conversations only, as `/improve` briefs omp's agent.
+        const hint = agy() ? null : (daemon.improvements().hints[0] ?? null);
+        const answer = (/** @type {string} */ id, /** @type {'later' | 'never'} */ action) =>
+          void daemon.answerImprovement(id, action).catch((err) => {
+            addNote(state, 'error', 'improve', `Not saved: ${errorMessage(err)}`);
+            schedule();
+          });
+        entries.push({
+          key: 'welcome',
+          rev: `${version ?? ''}:${agy()}:${hint ? `${hint.id}:${hint.why}` : ''}`,
+          render: () =>
+            renderWelcome(pickTip(tipRoll, !agy()), version, hint && {
+              ...hint,
+              // What the box holds stays: the brief goes on its own, and the text comes back after,
+              // or in its place when nothing went (the agent did not start, the id is gone).
+              setUp: async () => {
+                const before = composer.text;
+                const command = `/improve ${hint.id}`;
+                composer.setText(command);
+                await send();
+                if (!composer.text || composer.text === command) composer.setText(before);
+              },
+              later: () => answer(hint.id, 'later'),
+              never: () => answer(hint.id, 'never'),
+            }),
+        });
+      }
       const lineAt = lineFrom === null ? -1 : unreadLineAt(shown.items, lineFrom);
       lineKey = lineAt === -1 ? null : `unread:${lineFrom}`;
       shown.items.forEach((item, i) => {
@@ -2516,6 +2576,8 @@ function createPane(body, ctx, daemon) {
           // The main-chat switch folds quiet runs away or shows them in full: the transcript too.
           if (daemon.inMainChat(file) !== drawnMainChat) return 'all';
           return scheduledNow().key !== scheduledKey ? 'scheduled' : null;
+        case 'improvements':
+          return fresh() ? 'transcript' : null;
       }
     }
 
@@ -2685,6 +2747,7 @@ function createPane(body, ctx, daemon) {
       offActivity();
       offUnread();
       offDecisions();
+      offImprovements();
       offAsides();
       offDaemonSettings();
       offForks();

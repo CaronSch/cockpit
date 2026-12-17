@@ -800,6 +800,13 @@ Claude Fable 5.2 needs (18.12.3's 2.1.280 was refused).
   instruction that outlives it. *Response:* have agents that read strangers' text (Telegram,
   research, quiet scheduled runs) save no memory, or show each memory write in the agent window for
   its user to keep or drop.
+- **An improvement the model wrote briefs an agent with write access.** The daily run reads the
+  titles and opening requests of recent conversations, which may be a stranger's words (a Telegram
+  chat, a scheduled run's prompt), and may add a catalog entry whose `setup` text `/improve` hands
+  an agent as its brief (`daemon/improvements.js`). The card shows the entry's title, goal and why
+  before Set it up, and the brief asks the agent to show its changes and ask before writing outside
+  its directory, but not the brief itself. *Response:* leave conversations that started from
+  strangers' text out of the run's input, and show a model-written brief in full before it is sent.
 
 ## When Vega, Mermaid or Temml ship a security fix
 

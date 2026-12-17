@@ -37,7 +37,7 @@ import { addUsage, HELPER_FEATURES } from './model-helper.js';
 /** @import { Usage } from '../src/omp/spend.js' */
 /** @import { SpendFeature } from '../src/stats/spend-chart.js' */
 
-const VERSION = 3;
+const VERSION = 4;
 const STEER_WITHIN_MS = 10 * 60_000;
 const TURN_ENDS = new Set(['stop', 'aborted', 'error', 'length']);
 const TURN_GAP_MAX_MS = 30 * 60_000;
@@ -86,8 +86,9 @@ const sideFeature = (purpose) => purpose === 'compaction' || purpose.startsWith(
 /**
  * Anything else: a subagent spawned (`agent`, its agent), a tool call that failed (`error`, the
  * tool), a `!` command (`shell`), a `compaction`, a thinking level set (`thinking`, the level),
- * an MCP tool used (`mcp`, its `mcp__…` command), a skill used (`skill`, its name).
- * @typedef {[key: string, at: number, type: 'agent' | 'error' | 'shell' | 'compaction' | 'thinking' | 'mcp' | 'skill', what: string]} EventFact
+ * an MCP tool used (`mcp`, its `mcp__…` command), a skill used (`skill`, its name), a program an
+ * agent ran in `bash` (`command`, its name: `programsOf`).
+ * @typedef {[key: string, at: number, type: 'agent' | 'error' | 'shell' | 'compaction' | 'thinking' | 'mcp' | 'skill' | 'command', what: string]} EventFact
  */
 /**
  * One journal as read so far: `rel` is its path under its root, `offset` where its next line
@@ -143,11 +144,12 @@ const zeroRecords = () => ({ comments: 0, questions: 0, answers: 0, asides: 0, p
  * Everything the journals say, summed: `days` oldest first (only days with something in them);
  * `hours` the prompts by hour of the week, Monday 0:00 first (local time); the lists most first.
  * `uses`: how often the agents of each directory used each MCP tool (by command) and skill
- * (connector-usage.js), for the Connectors window.
+ * (connector-usage.js), for the Connectors window. `commands`: the programs agents ran in `bash`
+ * (improvements.js reads which CLIs a user's agents work with).
  * `scan`: how many journals and bytes there are, how much this look read and how long it took.
  * @typedef {{
  *   totals: JournalTotals, days: DayStats[], hours: number[], models: ModelStats[],
- *   tools: Array<{ name: string, calls: number, errors: number }>, agents: Array<{ name: string, count: number }>,
+ *   tools: Array<{ name: string, calls: number, errors: number }>, commands: Array<{ name: string, count: number }>, agents: Array<{ name: string, count: number }>,
  *   thinking: Array<{ name: string, count: number }>, stops: Array<{ name: string, count: number }>,
  *   projects: Array<{ cwd: string, prompts: number, cost: number, requests: number, conversations: number }>,
  *   conversations: ConversationStats[],
@@ -192,6 +194,42 @@ function readTitle(journal, head) {
   } catch {}
 }
 
+/** Wrappers that run the program after them. */
+const WRAPPERS = new Set(['sudo', 'env', 'time', 'nohup', 'exec', 'command', 'timeout', 'xargs', 'nice']);
+const PROGRAM = /^[A-Za-z][A-Za-z0-9._+-]{0,31}$/;
+/** A heredoc's body, from its `<<WORD` line to its closing `WORD` line: data, not commands. */
+const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g;
+/** A quoted string: an argument, whatever words it holds, but for the `$(…)` a double-quoted one runs. */
+const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g;
+const SUBSTITUTION = /\$\(([^()]*)\)/g;
+
+/**
+ * The programs a shell command runs, by name, each once: the first word of each simple command
+ * (split at `;`, `&&`, `||`, `|`, newlines and substitutions), past variable assignments and
+ * wrappers (`sudo`, `env`, `timeout 5`…), its directory dropped; heredoc bodies and quoted
+ * strings are arguments, never commands, but for the `$(…)` a double-quoted string runs. Only
+ * names are kept: never the arguments, which may hold anything.
+ * @param {string} command @returns {string[]}
+ */
+export function programsOf(command) {
+  /** @type {Set<string>} */
+  const found = new Set();
+  /** The commands double-quoted strings run, each read on its own: the string stays one argument. @type {string[]} */
+  const substituted = [];
+  const bare = command.replace(HEREDOC, '').replace(QUOTED, (quoted) => {
+    if (quoted[0] === '"') for (const m of quoted.matchAll(SUBSTITUTION)) substituted.push(m[1]);
+    return "''";
+  });
+  for (const part of [bare, ...substituted].join('\n').split(/\n|;|&&|\|\||\||\$\(|`|\(/)) {
+    const words = part.trim().split(/\s+/);
+    let i = 0;
+    while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || WRAPPERS.has(words[i]) || (i > 0 && /^(-|\d)/.test(words[i])))) i++;
+    const name = words[i]?.split('/').at(-1) ?? '';
+    if (PROGRAM.test(name)) found.add(name);
+  }
+  return [...found];
+}
+
 /**
  * The MCP tools and skills a message used, as events: each once, keyed apart from the message.
  * @param {Journal} journal @param {{ mcp: string[], skill: string[] }} uses @param {string} key @param {number} at
@@ -210,6 +248,9 @@ function readMessage(journal, message, key, at, sub) {
     for (const part of Array.isArray(message.content) ? message.content : []) {
       if (part?.type !== 'toolCall' || typeof part.name !== 'string') continue;
       tools.push(part.name);
+      if (part.name === 'bash' && typeof part.arguments?.command === 'string') {
+        for (const name of programsOf(part.arguments.command)) journal.events.push([`${key}#cmd${tools.length}:${name}`, at, 'command', name]);
+      }
       const tasks = part.name === 'task' ? part.arguments?.tasks : null;
       if (Array.isArray(tasks)) tasks.forEach((task, i) => journal.events.push([`${key}#${i}`, at, 'agent', str(task?.agent) ?? 'task']));
     }
@@ -350,6 +391,8 @@ function summarise(journals, helperDays) {
   const thinking = new Map();
   /** @type {Map<string, number>} */
   const stops = new Map();
+  /** @type {Map<string, number>} */
+  const commands = new Map();
   /** The MCP tools and skills used, by directory. @type {Map<string, { mcp: Record<string, number>, skill: Record<string, number> }>} */
   const uses = new Map();
   /** @type {Map<string, ConversationStats>} */
@@ -465,6 +508,11 @@ function summarise(journals, helperDays) {
 
     for (const [key, at, type, what] of journal.events) {
       if (!fresh(key)) continue;
+      // A program run counts in the totals' list only, never against a day or hour.
+      if (type === 'command') {
+        bump(commands, what);
+        continue;
+      }
       // A use counts for its conversation's directory only, never in the totals.
       if (type === 'mcp' || type === 'skill') {
         if (!conversation.cwd) continue;
@@ -521,6 +569,7 @@ function summarise(journals, helperDays) {
     hours,
     models: [...models.values()].sort((a, b) => b.cost - a.cost || b.requests - a.requests),
     tools: [...tools].map(([name, t]) => ({ name, ...t })).sort((a, b) => b.calls - a.calls),
+    commands: ranked(commands),
     agents: ranked(agents),
     thinking: ranked(thinking),
     stops: ranked(stops),

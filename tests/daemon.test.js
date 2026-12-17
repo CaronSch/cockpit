@@ -41,6 +41,7 @@ import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
 import { createUpdates } from '../daemon/updates.js';
 import { loadRisks } from '../daemon/risks.js';
+import { loadImprovements } from '../daemon/improvements.js';
 import { loadStats } from '../daemon/stats.js';
 import { createModelHelper } from '../daemon/model-helper.js';
 import { loadConnectors } from '../daemon/connectors.js';
@@ -322,6 +323,8 @@ beforeAll(async () => {
       { risks: join(cwd, 'RISKS.md'), ompPath: FAKE_OMP, ghPath: 'gh', tailscalePath: 'tailscale', agyPath: 'agy', stateDir: join(cwd, 'state'), sessionRoots: [join(cwd, 'omp-sessions')] },
       { file: join(cwd, 'state', 'risks-seen.json') },
     ),
+    // Never started: no run, so the shipped catalog and no hints.
+    improvements: await loadImprovements({ file: join(cwd, 'state', 'improvements.json'), stats, history, settings, runHelper, instructions: [], skills: async () => [] }),
     stats,
     connectors: await loadConnectors({ file: join(cwd, 'state', 'connectors.json'), dir: join(cwd, 'state', 'connectors'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent'), history, stats, runHelper }),
     accounts: await loadAccounts({ file: join(cwd, 'state', 'accounts.json'), dir: join(cwd, 'state', 'accounts'), ompPath: FAKE_OMP, agentDir: join(cwd, 'omp-agent') }),
