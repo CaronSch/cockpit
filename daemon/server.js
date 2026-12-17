@@ -1283,12 +1283,12 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await telegram.startAccount({ apiId: Number(body.apiId), apiHash: body.apiHash.trim(), phone: body.phone });
             return noContent();
           },
-          // The account's switches: whether agents may send as the user, and read all their private chats.
+          // The account's switches: whether agents may send as the user, and read all their chats.
           PATCH: async (req) => {
-            const { readOnly, readAll } = (await readJson(req)) ?? {};
+            const { readOnly, readAllChats } = (await readJson(req)) ?? {};
             if (typeof readOnly === 'boolean') await telegram.setReadOnly(readOnly);
-            else if (typeof readAll === 'boolean') await telegram.setReadAll(readAll);
-            else throw new HttpError(400, 'expected { readOnly: boolean } or { readAll: boolean }');
+            else if (typeof readAllChats === 'boolean') await telegram.setReadAllChats(readAllChats);
+            else throw new HttpError(400, 'expected { readOnly: boolean } or { readAllChats: boolean }');
             return noContent();
           },
           // A sign-in given up.

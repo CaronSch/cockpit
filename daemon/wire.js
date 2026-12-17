@@ -171,7 +171,7 @@
  *                                      another change is under way
  *   POST   /api/telegram/account       { apiId, apiHash, phone } → 204: signing in to that account
  *                                      began, Telegram sent a code (the view's `login` waits on it)
- *   PATCH  /api/telegram/account       { readOnly } or { readAll } → 204: whether the agents' tool may only
+ *   PATCH  /api/telegram/account       { readOnly } or { readAllChats } → 204: whether the agents' tool may only
  *                                      read through it, and whether it may read all its chats
  *   DELETE /api/telegram/account       → 204: that sign-in given up
  *   POST   /api/telegram/account/code  { code } → 204: the code, which connects or asks for the password
