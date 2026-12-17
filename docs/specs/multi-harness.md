@@ -144,7 +144,7 @@ flowchart LR
 
 ## Slice 1: ACP foundation
 
-Shippable alone; changes nothing for omp.
+Shippable alone; changes no omp behaviour.
 
 1. **`daemon/acp-session.js` with profiles.** `daemon/agy-session.js` becomes the generic ACP
    session plus an `agy` profile. The agy-specific fields in `src/agy/transcript.js` move behind
@@ -158,14 +158,17 @@ Shippable alone; changes nothing for omp.
 3. **The queue.** A FIFO of envelopes in the ACP session.
    - It fixes `deliver.js` for every harness, and the window's Send while busy becomes a queued
      message rather than a refusal.
-   - When an answer is followed by a queued prompt, the turn is not handed back: the hub passes
-     that turn end on as quiet (`signalOf` itself stays stateless), so no unread mark and no
-     notification. omp's own queue is unchanged.
+   - When an answer is followed by a queued prompt, the turn is not handed back. The hub treats
+     it as it treats omp's turn that waits on async work (the `resumes` path in
+     `daemon/hub.js`): no unread mark, no notification. Recaps and decision reviews run once the
+     queue is empty, and a notification the drained turns owe (an escalation, a `cockpit: show`)
+     is still given then. `signalOf` itself stays stateless. omp's own queue is unchanged.
 4. **Capabilities** on `SessionMeta` and in the window (above). The harness union becomes the
    profile registry.
    - Modes too: an ACP window whose profile offers modes gets a mode menu (`session/set_mode`),
      and the daemon follows `modes.currentModeId` and `current_mode_update`. agy starts in
-     `default`, which asks before acting.
+     `default`, which asks before acting. The mode last set is kept with the conversation and set
+     again on resume, as the config options are (agy resets both on `session/resume`).
    - The provider shown for a model comes from the profile, not from the reducer (agy's reducer
      says `google` for every ACP model today).
 5. **Turn outcomes, the same for every harness.** The reducers set the facts quiet-run folding
@@ -190,7 +193,7 @@ Shippable alone; changes nothing for omp.
    session in one step, before producers multiply (`deliver.js` `holder`).
 10. **User profiles live in a file of their own**, `<state>/harnesses.json`, not in
     `settings.json`. A profile is a command Cockpit runs, so backups carry it in the group that
-    warns its contents can run code.
+    warns its contents can run code: Agent setup (`agent`, `daemon/backup-files.js`).
 
 ## Slice 2: agents
 
@@ -207,7 +210,10 @@ slice 4. It is offered only while Config's *Agents* switch is on, off by default
 | `answer` | `request`, `option` (`allow` or `deny`)           | done, or why not |
 
 `start` waits for the conversation to start (omp's `get_state`, ACP's `session/new`), never for
-its turn. The `id` it returns lasts across sleep and restarts, unlike the hub's session id.
+its turn. The `id` it returns lasts across sleep, restarts and a rewind (the registry answers to
+the old id too, `moved`), unlike the hub's session id. A `model` asked for is checked once the
+conversation has started, and `start` fails if it did not take: omp keeps its default when
+`set_model` is refused (`daemon/omp-session.js`).
 
 **Who `agents` reaches.** The daemon knows the caller from the session the host tool call came
 from. `send`, `read`, `stop` and `answer` reach only the caller's links: its children and the
@@ -224,13 +230,15 @@ schedules are restored paused.
   - **Agent envelopes are queued by the daemon for omp too.** omp's `followUp` joins the running
     turn (`daemon/hub.js`), so two envelopes, or an envelope and the user's message, would share
     one turn and one answer. The daemon sends an omp conversation one agent envelope at a time,
-    after its turn ends. A message the user sends while an agent envelope's turn runs takes the
-    turn over: the envelope settles `superseded`, and its sender gets a notice saying so.
+    after its turn ends. While an agent envelope's turn runs, scheduled, Telegram and review
+    deliveries to that conversation wait in the same queue. Only the user's own message takes
+    the turn over: the envelope settles `superseded`, and its sender gets a notice saying so.
   - A turn that ends stopped or failed routes a one-line notice saying so, never partial text,
     and only to the coordinator: it ends a peer exchange.
   - Envelopes between agents are written to disk before `send` returns, so a routed answer
     survives a daemon restart. One whose sending was cut off is never resent blindly. A worker
-    turn a restart cut short sends its coordinator a stopped notice.
+    turn a restart cut short is not woken with the restart's resume message
+    (`daemon/restart.js`); its coordinator gets a stopped notice instead.
   - **An answer with nowhere to go** settles `failed`: its `replyTo` was archived, its profile
     removed, or it would not wake. The worker is then marked unread, whatever its `you=` said,
     so finished work is not lost.
@@ -296,6 +304,11 @@ schedules are restored paused.
   in `default`, which asks. An ACP worker starts in its profile's verified asking mode, and its
   requests then follow the rules below. A profile with no verified asking mode is started only on
   the same terms as `omp`. An omp worker's dialogs go to the user.
+  - The ceiling holds after launch too. A worker's mode is checked on every
+    `current_mode_update` and on resume. A mode above its lead's policy that the user did not
+    set in the worker's window (the harness switched itself, say) is set back by the daemon,
+    server-side, and the user is told. A mode the user sets in the window is the user's call,
+    and the window shows it.
 - **At most 3 live children per parent, 6 in all.** A `start` past either limit is refused with
   the reason.
 - **A child's `cwd`** lies, after symlinks are resolved, inside the parent's directory or a
@@ -334,8 +347,8 @@ schedules are restored paused.
    child's `cwd`, after symlinks are resolved. A path that does not exist yet is judged by its
    nearest existing parent. A file request with no locations, or one reaching outside, goes to
    the user. A shell request (`execute`) is judged by rule 2 alone. agy 1.5.32 sends
-   `locations` on an edit's request, as a resolved path; on reads and searches it is a probe
-   (below).
+   `locations` on an edit's request, as a resolved path (the fake gains them); on reads and
+   searches it is a probe (below).
 4. The parent gets the raw call (`kind`, `rawInput`, `locations`), not only the child's title,
    which the child writes.
 5. The parent may allow or reject once only, bound to the live request and the exact option id.
@@ -610,3 +623,11 @@ Taken on 2026-12-17, after the council:
   - lasting ids from `start`;
   - journals that hold whole steps only;
   - the probes listed before building.
+- **Round 11**, on taking in the owner's review: Claude Opus 8/10, GPT Astra 8.5/10. Fixed after
+  it:
+  - a queued turn end defers recaps and reviews instead of skipping them;
+  - a mode is kept across a wake, and a worker's mode capped by its lead's;
+  - other deliveries wait behind a delegated omp turn;
+  - a requested model is checked;
+  - interrupted worker turns are reported stopped, not resumed;
+  - small corrections.
