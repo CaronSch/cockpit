@@ -152,8 +152,11 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 
 ## When agy is upgraded past 1.5.32
 
-- **Antigravity leans on agy's ACP dialect** (tool `name`/`args`, `messageId`, a `session/resume`
-  that replays nothing). Sign: unrecognised entries, a woken conversation that forgot. *Response:*
+- **Antigravity leans on agy 1.5.32's ACP dialect** (tool `name`/`args`, `messageId`, modes
+  `default`/`accept-edits`/`plan` resetting to `default` on resume, `auto` unavailable without
+  sandbox, mid-turn `session/set_mode`, resolved `locations`, `_meta.antigravity.systemPrompt.append`,
+  non-replaying `session/resume`; `default` defers to local settings so no agy mode is treated as
+  verified asking-only). Sign: unrecognised entries, a woken conversation that forgot. *Response:*
   record a fresh exchange (never committed); update `daemon/acp-session.js` and `src/acp/`.
 
 ## When Claude Code changes its memory format
@@ -204,6 +207,22 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 - **Unknown ACP events and journal versions.** Custom ACP agents or newer Cockpit builds may emit
   unrecognised updates or journal versions. *Response:* surface unknown entries as unrecognised and
   flag unknown journal `version`s rather than misreading them.
+
+## When Agents is turned on
+
+- **Spend amplification and cross-provider data flow.** A lead conversation with `agents` on can
+  start multiple worker conversations on other providers' accounts, and prompts, answers and
+  project memory cross between providers (and through omp's helpers for recaps and suggestions).
+  *Response:* `agents` and every per-harness instruction switch are off by default, bounded by
+  Config's live-worker limits (3 per parent, 6 total), and disclosed where they are turned on.
+- **Parent approvals and worker memory bounds are policy, not a sandbox.** Agents run as the user
+  and can read `~/.cockpit/token`; parent permission forwarding (`daemon/agents.js`) and read-only
+  worker memory constrain what Cockpit asks and instructs, not the OS. *Response:* bound parent
+  approvals to once-only options, resolved `cwd` paths and the lead's own launch policy, show who
+  answered in the transcript, and keep workers read-only on memory unless opted in.
+- **Peer exchanges can loop.** Two peer workers routed to each other could bounce messages back and
+  forth without converging. *Response:* enforce Config's hop cap (default 8), returning the final
+  answer unquieted to the coordinator when reached.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 
@@ -271,8 +290,10 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 - **`connectors enable` takes the agent's word.** *Response:* a pending change the user approves.
 - **A quiet repeating scheduled prompt runs whatever it says** under a harmless title. *Response:*
   make an agent-made repeating prompt's first run notify.
-- **Memory carries what an agent read into later sessions.** *Response:* no memory saves while
-  reading strangers' text, or show each write.
+- **Memory carries what an agent read into later sessions** (including ACP harnesses whose
+  instruction switch is on; read-only workers are instruction-level policy, not a sandbox).
+  *Response:* keep workers read-only by default, no memory saves while reading strangers' text, or
+  show each write.
 - **A model-written improvement briefs an agent** (`daemon/improvements.js`; the card hides the
   brief). *Response:* leave stranger-started conversations out; show the brief before sending.
 

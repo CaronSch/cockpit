@@ -17,6 +17,7 @@
 /** @import { AcpProfileHint, Capability } from '../src/acp/profile.js' */
 /** @import { HarnessInfo } from './harnesses.js' */
 /** @import { MirrorChoices } from './mirror.js' */
+/** @import { AgentsView } from './agents-store.js' */
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
@@ -80,11 +81,18 @@
 
 /**
  * One event emitted by the daemon itself in a conversation: an assembled reply step (`step`),
- * live queue state (`queue`), or a mode change (`mode`).
+ * live queue state (`queue`), a mode change (`mode`), a permission answer (`permission`), an
+ * escalated approval (`escalation`), a worker's recorded disposition (`disposition`), a lead
+ * unfolding a folded turn (`show`), or a daemon notice (`notice`).
  * @typedef {(
  *   | { event: 'step', step: string, messageId: string | null, blocks: StepBlock[] }
  *   | { event: 'queue', queue: Array<{ id: string, from: string, text: string }> }
  *   | { event: 'mode', modeId: string, userSet: boolean }
+ *   | { event: 'permission', requestId: string, by: 'user' | 'agent', agentId?: string, agentTitle?: string | null, option: string }
+ *   | { event: 'escalation', requestId: string, question: string, reason: string }
+ *   | { event: 'disposition', envelopeId: string, you: 'notify' | 'quiet', lead: 'shown' | 'folded', line: string | null }
+ *   | { event: 'show', line: string }
+ *   | { event: 'notice', level: 'info' | 'warning' | 'error' | 'muted', text: string }
  * )} CockpitEventBody
  */
 
@@ -121,7 +129,7 @@
  */
 
 /**
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, harnesses: HarnessInfo[], bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorChoices, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, agents: AgentsView, settings: DaemonSettings, harnesses: HarnessInfo[], bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorChoices, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
  */
 
 /** @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity */
@@ -161,6 +169,7 @@
 /** @typedef {{ kind: 'origins', origins: Origins }} OriginsEvent */
 
 /** @typedef {{ kind: 'forks', forks: Forks }} ForksEvent */
+/** @typedef {{ kind: 'agents', agents: AgentsView }} AgentsEvent */
 
 /** @typedef {{ kind: 'decisions', ompId: string, reviews: Reviews }} DecisionsEvent */
 /** @typedef {{ kind: 'asides', ompId: string, asides: Aside[] }} AsidesEvent */
@@ -196,7 +205,7 @@
 /** @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** Too large for the stream; read via GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | HarnessesEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | AgentsEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | HarnessesEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string }} DaemonConfig

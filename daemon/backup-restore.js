@@ -45,13 +45,18 @@ function pause(path, data) {
     watch.status = 'failed';
     watch.error = 'Stopped after restore.';
   }
+  if (path === 'state/agents.json' && Array.isArray(data.envelopes)) for (const env of data.envelopes) {
+    if (env.state !== 'queued') continue;
+    env.state = 'cancelled';
+    env.error = 'Cancelled after restore.';
+  }
 }
 
 // Never field-merge two versions of one record (e.g. workspace layouts).
 /** @param {any} current @param {any} incoming */
 function merge(current, incoming) {
   const result = { ...current };
-  for (const key of ['tasks', 'runs', 'workspaces', 'watches', 'reports', 'annotations', 'asides', 'pinned', 'mainChat']) {
+  for (const key of ['tasks', 'runs', 'workspaces', 'watches', 'reports', 'annotations', 'asides', 'pinned', 'mainChat', 'envelopes']) {
     if (!Array.isArray(incoming[key])) continue;
     const kept = new Map();
     for (const item of [...current[key] ?? [], ...incoming[key]]) {
@@ -60,7 +65,7 @@ function merge(current, incoming) {
     }
     result[key] = [...kept.values()];
   }
-  for (const key of ['origins', 'forks', 'unread', 'from', 'recaps', 'reviews']) {
+  for (const key of ['origins', 'forks', 'unread', 'from', 'recaps', 'reviews', 'links', 'aliases', 'events']) {
     if (incoming[key] && !Array.isArray(incoming[key])) result[key] = { ...incoming[key], ...current[key] };
   }
   return result;

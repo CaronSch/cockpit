@@ -10,11 +10,11 @@
  */
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { ACP_BASE_CAPABILITIES, OMP_CAPABILITIES, acpHint, quirksFor } from '../src/acp/profile.js';
+import { ACP_BASE_CAPABILITIES, OMP_CAPABILITIES, acpHint, quirksFor, verifiedModesFor } from '../src/acp/profile.js';
 import { resolvePath } from './files.js';
 import { Refused } from './refused.js';
 import { loadStateFile } from './state-file.js';
-/** @import { AcpBase, AcpProfileHint, AcpQuirks, Capability } from '../src/acp/profile.js' */
+/** @import { AcpBase, AcpProfileHint, AcpQuirks, Capability, ModeFreedom } from '../src/acp/profile.js' */
 
 const VERSION = 1;
 const PROFILE_ID = /^[a-z0-9][a-z0-9._-]{0,39}$/;
@@ -41,6 +41,7 @@ export class HarnessRefused extends Refused {}
  *   command: string[],
  *   installed: boolean,
  *   capabilities: readonly Capability[],
+ *   instructionChannel: 'agy-meta' | null,
  * }} HarnessInfo
  */
 
@@ -56,6 +57,7 @@ export class HarnessRefused extends Refused {}
  *   installed: boolean,
  *   capabilities: readonly Capability[],
  *   quirks: AcpQuirks,
+ *   verifiedModes: Readonly<Record<string, ModeFreedom>>,
  *   root: string,
  *   idMode: 'harness' | 'cockpit',
  * }} AcpProfile
@@ -152,6 +154,7 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
     installed: agyPath !== null,
     capabilities: ACP_BASE_CAPABILITIES,
     quirks: quirksFor('agy'),
+    verifiedModes: verifiedModesFor('agy'),
     root: agyRoot,
     idMode: 'harness',
   });
@@ -171,6 +174,7 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
       installed: bin !== null,
       capabilities: ACP_BASE_CAPABILITIES,
       quirks: quirksFor(p.base),
+      verifiedModes: verifiedModesFor(p.base),
       root: acpRoot,
       idMode: 'cockpit',
     };
@@ -187,6 +191,7 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
     command,
     installed: p.installed,
     capabilities: p.capabilities,
+    instructionChannel: p.quirks.instructionChannel,
   });
 
   /** All harnesses (built-in `omp`, built-in `agy`, then user profiles) for the UI. @returns {HarnessInfo[]} */
@@ -202,6 +207,7 @@ export async function loadHarnesses({ file, agyPath, agyRoot, acpRoot }) {
       command: [],
       installed: true,
       capabilities: OMP_CAPABILITIES,
+      instructionChannel: null,
     };
     return [omp, toInfo(agyProfile()), ...store.get().map((p) => toInfo(toAcpProfile(p), p.command))];
   }

@@ -45,13 +45,17 @@ export function createDelivery({ hub, isArchived }) {
   }
 
   return {
-    /** @param {ConversationTarget} target @param {string} message @param {string} [from] @returns {Promise<string>} */
-    async deliver(target, message, from = 'delivery') {
+    /**
+     * Sends `message` to `target`'s conversation, waking it if need be: the session that took it.
+     * @param {ConversationTarget} target @param {string} message @param {string | { from?: string, envelopeId?: string, raw?: boolean, mode?: string | null }} [fromOrOpts] @returns {Promise<string>}
+     */
+    async deliver(target, message, fromOrOpts = 'delivery') {
+      const opts = typeof fromOrOpts === 'string' ? { from: fromOrOpts } : fromOrOpts;
       const id = await holder(target);
       await untilReady(id);
       const session = hub.get(id);
       if (!session) throw new DeliveryRefused(409, 'the agent exited before it took the message');
-      const res = await session.prompt(message, 'followUp', { from });
+      const res = await session.prompt(message, 'followUp', opts);
       if (!res.ok) throw new DeliveryRefused(409, `the agent did not take the message: ${res.error}`);
       return id;
     },

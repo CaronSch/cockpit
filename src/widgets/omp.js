@@ -35,7 +35,7 @@ import { toolFiles } from '../omp/tool-files.js';
 import { awaitedAfter, signalOf } from '../omp/activity.js';
 import { compactWork, foldTurns, isNarration, isResponse, responseStarts } from '../omp/visibility.js';
 import { unreadLineAt } from '../omp/unread-line.js';
-import { foldQuietRuns, readScheduled } from '../omp/scheduled-runs.js';
+import { foldQuietRuns, isQuietPrompt, readScheduled } from '../omp/scheduled-runs.js';
 import { placeReviews } from '../omp/decisions.js';
 import { coldAt } from '../omp/cold.js';
 import { turnProgress } from '../omp/todos.js';
@@ -49,6 +49,7 @@ import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
 import { readPref, writePref } from '../ui/prefs.js';
 import * as frame from '../ui/frame.js';
+import { applyCockpit } from '../acp/transcript.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
@@ -62,7 +63,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /**
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: Harness | null }} OmpParams
  */
-/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'harnesses'} News */
+/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'agents' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'harnesses'} News */
 /** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
 const SEEN_EVERY_MS = 60_000;
@@ -187,6 +188,7 @@ function createPane(body, ctx, daemon) {
     daemon.onAsides(() => heard('asides')),
     daemon.onSettings(() => heard('plan')),
     daemon.onForks(() => heard('forks')),
+    daemon.onAgents(() => heard('agents')),
     daemon.onRecaps(() => heard('recaps')),
     daemon.onModelRates(() => heard('rates')),
     daemon.onSchedule(() => heard('schedule')),
@@ -699,6 +701,10 @@ function createPane(body, ctx, daemon) {
           const caps = conversation.capabilities ?? daemon.harnesses().find((p) => p.id === h)?.capabilities ?? (h === 'omp' ? OMP_CAPABILITIES : ACP_BASE_CAPABILITIES);
           asleep = { id: conversation.id, cwd: conversation.cwd, archived: conversation.archived === true, harness: h, capabilities: caps };
           seedConversation(state, conversation);
+          // Apply omp-worker cockpit events stored beside the journal so asleep workers read like ACP ones.
+          const agentsView = daemon.agents();
+          const resolvedId = agentsView.aliases[conversation.id] ?? conversation.id;
+          for (const entry of agentsView.events[resolvedId] ?? []) applyCockpit(state, entry, entry.at);
           schedule();
         })
         .catch((err) => {
@@ -1213,7 +1219,7 @@ function createPane(body, ctx, daemon) {
       const after = lastSaid();
       const start = state.items.findLastIndex((i) => i.kind === 'user' && !i.byAgent);
       const prompt = state.items[start];
-      if (prompt?.kind === 'user' && readScheduled(prompt.text)?.quiet) return;
+      if (prompt?.kind === 'user' && isQuietPrompt(prompt.text)) return;
       const reply = state.items
         .slice(start + 1)
         .flatMap((i) => (i.kind === 'assistant' ? i.blocks.flatMap((b) => (b.kind === 'text' && b.text.trim() ? [b.text.trim()] : [])) : []))
@@ -1705,6 +1711,8 @@ function createPane(body, ctx, daemon) {
           return daemon.annotations(id) !== drawnAnnotations ? 'marks' : null;
         case 'plan':
           return lines.planChanged() ? 'plan' : null;
+        case 'agents':
+          return 'all';
         case 'forks':
         case 'recaps':
           return null;

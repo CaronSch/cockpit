@@ -1,4 +1,5 @@
-/** Scheduled runs as a conversation holds them. */
+/** Scheduled runs and folded worker answers as a conversation holds them. */
+import { hasCockpitShow, readFoldedAnswer } from '../agents/protocol.js';
 import { isResponse } from './visibility.js';
 /** @import { AssistantItem, Item, UserItem } from './transcript.js' */
 
@@ -79,10 +80,30 @@ export function scheduledRuns(items) {
   });
 }
 
+/** Whether a prompt opens a quiet scheduled run or a folded worker answer. @param {string} text */
+export const isQuietPrompt = (text) => readScheduled(text)?.quiet === true || readFoldedAnswer(text) !== null;
+
+/** Whether a folded worker-answer run was explicitly unfolded by the lead ending with `cockpit: show`. @param {readonly Item[]} items */
+export function runUnfolded(items) {
+  const prompt = items.find(startsRun);
+  if (!prompt || !readFoldedAnswer(prompt.text)) return false;
+  const answer = runAnswer(items);
+  return Boolean(answer && hasCockpitShow(answer));
+}
+
 /** @param {readonly Item[]} turn */
 export function quietTurn(turn) {
   const prompts = turn.filter(startsRun);
-  return prompts.length > 0 && prompts.every((p) => readScheduled(p.text)?.quiet === true) && !runFailed(turn);
+  if (!prompts.length || !prompts.every((p) => isQuietPrompt(p.text)) || runFailed(turn)) return false;
+  for (let i = 0; i < turn.length; i++) {
+    const item = turn[i];
+    if (startsRun(item) && readFoldedAnswer(item.text)) {
+      const end = runEnd(turn, i);
+      if (runUnfolded(turn.slice(i, end))) return false;
+      i = end - 1;
+    }
+  }
+  return true;
 }
 
 /** @typedef {{ key: string, at: number | null, answer: string | null, going: boolean }} QuietRun */
@@ -109,10 +130,10 @@ export function foldQuietRuns(items, { open, streaming }) {
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const prompt = startsRun(item) ? item : null;
-    if (prompt && readScheduled(prompt.text)?.quiet) {
+    if (prompt && isQuietPrompt(prompt.text)) {
       const end = runEnd(items, i);
       const run = items.slice(i, end);
-      if (!runFailed(run) && !runAsked(run)) {
+      if (!runFailed(run) && !runAsked(run) && !runUnfolded(run)) {
         stretch ??= { runs: [], items: [] };
         stretch.runs.push({ key: prompt.key, at: prompt.at, answer: runAnswer(run), going: streaming && end === items.length });
         stretch.items.push(...run);

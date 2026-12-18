@@ -13,24 +13,58 @@ import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
 import { applyEvent, conversationName, createTranscript } from '../src/omp/transcript.js';
 import { runningWork } from '../src/omp/running-work.js';
 import { quietTurn } from '../src/omp/scheduled-runs.js';
+import { readOmpLaunchPolicy } from './omp-policy.js';
 /** @import { Harness, SessionActivity, SessionEvent, SessionMeta } from './wire.js' */
 /** @import { AcpSession } from './acp-session.js' */
 /** @import { AcpProfile, Harnesses } from './harnesses.js' */
+/** @import { FreedomPolicy } from '../src/acp/profile.js' */
 /** @import { Item, Transcript } from '../src/omp/transcript.js' */
 /** @import { TodoPhase } from '../src/omp/todos.js' */
 /** @import { LaunchWith, OmpSession, SessionEventBody } from './omp-session.js' */
 /** @import { IdleCompaction, IdleCompactionOptions } from './idle-compaction.js' */
+/** @import { ModelPick } from './settings.js' */
 /** @import { UnreadStore } from './unread.js' */
 
 /** @typedef {OmpSession | AcpSession} Session */
+/** Per-conversation launch context passed to `launchWith` and `acpLaunchWith`. @typedef {{ worker: boolean, model?: ModelPick | null }} LaunchContext */
+/**
+ * Hooks supplied by `daemon/agents.js` into the hub for worker lifecycle, freedom ceilings,
+ * parent permission delegation, disposition quietness and omp envelope queues.
+ * @typedef {{
+ *   isWorkerFile?: (file: string) => boolean,
+ *   isWorkerConversation?: (ompId: string) => boolean,
+ *   acpLaunch?: (cwd: string, profile: AcpProfile, context: LaunchContext) => {
+ *     systemPromptAppend: string | null,
+ *     launchKeyExtra?: string,
+ *     restoreMode?: (kept: { modeId: string, userSet: boolean } | null, current: string | null, available: ReadonlySet<string>) => { modeId: string, userSet: boolean } | null,
+ *   },
+ *   acpSessionHooks?: (sessionId: string) => {
+ *     beforeEnvelope?: (env: { from: string, envelopeId: string | null, mode: string | null }) => Promise<{ ok: true } | { ok: false, error: string }>,
+ *     onPermission?: (reqId: string, params: Record<string, any>) => void,
+ *     onModeUpdate?: (modeId: string) => void,
+ *     onTurnSettled?: (info: { envelopeId: string | null, from: string, stopReason: string | null, error: string | null }) => void,
+ *   },
+ *   ompSessionHooks?: (sessionId: string) => {
+ *     onEnvelopeStarted?: (info: { envelopeId: string, from: string }) => void,
+ *     onEnvelopeEnded?: (info: { envelopeId: string, from: string, stopped: boolean, failed: boolean }) => void,
+ *     onSuperseded?: (info: { envelopeId: string, from: string }) => void,
+ *   },
+ *   holdSignal?: (sessionId: string, event: SessionEvent, transcript: Transcript) => boolean,
+ *   onBeforeTurnEnd?: (sessionId: string, transcript: Transcript, turn: Item[], event: SessionEvent) => { quietOverride?: boolean } | void,
+ *   onPolicyChanged?: (sessionId: string, policy: FreedomPolicy) => void,
+ * }} AgentHubHooks
+ */
 
 /**
  * @typedef {{
  *   bootId: string,
- *   create(options: { cwd: string, resume: string | null, fork: string | null, harness?: Harness }): SessionMeta,
+ *   create(options: { cwd: string, resume: string | null, fork: string | null, harness?: Harness, worker?: boolean, model?: ModelPick | null }): SessionMeta,
  *   wake(options: { cwd: string, resume: string }): { session: SessionMeta, created: boolean },
  *   get(id: string): Session | null,
  *   harnessOf(file: string): Harness,
+ *   policyOf(id: string): FreedomPolicy,
+ *   transcriptOf(id: string): Transcript | null,
+ *   isWorker(id: string): boolean,
  *   list(): SessionMeta[],
  *   writing(file: string): SessionMeta | null,
  *   wrote(file: string): boolean,
@@ -75,12 +109,12 @@ const sameActivity = (a, b) =>
  *   ompPath: string, unread: Pick<UnreadStore, 'awaited'>, now?: () => number, launch?: typeof launchOmp,
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript, turn: Item[], quiet: boolean) => void,
- *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string) => LaunchWith, onLaunch?: (cwd: string) => void,
- *   harnesses: Harnesses,
+ *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string, context?: LaunchContext) => LaunchWith, onLaunch?: (cwd: string) => void,
+ *   harnesses: Harnesses, agentDir?: string, agentHooks?: () => AgentHubHooks | null,
  * }} options
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, harnesses }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, harnesses, agentDir = '', agentHooks = () => null }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
@@ -134,7 +168,8 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       if (signal?.kind === 'turnEnd') {
         if (signal.handsBack) {
           const turn = seen.turnFrom === undefined ? [] : seen.transcript.items.slice(seen.turnFrom);
-          quiet = quietTurn(turn);
+          const verdict = agentHooks()?.onBeforeTurnEnd?.(session, seen.transcript, turn, event);
+          quiet = verdict?.quietOverride !== undefined ? verdict.quietOverride : quietTurn(turn);
           seen.resumes = signal.resumes;
           onTurnEnded(seen.transcript, turn, quiet);
         }
@@ -144,6 +179,8 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       if (status === 'exited' || status === 'failed') {
         activity.delete(session);
         launchedWith.delete(session);
+        workerSessions.delete(session);
+        sessionPolicies.delete(session);
         changed = null;
       } else {
         const summary = summarize(seen.transcript);
@@ -153,7 +190,8 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     for (const fn of listeners) fn(event);
     if (changed !== undefined) for (const fn of activityListeners) fn(session, changed);
     const ompId = seen?.transcript.meta?.ompId;
-    if (ompId && OMP_ID.test(ompId) && waitsOnUser(signal) && !quiet) void unread.awaited(ompId, event.at);
+    const held = seen ? Boolean(agentHooks()?.holdSignal?.(session, event, seen.transcript)) : false;
+    if (ompId && OMP_ID.test(ompId) && waitsOnUser(signal) && !quiet && !held) void unread.awaited(ompId, event.at);
     return event.at;
   }
 
@@ -176,17 +214,35 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   }
   /** Excludes model and effort, which only apply to a fresh conversation. @param {LaunchWith} launch */
   const launchKey = (launch) => JSON.stringify([launch.appendSystemPrompt, Object.entries(launch.env).sort(), launch.hostTools.tools.map((t) => t.name), launch.extensions, launch.overlays.map((o) => o.text)]);
-  /** @param {AcpProfile | null} profile */
-  const acpLaunchKey = (profile) => (profile ? JSON.stringify(['acp', profile.id, profile.base, profile.command]) : 'removed');
+  /** @param {AcpProfile | null} profile @param {string} [extra] */
+  const acpLaunchKey = (profile, extra = '') => (profile ? JSON.stringify(['acp', profile.id, profile.base, profile.command, extra]) : 'removed');
   /** @type {Map<string, string>} */
   const launchedWith = new Map();
+  /** @type {Set<string>} */
+  const workerSessions = new Set();
+  /** @type {Map<string, FreedomPolicy>} */
+  const sessionPolicies = new Map();
+  /** @param {string} id */
+  const isWorkerSession = (id) => {
+    if (workerSessions.has(id)) return true;
+    const meta = sessions.get(id)?.meta();
+    return Boolean(meta?.ompId && agentHooks()?.isWorkerConversation?.(meta.ompId));
+  };
   /** @param {string} id */
   function sleepIfOutdated(id) {
     const session = sessions.get(id);
     const seen = activity.get(id);
     if (!session || !seen || !launchedWith.has(id) || !idleNow(session, seen.transcript)) return;
     const meta = session.meta();
-    const current = meta.harness === 'omp' ? launchKey(launchWith(meta.cwd)) : acpLaunchKey(harnesses.acp(meta.harness));
+    const worker = isWorkerSession(id);
+    let current;
+    if (meta.harness === 'omp') {
+      current = launchKey(launchWith(meta.cwd, { worker }));
+    } else {
+      const profile = harnesses.acp(meta.harness);
+      const extra = profile ? (agentHooks()?.acpLaunch?.(meta.cwd, profile, { worker })?.launchKeyExtra ?? '') : '';
+      current = acpLaunchKey(profile, extra);
+    }
     if (launchedWith.get(id) !== current) void session.close();
   }
   const sweep = setInterval(() => {
@@ -207,9 +263,11 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   }, Math.min(SWEEP_MS, sleepAfterMs, idleCompaction?.afterMs ?? SWEEP_MS));
   sweep.unref();
 
-  /** @param {{ cwd: string, resume: string | null, fork: string | null, harness?: Harness }} options */
-  function create({ cwd, resume, fork, harness = 'omp' }) {
+  /** @param {{ cwd: string, resume: string | null, fork: string | null, harness?: Harness, worker?: boolean, model?: ModelPick | null }} options */
+  function create({ cwd, resume, fork, harness = 'omp', worker = false, model = undefined }) {
     const targetHarness = resume ? harnessOf(resume) : harness;
+    const hooks = agentHooks();
+    const asWorker = Boolean(worker) || Boolean(resume && hooks?.isWorkerFile?.(resume));
     /** @type {AcpProfile | null} */
     let profile = null;
     if (targetHarness !== 'omp') {
@@ -218,17 +276,37 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       if (!profile.installed) throw new SessionNotRunning(`${profile.name} is not installed (${profile.command[0] || targetHarness})`);
     }
     const id = `s_${randomBytes(4).toString('hex')}`;
+    if (asWorker) workerSessions.add(id);
     // Followed before launching: the launch reports the session's first events at once.
     activity.set(id, { transcript: createTranscript(), usedAt: now(), compaction: createIdleCompaction() });
     /** @type {Session} */
     let session;
     if (profile) {
-      launchedWith.set(id, acpLaunchKey(profile));
-      session = launchAcp({ id, cwd, resume, profile, now, emit: (body) => emit(id, body) });
+      const acpSetup = hooks?.acpLaunch?.(cwd, profile, { worker: asWorker });
+      const acpSession = hooks?.acpSessionHooks?.(id) ?? {};
+      launchedWith.set(id, acpLaunchKey(profile, acpSetup?.launchKeyExtra ?? ''));
+      session = launchAcp({
+        id,
+        cwd,
+        resume,
+        profile,
+        now,
+        emit: (body) => emit(id, body),
+        systemPromptAppend: acpSetup?.systemPromptAppend ?? null,
+        restoreMode: acpSetup?.restoreMode,
+        ...acpSession,
+      });
     } else {
-      const how = launchWith(cwd);
+      const how = launchWith(cwd, { worker: asWorker, ...(model !== undefined ? { model } : {}) });
       launchedWith.set(id, launchKey(how));
-      session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
+      if (agentDir) {
+        const policy = readOmpLaunchPolicy({ cwd, agentDir, overlays: how.overlays, env: { ...process.env, ...how.env } });
+        sessionPolicies.set(id, policy);
+      } else {
+        sessionPolicies.set(id, 'yolo');
+      }
+      const ompHooks = hooks?.ompSessionHooks?.(id) ?? {};
+      session = launch({ id, cwd, resume, fork, ompPath, now, ...how, ...ompHooks, emit: (body) => emit(id, body) });
       onLaunch(cwd);
     }
     sessions.set(id, session);
@@ -249,6 +327,9 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       return { session: create({ cwd, resume, fork: null }), created: true };
     },
     harnessOf,
+    policyOf: (id) => sessionPolicies.get(id) ?? 'ask',
+    transcriptOf: (id) => activity.get(id)?.transcript ?? null,
+    isWorker: isWorkerSession,
     get: (id) => sessions.get(id) ?? null,
     list: metas,
     writing,
@@ -290,8 +371,21 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       clearInterval(sweep);
       await Promise.all([...sessions.values()].map((s) => s.close()));
     },
+    // Re-check active omp leads' launch policy and sleep outdated idle sessions.
     launchChanged() {
-      for (const id of sessions.keys()) sleepIfOutdated(id);
+      const hooks = agentHooks();
+      for (const [id, session] of sessions) {
+        const meta = session.meta();
+        if (meta.harness === 'omp' && agentDir && !isWorkerSession(id)) {
+          const how = launchWith(meta.cwd, { worker: false });
+          const nextPolicy = readOmpLaunchPolicy({ cwd: meta.cwd, agentDir, overlays: how.overlays, env: { ...process.env, ...how.env } });
+          if (sessionPolicies.get(id) !== nextPolicy) {
+            sessionPolicies.set(id, nextPolicy);
+            hooks?.onPolicyChanged?.(id, nextPolicy);
+          }
+        }
+        sleepIfOutdated(id);
+      }
     },
   };
 }

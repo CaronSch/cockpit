@@ -116,6 +116,18 @@
   user-select: none;
 }
 
+.sessions-item.is-child {
+  padding-left: calc(var(--space-4) + 18px);
+}
+
+.sessions-item.is-child::after {
+  content: '↳';
+  position: absolute;
+  left: var(--space-4);
+  color: var(--color-text-dim);
+  font-size: var(--text-xs);
+}
+
 .sessions-item:is(.is-pointed, :focus-within) {
   background: var(--color-surface-raised);
 }

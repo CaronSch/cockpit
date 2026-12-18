@@ -487,6 +487,11 @@ async function runPrompt(id, text, stopped) {
     streamAssistant('Carrying on where I left off.');
     return endTurn(id, firstMessage, 'completed');
   }
+  if (text.startsWith('[Cockpit · ')) {
+    const body = text.split('\n\n').slice(1).join('\n\n');
+    streamAssistant(body.startsWith('say:') ? body.slice('say:'.length).trim() : `Noted: ${body.slice(0, 80)}`);
+    return endTurn(id, firstMessage, 'completed');
+  }
   if (/mystery/.test(text)) out({ type: 'mystery_frame', payload: 42 });
   if (/notice/.test(text)) {
     out({ type: 'notice', level: 'info', message: 'xd://: github (12 tools); linear (8 tools)', source: 'xdev' });
@@ -510,7 +515,7 @@ async function runPrompt(id, text, stopped) {
     toolCall();
     await Bun.sleep(1500);
   }
-  const hostTool = /^(schedule|plan|report_problem) (\{.*\})$/s.exec(text);
+  const hostTool = /^(schedule|plan|report_problem|agents) (\{.*\})$/s.exec(text);
   if (hostTool) {
     streamAssistant(await hostToolCall(hostTool[1], JSON.parse(hostTool[2])));
   } else if (text.startsWith('say:')) {

@@ -962,7 +962,7 @@ describe('ACP harnesses, modes, capabilities and atomic wake', () => {
     // ACP refuses steer and omp /rpc, accepts /mode and followUp.
     assert.equal((await call({ method: 'POST', path: `/api/sessions/${sid}/prompt`, body: { message: 'hi', behavior: 'steer' } })).status, 400);
     assert.equal((await call({ method: 'POST', path: `/api/sessions/${sid}/rpc`, body: { type: 'get_state' } })).status, 400);
-    const modeRes = await call({ method: 'POST', path: `/api/sessions/${sid}/mode`, body: { modeId: 'auto' } });
+    const modeRes = await call({ method: 'POST', path: `/api/sessions/${sid}/mode`, body: { modeId: 'accept-edits' } });
     assert.equal(modeRes.status, 200);
     assert.deepEqual(modeRes.json, { ok: true });
     assert.equal((await call({ method: 'POST', path: `/api/sessions/${sid}/prompt`, body: { message: 'hello custom' } })).status, 200);

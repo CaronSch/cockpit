@@ -77,32 +77,47 @@ export const acpJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
 
 /**
  * `prompt`, `stop` and `respondUi` as every harness's session answers them (omp-session.js);
- * `setOption` sets an ACP config option (model, thinking level), `setMode` sets an ACP mode.
+ * `setOption` sets an ACP config option (model, thinking level), `setMode` sets an ACP mode,
+ * `answerPermission` lets a parent agent answer a live permission request once, `emitCockpit`
+ * appends a daemon event, and `queueInfo`/`modeInfo`/`cancelQueued` support agent routing.
  * @typedef {{
  *   meta(): SessionMeta,
- *   prompt(message: string, behavior?: PromptBehavior | null, options?: { from?: string }): Promise<PromptResult>,
+ *   prompt(message: string, behavior?: PromptBehavior | null, options?: { from?: string, envelopeId?: string, raw?: boolean, mode?: string | null }): Promise<PromptResult>,
  *   stop(): Promise<StopResult>,
  *   respondUi(response: Record<string, unknown>): void,
  *   setOption(configId: string, value: string): Promise<PromptResult>,
- *   setMode(modeId: string): Promise<PromptResult>,
+ *   setMode(modeId: string, options?: { userSet?: boolean }): Promise<PromptResult>,
+ *   modeInfo(): { currentModeId: string | null, availableModes: Array<{ id: string, name: string, description: string | null }>, userSet: boolean },
+ *   modelInfo(): { currentModel: string | null, availableModels: Array<{ value: string, name: string }> },
+ *   answerPermission(reqId: string, kind: 'allow_once' | 'reject_once', by: { agentId: string, agentTitle: string | null }): { ok: boolean, error?: string, option?: string },
+ *   pendingPermission(reqId: string): { id: number | string, options: Record<string, any>[], params: Record<string, any> } | null,
+ *   emitCockpit(body: CockpitEventBody, persist?: boolean): number,
+ *   cancelQueued(predicate: (env: { id: string, from: string, envelopeId: string | null }) => boolean): Array<{ id: string, from: string, envelopeId: string | null }>,
  *   close(): Promise<void>,
  * }} AcpSession
  */
 
 /** @typedef {{ jsonrpc: '2.0', id?: number | string, method?: string, params?: any, result?: any, error?: { code?: number, message?: string } }} AcpMessage */
-/** @typedef {{ id: string, from: string, message: string, blocks: Record<string, unknown>[] }} QueuedEnvelope */
+/** @typedef {{ id: string, from: string, envelopeId: string | null, message: string, blocks: Record<string, unknown>[], mode: string | null }} QueuedEnvelope */
 
 /**
  * Launches one ACP profile process in `cwd`. `resume` continues the conversation in that journal;
  * without it, a new one starts under `profile.root`. `emit` reports an event and returns the time
- * stamped on it, which the journal keeps too.
+ * stamped on it, which the journal keeps too. `systemPromptAppend` is sent through the profile's
+ * instruction channel (for `agy`, `_meta.antigravity.systemPrompt.append`) on new and resume.
  * @param {{
  *   id: string, cwd: string, resume: string | null, profile: AcpProfile,
  *   emit: (body: SessionEventBody) => number, now?: () => number,
+ *   systemPromptAppend?: string | null,
+ *   restoreMode?: (kept: { modeId: string, userSet: boolean } | null, current: string | null, available: ReadonlySet<string>) => { modeId: string, userSet: boolean } | null,
+ *   beforeEnvelope?: (env: { from: string, envelopeId: string | null, mode: string | null }) => Promise<{ ok: true } | { ok: false, error: string }>,
+ *   onPermission?: (reqId: string, params: Record<string, any>) => void,
+ *   onModeUpdate?: (modeId: string) => void,
+ *   onTurnSettled?: (info: { envelopeId: string | null, from: string, stopReason: string | null, error: string | null }) => void,
  * }} options
  * @returns {AcpSession}
  */
-export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
+export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, systemPromptAppend = null, restoreMode, beforeEnvelope, onPermission, onModeUpdate, onTurnSettled }) {
   /** @type {SessionMeta} */
   let meta = {
     id,
@@ -122,7 +137,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
   };
   /** @type {Map<number, { method: string, done: PromiseWithResolvers<AcpMessage> }>} */
   const pending = new Map();
-  /** Permission requests waiting on the user, by their id as a dialog names it. @type {Map<string, { id: number | string, options: Record<string, any>[] }>} */
+  /** Permission requests waiting on the user or parent, by their id as a dialog names it. @type {Map<string, { id: number | string, options: Record<string, any>[], params: Record<string, any> }>} */
   const asked = new Map();
   const decoder = createFrameDecoder();
   let counter = 0;
@@ -133,7 +148,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
   let conversationId = null;
   /** The harness's own ACP session id for `session/resume`, `session/prompt`, etc. @type {string | null} */
   let acpSessionId = null;
-  /** The turn under way: the answer to its `session/prompt`. @type {Promise<AcpMessage> | null} */
+  /** The turn under way: the answer to its `session/prompt` and the envelope being run. @type {{ done: Promise<AcpMessage>, env: QueuedEnvelope } | null} */
   let turn = null;
   /** FIFO of prompts waiting behind the running turn. @type {QueuedEnvelope[]} */
   const queue = [];
@@ -141,6 +156,12 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
   let openStep = null;
   /** The ids of the modes the agent offers (`session/new`, `session/resume`), for checking a pick or a restore. @type {Set<string>} */
   let modeIds = new Set();
+  /** Modes reported by `session/new` or `session/resume`. @type {Array<{ id: string, name: string, description: string | null }>} */
+  let availableModes = [];
+  /** Whether the user set the current mode in the window. */
+  let modeUserSet = false;
+  /** Latest model option reported by `session/new`, `session/resume`, `set_config_option` or `config_option_update`. @type {{ currentModel: string | null, availableModels: Array<{ value: string, name: string }> }} */
+  let modelsState = { currentModel: null, availableModels: [] };
   /** While `session/load` replays the conversation the journal already holds: its updates are neither shown nor kept again. */
   let replaying = false;
   /** Current mode id reported by the harness or set by Cockpit. @type {string | null} */
@@ -284,19 +305,56 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
     return done.promise;
   }
 
-  /** Starts one prompt turn on the harness. @param {QueuedEnvelope} env */
-  function startTurn(env) {
+  /** Starts one prompt turn on the harness, checking mode / ceiling before sending. @param {QueuedEnvelope} env */
+  async function startTurn(env) {
+    if (beforeEnvelope) {
+      const check = await beforeEnvelope({ from: env.from, envelopeId: env.envelopeId, mode: env.mode }).catch((err) => ({
+        ok: /** @type {const} */ (false),
+        error: err instanceof Error ? err.message : String(err),
+      }));
+      if (!check.ok) {
+        onTurnSettled?.({ envelopeId: env.envelopeId, from: env.from, stopReason: null, error: check.error });
+        if (!finished && queue.length > 0) {
+          const next = /** @type {QueuedEnvelope} */ (queue.shift());
+          emitQueue();
+          void startTurn(next);
+        }
+        return;
+      }
+    }
+    if (finished) return;
     const running = send('session/prompt', { sessionId: acpSessionId, prompt: env.blocks });
-    turn = running;
+    const entry = { done: running, env };
+    turn = entry;
     running.catch(() => {
-      if (turn === running) turn = null;
+      if (turn === entry) turn = null;
     });
   }
 
   /** Records the modes `session/new` or `session/resume` reported. @param {any} modes */
   function readModes(modes) {
-    if (Array.isArray(modes?.availableModes)) modeIds = new Set(modes.availableModes.flatMap((/** @type {any} */ m) => (typeof m?.id === 'string' ? [m.id] : [])));
+    if (Array.isArray(modes?.availableModes)) {
+      availableModes = modes.availableModes.flatMap((/** @type {any} */ m) =>
+        typeof m?.id === 'string'
+          ? [{ id: m.id, name: typeof m.name === 'string' && m.name ? m.name : m.id, description: typeof m.description === 'string' && m.description ? m.description : null }]
+          : [],
+      );
+      modeIds = new Set(availableModes.map((m) => m.id));
+    }
     if (typeof modes?.currentModeId === 'string') currentModeId = modes.currentModeId;
+  }
+
+  /** Records model options from ACP `configOptions`. @param {unknown} options */
+  function readModels(options) {
+    if (!Array.isArray(options)) return;
+    const model = options.find((/** @type {any} */ o) => o?.category === 'model' && typeof o?.currentValue === 'string');
+    if (!model) return;
+    modelsState = {
+      currentModel: model.currentValue,
+      availableModels: (Array.isArray(model.options) ? model.options : []).flatMap((/** @type {any} */ v) =>
+        typeof v?.value === 'string' ? [{ value: v.value, name: typeof v.name === 'string' ? v.name : v.value }] : [],
+      ),
+    };
   }
 
   /** @param {import('./frame-decoder.js').Decoded} decoded */
@@ -308,16 +366,26 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       pending.delete(message.id);
       if (request?.method === 'session/prompt') {
         flushStep();
+        const finishedEnv = turn?.env ?? null;
         const next = !finished && queue.length > 0 ? /** @type {QueuedEnvelope} */ (queue.shift()) : null;
         record('in', message, request.method, next !== null);
         turn = null;
         request.done.resolve(message);
+        if (finishedEnv) {
+          onTurnSettled?.({
+            envelopeId: finishedEnv.envelopeId,
+            from: finishedEnv.from,
+            stopReason: typeof message.result?.stopReason === 'string' ? message.result.stopReason : null,
+            error: message.error?.message ?? null,
+          });
+        }
         if (next) {
           emitQueue();
-          startTurn(next);
+          void startTurn(next);
         }
         return;
       }
+      if (Array.isArray(message.result?.configOptions)) readModels(message.result.configOptions);
       record('in', message, request?.method);
       request?.done.resolve(message);
       return;
@@ -339,17 +407,25 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
 
     // A tool call ends any narration step before it so the whole step lands ahead of the tool in the journal.
     if (updateBody?.sessionUpdate === 'tool_call') flushStep();
+    if (updateBody?.sessionUpdate === 'config_option_update') readModels(updateBody.configOptions);
     if (updateBody?.sessionUpdate === 'current_mode_update' && typeof updateBody.currentModeId === 'string') {
       currentModeId = updateBody.currentModeId;
+      onModeUpdate?.(updateBody.currentModeId);
+    }
+
+    if (message.method === 'session/request_permission' && message.id !== undefined) {
+      const reqId = String(message.id);
+      const params = message.params ?? {};
+      asked.set(reqId, { id: message.id, options: Array.isArray(params.options) ? params.options : [], params });
+      // Notify permission hook before emitting the event so parent-delegated requests hold the `asks` signal.
+      onPermission?.(reqId, params);
+      record('in', message);
+      return;
     }
 
     record('in', message);
     if (message.method === undefined || message.id === undefined) return;
-    if (message.method === 'session/request_permission') {
-      asked.set(String(message.id), { id: message.id, options: Array.isArray(message.params?.options) ? message.params.options : [] });
-    } else {
-      write({ jsonrpc: '2.0', id: message.id, error: { code: METHOD_NOT_FOUND, message: `Cockpit does not answer ${message.method}` } }, message.method);
-    }
+    write({ jsonrpc: '2.0', id: message.id, error: { code: METHOD_NOT_FOUND, message: `Cockpit does not answer ${message.method}` } }, message.method);
   }
 
   /** @param {import('bun').Subprocess<'pipe', 'pipe', 'pipe'>} proc */
@@ -382,6 +458,10 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
   async function setup() {
     const init = await send('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: CLIENT_CAPABILITIES, clientInfo: { name: 'cockpit', title: 'Cockpit', version: '1' } });
     if (init.error) return stopWith(refusal(`${profile.name} did not start`, init));
+    const metaPayload =
+      systemPromptAppend && profile.quirks.instructionChannel === 'agy-meta'
+        ? { _meta: { antigravity: { systemPrompt: { append: systemPromptAppend } } } }
+        : {};
     if (resume) {
       // An agent continues a conversation with `session/resume` where it offers it, else with
       // `session/load`, which first replays the conversation the journal already holds.
@@ -389,30 +469,36 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       const method = agent?.sessionCapabilities?.resume ? 'session/resume' : agent?.loadSession ? 'session/load' : null;
       if (!method) return stopWith(`${profile.name} cannot continue a conversation`);
       replaying = method === 'session/load';
-      const resumed = await send(method, { sessionId: acpSessionId, cwd, mcpServers: [] });
+      const resumed = await send(method, { sessionId: acpSessionId, cwd, mcpServers: [], ...metaPayload });
       replaying = false;
       if (resumed.error) return stopWith(refusal(`${profile.name} did not resume the conversation`, resumed));
       readModes(resumed.result?.modes);
+      readModels(resumed.result?.configOptions);
       update({ capabilities: narrowCapabilities(profile.capabilities, init.result, resumed.result) });
       // Harnesses such as agy reset config options and mode on `session/resume`: restore what was set.
       const nowOptions = settingsOf(Array.isArray(resumed.result?.configOptions) ? resumed.result.configOptions : []);
       for (const [configId, value] of kept) {
         if (nowOptions.has(configId) && nowOptions.get(configId) !== value) await send('session/set_config_option', { sessionId: acpSessionId, configId, value });
       }
-      if (keptMode && keptMode.modeId !== currentModeId && modeIds.has(keptMode.modeId)) {
-        const set = await send('session/set_mode', { sessionId: acpSessionId, modeId: keptMode.modeId });
+      const targetMode = restoreMode ? restoreMode(keptMode, currentModeId, modeIds) : keptMode;
+      if (targetMode && targetMode.modeId !== currentModeId && modeIds.has(targetMode.modeId)) {
+        const set = await send('session/set_mode', { sessionId: acpSessionId, modeId: targetMode.modeId });
         if (!set.error) {
-          currentModeId = keptMode.modeId;
-          emitCockpit({ event: 'mode', modeId: keptMode.modeId, userSet: keptMode.userSet }, false);
+          currentModeId = targetMode.modeId;
+          modeUserSet = targetMode.userSet;
+          emitCockpit({ event: 'mode', modeId: targetMode.modeId, userSet: targetMode.userSet }, false);
         }
+      } else if (targetMode && targetMode.modeId === currentModeId) {
+        modeUserSet = targetMode.userSet;
       }
     } else {
-      const created = await send('session/new', { cwd, mcpServers: [] });
+      const created = await send('session/new', { cwd, mcpServers: [], ...metaPayload });
       if (created.error || typeof created.result?.sessionId !== 'string') return stopWith(refusal(`${profile.name} did not start a conversation`, created));
       const newSessionId = /** @type {string} */ (created.result.sessionId);
       acpSessionId = newSessionId;
       conversationId = profile.idMode === 'cockpit' ? crypto.randomUUID() : newSessionId;
       readModes(created.result?.modes);
+      readModels(created.result?.configOptions);
       const file = acpJournal(profile.root, cwd, conversationId, meta.startedAt);
       await mkdir(join(file, '..'), { recursive: true });
       journal = openJournal(file, 'wx');
@@ -455,12 +541,13 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
     setup().catch((err) => stopWith(err instanceof Error ? err.message : String(err)));
   }
 
-  /** Answers permission request `reqId` (its dialog's). @param {string} reqId @param {Record<string, unknown>} outcome */
+  /** Answers permission request `reqId` (its dialog's) once; returns whether this call won. @param {string} reqId @param {Record<string, unknown>} outcome */
   function answer(reqId, outcome) {
     const request = asked.get(reqId);
-    if (!request) return;
+    if (!request) return false;
     asked.delete(reqId);
     write({ jsonrpc: '2.0', id: request.id, result: { outcome } }, 'session/request_permission');
+    return true;
   }
 
   const ready = () => {
@@ -471,15 +558,16 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
     meta: () => meta,
     async prompt(message, _behavior = null, options = {}) {
       ready();
-      const blocks = await promptBlocks(message, cwd);
+      // Routed agent text never attaches files or interprets commands (`options.raw`).
+      const blocks = options.raw ? [{ type: 'text', text: message }] : await promptBlocks(message, cwd);
       const from = options.from ?? 'user';
-      const envelope = { id: `e${++envCounter}`, from, message, blocks };
+      const envelope = { id: `e${++envCounter}`, from, envelopeId: options.envelopeId ?? null, message, blocks, mode: options.mode ?? null };
       if (turn) {
         queue.push(envelope);
         emitQueue();
         return { ok: true };
       }
-      startTurn(envelope);
+      void startTurn(envelope);
       return { ok: true };
     },
     async stop() {
@@ -487,6 +575,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       const running = turn;
       if (!running) return { stopped: false, restored: [] };
       // User's own queued messages return to the draft; scheduled, Telegram and review deliveries stay queued.
+      // Queued agent envelopes are cancelled separately by the caller (`cancelQueued`) so senders are notified.
       /** @type {string[]} */
       const restored = [];
       for (let i = queue.length - 1; i >= 0; i--) {
@@ -497,7 +586,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       // ACP: the client answers the permission requests still open as cancelled.
       for (const reqId of [...asked.keys()]) answer(reqId, { outcome: 'cancelled' });
       write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: acpSessionId } });
-      await running.catch(() => {});
+      await running.done.catch(() => {});
       return { stopped: true, restored };
     },
     respondUi(response) {
@@ -506,22 +595,56 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now }) {
       const options = asked.get(reqId)?.options ?? [];
       // Dismissed, the request is refused: ACP's `cancelled` is for a turn being stopped.
       const option = response.cancelled === true ? options.find((o) => o.kind === 'reject_once') : options.find((o) => o.name === response.value);
-      answer(reqId, option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' });
+      if (answer(reqId, option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' })) {
+        emitCockpit({ event: 'permission', requestId: reqId, by: 'user', option: option?.name ?? (response.cancelled ? 'deny' : 'cancel') }, true);
+      }
+    },
+    answerPermission(reqId, kind, by) {
+      if (meta.status !== 'ready') return { ok: false, error: `session is ${meta.status}` };
+      const req = asked.get(reqId);
+      if (!req) return { ok: false, error: 'permission request is already answered or no longer pending' };
+      const option = req.options.find((o) => o?.kind === kind && typeof o?.optionId === 'string');
+      if (!option) return { ok: false, error: `request does not offer ${kind}` };
+      if (!answer(reqId, { outcome: 'selected', optionId: option.optionId })) {
+        return { ok: false, error: 'permission request was already answered' };
+      }
+      const label = String(option.name ?? option.optionId);
+      emitCockpit({ event: 'permission', requestId: reqId, by: 'agent', agentId: by.agentId, agentTitle: by.agentTitle, option: label }, true);
+      return { ok: true, option: label };
+    },
+    pendingPermission: (reqId) => asked.get(reqId) ?? null,
+    emitCockpit: (body, persist = true) => emitCockpit(body, persist),
+    cancelQueued(predicate) {
+      /** @type {Array<{ id: string, from: string, envelopeId: string | null }>} */
+      const removed = [];
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const item = { id: queue[i].id, from: queue[i].from, envelopeId: queue[i].envelopeId };
+        if (predicate(item)) {
+          removed.unshift(item);
+          queue.splice(i, 1);
+        }
+      }
+      if (removed.length) emitQueue();
+      return removed;
     },
     async setOption(configId, value) {
       ready();
       const res = await send('session/set_config_option', { sessionId: acpSessionId, configId, value });
       return res.error ? { ok: false, error: res.error.message ?? 'refused' } : { ok: true };
     },
-    async setMode(modeId) {
+    async setMode(modeId, options = {}) {
       ready();
+      const userSet = options.userSet ?? true;
       if (modeIds.size > 0 && !modeIds.has(modeId)) return { ok: false, error: `unknown mode: ${modeId}` };
       const res = await send('session/set_mode', { sessionId: acpSessionId, modeId });
       if (res.error) return { ok: false, error: res.error.message ?? 'refused' };
       currentModeId = modeId;
-      emitCockpit({ event: 'mode', modeId, userSet: true }, true);
+      modeUserSet = userSet;
+      emitCockpit({ event: 'mode', modeId, userSet }, true);
       return { ok: true };
     },
+    modeInfo: () => ({ currentModeId, availableModes, userSet: modeUserSet }),
+    modelInfo: () => modelsState,
     async close() {
       if (finished || !child) return;
       const proc = child;

@@ -1,4 +1,5 @@
 /** Transcript reducer for an ACP conversation: folds `acp` and `cockpit` events into shared items. */
+import { stripTrailingLine } from '../agents/protocol.js';
 import { mention } from '../omp/message.js';
 import { addNote, addUnrecognised, emptyOutcome, ensureTool, markTurnOutcome, pushItem, touchItem, touchTool } from '../omp/transcript.js';
 import { quirksFor } from './profile.js';
@@ -112,8 +113,59 @@ export function applyCockpit(state, event, at) {
       }
       return;
     }
+    case 'permission': {
+      const who = event.by === 'agent'
+        ? `answered by agent ${event.agentTitle ? `${event.agentTitle} (${event.agentId ?? ''})` : String(event.agentId ?? 'parent')}`
+        : 'answered by you';
+      const opt = typeof event.option === 'string' && event.option ? ` (${event.option})` : '';
+      addNote(state, 'muted', 'permission', `Permission ${who}${opt}`);
+      return;
+    }
+    case 'escalation': {
+      const q = typeof event.question === 'string' && event.question ? `: ${event.question}` : '';
+      const why = typeof event.reason === 'string' && event.reason ? ` (${event.reason})` : '';
+      addNote(state, 'warning', 'permission', `Escalated to you${q}${why}`);
+      markTurnOutcome(state, { asked: true });
+      return;
+    }
+    case 'disposition': {
+      if (typeof event.line === 'string' && event.line) stripLastAssistantLine(state, event.line);
+      return;
+    }
+    case 'show': {
+      if (typeof event.line === 'string' && event.line) stripLastAssistantLine(state, event.line);
+      return;
+    }
+    case 'notice': {
+      const level = event.level === 'info' || event.level === 'warning' || event.level === 'error' || event.level === 'muted' ? event.level : 'info';
+      if (typeof event.text === 'string' && event.text) addNote(state, level, 'cockpit', event.text);
+      return;
+    }
     default:
       addUnrecognised(state, `cockpit ${String(event.event ?? '?')}`, event);
+  }
+}
+
+/**
+ * Hides a recorded trailing control line (`cockpit: you=... lead=...` or `cockpit: show`) from the
+ * latest assistant item in `state` so the window hides it once recorded while the journal keeps it.
+ * @param {Transcript} state @param {string} line
+ */
+export function stripLastAssistantLine(state, line) {
+  for (let i = state.items.length - 1; i >= 0; i--) {
+    const item = state.items[i];
+    if (item.kind === 'user') break;
+    if (item.kind !== 'assistant') continue;
+    for (let j = item.blocks.length - 1; j >= 0; j--) {
+      const b = item.blocks[j];
+      if (b.kind !== 'text') continue;
+      const stripped = stripTrailingLine(b.text, line);
+      if (stripped !== b.text) {
+        b.text = stripped;
+        touchItem(item);
+      }
+      return;
+    }
   }
 }
 

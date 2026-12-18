@@ -35,7 +35,7 @@ const STATE = new Map([
   ['workspaces.json', 'workspaces'], ['origins.json', 'workspaces'],
   ['settings.json', 'settings'], ['connectors.json', 'settings'], ['accounts.json', 'settings'], ['risks-seen.json', 'settings'], ['improvements.json', 'settings'],
   ['harnesses.json', 'agent'],
-  ['pins.json', 'metadata'], ['unread.json', 'metadata'], ['forks.json', 'metadata'],
+  ['pins.json', 'metadata'], ['unread.json', 'metadata'], ['forks.json', 'metadata'], ['agents.json', 'metadata'],
   ['recaps.json', 'metadata'], ['problems.json', 'metadata'], ['stats.json', 'metadata'],
   ['schedule.json', 'automation'], ['bugbot.json', 'automation'],
 ]);
