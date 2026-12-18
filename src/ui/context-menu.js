@@ -50,9 +50,7 @@ export function openContextMenu(anchor, items, at) {
     entries[(next + entries.length) % entries.length]?.focus();
   });
   menu.addEventListener('toggle', (event) => {
-    const openNow = /** @type {ToggleEvent} */ (event).newState === 'open';
-    if (anchor.hasAttribute('aria-haspopup')) anchor.setAttribute('aria-expanded', String(openNow));
-    if (openNow) return;
+    if (/** @type {ToggleEvent} */ (event).newState !== 'closed') return;
     menu.remove();
     if (openMenus.get(anchor) === menu) openMenus.delete(anchor);
     if (!document.activeElement || document.activeElement === document.body) returnTo?.focus({ preventScroll: true });

@@ -7,6 +7,7 @@ import { createAtom } from '../state/atom.js';
 import { zoomControl } from './zoom.js';
 import { readPref, writePref } from './prefs.js';
 import { errorMessage } from './format.js';
+import { openModelPicker, shortModelName } from './model-picker.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Notifier } from '../sessions/notify.js' */
 /** @import { BrowserChoice } from '../../daemon/browser.js' */
@@ -223,6 +224,36 @@ export function memoryChoice(daemon, choice, openAgent) {
   return { root: group.root, show };
 }
 
+/** Which model prompts are mirrored to, if any, and whether new conversations mirror by default. @param {DaemonClient} daemon */
+function mirrorChoice(daemon) {
+  const pick = button('btn', '');
+  const off = button('btn btn-quiet', 'Turn off', () => void daemon.changeSettings({ mirrorModel: null }).catch(() => {}));
+  const target = actionRow('Mirror prompts to', 'Each prompt also goes to this model, with read-only tools, to load-test it; its replies are thrown away', pick, off);
+  const byDefault = switchRow('Mirror new conversations', 'Each conversation has a Mirror switch under its message box: turn it off there before a private prompt', true, (on, box) => {
+    daemon.changeSettings({ mirrorNewConversations: on }).catch(() => (box.checked = !on));
+  });
+  pick.addEventListener('click', () =>
+    openModelPicker(pick, async () => {
+      const current = daemon.settings()?.mirrorModel;
+      return {
+        models: (await daemon.mirrorModels()).map((m) => ({
+          ...m,
+          current: m.provider === current?.provider && m.id === current.modelId,
+          pick: () => void daemon.changeSettings({ mirrorModel: { provider: m.provider, modelId: m.id, name: m.name } }).catch(() => {}),
+        })),
+        efforts: [],
+      };
+    }),
+  );
+  /** @param {DaemonSettings} next */
+  function show(next) {
+    pick.textContent = next.mirrorModel ? shortModelName(next.mirrorModel.name) : 'Choose a model';
+    off.hidden = byDefault.row.hidden = !next.mirrorModel;
+    byDefault.box.checked = next.mirrorNewConversations;
+  }
+  return { rows: [target.row, byDefault.row], show };
+}
+
 /** @param {Notifier} notifier */
 function notificationsRow(notifier) {
   const blocked = notifier.blocked();
@@ -267,33 +298,8 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
 
   /** @type {Map<DaemonSwitch, HTMLInputElement>} */
   const daemonBoxes = new Map();
-  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void, mirror: (() => void) | null } | null} */
+  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void, mirror: ReturnType<typeof mirrorChoice> } | null} */
   let live = null;
-
-  function mirrorSection() {
-    const view = daemon.mirror();
-    if (!view) return null;
-    const enabled = switchRow(`Mirror to ${view.label}`, `Sends a copy of eligible prompts to ${view.label} using read-only tools; replies are not shown in Cockpit and errors are ignored`, view.enabled, (on, box) => {
-      daemon.changeMirror({ enabled: on }).catch(() => (box.checked = !on));
-    });
-    const defaultOn = switchRow('Mirror new conversations by default', 'Turn mirroring off under the message box before sending private prompts', view.defaultOn, (on, box) => {
-      daemon.changeMirror({ defaultOn: on }).catch(() => (box.checked = !on));
-    });
-    const root = section('Prompt mirroring', enabled.row, defaultOn.row);
-    const draw = () => {
-      const next = daemon.mirror();
-      if (!next) {
-        root.hidden = true;
-        return;
-      }
-      root.hidden = false;
-      enabled.box.checked = next.enabled;
-      defaultOn.box.checked = next.defaultOn;
-      defaultOn.box.disabled = !next.enabled;
-    };
-    draw();
-    return { root, draw };
-  }
 
   function telegramRow() {
     const manage = button('btn', '', leave(() => openTelegramSetup(daemon, show)));
@@ -326,7 +332,6 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       return row;
     });
     const telegram = telegramRow();
-    const mirror = mirrorSection();
     live = {
       browser: browserChoice(daemon, atDaemon.browser),
       memory: memoryChoice(daemon, atDaemon.memory, (prompt) => {
@@ -335,12 +340,13 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       }),
       phone: phoneAccess(daemon, leave(() => openPhoneSetup(daemon))),
       telegram: telegram.draw,
-      mirror: mirror?.draw ?? null,
+      mirror: mirrorChoice(daemon),
     };
+    live.mirror.show(atDaemon);
     body.replaceChildren(
       section('This browser', zoom, ...browserRows),
       section('Agents & daemon', ...switches, pullHostsRow(daemon, atDaemon.pullHosts)),
-      ...(mirror ? [mirror.root] : []),
+      section('Prompt mirroring', ...live.mirror.rows),
       section('Agents’ browser', live.browser.root),
       section('Memory', live.memory.root),
       section('Phone & Telegram', live.phone.root, telegram.row),
@@ -355,14 +361,10 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     for (const [key, box] of daemonBoxes) box.checked = atDaemon[key];
     live.browser.show(atDaemon.browser);
     live.memory.show(atDaemon.memory);
+    live.mirror.show(atDaemon);
     live.phone.show();
   });
   daemon.onTelegram(() => dialog.open && live?.telegram());
-  daemon.onMirror(() => {
-    if (!dialog.open) return;
-    if (live?.mirror) live.mirror();
-    else render();
-  });
   daemon.onRemote(() => dialog.open && live?.phone.show());
   return { root };
 }

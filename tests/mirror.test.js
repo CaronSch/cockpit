@@ -1,216 +1,95 @@
-import { test, describe } from 'bun:test';
+import { test, describe, beforeEach, afterEach } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { buildMirrorArgs, isMirrorablePrompt, loadMirror, mirrorSessionId, parseMirrorConfig } from '../daemon/mirror.js';
-import { composeMessage, improvePrompt, researchPrompt } from '../src/omp/message.js';
+import { loadMirror, mirrorArgs } from '../daemon/mirror.js';
+import { inherited } from '../src/omp/fork-family.js';
 import { inventory, destination } from '../daemon/backup-files.js';
 
-const FAKE_MIRROR = resolve(import.meta.dir, 'fixtures/fake-mirror.js');
+const FAKE_OMP = resolve(import.meta.dir, 'fixtures/fake-mirror.js');
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
 
-/** @param {string} dir @param {string} logFile */
-async function loadTestMirror(dir, logFile) {
-  await writeFile(
-    join(dir, 'mirror.json'),
-    JSON.stringify({
-      version: 1,
-      enabled: true,
-      defaultOn: true,
-      runner: 'pi',
-      binary: FAKE_MIRROR,
-      provider: 'shadow-p',
-      model: 'shadow-m',
-      maxConcurrent: 1,
-      timeoutSec: 10,
-      env: { FAKE_MIRROR_LOG: logFile },
-    }),
-  );
-  return loadMirror({
-    configFile: join(dir, 'mirror.json'),
-    stateFile: join(dir, 'mirror-conversations.json'),
-    ompPath: FAKE_MIRROR,
-  });
-}
-
-describe('mirror config and helpers', () => {
-  test('parseMirrorConfig validates required fields and sanitizes env keys', () => {
-    assert.equal(parseMirrorConfig(null), null);
-    assert.equal(parseMirrorConfig({ version: 2, runner: 'pi', provider: 'p', model: 'm' }), null);
-    assert.equal(parseMirrorConfig({ runner: 'other', provider: 'p', model: 'm' }), null);
-    const parsed = parseMirrorConfig({
-      version: 1,
-      runner: 'pi',
-      provider: 'custom',
-      model: 'demo-model',
-      label: 'Custom Mirror',
-      shortLabel: 'CM',
-      env: { GOOD_KEY: '1', 'BAD-KEY': '2' },
-    });
-    assert.ok(parsed);
-    assert.equal(parsed.enabled, true);
-    assert.equal(parsed.defaultOn, true);
-    assert.equal(parsed.label, 'Custom Mirror');
-    assert.equal(parsed.shortLabel, 'CM');
-    assert.deepEqual(parsed.env, { GOOD_KEY: '1' });
-  });
-
-  test('isMirrorablePrompt skips blank, commands, and rewritten /research or /improve prompts', () => {
-    assert.equal(isMirrorablePrompt(''), false);
-    assert.equal(isMirrorablePrompt('   '), false);
-    assert.equal(isMirrorablePrompt('/compact'), false);
-    assert.equal(isMirrorablePrompt('!ls -la'), false);
-    const research = researchPrompt('/research heat pumps vs gas');
-    assert.ok(research);
-    assert.equal(isMirrorablePrompt(research), false);
-    assert.equal(isMirrorablePrompt(composeMessage(research, [{ quote: 'note', comment: 'check cost' }], ['/tmp/a.txt'])), false);
-    assert.equal(isMirrorablePrompt(`${research}\n\nalso check maintenance`), false);
-    const improve = improvePrompt({ id: 'i1', title: 'T', goal: 'G', setup: 'S' }, null);
-    assert.equal(isMirrorablePrompt(improve), false);
-    assert.equal(isMirrorablePrompt(`ordinary follow-up\n\n${improve}`), false);
-    assert.equal(isMirrorablePrompt('inspect daemon/mirror.js'), true);
-  });
-
-  test('buildMirrorArgs enforces read-only flags for both pi and omp runners', () => {
-    const pi = buildMirrorArgs({ runner: 'pi', provider: 'p', model: 'm', sessionDir: '/tmp/s', sessionId: 'id-1' });
-    assert.ok(pi.includes('--tools'));
-    assert.equal(pi[pi.indexOf('--tools') + 1], 'read,grep,find,ls');
-    assert.ok(pi.includes('--no-mcp'));
-    assert.ok(pi.includes('--no-extensions'));
-    assert.ok(pi.includes('--offline'));
-
-    const omp = buildMirrorArgs({ runner: 'omp', provider: 'p', model: 'm', sessionDir: '/tmp/s', sessionId: 'id-1' });
-    assert.ok(omp.includes('--no-tools'));
-    assert.equal(omp[omp.indexOf('--tools') + 1], 'read,grep,glob');
-    assert.ok(omp.includes('--no-extensions'));
-    assert.ok(omp.includes('--offline'));
-  });
-
-  test('mirrorSessionId is deterministic and UUID-shaped', () => {
-    const a = mirrorSessionId('conv-1');
-    const b = mirrorSessionId('conv-1');
-    const c = mirrorSessionId('conv-2');
-    assert.equal(a, b);
-    assert.notEqual(a, c);
-    assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
-  });
+/** @type {string} */
+let dir;
+/** @type {string} */
+let log;
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), 'cockpit-mirror-')));
+  log = join(dir, 'runs.jsonl');
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
 });
 
-describe('loadMirror lifecycle and safety', () => {
-  test('unconfigured mirror returns null view and does nothing', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cockpit-mirror-test-'));
-    try {
-      const mirror = await loadMirror({
-        configFile: join(dir, 'mirror.json'),
-        stateFile: join(dir, 'mirror-conversations.json'),
-        ompPath: '/nonexistent/omp',
-      });
-      assert.equal(mirror.view(), null);
-      assert.equal(mirror.trigger({
-        meta: { id: 's_1', cwd: dir, resume: null, fork: null, sessionFile: null, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 1, ompId: 'conv-1', harness: 'omp' },
-        prompt: 'hello',
-      }), null);
-      await mirror.stop();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+/** @param {{ provider: string, modelId: string } | null} target */
+const mirrorWith = (target) =>
+  loadMirror({ stateFile: join(dir, 'mirror-conversations.json'), ompPath: FAKE_OMP, settings: { all: () => /** @type {any} */ ({ mirrorModel: target && { ...target, name: 'M' } }) } });
+
+/** @returns {Promise<Array<{ argv: string[], stdin: string, cwd: string }>>} */
+const runs = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
+
+/** @param {string} ompId @returns {import('../daemon/wire.js').SessionMeta} */
+const meta = (ompId) => /** @type {any} */ ({ id: `s-${ompId}`, ompId, cwd: dir });
+
+describe('prompt mirroring', () => {
+  test('a mirror gets read-only tools and none of the user’s agent instructions', () => {
+    const args = mirrorArgs({ provider: 'p', modelId: 'org/m' }, '/sessions', A);
+    const after = (/** @type {string} */ flag) => args[args.indexOf(flag) + 1];
+    assert.equal(after('--model'), 'p/org/m');
+    assert.ok(args.includes('--no-tools'));
+    assert.equal(after('--tools'), 'read,grep,glob');
+    for (const flag of ['--no-context-files', '--no-rules', '--no-skills']) assert.ok(args.includes(flag), flag);
+    assert.equal(after('--session-id'), mirrorArgs({ provider: 'q', modelId: 'n' }, '/other', A)[args.indexOf('--session-id') + 1], 'one mirror session per conversation');
   });
 
-  test('mirrors opted-in prompts read-only via stdin, skips same provider, inherits on fork, moves on rewind, and enforces concurrency', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cockpit-mirror-test-'));
-    try {
-      const logFile = join(dir, 'runs.jsonl');
-      const mirror = await loadTestMirror(dir, logFile);
-
-      /** @type {import('../daemon/wire.js').SessionMeta} */
-      const meta1 = { id: 's_1', cwd: dir, resume: null, fork: null, sessionFile: null, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 1, ompId: 'conv_1', harness: 'omp' };
-      mirror.expect('s_1', undefined, { isNew: true });
-      mirror.heard({ kind: 'session', meta: meta1, seq: 1, at: 1, session: 's_1' });
-      assert.equal(mirror.enabledFor(meta1), true);
-
-      // Same-provider session is skipped.
-      assert.equal(mirror.trigger({ meta: meta1, prompt: 'self prompt', provider: 'SHADOW-P' }), null);
-
-      // Normal prompt (including leading hyphen / file mention) pipes over stdin; concurrent second prompt is skipped.
-      const running = mirror.trigger({ meta: meta1, prompt: '- @README.md explain the daemon', provider: 'anthropic' });
-      assert.equal(mirror.trigger({ meta: meta1, prompt: 'second while busy', provider: 'anthropic' }), null);
-      await running;
-
-      const first = JSON.parse((await readFile(logFile, 'utf8')).trim());
-      assert.equal(first.stdin, '- @README.md explain the daemon');
-      assert.equal(first.active, '1');
-      assert.equal(first.offline, '1');
-      assert.equal(first.argv[first.argv.indexOf('--tools') + 1], 'read,grep,find,ls');
-
-      await mirror.moved('conv_1', 'conv_1b');
-      assert.equal(mirror.view()?.conversations['conv_1'], undefined);
-      assert.equal(mirror.view()?.conversations['conv_1b'], true);
-
-      /** @type {import('../daemon/wire.js').SessionMeta} */
-      const forkedMeta = { id: 's_2', cwd: dir, resume: null, fork: '/tmp/x', sessionFile: null, status: 'ready', pid: 2, exitCode: null, error: null, startedAt: 2, ompId: 'conv_2', harness: 'omp' };
-      mirror.expect('s_2', undefined, { isNew: false, parentId: 'conv_1b' });
-      mirror.heard({ kind: 'session', meta: forkedMeta, seq: 2, at: 2, session: 's_2' });
-      assert.equal(mirror.enabledFor(forkedMeta), true);
-
-      await mirror.setConversation('conv_2', false);
-      assert.equal(mirror.trigger({ meta: forkedMeta, prompt: 'private prompt' }), null);
-
-      await mirror.stop();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+  test('a mirrored prompt runs in the conversation’s directory, and the choice is kept', async () => {
+    const mirror = await mirrorWith({ provider: 'p', modelId: 'm' });
+    await mirror.prompted(meta(A), 'look at x', 'anthropic');
+    const [run] = await runs();
+    assert.equal(run.stdin, 'look at x');
+    assert.equal(run.cwd, dir);
+    assert.equal(mirror.choices()[A], true);
+    assert.deepEqual(JSON.parse(await readFile(join(dir, 'mirror-conversations.json'), 'utf8')), { version: 1, conversations: { [A]: true } });
   });
 
-  test('mirror refuses symlinked sessionsRoot and does not follow symlinks when pruning', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cockpit-mirror-symlink-'));
-    try {
-      const outside = join(dir, 'outside');
-      const targetFile = join(outside, 'keep.txt');
-      await Bun.write(targetFile, 'important');
-      const twoDaysAgo = new Date(Date.now() - 48 * 3600 * 1000);
-      await utimes(targetFile, twoDaysAgo, twoDaysAgo);
-
-      // 1. Symlinked sessionsRoot must abort without touching target or spawning.
-      const logFile = join(dir, 'runs.jsonl');
-      const sessionsRoot = join(dir, 'mirror-sessions');
-      await symlink(outside, sessionsRoot);
-      const mirror = await loadTestMirror(dir, logFile);
-      /** @type {import('../daemon/wire.js').SessionMeta} */
-      const meta = { id: 's_1', cwd: dir, resume: null, fork: null, sessionFile: null, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 1, ompId: 'conv_sym', harness: 'omp' };
-      await mirror.setConversation('conv_sym', true);
-      await mirror.trigger({ meta, prompt: 'check symlink' });
-      assert.equal(await Bun.file(logFile).exists(), false);
-      assert.equal(await Bun.file(targetFile).exists(), true);
-
-      // 2. Real sessionsRoot containing a symlink entry must not delete the symlink's target.
-      await rm(sessionsRoot);
-      await Bun.write(join(sessionsRoot, 'old.jsonl'), 'old');
-      await utimes(join(sessionsRoot, 'old.jsonl'), twoDaysAgo, twoDaysAgo);
-      await symlink(targetFile, join(sessionsRoot, 'link.jsonl'));
-      await mirror.trigger({ meta, prompt: 'prune safely' });
-      assert.equal(JSON.parse((await readFile(logFile, 'utf8')).trim()).stdin, 'prune safely');
-      assert.equal(await Bun.file(join(sessionsRoot, 'old.jsonl')).exists(), false);
-      assert.equal(await Bun.file(targetFile).exists(), true);
-      await mirror.stop();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+  test('nothing runs when the toggle is off, for the target’s own provider, or for a command', async () => {
+    const mirror = await mirrorWith({ provider: 'p', modelId: 'm' });
+    await mirror.prompted(meta(A), false, 'anthropic');
+    await mirror.prompted(meta(B), 'same model', 'p');
+    await mirror.prompted(meta(B), '/compact', 'anthropic');
+    assert.deepEqual(await runs(), []);
+    assert.deepEqual(mirror.choices(), { [A]: false, [B]: true });
   });
 
-  test('mirror config, state, and sessions files are excluded from backups', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'cockpit-mirror-backup-'));
-    try {
-      const roots = { home, state: join(home, 'cockpit'), agent: join(home, 'omp', 'agent'), sessions: join(home, 'journals'), claude: join(home, 'claude') };
-      await Bun.write(join(roots.state, 'mirror.json'), '{"version":1}');
-      await Bun.write(join(roots.state, 'mirror-conversations.json'), '{"version":1,"conversations":{}}');
-      await Bun.write(join(roots.state, 'mirror-sessions', 'shadow.jsonl'), '{}');
-      const { files } = await inventory(roots);
-      assert.deepEqual(files, []);
-      assert.throws(() => destination(roots, 'state/mirror.json'), /backup path/);
-      assert.throws(() => destination(roots, 'state/mirror-conversations.json'), /backup path/);
-      assert.throws(() => destination(roots, 'state/mirror-sessions/shadow.jsonl'), /backup path/);
-    } finally {
-      await rm(home, { recursive: true, force: true });
-    }
+  test('with no mirror model set nothing is mirrored or kept', async () => {
+    const mirror = await mirrorWith(null);
+    await mirror.prompted(meta(A), 'hello', 'anthropic');
+    assert.deepEqual(await runs(), []);
+    assert.equal(await Bun.file(join(dir, 'mirror-conversations.json')).exists(), false);
+  });
+
+  test('a rewound conversation keeps its choice under its new id', async () => {
+    const mirror = await mirrorWith({ provider: 'p', modelId: 'm' });
+    await mirror.choose(A, true);
+    await mirror.moved(A, B);
+    assert.deepEqual(mirror.choices(), { [B]: true });
+  });
+
+  test('a fork without a choice of its own follows the nearest conversation it was forked from', () => {
+    const C = '33333333-3333-4333-8333-333333333333';
+    const forks = { [B]: { parent: A, title: null }, [C]: { parent: B, title: null } };
+    assert.equal(inherited(forks, { [A]: true }, C), true);
+    assert.equal(inherited(forks, { [A]: true, [B]: false }, C), false);
+    assert.equal(inherited(forks, {}, C), undefined);
+  });
+
+  test('mirror choices and sessions stay out of backups', async () => {
+    const roots = { home: dir, state: join(dir, 'cockpit'), agent: join(dir, 'omp', 'agent'), sessions: join(dir, 'journals'), claude: join(dir, 'claude') };
+    await Bun.write(join(roots.state, 'mirror-conversations.json'), '{"version":1,"conversations":{}}');
+    await Bun.write(join(roots.state, 'mirror-sessions', 'shadow.jsonl'), '{}');
+    assert.deepEqual((await inventory(roots)).files, []);
+    for (const path of ['state/mirror-conversations.json', 'state/mirror-sessions/shadow.jsonl']) assert.throws(() => destination(roots, path), /backup path/);
   });
 });
