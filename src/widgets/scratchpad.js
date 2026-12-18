@@ -16,6 +16,8 @@ import { IMAGE_TYPES, DEFAULT_PAD, PAD_ID, assetUrl, insertAsset, parseBlocks, s
 import { listEnter, markLines } from '../scratchpad/markdown.js';
 import { opensInViewer } from '../ui/image-viewer.js';
 import { relativeTime } from '../sessions/order.js';
+import { delimitedTable, tableDelimiter } from '../files/csv.js';
+import { renderTable } from '../omp/markdown-dom.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ScratchpadStore } from '../scratchpad/store.js' */
@@ -42,6 +44,33 @@ export default {
     return createScratchpadWindow(body, ctx, getDaemon());
   },
 };
+
+const TABLE_ROWS = 200;
+/** A file's name never changes what it holds, so each is fetched once. @type {Map<string, Promise<string>>} */
+const tableTexts = new Map();
+
+/** A CSV or TSV in a note, shown as the table it is. @param {string} url @param {string} delimiter */
+function tablePreview(url, delimiter) {
+  const node = el('div', 'pad-table omp-md');
+  let text = tableTexts.get(url);
+  if (!text) {
+    text = fetch(url).then((res) => (res.ok ? res.text() : Promise.reject(new Error(`the daemon answered ${res.status}`))));
+    tableTexts.set(url, text);
+  }
+  text.then(
+    (source) => {
+      const table = delimitedTable(source, delimiter, TABLE_ROWS);
+      if (!table) return;
+      node.append(renderTable(table.block));
+      if (table.shown < table.total) node.append(el('p', 'pad-table-more', `The first ${table.shown} of ${table.total.toLocaleString()} rows`));
+    },
+    (err) => {
+      tableTexts.delete(url);
+      node.append(el('p', 'pad-table-more', `Cannot show the table: ${errorMessage(err)}`));
+    },
+  );
+  return node;
+}
 
 /** @param {File} file */
 function fileName(file) {
@@ -172,6 +201,8 @@ function createScratchpadWindow(body, ctx, daemon) {
     const remove = iconButton(crossIcon(), `Remove ${block.name}`);
     remove.classList.add('pad-remove');
     box.append(link, remove);
+    const delimiter = block.kind === 'file' ? tableDelimiter(block.path) : null;
+    if (delimiter) box.append(tablePreview(url, delimiter));
     return box;
   }
 
