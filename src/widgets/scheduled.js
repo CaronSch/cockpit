@@ -4,6 +4,8 @@ import { bellIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { tabIndent } from '../ui/indent.js';
 import { getDaemon } from '../daemon/client.js';
+import { withMentions } from '../omp/file-suggest.js';
+import { resolveDir } from '../omp/file-mention.js';
 import { duration, toLocalInput, whenLabel } from '../timeline/time.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -46,7 +48,9 @@ function createScheduledWindow(body, ctx, daemon) {
   const text = el('textarea', 'sched-text');
   text.setAttribute('aria-label', 'Prompt');
   text.spellcheck = false;
-  editor.append(head, aboutEl, noteEl, text);
+  const textField = withMentions(text, (dir) => daemon.listFiles(resolveDir(task?.target.cwd, dir)));
+  textField.classList.add('sched-text-field');
+  editor.append(head, aboutEl, noteEl, textField);
   const list = el('div', 'sched-list');
   root.append(editor, list);
   body.append(root);

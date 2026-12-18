@@ -8,6 +8,8 @@ import { getDaemon } from '../daemon/client.js';
 import { renderMarkdown, renderTable } from '../omp/markdown-dom.js';
 import { delimitedTable, tableDelimiter } from '../files/csv.js';
 import { attachFileRefs } from '../files/file-window.js';
+import { withMentions } from '../omp/file-suggest.js';
+import { PLAIN_PATH } from '../omp/file-mention.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { TextFile } from '../../daemon/wire.js' */
@@ -313,7 +315,7 @@ function createFileWindow(body, ctx, daemon) {
     const open = el('button', 'btn btn-accent', 'Open');
     open.type = 'submit';
     const row = el('div', 'omp-row');
-    row.append(input, open);
+    row.append(withMentions(input, (dir) => daemon.listFiles(dir), { syntax: PLAIN_PATH, enter: 'moved' }), open);
     form.append(el('p', 'omp-setup-title', 'Read a file'), row);
     form.addEventListener('submit', (e) => {
       e.preventDefault();

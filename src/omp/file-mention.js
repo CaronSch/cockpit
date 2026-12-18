@@ -85,6 +85,9 @@ function extendSegment(query, segment) {
   return `@${quoteFor(path, query.quote, false)}${path}`;
 }
 
+/** `dir` as typed in a path, resolved against the folder `cwd` if relative and there is one. @param {string | null | undefined} cwd @param {string} dir */
+export const resolveDir = (cwd, dir) => (/^[~/]/.test(dir) || !cwd ? dir : `${cwd.replace(/\/$/, '')}/${dir}`);
+
 /** @type {PathSyntax} */
 export const MENTIONS = { at: mentionAt, complete: completeEntry, extend: extendSegment, ended: endedByPunctuation };
 
@@ -97,4 +100,27 @@ export const PLAIN_PATH = {
   },
   complete: (query, entry) => `${query.dir}${entry.name}${entry.isDir ? '/' : ''}`,
   extend: (query, segment) => `${query.dir}${segment}`,
+};
+
+const SHELL_SPECIAL = /[\s\\'"`$&|;<>()[\]{}*?!#~=%^,]/g;
+
+/** A path as one shell word, its specials backslash-escaped (a leading `~/` kept as home). @param {string} path */
+export function shellEscape(path) {
+  const home = path.startsWith('~/') ? '~/' : '';
+  return home + path.slice(home.length).replace(SHELL_SPECIAL, '\\$&');
+}
+
+/** @type {PathSyntax} Paths typed as shell arguments: the word at the caret, once it looks like a path. */
+export const SHELL_PATH = {
+  at(text, caret) {
+    let start = caret;
+    while (start > 0 && !(/\s/.test(text[start - 1]) && text[start - 2] !== '\\')) start--;
+    if (start === 0 && text.startsWith('!')) start = 1;
+    const path = text.slice(start, caret).replace(/\\(.)/g, '$1');
+    if (!/^(\.\.?\/|~\/|\/)/.test(path) && !path.includes('/')) return null;
+    const cut = path.lastIndexOf('/') + 1;
+    return { start, end: caret, quote: '', dir: path.slice(0, cut), segment: path.slice(cut) };
+  },
+  complete: (query, entry) => shellEscape(`${query.dir}${entry.name}`) + (entry.isDir ? '/' : ' '),
+  extend: (query, segment) => shellEscape(`${query.dir}${segment}`),
 };

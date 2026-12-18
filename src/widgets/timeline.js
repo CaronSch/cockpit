@@ -4,6 +4,8 @@ import { crossIcon } from '../ui/icons.js';
 import { swallowReleaseClick } from '../interaction/drag-controller.js';
 import { errorMessage } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
+import { withMentions } from '../omp/file-suggest.js';
+import { resolveDir } from '../omp/file-mention.js';
 import { sortSessions } from '../sessions/order.js';
 import { conversationMatch, conversationOf, listConversations, listedName, runningState, showConversation } from '../sessions/running.js';
 import { sessionLinks } from '../sessions/links.js';
@@ -623,7 +625,9 @@ function createTimeline(body, ctx, daemon) {
     const save = button('btn btn-accent', 'Save');
     const actions = el('div', 'timeline-editor-actions');
     actions.append(when, notifyLabel, cancel, save);
-    form.append(paused, prompt, actions, problem);
+    /** @type {string | null} */
+    let cwd = null;
+    form.append(paused, withMentions(prompt, (dir) => daemon.listFiles(resolveDir(cwd, dir))), actions, problem);
 
     let opened = '';
     /** @type {HTMLElement | null} */
@@ -637,6 +641,7 @@ function createTimeline(body, ctx, daemon) {
         state.editing = task.id;
         from = chip;
         prompt.value = task.prompt;
+        cwd = task.target.cwd;
         paused.hidden = !task.paused;
         when.value = opened = toLocalInput(task.dueAt);
         notify.checked = task.notify;

@@ -122,9 +122,13 @@
   padding: var(--space-3);
 }
 
-.fv-pick .omp-row > .field {
+.fv-pick .omp-row > .omp-mention-field {
   flex: 1;
   min-width: 0;
+}
+
+.fv-pick .omp-row {
+  align-items: flex-start;
 }
 
 .fv-message {

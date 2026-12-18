@@ -26,7 +26,7 @@ import { attachAnnotationMarks } from '../omp/annotation-marks.js';
 import { attachDragHighlight } from '../omp/drag-highlight.js';
 import { createSuggestions } from '../omp/suggestions.js';
 import { createFileSuggest } from '../omp/file-suggest.js';
-import { MENTIONS } from '../omp/file-mention.js';
+import { MENTIONS, SHELL_PATH, resolveDir } from '../omp/file-mention.js';
 import { createPullSuggest } from '../omp/pr-suggest.js';
 import { attachPullDrag } from '../github/pull-window.js';
 import { attachFileRefs } from '../files/file-window.js';
@@ -1206,6 +1206,7 @@ function createPane(body, ctx, daemon) {
     });
 
     const files = createFileSuggest({ draft, syntax: MENTIONS, list: suggestions, listDir: listMentioned, replace: (a, b, text) => composer.replace(a, b, text) });
+    const shellFiles = createFileSuggest({ draft, syntax: SHELL_PATH, list: suggestions, listDir: listMentioned, replace: (a, b, text) => composer.replace(a, b, text) });
     const noDir = { connected: /** @type {const} */ (false), reason: 'the conversation has no directory yet' };
     const pulls = createPullSuggest({
       draft,
@@ -1217,17 +1218,23 @@ function createPane(body, ctx, daemon) {
 
     /** @param {string} dir */
     function listMentioned(dir) {
-      return daemon.listFiles(/^[~/]/.test(dir) || !cwd() ? dir : `${cwd().replace(/\/$/, '')}/${dir}`);
+      return daemon.listFiles(resolveDir(cwd(), dir));
     }
 
     function hideSuggestions() {
       files.close();
+      shellFiles.close();
       pulls.close();
       suggestions.hide();
     }
 
     function updateSuggestions() {
       const match = /^\/(\S*)$/.exec(draft.value);
+      if (!match && !agy() && shellCommand(draft.value) !== null) {
+        if (!shellFiles.update()) suggestions.hide();
+        return;
+      }
+      shellFiles.close();
       if (!match) {
         if (!files.update() && !pulls.update()) suggestions.hide();
         return;
