@@ -25,7 +25,7 @@ const counted = (n, kind) => `${n} ${(NOUNS[kind] ?? [kind, kind])[n === 1 ? 0 :
  * @param {{ className: string, face: Node[], label: string, head: string, rows: HTMLElement[], direct?: HTMLElement | null }} o
  */
 function summary({ className, face, label, head, rows, direct = null }) {
-  const chip = button(`chip omp-sum ${className}`);
+  const chip = button(`chip ${className}`);
   chip.append(...face);
   chip.setAttribute('aria-label', label);
   const list = el('div', 'omp-foot-list');
