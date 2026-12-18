@@ -38,7 +38,7 @@ async function xtermIn(XTerm, screen) {
   const fontFamily = getComputedStyle(document.documentElement).getPropertyValue('--font-code').trim();
   const fontSize = parseFloat(getComputedStyle(screen).fontSize);
   await document.fonts.load(`${fontSize}px ${fontFamily}`).catch(() => {});
-  return new XTerm({ fontFamily, fontSize, theme: appTheme(), cursorBlink: true, scrollback: SCROLLBACK_LINES });
+  return new XTerm({ fontFamily, fontSize, theme: appTheme(), cursorBlink: true, cursorStyle: 'bar', cursorWidth: 2, scrollback: SCROLLBACK_LINES });
 }
 
 /** @param {Terminal} t */
