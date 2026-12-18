@@ -118,6 +118,7 @@ const COMPACTION_SAYS = {
   incomplete: ['Reply cut short · compacting…', 'Context compacted'],
   asked: ['Compacting context…', 'Context compacted'],
   idle: [IDLE_COMPACTING, IDLE_COMPACTED],
+  'omp-idle': ['Compacting while idle…', 'Compacted while idle'],
 };
 
 /** @param {number} ms */

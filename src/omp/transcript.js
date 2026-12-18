@@ -57,7 +57,7 @@ import { applyAcp } from '../agy/transcript.js';
  * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem} Item
  */
 
-/** @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | null} CompactionCause */
+/** `idle`: the daemon's idle compaction; `omp-idle`: omp's own (19.7+), which Settings does not turn off. @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | 'omp-idle' | null} CompactionCause */
 
 /**
  * @typedef {{
@@ -500,6 +500,26 @@ function endCompaction(state, { result, aborted, skipped, errorMessage }, at) {
   touch(item);
 }
 
+/**
+ * omp's own idle compaction leaves a marker after its compaction events: it completes their line
+ * (which ended without a result, so read as skipped), or stands as one.
+ * @param {Transcript} state @param {any} info `{ tokensBefore, tokensAfter?, tokensFreed? }` @param {number | null} at
+ */
+function idleMarker(state, info, at) {
+  const last = state.items.at(-1);
+  const item = last?.kind === 'compaction' && last.status !== 'running' ? last : /** @type {CompactionItem} */ (push(state, compactionLine('omp-idle', 'done', at)));
+  const before = count(info?.tokensBefore);
+  const freed = count(info?.tokensFreed);
+  Object.assign(item, {
+    cause: 'omp-idle',
+    status: 'done',
+    endedAt: item.endedAt ?? at,
+    tokensBefore: before ?? item.tokensBefore,
+    tokensAfter: count(info?.tokensAfter) ?? (before !== null && freed !== null ? before - freed : item.tokensAfter),
+  });
+  touch(item);
+}
+
 /** @param {Transcript} state @param {string | null} id */
 function dropWaiting(state, id) {
   if (id !== null && state.waiting.some((w) => w.id === id)) state.waiting = state.waiting.filter((w) => w.id !== id);
@@ -787,6 +807,7 @@ function applyMessage(state, message, key, final, at = null) {
     }
     case 'custom':
     case 'hookMessage':
+      if (message.customType === 'idle-compaction-marker') return idleMarker(state, message.details ?? message.data, at);
       if (message.customType === 'async-result') {
         const delivered = withoutNotice(contentText(message.content));
         if (final) endJobs(state, message.details?.jobs, false, delivered);
