@@ -479,6 +479,19 @@
   flex-shrink: 0;
 }
 
+/* A long history lays out only what is near the view; the estimates are typical heights, and the
+   browser keeps each item's real one once drawn. Not the user's cards: paint containment would
+   clip the rewind button beside them. */
+.omp-transcript > .omp-assistant {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 500px;
+}
+
+.omp-transcript > :is(.omp-fold, .omp-note) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 20px;
+}
+
 .omp-welcome {
   margin-block: auto;
   align-self: center;
