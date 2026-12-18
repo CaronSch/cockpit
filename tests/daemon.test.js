@@ -28,6 +28,7 @@ import { loadBugbot } from '../daemon/bugbot.js';
 import { loadSchedule, scheduleTools } from '../daemon/schedule.js';
 import { loadProblems } from '../daemon/problems.js';
 import { loadTelegram } from '../daemon/telegram.js';
+import { loadMirror } from '../daemon/mirror.js';
 import { askReviewer, createDecisionReviews } from '../daemon/decisions.js';
 import { createPlans } from '../daemon/plans.js';
 import { createAnnotations } from '../daemon/annotations.js';
@@ -254,6 +255,7 @@ beforeAll(async () => {
     schedule,
     problems,
     telegram,
+    mirror: await loadMirror({ configFile: join(cwd, 'state', 'mirror.json'), stateFile: join(cwd, 'state', 'mirror-conversations.json'), ompPath: FAKE_OMP }),
     setup,
     remote,
     phoneLock,

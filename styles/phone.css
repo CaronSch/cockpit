@@ -256,6 +256,27 @@ body {
   background: var(--color-hover);
 }
 
+.phone .omp-mirror-full {
+  display: none;
+}
+
+.phone .omp-mirror-short {
+  display: inline;
+  max-width: 14ch;
+}
+
+.phone .omp-mirror-group {
+  margin-inline-end: 4px;
+}
+
+.phone .omp-mirror-group > .omp-mirror {
+  border-radius: var(--radius-m);
+}
+
+.phone .omp-mirror-group > .omp-mirror-menu {
+  display: none;
+}
+
 .phone .omp-decisions,
 .phone .sessions-archive,
 .phone .sessions-pin,

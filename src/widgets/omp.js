@@ -10,6 +10,8 @@ import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
+import { openContextMenu } from '../ui/context-menu.js';
+import { chevronIcon } from '../ui/icons.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
 import { createFootLines } from '../omp/foot-lines.js';
@@ -56,7 +58,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /**
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
  */
-/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements'} News */
+/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror'} News */
 /** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
 const SEEN_EVERY_MS = 60_000;
@@ -186,6 +188,7 @@ function createPane(body, ctx, daemon) {
     daemon.onSchedule(() => heard('schedule')),
     daemon.onPlans(() => heard('plan')),
     daemon.onAnnotations(() => heard('annotations')),
+    daemon.onMirror(() => heard('mirror')),
   ];
 
   /** @param {News} news */
@@ -542,7 +545,108 @@ function createPane(body, ctx, daemon) {
     const { draft, sendBtn } = composer;
     const modelBtn = button('btn btn-quiet omp-model');
     const thinkingBtn = button('btn btn-quiet omp-thinking');
-    composer.tools.append(modelBtn, thinkingBtn);
+    const mirrorGroup = el('div', 'omp-mirror-group');
+    mirrorGroup.hidden = true;
+    const mirrorBtn = button('btn btn-quiet omp-mirror');
+    const mirrorDot = el('span', 'omp-mirror-dot');
+    mirrorDot.setAttribute('aria-hidden', 'true');
+    const mirrorLabelFull = el('span', 'omp-mirror-full');
+    const mirrorLabelShort = el('span', 'omp-mirror-short');
+    mirrorBtn.append(mirrorDot, mirrorLabelFull, mirrorLabelShort);
+    const mirrorMenuBtn = button('btn btn-quiet omp-mirror-menu');
+    mirrorMenuBtn.append(chevronIcon());
+    mirrorMenuBtn.setAttribute('aria-haspopup', 'menu');
+    mirrorMenuBtn.setAttribute('aria-expanded', 'false');
+    mirrorGroup.append(mirrorBtn, mirrorMenuBtn);
+    composer.tools.append(modelBtn, thinkingBtn, mirrorGroup);
+    /** Local override before this conversation has a persisted id (or when an unsent session sleeps). @type {boolean | null} */
+    let draftMirror = null;
+    /** Stops `drawToolbar()` from auto-retrying a failed `draftMirror` save in a tight loop. */
+    let draftMirrorFailed = false;
+    /** In-flight mirror toggle request; `send()` and `/fork` await it and refuse if turning mirroring off fails. @type {{ done: Promise<boolean>, wanted: boolean } | null} */
+    let mirrorSaving = null;
+
+    /** Effective mirroring state for this conversation (single source of truth for toggle and toolbar). */
+    function mirrorOn() {
+      const m = daemon.mirror();
+      if (!m?.enabled) return false;
+      if (draftMirror !== null && !draftMirrorFailed) return draftMirror;
+      const id = ompId();
+      if (id !== null) return Object.hasOwn(m.conversations, id) ? m.conversations[id] === true : false;
+      return !saved() ? m.defaultOn : false;
+    }
+
+    /** Persists a pending `draftMirror` once the conversation has an id (e.g. toggled while starting). @param {boolean} [force] */
+    function flushDraftMirror(force = false) {
+      if (draftMirror === null || mirrorSaving || waking !== null) return;
+      const id = ompId();
+      const m = daemon.mirror();
+      if (id === null || !m?.enabled) return;
+      const wanted = draftMirror;
+      if (m.conversations[id] === wanted) {
+        draftMirror = null;
+        draftMirrorFailed = false;
+        return;
+      }
+      if (draftMirrorFailed && !force) return;
+      draftMirrorFailed = false;
+      saveMirrorChoice(id, wanted, true);
+    }
+
+    /** @param {string} id @param {boolean} next @param {boolean} [fromDraft] */
+    function saveMirrorChoice(id, next, fromDraft = false) {
+      mirrorBtn.setAttribute('aria-disabled', 'true');
+      mirrorSaving = {
+        wanted: next,
+        done: daemon
+          .setMirrorConversation(id, next)
+          .then(
+            () => {
+              if (fromDraft && draftMirror === next) {
+                draftMirror = null;
+                draftMirrorFailed = false;
+              }
+              return true;
+            },
+            (err) => {
+              if (fromDraft && draftMirror === next) draftMirrorFailed = true;
+              addNote(state, 'error', 'mirror', `Could not ${next ? 'enable' : 'disable'} mirroring for this conversation: ${errorMessage(err)}`);
+              schedule();
+              return false;
+            },
+          )
+          .finally(() => {
+            mirrorSaving = null;
+            mirrorBtn.removeAttribute('aria-disabled');
+            drawToolbar();
+          }),
+      };
+    }
+
+    /** Waits for any in-flight or pending mirror toggle; refuses if turning mirroring off could not be confirmed. @param {string} source @param {string} prefix @param {{ done: Promise<boolean>, wanted: boolean } | null} captured */
+    async function confirmMirrorSafe(source, prefix, captured) {
+      if (captured) {
+        const ok = await captured.done;
+        if (!ok && !captured.wanted) {
+          refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
+          return false;
+        }
+      }
+      flushDraftMirror(true);
+      if (mirrorSaving) {
+        const current = mirrorSaving;
+        const ok = await current.done;
+        if (!ok && !current.wanted) {
+          refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
+          return false;
+        }
+      }
+      if (draftMirror === false && daemon.mirror()?.enabled) {
+        refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
+        return false;
+      }
+      return true;
+    }
     /** @param {string} what @param {unknown} err */
     const noteFailed = (what, err) => {
       addNote(state, 'error', 'annotation', `Could not ${what} the annotation: ${errorMessage(err)}`);
@@ -670,7 +774,11 @@ function createPane(body, ctx, daemon) {
         await loading;
         const own = meta();
         const running = own && isRunning(own) ? own.id : holding(file);
-        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp' })).id;
+        const priorId = ompId();
+        const m = daemon.mirror();
+        const priorChoice = priorId !== null && m ? Object.hasOwn(m.conversations, priorId) && m.conversations[priorId] === true : undefined;
+        const nextMirror = draftMirror ?? priorChoice;
+        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp', mirror: nextMirror })).id;
         if (id !== session) followSession(id);
         await untilReady(daemon, id);
         return id;
@@ -859,7 +967,13 @@ function createPane(body, ctx, daemon) {
       const improving = improvement ? improveId(draft.value) : null;
       const rewritten = research ?? improvement;
       const command = rewritten === null && isCommand(draft.value);
+      // Capture any in-flight toggle BEFORE awaiting uploads so a failed Off request cannot slip past.
+      const pendingSave = mirrorSaving;
       if (!command) await composer.settled();
+      if (pendingSave) {
+        const ok = await pendingSave.done;
+        if (!ok && !pendingSave.wanted) return refuse('mirror', 'Nothing sent: could not confirm mirroring is off for this conversation.');
+      }
       if (!ready()) {
         try {
           await wake();
@@ -868,6 +982,7 @@ function createPane(body, ctx, daemon) {
           return schedule();
         }
       }
+      if (!(await confirmMirrorSafe('mirror', 'Nothing sent', null))) return;
       const outgoing = composer.compose(rewritten ? { withCards: research !== null, draft: (text) => (researchPrompt(text) ?? improvementPrompt(text)) || text } : { withCards: !command });
       const text = outgoing.message;
       if (!text) return;
@@ -885,7 +1000,7 @@ function createPane(body, ctx, daemon) {
       const taking =
         shell !== null
           ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
-          : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, queue ? 'followUp' : state.streaming ? 'steer' : null)).then((res) => {
+          : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, queue ? 'followUp' : state.streaming ? 'steer' : null, queue ? message : undefined)).then((res) => {
               if (res && !res.ok && agy()) {
                 addNote(state, 'warning', 'send', res.error);
                 schedule();
@@ -902,7 +1017,9 @@ function createPane(body, ctx, daemon) {
     async function forkInTab(prompt) {
       hideSuggestions();
       if (!forkable()) return refuse('fork', `Not forked. ${NOTHING_TO_FORK}.`);
+      const pendingSave = mirrorSaving;
       await composer.settled();
+      if (!(await confirmMirrorSafe('fork', 'Not forked', pendingSave))) return;
       const outgoing = composer.compose({ withCards: true, draft: () => prompt });
       if (!outgoing.message) return refuse('fork', 'Not forked: say what the fork should do, as in /fork try the other approach.');
       outgoing.take();
@@ -1012,6 +1129,38 @@ function createPane(body, ctx, daemon) {
         { search: false },
       ),
     );
+    mirrorBtn.addEventListener('click', () => {
+      if (mirrorSaving) return;
+      const m = daemon.mirror();
+      if (!m?.enabled) return;
+      const next = !mirrorOn();
+      const id = ompId();
+      if (id === null || waking !== null) {
+        draftMirror = next;
+        draftMirrorFailed = false;
+        drawToolbar();
+        return;
+      }
+      draftMirror = null;
+      draftMirrorFailed = false;
+      saveMirrorChoice(id, next);
+    });
+    mirrorMenuBtn.addEventListener('click', () => {
+      const m = daemon.mirror();
+      if (!m?.enabled) return;
+      openContextMenu(mirrorMenuBtn, [
+        {
+          label: `Mirror new conversations to ${m.label} by default`,
+          checked: m.defaultOn,
+          run: () => {
+            void daemon.changeMirror({ defaultOn: !m.defaultOn }).catch((err) => {
+              addNote(state, 'error', 'mirror', `Could not update mirroring default: ${errorMessage(err)}`);
+              schedule();
+            });
+          },
+        },
+      ]);
+    });
     info.signIn.addEventListener('click', () =>
       openPicker(
         info.signIn,
@@ -1191,7 +1340,7 @@ function createPane(body, ctx, daemon) {
     }
     sendBtn.addEventListener('click', () => void send());
     sendBtn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
+      if (e.button !== 0 || sendBtn.disabled || !forkable() || mirrorSaving !== null || draftMirror === false || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
       const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
       const outgoing = prompt !== null ? composer.compose({ withCards: true, draft: () => prompt }) : composer.compose({ withCards: !isCommand(draft.value) });
       const line = outgoing.message.replace(/\s+/g, ' ').trim();
@@ -1498,6 +1647,20 @@ function createPane(body, ctx, daemon) {
       setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? modelName(s.model) : 'Model'}`);
       setText(thinkingBtn, !s.thinkingLevel ? 'Effort' : s.thinkingLevel === 'off' ? 'Effort off' : effortName(s.thinkingLevel));
       thinkingBtn.setAttribute('aria-label', `Effort: ${s.thinkingLevel ? effortName(s.thinkingLevel) : 'not set'}`);
+      const m = daemon.mirror();
+      const sameProvider = Boolean(m?.provider && s.model?.provider === m.provider);
+      const showMirror = Boolean(m?.enabled && !sameProvider);
+      mirrorGroup.hidden = !showMirror;
+      if (showMirror && m) {
+        flushDraftMirror();
+        const on = mirrorOn();
+        mirrorGroup.classList.toggle('is-on', on);
+        mirrorBtn.setAttribute('aria-pressed', String(on));
+        mirrorBtn.setAttribute('aria-label', `Mirror to ${m.label}`);
+        mirrorMenuBtn.setAttribute('aria-label', `Mirroring options for ${m.label}`);
+        setText(mirrorLabelFull, on ? `Mirroring · ${m.label}` : 'Mirror off');
+        setText(mirrorLabelShort, on ? `Mirror · ${m.shortLabel}` : 'Mirror off');
+      }
       node.classList.toggle('is-agy', agy());
       const known = meta()?.harness ?? asleep?.harness;
       if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
@@ -1573,6 +1736,8 @@ function createPane(body, ctx, daemon) {
           return lines.scheduledChanged() ? 'scheduled' : null;
         case 'improvements':
           return fresh() ? 'transcript' : null;
+        case 'mirror':
+          return 'toolbar';
       }
     }
 

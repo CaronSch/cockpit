@@ -239,8 +239,33 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
 
   /** @type {Map<DaemonSwitch, HTMLInputElement>} */
   const daemonBoxes = new Map();
-  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void } | null} */
+  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void, mirror: (() => void) | null } | null} */
   let live = null;
+
+  function mirrorSection() {
+    const view = daemon.mirror();
+    if (!view) return null;
+    const enabled = switchRow(`Mirror to ${view.label}`, `Sends a copy of eligible prompts to ${view.label} using read-only tools; replies are not shown in Cockpit and errors are ignored`, view.enabled, (on, box) => {
+      daemon.changeMirror({ enabled: on }).catch(() => (box.checked = !on));
+    });
+    const defaultOn = switchRow('Mirror new conversations by default', 'Turn mirroring off under the message box before sending private prompts', view.defaultOn, (on, box) => {
+      daemon.changeMirror({ defaultOn: on }).catch(() => (box.checked = !on));
+    });
+    const root = section('Prompt mirroring', enabled.row, defaultOn.row);
+    const draw = () => {
+      const next = daemon.mirror();
+      if (!next) {
+        root.hidden = true;
+        return;
+      }
+      root.hidden = false;
+      enabled.box.checked = next.enabled;
+      defaultOn.box.checked = next.defaultOn;
+      defaultOn.box.disabled = !next.enabled;
+    };
+    draw();
+    return { root, draw };
+  }
 
   function telegramRow() {
     const manage = button('btn', '', leave(() => openTelegramSetup(daemon, show)));
@@ -273,6 +298,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       return row;
     });
     const telegram = telegramRow();
+    const mirror = mirrorSection();
     live = {
       browser: browserChoice(daemon, atDaemon.browser),
       memory: memoryChoice(daemon, atDaemon.memory, (prompt) => {
@@ -281,10 +307,12 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       }),
       phone: phoneAccess(daemon, leave(() => openPhoneSetup(daemon))),
       telegram: telegram.draw,
+      mirror: mirror?.draw ?? null,
     };
     body.replaceChildren(
       section('This browser', zoom, ...browserRows),
       section('Agents & daemon', ...switches, actionRow('Accounts', 'Model providers, their accounts, and their order', button('btn', 'Manage', leave(() => openAccounts(daemon)))).row),
+      ...(mirror ? [mirror.root] : []),
       section('Agents’ browser', live.browser.root),
       section('Memory', live.memory.root),
       section('Phone & Telegram', live.phone.root, telegram.row),
@@ -302,6 +330,11 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     live.phone.show();
   });
   daemon.onTelegram(() => dialog.open && live?.telegram());
+  daemon.onMirror(() => {
+    if (!dialog.open) return;
+    if (live?.mirror) live.mirror();
+    else render();
+  });
   daemon.onRemote(() => dialog.open && live?.phone.show());
   return { root };
 }

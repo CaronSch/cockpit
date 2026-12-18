@@ -10,6 +10,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   font-size: var(--text-sm);
 }
 
@@ -2101,10 +2102,12 @@ img.omp-form-image,
 .omp-compose-tools {
   min-width: 0;
   display: flex;
+  align-items: center;
   gap: 2px;
 }
 
-.omp-compose-tools > .btn {
+.omp-compose-tools > .btn,
+.omp-mirror-group > .btn {
   min-height: 28px;
   padding: 0 8px;
   background: transparent;
@@ -2112,9 +2115,107 @@ img.omp-form-image,
   font-size: var(--text-xs);
 }
 
-.omp-compose-tools > .btn:hover:enabled {
+.omp-compose-tools > .btn:hover:enabled,
+.omp-mirror-group > .btn:hover:enabled {
   background: var(--color-hover);
   color: var(--color-text);
+}
+
+.omp-mirror-group {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+
+.omp-mirror-group.is-on {
+  border-color: color-mix(in oklch, var(--color-accent) 32%, transparent);
+  background: color-mix(in oklch, var(--color-accent) 13%, transparent);
+}
+
+.omp-mirror-group.is-on > .btn {
+  color: var(--color-text);
+}
+
+.omp-mirror-group.is-on > .btn:hover:enabled {
+  background: color-mix(in oklch, var(--color-accent) 20%, transparent);
+}
+
+.omp-mirror-group > .omp-mirror {
+  min-width: 0;
+  gap: 6px;
+  padding-inline: 8px 6px;
+}
+
+.omp-mirror-group > .omp-mirror[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.omp-mirror-group.is-on > .omp-mirror {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.omp-mirror-group > .omp-mirror-menu {
+  flex: none;
+  padding-inline: 5px;
+}
+
+.omp-mirror-group.is-on > .omp-mirror-menu {
+  border-left: 1px solid color-mix(in oklch, var(--color-accent) 24%, transparent);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.omp-mirror-group > .omp-mirror-menu .stroke-icon {
+  width: 9px;
+  height: 9px;
+}
+
+.omp-mirror-group > .omp-mirror-menu[aria-expanded='true'] {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.omp-mirror-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  corner-shape: round;
+  box-sizing: border-box;
+  border: 1.5px solid var(--color-text-faint);
+  background: transparent;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+
+.omp-mirror-group.is-on .omp-mirror-dot {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.omp-mirror-full,
+.omp-mirror-short {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.omp-mirror-short {
+  display: none;
+}
+
+@container (max-width: 520px) {
+  .omp-mirror-full {
+    display: none;
+  }
+  .omp-mirror-short {
+    display: inline;
+  }
 }
 
 .omp-model {

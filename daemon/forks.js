@@ -116,9 +116,11 @@ const artifactsOf = (file) => (file.endsWith('.jsonl') ? file.slice(0, -'.jsonl'
  * @param {{
  *   hub: Pick<Hub, 'create' | 'get' | 'writing' | 'working' | 'subscribe'>, forks: ForksStore, scratchDir: string,
  *   nameFork: (prompt: string, sourceTitle: string | null) => Promise<string>,
+ *   onForkCreated?: (meta: SessionMeta, parentId: string | null) => void,
+ *   onForkPrompt?: (meta: SessionMeta, prompt: string) => void,
  * }} options
  */
-export function createForker({ hub, forks, scratchDir, nameFork }) {
+export function createForker({ hub, forks, scratchDir, nameFork, onForkCreated = () => {}, onForkPrompt = () => {} }) {
   /** @type {Map<string, { parent: string | null, prompt: string | null, cut: { file: string, source: string } | null, recorded: boolean }>} */
   const starting = new Map();
   /** @type {Map<string, string | null>} */
@@ -143,7 +145,8 @@ export function createForker({ hub, forks, scratchDir, nameFork }) {
     if (fork.prompt && meta.status === 'ready' && session) {
       /** @type {PromptResult} */
       const res = await session.prompt(fork.prompt).catch((err) => ({ ok: false, error: String(err) }));
-      if (!res.ok) console.error(`[daemon] a fork did not take its prompt: ${res.error}`);
+      if (res.ok) onForkPrompt(session.meta(), fork.prompt);
+      else console.error(`[daemon] a fork did not take its prompt: ${res.error}`);
     }
   }
 
@@ -198,7 +201,9 @@ export function createForker({ hub, forks, scratchDir, nameFork }) {
         await Bun.write(cut.file, settled);
       }
       const meta = hub.create({ cwd, resume: null, fork: cut?.file ?? file });
-      starting.set(meta.id, { parent: head.id && OMP_ID.test(head.id) ? head.id : null, prompt: prompt?.trim() || null, cut, recorded: false });
+      const parent = head.id && OMP_ID.test(head.id) ? head.id : null;
+      starting.set(meta.id, { parent, prompt: prompt?.trim() || null, cut, recorded: false });
+      onForkCreated(meta, parent);
       return meta;
     },
   };
