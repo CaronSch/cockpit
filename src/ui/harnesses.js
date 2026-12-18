@@ -211,21 +211,41 @@ export function openHarnesses(daemon) {
     main.append(titleLine);
     const detail = h.kind === 'omp' ? 'Built-in rpc-ui harness (required)' : h.command.length ? h.command.join(' ') : 'Not found on PATH or ~/.local/bin/agy';
     main.append(el('div', `harnesses-cmd${h.command.length ? ' harnesses-mono' : ''}`, detail));
-    // Per-harness instruction & project memory switch (offered only for profiles with an instruction channel).
-    if (h.kind === 'acp' && h.instructionChannel) {
-      const currentMap = daemon.settings()?.harnessInstructions ?? {};
-      const enabled = Boolean(currentMap[h.id]);
-      const { row: swRow, box } = switchRow(
-        'Cockpit instructions & project memory',
-        'Sends Cockpit’s worker instructions and project memory index (read only for workers by default) to this harness. Prompts and memory text cross to this provider, and omp helpers read its conversations.',
-        enabled,
+    // Per-harness *May lead* switch (gives user-started conversations Cockpit's MCP tools and lists models in the model menu).
+    if (h.kind === 'acp') {
+      const mayLeadMap = daemon.settings()?.harnessMayLead ?? {};
+      const mayLeadOn = Boolean(mayLeadMap[h.id]);
+      const { row: leadRow } = switchRow(
+        'May lead',
+        'Exposes Cockpit’s tools (agents, ask, schedule, plan, report_problem, telegram) to user-started conversations of this profile over local MCP, and lists its models in the Agent model menu.',
+        mayLeadOn,
         (on, box) => {
-          const next = { ...(daemon.settings()?.harnessInstructions ?? {}), [h.id]: on };
-          daemon.changeSettings({ harnessInstructions: next }).catch(() => (box.checked = !on));
+          const next = { ...(daemon.settings()?.harnessMayLead ?? {}), [h.id]: on };
+          daemon
+            .changeSettings({ harnessMayLead: next })
+            .then(() => render())
+            .catch(() => (box.checked = !on));
         },
       );
-      swRow.classList.add('harnesses-switch');
-      main.append(swRow);
+      leadRow.classList.add('harnesses-switch');
+      main.append(leadRow);
+
+      // Per-harness instruction & project memory switch (native channel, or MCP instructions when May lead is on).
+      if (h.instructionChannel || mayLeadOn) {
+        const currentMap = daemon.settings()?.harnessInstructions ?? {};
+        const enabled = Boolean(currentMap[h.id]);
+        const { row: swRow } = switchRow(
+          'Cockpit instructions & project memory',
+          'Sends Cockpit’s worker instructions and project memory index (read only for workers by default) to this harness. Prompts and memory text cross to this provider, and omp helpers read its conversations.',
+          enabled,
+          (on, box) => {
+            const next = { ...(daemon.settings()?.harnessInstructions ?? {}), [h.id]: on };
+            daemon.changeSettings({ harnessInstructions: next }).catch(() => (box.checked = !on));
+          },
+        );
+        swRow.classList.add('harnesses-switch');
+        main.append(swRow);
+      }
     }
     row.append(main);
     if (!h.builtin) {

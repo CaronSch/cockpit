@@ -29,7 +29,7 @@ export function tokensMatch(given, token) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** @param {number} status @param {string} error @returns {Verdict} */
+/** @param {number} status @param {string} error @returns {{ ok: false, status: number, error: string }} */
 const deny = (status, error) => ({ ok: false, status, error });
 
 /**
@@ -47,4 +47,23 @@ export function checkApiRequest({ method, headers, names, scheme, token }) {
     return deny(401, 'not authenticated: open the URL the daemon printed');
   }
   return { ok: true };
+}
+
+/**
+ * Request guard for Cockpit's loopback-only Streamable HTTP MCP endpoint (`/mcp`):
+ * Host must be loopback, any `Origin` header is refused, any `Sec-Fetch-Site` other than absent or
+ * `'none'` is refused, and `Authorization: Bearer <secret>` must match an active session secret.
+ * @param {{ headers: Headers, names: readonly string[], verifyBearer: (token: string) => string | null }} request
+ * @returns {{ ok: true, sessionId: string } | { ok: false, status: number, error: string }}
+ */
+export function checkMcpRequest({ headers, names, verifyBearer }) {
+  if (!isAllowedHost(headers.get('host'), names)) return deny(403, 'unexpected Host header');
+  if (headers.get('origin') !== null) return deny(403, 'Origin header is refused on /mcp');
+  const site = headers.get('sec-fetch-site');
+  if (site !== null && site !== 'none') return deny(403, 'browser fetch is refused on /mcp');
+  const auth = headers.get('authorization') ?? '';
+  const m = /^Bearer\s+(\S+)$/.exec(auth.trim());
+  const sessionId = m ? verifyBearer(m[1]) : null;
+  if (!sessionId) return deny(401, 'missing or invalid MCP bearer token');
+  return { ok: true, sessionId };
 }

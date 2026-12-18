@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { conversationOf, unreadableAcpJournal } from './conversation.js';
 import { indexText, rank } from './search.js';
 import { isContinueDirective } from '../src/omp/message.js';
+import { stripDeferredContext } from '../src/agents/protocol.js';
 /** @import { Conversation, PastSession } from './wire.js' */
 /** @import { TextIndex } from './search.js' */
 
@@ -70,7 +71,7 @@ function readLine(read, line) {
     const text = textOf(message?.content).trim();
     if (message?.role === 'assistant') {
       if (text) read.replies.push(text);
-    } else if (message?.role === 'user' && message.attribution !== 'agent' && text && !isContinueDirective(text)) read.prompts.push(text);
+    } else if (message?.role === 'user' && message.attribution !== 'agent' && text && !isContinueDirective(text)) read.prompts.push(stripDeferredContext(text));
   } else if (type === 'cockpit') {
     if (entry.event === 'step' && Array.isArray(entry.blocks)) {
       const text = entry.blocks
@@ -87,7 +88,7 @@ function readLine(read, line) {
       const blocks = message.params?.prompt;
       const files = Array.isArray(blocks) ? blocks.flatMap((b) => (typeof b?.uri === 'string' ? [decodeURIComponent(b.uri).split('/').pop()] : [])) : [];
       const text = textOf(blocks).trim() || files.join(', ');
-      if (text) read.prompts.push(text);
+      if (text) read.prompts.push(stripDeferredContext(text));
     } else if (update?.sessionUpdate === 'agent_message_chunk') {
       const text = textOf([update.content]);
       if (read.replies.length > read.prompts.length - 1 && read.replies.length) read.replies[read.replies.length - 1] += text;

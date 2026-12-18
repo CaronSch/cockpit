@@ -45,6 +45,43 @@ const AUTH_REQUIRED = -32000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_GARBLED_CHARS = 64 * 1024;
 const MAX_SHELL_BYTES = 64 * 1024;
+const LOOPBACK_NO_PROXY = ['127.0.0.1', 'localhost', '::1'];
+
+/** Merges loopback entries into `NO_PROXY` / `no_proxy` without dropping existing entries. @param {Record<string, string | undefined>} baseEnv @returns {Record<string, string | undefined>} */
+export function envWithLoopbackNoProxy(baseEnv) {
+  /** @param {string | undefined} current */
+  const merge = (current) => {
+    const parts = (current ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const seen = new Set(parts.map((p) => p.toLowerCase()));
+    for (const host of LOOPBACK_NO_PROXY) {
+      if (!seen.has(host)) {
+        parts.push(host);
+        seen.add(host);
+      }
+    }
+    return parts.join(',');
+  };
+  const existing = baseEnv.NO_PROXY ?? baseEnv.no_proxy;
+  const merged = merge(existing);
+  return { ...baseEnv, NO_PROXY: merged, no_proxy: merged };
+}
+
+/** Replaces every occurrence of `secret` in a string or JSON-compatible value with `[REDACTED]`. @template T @param {T} value @param {string | null} secret @returns {T} */
+export function redactSecret(value, secret) {
+  if (!secret) return value;
+  if (typeof value === 'string') return /** @type {T} */ (value.includes(secret) ? value.replaceAll(secret, '[REDACTED]') : value);
+  if (Array.isArray(value)) return /** @type {T} */ (value.map((v) => redactSecret(v, secret)));
+  if (value && typeof value === 'object') {
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = redactSecret(v, secret);
+    return /** @type {T} */ (out);
+  }
+  return value;
+}
 
 /**
  * A prompt as ACP content: its text, then each file attached to it (the mentions the message box
@@ -111,6 +148,10 @@ export const acpJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
  *   id: string, cwd: string, resume: string | null, profile: AcpProfile,
  *   emit: (body: SessionEventBody) => number, now?: () => number,
  *   systemPromptAppend?: string | null,
+ *   mcpServers?: Record<string, unknown>[],
+ *   redact?: string | null,
+ *   onCancel?: () => void,
+ *   onRespondUi?: (response: Record<string, unknown>) => boolean,
  *   restoreMode?: (kept: { modeId: string, userSet: boolean } | null, current: string | null, available: ReadonlySet<string>) => { modeId: string, userSet: boolean } | null,
  *   beforeEnvelope?: (env: { from: string, envelopeId: string | null, mode: string | null }) => Promise<{ ok: true } | { ok: false, error: string }>,
  *   onPermission?: (reqId: string, params: Record<string, any>) => void,
@@ -119,7 +160,7 @@ export const acpJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
  * }} options
  * @returns {AcpSession}
  */
-export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, systemPromptAppend = null, restoreMode, beforeEnvelope, onPermission, onModeUpdate, onTurnSettled }) {
+export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, systemPromptAppend = null, mcpServers = [], redact = null, onCancel, onRespondUi, restoreMode, beforeEnvelope, onPermission, onModeUpdate, onTurnSettled }) {
   /** @type {SessionMeta} */
   let meta = {
     id,
@@ -238,10 +279,11 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     finish(null, `${profile.name} is not installed`);
   } else {
     try {
-      child = Bun.spawn(profile.command, { cwd, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+      const spawnEnv = mcpServers.length ? envWithLoopbackNoProxy(process.env) : process.env;
+      child = Bun.spawn(profile.command, { cwd, env: spawnEnv, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
       update({ pid: child.pid });
     } catch (err) {
-      finish(null, `could not run ${profile.command[0]}: ${err instanceof Error ? err.message : err}`);
+      finish(null, redactSecret(`could not run ${profile.command[0]}: ${err instanceof Error ? err.message : err}`, redact));
     }
   }
 
@@ -295,8 +337,9 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     for (const p of pending.values()) p.done.reject(new SessionNotRunning(`${profile.name} exited before answering`));
     pending.clear();
     journal?.end();
-    const failed = error !== null || (meta.status === 'starting' && exitCode !== 0);
-    update({ status: failed ? 'failed' : 'exited', pid: null, exitCode, error: error ?? (failed ? `${profile.name} exited with code ${exitCode} before it was ready` : null) });
+    const safeError = error !== null ? redactSecret(error, redact) : null;
+    const failed = safeError !== null || (meta.status === 'starting' && exitCode !== 0);
+    update({ status: failed ? 'failed' : 'exited', pid: null, exitCode, error: safeError ?? (failed ? `${profile.name} exited with code ${exitCode} before it was ready` : null) });
     closed.resolve();
   }
 
@@ -305,7 +348,8 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
    * @param {'in' | 'out'} dir @param {AcpMessage} message @param {string} [answers] @param {boolean} [more] another queued prompt follows this `session/prompt` answer
    */
   function record(dir, message, answers, more = false) {
-    const fields = { dir, message, ...(answers ? { answers } : {}), ...(more ? { more: /** @type {const} */ (true) } : {}) };
+    const safeMessage = redact ? redactSecret(message, redact) : message;
+    const fields = { dir, message: safeMessage, ...(answers ? { answers } : {}), ...(more ? { more: /** @type {const} */ (true) } : {}) };
     const at = emit({ kind: 'acp', ...fields });
     writeJournal(/** @type {AcpEntry} */ ({ type: 'acp', at, ...fields }));
   }
@@ -382,8 +426,8 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
 
   /** @param {import('./frame-decoder.js').Decoded} decoded */
   function handle(decoded) {
-    if (!decoded.ok) return emit({ kind: 'garbled', line: decoded.line.slice(0, MAX_GARBLED_CHARS), error: decoded.error });
-    const message = /** @type {AcpMessage} */ (decoded.frame);
+    if (!decoded.ok) return emit({ kind: 'garbled', line: redactSecret(decoded.line.slice(0, MAX_GARBLED_CHARS), redact), error: redactSecret(decoded.error, redact) });
+    const message = /** @type {AcpMessage} */ (redact ? redactSecret(decoded.frame, redact) : decoded.frame);
     if (message.method === undefined && typeof message.id === 'number') {
       const request = pending.get(message.id);
       pending.delete(message.id);
@@ -461,9 +505,9 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     for await (const text of proc.stderr.pipeThrough(new TextDecoderStream())) {
       const lines = (rest + text).split('\n');
       rest = /** @type {string} */ (lines.pop());
-      for (const line of lines) emit({ kind: 'stderr', line: line.replace(/\r$/, '') });
+      for (const line of lines) emit({ kind: 'stderr', line: redactSecret(line.replace(/\r$/, ''), redact) });
     }
-    if (rest) emit({ kind: 'stderr', line: rest });
+    if (rest) emit({ kind: 'stderr', line: redactSecret(rest, redact) });
     await Promise.all([proc.exited, stdout]);
     finish(proc.exitCode, proc.signalCode && proc.exitCode === null && meta.status === 'starting' ? `${profile.name} was killed (${proc.signalCode})` : null);
   }
@@ -493,7 +537,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
       const method = agent?.sessionCapabilities?.resume ? 'session/resume' : agent?.loadSession ? 'session/load' : null;
       if (!method) return stopWith(`${profile.name} cannot continue a conversation`);
       replaying = method === 'session/load';
-      const resumed = await send(method, { sessionId: acpSessionId, cwd, mcpServers: [], ...metaPayload });
+      const resumed = await send(method, { sessionId: acpSessionId, cwd, mcpServers, ...metaPayload });
       replaying = false;
       if (resumed.error) return stopWith(refusal(`${profile.name} did not resume the conversation`, resumed));
       readModes(resumed.result?.modes);
@@ -516,7 +560,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
         modeUserSet = targetMode.userSet;
       }
     } else {
-      const created = await send('session/new', { cwd, mcpServers: [], ...metaPayload });
+      const created = await send('session/new', { cwd, mcpServers, ...metaPayload });
       if (created.error || typeof created.result?.sessionId !== 'string') return stopWith(refusal(`${profile.name} did not start a conversation`, created));
       const newSessionId = /** @type {string} */ (created.result.sessionId);
       acpSessionId = newSessionId;
@@ -661,6 +705,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
         stoppedShell = true;
         killShell(activeShell.proc);
       }
+      onCancel?.();
       const running = turn;
       if (!running) return { stopped: stoppedShell, restored: [] };
       // User's own queued messages return to the draft; scheduled, Telegram and review deliveries stay queued.
@@ -680,6 +725,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     },
     respondUi(response) {
       ready();
+      if (onRespondUi?.(response)) return;
       const reqId = String(response.id);
       const options = asked.get(reqId)?.options ?? [];
       // Dismissed, the request is refused: ACP's `cancelled` is for a turn being stopped.

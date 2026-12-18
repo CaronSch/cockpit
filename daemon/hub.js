@@ -33,9 +33,13 @@ import { readOmpLaunchPolicy } from './omp-policy.js';
  * @typedef {{
  *   isWorkerFile?: (file: string) => boolean,
  *   isWorkerConversation?: (ompId: string) => boolean,
- *   acpLaunch?: (cwd: string, profile: AcpProfile, context: LaunchContext) => {
+ *   acpLaunch?: (cwd: string, profile: AcpProfile, context: LaunchContext, sessionId?: string) => {
  *     systemPromptAppend: string | null,
  *     launchKeyExtra?: string,
+ *     mcpServers?: Record<string, unknown>[],
+ *     redact?: string | null,
+ *     onCancel?: () => void,
+ *     onRespondUi?: (response: Record<string, unknown>) => boolean,
  *     restoreMode?: (kept: { modeId: string, userSet: boolean } | null, current: string | null, available: ReadonlySet<string>) => { modeId: string, userSet: boolean } | null,
  *   },
  *   acpSessionHooks?: (sessionId: string) => {
@@ -282,7 +286,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     /** @type {Session} */
     let session;
     if (profile) {
-      const acpSetup = hooks?.acpLaunch?.(cwd, profile, { worker: asWorker });
+      const acpSetup = hooks?.acpLaunch?.(cwd, profile, { worker: asWorker }, id);
       const acpSession = hooks?.acpSessionHooks?.(id) ?? {};
       launchedWith.set(id, acpLaunchKey(profile, acpSetup?.launchKeyExtra ?? ''));
       session = launchAcp({
@@ -293,6 +297,10 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
         now,
         emit: (body) => emit(id, body),
         systemPromptAppend: acpSetup?.systemPromptAppend ?? null,
+        mcpServers: acpSetup?.mcpServers ?? [],
+        redact: acpSetup?.redact ?? null,
+        onCancel: acpSetup?.onCancel,
+        onRespondUi: acpSetup?.onRespondUi,
         restoreMode: acpSetup?.restoreMode,
         ...acpSession,
       });

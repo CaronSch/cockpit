@@ -67,12 +67,24 @@ const MAX_SETTLED_ENVELOPES = 500;
  */
 
 /**
+ * One paired cross-harness conversation group (from model-menu switching), tracking deferred
+ * context transfer cursors so switching back and forth reuses existing journals without re-sending
+ * already-transferred turns.
+ * @typedef {{
+ *   members: Record<string, { id: string, file: string | null }>,
+ *   pending: { from: string, to: string } | null,
+ *   cursor: Record<string, number>,
+ * }} HarnessPair
+ */
+
+/**
  * Full persisted snapshot in `<state>/agents.json`.
  * @typedef {{
  *   links: Record<string, AgentLink>,
  *   aliases: Record<string, string>,
  *   envelopes: AgentEnvelope[],
  *   events: Record<string, CockpitEntry[]>,
+ *   pairs: HarnessPair[],
  * }} AgentsData
  */
 
@@ -118,7 +130,20 @@ const isEnvelope = (env) =>
   (env.settledAt === null || typeof env.settledAt === 'number') &&
   (env.error === null || typeof env.error === 'string');
 
-/** @param {any} data parsed untrusted JSON @returns {data is ({ version: 1 } & AgentsData)} */
+/** @param {any} pair */
+const isPair = (pair) =>
+  pair !== null &&
+  typeof pair === 'object' &&
+  pair.members &&
+  typeof pair.members === 'object' &&
+  !Array.isArray(pair.members) &&
+  Object.values(pair.members).every((/** @type {any} */ m) => m && typeof m === 'object' && typeof m.id === 'string' && OMP_ID.test(m.id) && (m.file === null || typeof m.file === 'string')) &&
+  (pair.pending === null || (pair.pending && typeof pair.pending.from === 'string' && typeof pair.pending.to === 'string')) &&
+  pair.cursor &&
+  typeof pair.cursor === 'object' &&
+  !Array.isArray(pair.cursor);
+
+/** @param {any} data parsed untrusted JSON @returns {data is ({ version: 1 } & Omit<AgentsData, 'pairs'> & { pairs?: HarnessPair[] })} */
 export function isAgentsFile(data) {
   if (data?.version !== VERSION) return false;
   if (!data.links || typeof data.links !== 'object' || Array.isArray(data.links)) return false;
@@ -128,6 +153,7 @@ export function isAgentsFile(data) {
   if (!Array.isArray(data.envelopes) || !data.envelopes.every(isEnvelope)) return false;
   if (!data.events || typeof data.events !== 'object' || Array.isArray(data.events)) return false;
   if (!Object.entries(data.events).every(([id, list]) => OMP_ID.test(id) && Array.isArray(list))) return false;
+  if (data.pairs !== undefined && (!Array.isArray(data.pairs) || !data.pairs.every(isPair))) return false;
   return true;
 }
 
@@ -147,8 +173,8 @@ export async function loadAgentsStore({ file }) {
   const store = await loadStateFile({
     file,
     what: 'an agents file',
-    initial: /** @type {AgentsData} */ ({ links: {}, aliases: {}, envelopes: [], events: {} }),
-    read: (data) => (isAgentsFile(data) ? { links: data.links, aliases: data.aliases, envelopes: data.envelopes, events: data.events } : null),
+    initial: /** @type {AgentsData} */ ({ links: {}, aliases: {}, envelopes: [], events: {}, pairs: [] }),
+    read: (data) => (isAgentsFile(data) ? { links: data.links, aliases: data.aliases, envelopes: data.envelopes, events: data.events, pairs: data.pairs ?? [] } : null),
     write: (data) => ({ version: VERSION, ...data }),
   });
 
@@ -244,6 +270,56 @@ export async function loadAgentsStore({ file }) {
     eventsOf(id) {
       return store.get().events[resolveId(id)] ?? [];
     },
+    /** Finds a paired conversation for `convId` on `targetHarness`, or null. @param {string} convId @param {string} targetHarness */
+    findPair(convId, targetHarness) {
+      const resolved = resolveId(convId);
+      const pair = store.get().pairs.find((p) => Object.values(p.members).some((m) => resolveId(m.id) === resolved));
+      if (!pair) return null;
+      const member = pair.members[targetHarness];
+      return member ? { id: resolveId(member.id), file: member.file } : null;
+    },
+    /** Links `fromId` (`fromHarness`) and `toId` (`toHarness`) in one pair and marks `toId` as awaiting deferred context from `fromId`. @param {{ fromId: string, fromHarness: string, fromFile: string | null, toId: string, toHarness: string, toFile: string | null }} info */
+    setPairPending({ fromId, fromHarness, fromFile, toId, toHarness, toFile }) {
+      const rFrom = resolveId(fromId);
+      const rTo = resolveId(toId);
+      const cur = store.get();
+      const idx = cur.pairs.findIndex((p) => Object.values(p.members).some((m) => resolveId(m.id) === rFrom || resolveId(m.id) === rTo));
+      const existing = idx >= 0 ? cur.pairs[idx] : { members: {}, pending: null, cursor: {} };
+      /** @type {HarnessPair} */
+      const updated = {
+        members: {
+          ...existing.members,
+          [fromHarness]: { id: rFrom, file: fromFile ?? existing.members[fromHarness]?.file ?? null },
+          [toHarness]: { id: rTo, file: toFile ?? existing.members[toHarness]?.file ?? null },
+        },
+        pending: { from: rFrom, to: rTo },
+        cursor: { ...existing.cursor },
+      };
+      const pairs = idx >= 0 ? cur.pairs.map((p, i) => (i === idx ? updated : p)) : [...cur.pairs, updated];
+      return store.set({ ...cur, pairs });
+    },
+    /** Returns pending deferred context info if `destId` is awaiting context from its partner. @param {string} destId */
+    getPendingTransfer(destId) {
+      const resolved = resolveId(destId);
+      const pair = store.get().pairs.find((p) => p.pending && resolveId(p.pending.to) === resolved);
+      if (!pair?.pending) return null;
+      const fromId = resolveId(pair.pending.from);
+      const fromMember = Object.values(pair.members).find((m) => resolveId(m.id) === fromId);
+      return { fromId, fromFile: fromMember?.file ?? null, cursor: pair.cursor[`${fromId}->${resolved}`] ?? 0 };
+    },
+    /** Marks a pending deferred transfer into `destId` complete and advances the exchange cursor. @param {string} destId @param {string} fromId @param {number} count */
+    markTransferred(destId, fromId, count) {
+      const rDest = resolveId(destId);
+      const rFrom = resolveId(fromId);
+      const cur = store.get();
+      let changed = false;
+      const pairs = cur.pairs.map((p) => {
+        if (!p.pending || resolveId(p.pending.to) !== rDest) return p;
+        changed = true;
+        return { ...p, pending: null, cursor: { ...p.cursor, [`${rFrom}->${rDest}`]: count } };
+      });
+      return changed ? store.set({ ...cur, pairs }) : Promise.resolve();
+    },
     /**
      * Conversation `from` rewound onto `to`: moves links, parent refs, envelopes and events, and
      * records `from -> to` in `aliases` so the lasting id from `start` keeps working.
@@ -257,6 +333,7 @@ export async function loadAgentsStore({ file }) {
         Object.values(cur.links).some((l) => l.parent === from) ||
         Object.hasOwn(cur.events, from) ||
         cur.envelopes.some((e) => e.to === from || e.from === from || e.replyTo === from || e.coordinator === from) ||
+        cur.pairs.some((p) => Object.values(p.members).some((m) => m.id === from) || p.pending?.from === from || p.pending?.to === from) ||
         Object.values(cur.aliases).includes(from);
       if (!hasAny) return Promise.resolve();
       /** @type {Record<string, AgentLink>} */
@@ -289,9 +366,19 @@ export async function loadAgentsStore({ file }) {
         const nextId = id === from ? to : id;
         events[nextId] = events[nextId] ? [...events[nextId], ...list] : list;
       }
-      return store.set({ links, aliases, envelopes, events });
+      const pairs = cur.pairs.map((p) => ({
+        members: Object.fromEntries(Object.entries(p.members).map(([h, m]) => [h, m.id === from ? { ...m, id: to } : m])),
+        pending: p.pending ? { from: p.pending.from === from ? to : p.pending.from, to: p.pending.to === from ? to : p.pending.to } : null,
+        cursor: Object.fromEntries(
+          Object.entries(p.cursor).map(([k, v]) => {
+            const [a, b] = k.split('->');
+            return [`${a === from ? to : a}->${b === from ? to : b}`, v];
+          }),
+        ),
+      }));
+      return store.set({ links, aliases, envelopes, events, pairs });
     },
-    /** Updates `sessionFile` on any link whose journal moved (rewind). @param {string} oldFile @param {string} newFile */
+    /** Updates `sessionFile` on any link or pair whose journal moved (rewind). @param {string} oldFile @param {string} newFile */
     movedFile(oldFile, newFile) {
       const cur = store.get();
       let changed = false;
@@ -305,7 +392,21 @@ export async function loadAgentsStore({ file }) {
           links[id] = link;
         }
       }
-      return changed ? store.set({ ...cur, links }) : Promise.resolve();
+      const pairs = cur.pairs.map((p) => {
+        let pChanged = false;
+        const members = Object.fromEntries(
+          Object.entries(p.members).map(([h, m]) => {
+            if (m.file === oldFile) {
+              pChanged = true;
+              changed = true;
+              return [h, { ...m, file: newFile }];
+            }
+            return [h, m];
+          }),
+        );
+        return pChanged ? { ...p, members } : p;
+      });
+      return changed ? store.set({ ...cur, links, pairs }) : Promise.resolve();
     },
     /** Hears every change, with the wire view. @param {(v: AgentsView) => void} fn */
     subscribe(fn) {

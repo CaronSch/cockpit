@@ -93,6 +93,8 @@
  *   | { event: 'disposition', envelopeId: string, you: 'notify' | 'quiet', lead: 'shown' | 'folded', line: string | null }
  *   | { event: 'show', line: string }
  *   | { event: 'shell', id: string, command: string, exclude: boolean, status: 'running' | 'ok' | 'error' | 'cancelled', output?: string, exitCode?: number | null, truncated?: boolean, error?: string | null }
+ *   | { event: 'ask', id: string, questions: Array<{ id: string, question: string, multi?: boolean, options: Array<{ label: string }> }> }
+ *   | { event: 'ask-answered', id: string, answers?: Array<{ id: string, selectedOptions: string[], customInput?: string }>, cancelled?: boolean }
  *   | { event: 'notice', level: 'info' | 'warning' | 'error' | 'muted', text: string }
  * )} CockpitEventBody
  */

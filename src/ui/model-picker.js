@@ -4,9 +4,9 @@ import { searchIcon } from './icons.js';
 import { readPref, writePref } from './prefs.js';
 import { errorMessage } from './format.js';
 
-/** @typedef {{ provider: string, id: string, name: string, current?: boolean, pick: () => void }} ModelChoice */
+/** @typedef {{ provider: string, id: string, name: string, subtitle?: string, current?: boolean, pick: () => void }} ModelChoice */
 /** @typedef {{ label: string, current?: boolean, pick: () => void }} EffortChoice */
-/** @typedef {{ models: ModelChoice[], efforts: EffortChoice[] }} ModelMenu */
+/** @typedef {{ models: ModelChoice[], efforts: EffortChoice[], note?: string }} ModelMenu */
 
 /** Brand marks, drawn on a 16-unit grid; `fill` marks a solid shape rather than a line. @type {Record<string, { d: string, color: string, fill?: boolean }>} */
 const MARKS = {
@@ -137,8 +137,10 @@ export function openModelPicker(anchor, load, signIn = null) {
   search.append(searchIcon(), field);
   const list = el('div', 'model-list');
   list.setAttribute('role', 'listbox');
+  const footerNote = el('p', 'picker-note');
+  footerNote.hidden = true;
   const middle = el('div', 'model-main');
-  middle.append(search, list);
+  middle.append(search, list, footerNote);
   const effortHead = el('div', 'model-effort-head');
   const effortList = el('div', 'model-effort-list');
   const effort = el('div', 'model-effort');
@@ -195,7 +197,7 @@ export function openModelPicker(anchor, load, signIn = null) {
     }
     const q = field.value.trim().toLowerCase();
     const shownModels = menu.models.filter(
-      (m) => (view === '*' ? stars.has(keyOf(m)) : !view || m.provider === view) && (!q || `${m.name} ${m.id} ${m.provider}`.toLowerCase().includes(q)),
+      (m) => (view === '*' ? stars.has(keyOf(m)) : !view || m.provider === view) && (!q || `${m.name} ${m.id} ${m.provider} ${m.subtitle ?? ''}`.toLowerCase().includes(q)),
     );
     rows = shownModels.map((m) => {
       const row = el('div', `model-row${m.current ? ' is-current' : ''}`);
@@ -215,7 +217,7 @@ export function openModelPicker(anchor, load, signIn = null) {
         mark(Math.min(at, rows.length - 1));
         if (refocus) (activeStar() ?? field).focus();
       });
-      row.append(providerIcon(m.provider), el('span', 'model-row-name', m.name), el('span', 'model-row-provider', providerName(m.provider)), star);
+      row.append(providerIcon(m.provider), el('span', 'model-row-name', m.name), el('span', 'model-row-provider', m.subtitle ?? providerName(m.provider)), star);
       row.addEventListener('click', () => {
         close();
         m.pick();
@@ -225,6 +227,8 @@ export function openModelPicker(anchor, load, signIn = null) {
     });
     const note = !menu.models.length ? 'No models: sign in to a provider' : q ? 'No match' : view === '*' ? 'Star a model to keep it here' : 'No models';
     list.replaceChildren(...(rows.length ? rows : [el('p', 'picker-note', note)]));
+    footerNote.textContent = menu.note ?? '';
+    footerNote.hidden = !menu.note;
     mark(q ? 0 : Math.max(0, shownModels.findIndex((m) => m.current)));
   }
   function drawEffort() {

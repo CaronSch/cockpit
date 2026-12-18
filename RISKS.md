@@ -222,6 +222,12 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 - **Peer exchanges can loop.** Two peer workers routed to each other could bounce messages back and
   forth without converging. *Response:* enforce Config's hop cap (default 8), returning the final
   answer unquieted to the coordinator when reached.
+- **Local MCP server (`/mcp`) for ACP leads.** Enabled only per profile via *May lead* (off by
+  default) and only for user-started sessions (never workers). Loopback-only (never on the tailnet
+  listener), refuses any `Origin` header and browser `Sec-Fetch-Site`, requires a per-launch bearer
+  secret compared in constant time, merges loopback into `NO_PROXY`/`no_proxy`, and redacts the
+  secret from journals, streams, errors and stderr. *Response:* revoke secrets on process exit or
+  when *May lead* is toggled off.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 

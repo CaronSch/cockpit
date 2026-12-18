@@ -31,6 +31,7 @@ import { projectOfSync } from './projects.js';
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
 /** @import { AgentHubHooks, Hub } from './hub.js' */
 /** @import { HostTools } from './omp-session.js' */
+/** @import { McpServer } from './mcp.js' */
 /** @import { ModelPick, SettingsStore } from './settings.js' */
 /** @import { UnreadStore } from './unread.js' */
 /** @import { ConversationTarget, SessionMeta } from './wire.js' */
@@ -134,10 +135,11 @@ function turnSummary(items) {
  *   settings: SettingsStore,
  *   history: History,
  *   unread: Pick<UnreadStore, 'awaited'>,
+ *   mcp?: () => McpServer | null,
  *   now?: () => number,
  * }} deps
  */
-export function createAgents({ store, hub: getHub, delivery: getDelivery, harnesses, settings, history, unread, now = daemonNow }) {
+export function createAgents({ store, hub: getHub, delivery: getDelivery, harnesses, settings, history, unread, mcp: getMcp = () => null, now = daemonNow }) {
   /** Pending parent-delegated permission requests, keyed by opaque token `<sessionId>:<reqId>`. @type {Map<string, { token: string, sessionId: string, childId: string, parentId: string, reqId: string, question: string, timer: ReturnType<typeof setTimeout>, escalated: boolean }>} */
   const pendingPerms = new Map();
   /** Session ids currently running an agent envelope, mapped to that envelope's id. @type {Map<string, string>} */
@@ -150,6 +152,20 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
   const parentHandledPerms = new Set();
   /** Cached models reported by ACP profiles once observed live, by profile id. @type {Map<string, Array<{ value: string, name: string }>>} */
   const knownAcpModels = new Map();
+  /** Cached models last listed by omp (`get_available_models`). @type {Array<{ provider: string, id: string, name: string }>} */
+  let knownOmpModels = [];
+  /** Previously enabled `harnessMayLead` map so turning a profile off revokes its MCP tokens at once. @type {Record<string, boolean>} */
+  let prevMayLead = { ...(settings.all().harnessMayLead ?? {}) };
+  const offSettings = settings.subscribe((next) => {
+    const cur = next.harnessMayLead ?? {};
+    const srv = getMcp();
+    if (srv) {
+      for (const [id, wasOn] of Object.entries(prevMayLead)) {
+        if (wasOn && !cur[id]) srv.revokeHarness(id);
+      }
+    }
+    prevMayLead = { ...cur };
+  });
 
   /** Resolves the live session holding conversation `conversationId`, if any. @param {string} conversationId */
   function liveSessionOf(conversationId) {
@@ -253,6 +269,29 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
     return parts.length ? parts.join('\n\n') : null;
   }
 
+  /** Builds MCP `initialize.instructions` for a lead ACP profile that has no native instruction channel. @param {SessionMeta} meta */
+  function mcpInstructions(meta) {
+    const profile = harnesses.acp(meta.harness);
+    if (!profile || profile.quirks.instructionChannel) return null;
+    const cfg = settings.all();
+    if (!cfg.harnessInstructions?.[profile.id]) return null;
+    if (cfg.memory === 'off') return null;
+    const storeKind = cfg.memory === 'claude' ? 'claude' : 'cockpit';
+    const dir = memoryDir(projectOfSync(meta.cwd), storeKind);
+    let index = null;
+    try {
+      index = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+    } catch {}
+    return memoryBlock(dir, index, { store: storeKind, readOnly: false });
+  }
+
+  /** Returns cached omp and ACP models for the cross-harness model menu (`GET /api/models`). */
+  function modelsCatalog() {
+    /** @type {Record<string, Array<{ value: string, name: string }>>} */
+    const acp = {};
+    for (const [id, list] of knownAcpModels) acp[id] = list;
+    return { omp: knownOmpModels, acp };
+  }
   /** Whether a worker conversation has been taught the `cockpit:` disposition line. @param {string} harness */
   function workerTaughtDisposition(harness) {
     if (harness === 'omp') return true;
@@ -521,18 +560,26 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
       const link = store.linkOf(ompId);
       return Boolean(link && (link.role === 'worker' || link.role === 'peer'));
     },
-    acpLaunch(cwd, profile, { worker }) {
+    acpLaunch(cwd, profile, { worker }, sessionId) {
       const append = buildAcpInstructions(cwd, profile, worker);
       const cfg = settings.all();
+      const mayLead = !worker && Boolean(cfg.harnessMayLead?.[profile.id]);
       const extra = JSON.stringify({
         worker,
+        mayLead,
         inst: Boolean(cfg.harnessInstructions?.[profile.id]),
         mem: cfg.harnessInstructions?.[profile.id] ? cfg.memory : 'off',
         wmem: worker ? cfg.workerMemoryWrites : false,
       });
+      const mcpSrv = mayLead && sessionId ? getMcp() : null;
+      const issued = mcpSrv && sessionId ? mcpSrv.issue(sessionId, profile.id) : null;
       return {
         systemPromptAppend: append,
         launchKeyExtra: extra,
+        mcpServers: issued ? [issued.serverConfig] : [],
+        redact: issued?.secret ?? null,
+        onCancel: mcpSrv && sessionId ? () => mcpSrv.cancelAsk(sessionId) : undefined,
+        onRespondUi: mcpSrv && sessionId ? (res) => mcpSrv.answerAsk(sessionId, res) : undefined,
         restoreMode(kept, current, available) {
           if (!worker) return kept;
           if (!kept) return null;
@@ -733,6 +780,16 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
   function attachHub() {
     const h = getHub();
     h.subscribe((event) => {
+      if (event.kind === 'frame' && event.frame.type === 'response' && event.frame.command === 'get_available_models' && event.frame.success) {
+        const list = event.frame.data?.models;
+        if (Array.isArray(list)) {
+          knownOmpModels = list.map((/** @type {any} */ m) => ({
+            provider: String(m?.provider ?? ''),
+            id: String(m?.id ?? ''),
+            name: String(m?.name || m?.id || '?'),
+          }));
+        }
+      }
       if (event.kind === 'acp' && event.dir === 'out' && event.message.method === undefined) {
         // Permission answered (by user or agent): clear any pending escalation timer.
         const token = `${event.session}:${String(event.message.id)}`;
@@ -782,6 +839,7 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
         }
       }
       if (meta.status === 'exited' || meta.status === 'failed') {
+        getMcp()?.revokeSession(meta.id);
         const endedOmpId = meta.ompId ? store.resolveId(meta.ompId) : null;
         // Escalate any child permission requests whose parent exited/failed.
         if (endedOmpId) {
@@ -1395,12 +1453,15 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
     attachHub,
     userStopped,
     filterRestartInterrupted,
+    mcpInstructions,
+    modelsCatalog,
     /** Exposes pending parent-delegated permission count for diagnostics/tests. */
     pendingPermissions: () => [...pendingPerms.values()].map(({ token, childId, parentId, question }) => ({ token, childId, parentId, question })),
     /** Exposes whether a worker is currently held for ceiling enforcement. @param {string} id */
     isHeld: (id) => heldWorkers.has(store.resolveId(id)),
     /** Clears all approval timers on daemon shutdown. */
     stop() {
+      offSettings();
       for (const entry of pendingPerms.values()) clearTimeout(entry.timer);
       pendingPerms.clear();
       parentHandledPerms.clear();

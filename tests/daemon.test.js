@@ -39,7 +39,8 @@ import { loadModelRates } from '../daemon/model-rates.js';
 import { askAgent, createAsks } from '../daemon/ask.js';
 import { suggestReply } from '../daemon/reply-suggestion.js';
 import { createSetup } from '../daemon/setup.js';
-import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
+import { createMcpServer } from '../daemon/mcp.js';
+import { APPEND_SYSTEM_PROMPT, NO_HOST_TOOLS } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
 import { createUpdates } from '../daemon/updates.js';
 import { loadRisks } from '../daemon/risks.js';
@@ -103,6 +104,8 @@ let remote;
 let phoneLock;
 /** @type {import('../daemon/terminals.js').Terminals} */
 let terminals;
+/** @type {import('../daemon/mcp.js').McpServer} */
+let mcp;
 let restarts = 0;
 /** @type {DaemonOptions} */
 let daemonOptions;
@@ -237,7 +240,14 @@ beforeAll(async () => {
     checkEveryMs: 100,
   });
   terminals = createTerminals({ shell: '/bin/sh' });
+  mcp = createMcpServer({
+    hub: () => hub,
+    settings,
+    port: () => port,
+    toolsFor: () => NO_HOST_TOOLS,
+  });
   daemonOptions = {
+    mcp,
     backups: await createBackups({
       roots: { home: cwd, state: join(cwd, 'state'), agent: join(cwd, 'agent'), claude: join(cwd, 'claude'), sessions: join(cwd, 'omp-sessions') },
       version: 'test', validate() {}, async quiesce() { throw new Error('No restores in the shared test daemon'); }, restart() {},
@@ -988,5 +998,39 @@ describe('ACP harnesses, modes, capabilities and atomic wake', () => {
     assert.equal(conv.json.harness, id);
     const wake = await call({ method: 'POST', path: '/api/sessions', body: { cwd, resume: file } });
     assert.equal(wake.status, 409);
+  });
+
+  test('/mcp enforces loopback guard (Host, Origin, Sec-Fetch-Site, Bearer) and is never served on the tailnet listener', async () => {
+    const started = await call({ method: 'POST', path: '/api/sessions', body: { cwd, harness: 'agy' } });
+    assert.equal(started.status, 201);
+    const sid = started.json.session.id;
+    for (let i = 0; i < 200 && hub.get(sid)?.meta().status === 'starting'; i++) await Bun.sleep(10);
+    await settings.set({ harnessMayLead: { agy: true } });
+    const issued = mcp.issue(sid, 'agy');
+    try {
+      const mcpCall = (/** @type {Record<string, string>} */ headers, /** @type {unknown} */ body = { jsonrpc: '2.0', id: 1, method: 'ping' }) =>
+        fetch(`http://127.0.0.1:${port}/mcp`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify(body),
+        });
+      // Bad Host -> 403
+      assert.equal((await mcpCall({ host: `evil.example:${port}`, authorization: `Bearer ${issued.secret}` })).status, 403);
+      // Any Origin -> 403
+      assert.equal((await mcpCall({ host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, authorization: `Bearer ${issued.secret}` })).status, 403);
+      // Browser Sec-Fetch-Site -> 403
+      assert.equal((await mcpCall({ host: `127.0.0.1:${port}`, 'sec-fetch-site': 'same-origin', authorization: `Bearer ${issued.secret}` })).status, 403);
+      // Missing / wrong Bearer -> 401
+      assert.equal((await mcpCall({ host: `127.0.0.1:${port}` })).status, 401);
+      assert.equal((await mcpCall({ host: `127.0.0.1:${port}`, authorization: 'Bearer wrong' })).status, 401);
+      // Valid loopback Bearer -> 200 JSON-RPC ping
+      const ok = await mcpCall({ host: `127.0.0.1:${port}`, authorization: `Bearer ${issued.secret}` });
+      assert.equal(ok.status, 200);
+      assert.deepEqual((await ok.json()).result, {});
+    } finally {
+      mcp.revokeSession(sid);
+      await settings.set({ harnessMayLead: {} });
+      await hub.get(sid)?.close();
+    }
   });
 });

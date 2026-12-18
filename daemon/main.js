@@ -30,6 +30,7 @@ import { loadAgentsStore } from './agents-store.js';
 import { createAgents } from './agents.js';
 import { askAcpBtw } from './btw.js';
 import { createHandoff } from './handoff.js';
+import { createMcpServer } from './mcp.js';
 import { IDLE_COMPACT_AFTER_MS, IDLE_COMPACT_MIN_TOKENS, IDLE_COMPACT_TOKENS_FLOOR } from './idle-compaction.js';
 import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
@@ -273,7 +274,9 @@ const forker = createForker({
   onForkPrompt: (meta, prompt, parent) => void mirror.prompted(meta, parent !== null && inherited(forks.all(), mirror.choices(), parent) === true && prompt, hub.providerOf(meta.id)),
 });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
-agents = createAgents({ store: agentsStore, hub: () => hub, delivery: () => delivery, harnesses, settings, history, unread });
+/** @type {ReturnType<typeof createMcpServer> | null} */
+let mcp = null;
+agents = createAgents({ store: agentsStore, hub: () => hub, delivery: () => delivery, harnesses, settings, history, unread, mcp: () => mcp });
 agents.attachHub();
 const handoff = createHandoff({ hub, store: agentsStore, harnesses, recaps });
 const telegram = await loadTelegram({
@@ -355,6 +358,25 @@ const backups = await createBackups({
   },
   restart: () => setTimeout(() => void shutdown(true), RESTART_AFTER_MS),
 }).catch(unreadable);
+/** @type {ReturnType<typeof serveLoopback> | undefined} */
+let server;
+mcp = createMcpServer({
+  hub: () => hub,
+  settings,
+  port: () => server?.port ?? port,
+  version,
+  instructionsFor: (meta) => agents?.mcpInstructions(meta) ?? null,
+  toolsFor: () => {
+    const { plans: planning, agents: agentsOn } = settings.all();
+    return allHostTools(
+      scheduleTools(() => schedule),
+      problemTools(problems),
+      ...(planning ? [planTools(() => plans)] : []),
+      ...(telegram.connected() ? [telegramTools(telegram)] : []),
+      ...(agentsOn && agents ? [agents.hostTools] : []),
+    );
+  },
+});
 const daemon = createDaemon({
   backups,
   hub,
@@ -369,6 +391,7 @@ const daemon = createDaemon({
   forker,
   agents,
   handoff,
+  mcp,
   askBtw: (opts) => askAcpBtw({ ...opts, hub, asides, runHelper }),
   decisions,
   plans,
@@ -409,8 +432,6 @@ const daemon = createDaemon({
     version,
   },
 });
-/** @type {ReturnType<typeof serveLoopback>} */
-let server;
 try {
   server = serveLoopback(daemon, port);
 } catch (err) {
@@ -448,7 +469,7 @@ async function stopWork() {
 async function shutdown(successor = false) {
   if (stopping) return process.exit(1); // second Ctrl+C: stop waiting
   stopping = true;
-  void server.stop(true);
+  void server?.stop(true);
   risks.stop();
   improvements.stop();
   void remote.stop();
