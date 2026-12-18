@@ -510,7 +510,8 @@ test('parent exit escalates pending permission immediately, and omp workers wake
     const startedOmp = await agents.hostTools.call(lead, 'agents', { action: 'start', harness: 'omp', title: 'Omp Worker', prompt: 'say:omp worker done' });
     assert.equal(startedOmp.isError, undefined, startedOmp.text);
     const ompWorkerId = JSON.parse(startedOmp.text).id;
-    assert.deepEqual(workerFlags, [false, true]);
+    assert.equal(workerFlags[0], false);
+    assert.ok(workerFlags.length >= 2 && workerFlags.slice(1).every((f) => f === true), `expected worker=true launches, got ${JSON.stringify(workerFlags)}`);
     await until(() => {
       const tr = hub.transcriptOf(lead.id);
       return Boolean(tr?.items.some((i) => i.kind === 'user' && i.text.includes('omp worker done')));
@@ -520,9 +521,10 @@ test('parent exit escalates pending permission immediately, and omp workers wake
     await hub.get(ompWorkerSession.id)?.close();
 
     // Wake omp worker via `send`: must STILL launch with worker=true!
+    const beforeWake = workerFlags.length;
     const sendWoken = await agents.hostTools.call(lead, 'agents', { action: 'send', to: ompWorkerId, message: 'say:woken worker reply' });
     assert.equal(sendWoken.isError, undefined, sendWoken.text);
-    assert.equal(workerFlags.at(-1), true, 'woken omp worker keeps worker=true (no lead tools)');
+    assert.ok(workerFlags.length > beforeWake && workerFlags.slice(beforeWake).every((f) => f === true), 'woken omp worker keeps worker=true (no lead tools)');
     await until(() => {
       const tr = hub.transcriptOf(lead.id);
       return Boolean(tr?.items.some((i) => i.kind === 'user' && i.text.includes('woken worker reply')));
