@@ -52,11 +52,10 @@ export function providerName(provider) {
   return key === 'openai' && provider.includes('codex') ? 'OpenAI Codex' : key && provider.toLowerCase() === key ? known[/** @type {keyof typeof known} */ (key)] : provider;
 }
 
-/** A model's name without what its icon already says (`Claude Opus 5.5` → `Opus 5.5`) and with a bracketed suffix set apart. @param {string} name */
+/** A model's name without what its icon already says (`Claude Opus 5.5` → `Opus 5.5`) or a bracketed suffix. @param {string} name */
 export function shortModelName(name) {
-  const bracket = /\s*[([]([^)\]]*)[)\]]\s*$/.exec(name);
-  const base = (bracket ? name.slice(0, bracket.index) : name).replace(/^[^:]{2,20}:\s+/, '').replace(/^(Claude|Anthropic)\s+/i, '');
-  return { short: base || name, detail: bracket?.[1] ?? '' };
+  const short = name.replace(/\s*[([][^)\]]*[)\]]\s*$/, '').replace(/^[^:]{2,20}:\s+/, '').replace(/^(Claude|Anthropic)\s+/i, '');
+  return short || name;
 }
 
 const FAVOURITES = 'cockpit.modelFavourites';
@@ -123,8 +122,6 @@ export function openModelPicker(anchor, load) {
   let view = '';
   /** @type {HTMLElement[]} */
   let rows = [];
-  /** @type {ModelChoice[]} */
-  let shownModels = [];
   let active = 0;
   const close = () => root.hidePopover();
 
@@ -132,9 +129,14 @@ export function openModelPicker(anchor, load) {
   function mark(i) {
     if (!rows.length) return;
     active = (i + rows.length) % rows.length;
-    rows.forEach((r, n) => r.classList.toggle('is-active', n === active));
+    rows.forEach((r, n) => {
+      r.classList.toggle('is-active', n === active);
+      // Tab from the search reaches the highlighted model's star, so the keyboard can favourite too.
+      /** @type {HTMLButtonElement} */ (r.querySelector('.model-star')).tabIndex = n === active ? 0 : -1;
+    });
     rows[active].scrollIntoView({ block: 'nearest' });
   }
+  const activeStar = () => /** @type {HTMLButtonElement | null | undefined} */ (rows[active]?.querySelector('.model-star'));
   /** @param {string} to @param {Element} icon @param {string} label */
   function railButton(to, icon, label) {
     const b = button(`model-rail-item${view === to ? ' is-current' : ''}`);
@@ -154,7 +156,7 @@ export function openModelPicker(anchor, load) {
     rail.hidden = providers.length < 2 && !stars.size;
     rail.replaceChildren(railButton('*', starIcon(), 'Favorites'), railButton('', allIcon(), 'All models'), ...providers.map((p) => railButton(p, providerIcon(p), providerName(p))));
     const q = field.value.trim().toLowerCase();
-    shownModels = menu.models.filter(
+    const shownModels = menu.models.filter(
       (m) => (view === '*' ? stars.has(keyOf(m)) : !view || m.provider === view) && (!q || `${m.name} ${m.id} ${m.provider}`.toLowerCase().includes(q)),
     );
     rows = shownModels.map((m) => {
@@ -164,15 +166,16 @@ export function openModelPicker(anchor, load) {
       const starred = stars.has(keyOf(m));
       const star = button(`model-star${starred ? ' is-on' : ''}`);
       star.setAttribute('aria-label', starred ? 'Remove from favorites' : 'Add to favorites');
-      star.tabIndex = -1;
       star.append(starIcon());
       star.addEventListener('click', (event) => {
         event.stopPropagation();
+        const refocus = document.activeElement === star;
         if (!stars.delete(keyOf(m))) stars.add(keyOf(m));
         writePref(FAVOURITES, JSON.stringify([...stars]));
         const at = active;
         draw();
         mark(Math.min(at, rows.length - 1));
+        if (refocus) (activeStar() ?? field).focus();
       });
       row.append(providerIcon(m.provider), el('span', 'model-row-name', m.name), el('span', 'model-row-provider', providerName(m.provider)), star);
       row.addEventListener('click', () => {
@@ -189,14 +192,16 @@ export function openModelPicker(anchor, load) {
   function drawEffort() {
     const current = menu.models.find((m) => m.current);
     effort.hidden = !menu.efforts.length;
-    effortHead.replaceChildren(el('span', '', 'Thinking level'), el('span', 'model-effort-model', current ? shortModelName(current.name).short : ''));
+    effortHead.replaceChildren(el('span', '', 'Thinking level'), el('span', 'model-effort-model', current ? shortModelName(current.name) : ''));
     effortList.replaceChildren(
-      ...menu.efforts.map((e) => {
+      ...menu.efforts.map((e, i) => {
         const b = button(`model-effort-item${e.current ? ' is-current' : ''}`, e.label);
         b.setAttribute('aria-pressed', String(Boolean(e.current)));
         b.addEventListener('click', () => {
+          const refocus = document.activeElement === b;
           for (const other of menu.efforts) other.current = other === e;
           drawEffort();
+          if (refocus) /** @type {HTMLElement | undefined} */ (effortList.children[i])?.focus();
           e.pick();
         });
         return b;
@@ -209,6 +214,7 @@ export function openModelPicker(anchor, load) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       mark(active + (event.key === 'ArrowDown' ? 1 : -1));
+      if (/** @type {Element} */ (event.target).classList.contains('model-star')) activeStar()?.focus();
     } else if (event.key === 'Enter' && event.target === field && rows[active]) {
       event.preventDefault();
       rows[active].click();

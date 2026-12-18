@@ -1644,7 +1644,7 @@ function createPane(body, ctx, daemon) {
       });
       if (s.model) learnModelNames([s.model]);
       const chipProvider = agy() ? 'antigravity' : (s.model?.provider ?? '');
-      const chipName = s.model ? shortModelName(modelName(s.model)).short : 'Model';
+      const chipName = s.model ? shortModelName(modelName(s.model)) : 'Model';
       const chipEffort = agy()
         ? (optionChoices('thought_level').find((o) => o.current)?.label ?? '')
         : !s.thinkingLevel

@@ -443,7 +443,7 @@ button.chip:hover:enabled {
 /* ── Model picker (ui/model-picker.js): provider rail, searchable list, effort levels ── */
 .model-picker:popover-open {
   position-area: top span-right;
-  position-try-fallbacks: flip-block, flip-inline;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   display: flex;
   width: min(40rem, calc(100vw - 16px));
   height: min(24rem, 60vh);
