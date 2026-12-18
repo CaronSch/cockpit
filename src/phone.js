@@ -133,7 +133,6 @@ function mount(type, params) {
       else recapCard.hidePopover();
     },
     outline: noop,
-    setFamily: noop,
     workspace: null,
     shown: true,
   };

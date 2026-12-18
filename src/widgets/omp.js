@@ -40,7 +40,7 @@ import { tallyCost } from '../omp/spend.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
-import { familyOf, relatives } from '../omp/fork-family.js';
+import { relatives } from '../omp/fork-family.js';
 import { readDraft, writeDraft } from '../omp/drafts.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
@@ -1354,8 +1354,6 @@ function createPane(body, ctx, daemon) {
     /** @type {unknown} */
     let drawnAnnotations = null;
     let drawnMainChat = false;
-    /** @type {string | null} */
-    let drawnFamily = null;
     /** @type {unknown} */
     let heardMeta = null;
     /** @type {string | null} */
@@ -1653,8 +1651,6 @@ function createPane(body, ctx, daemon) {
       const known = meta()?.harness ?? asleep?.harness;
       if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
       stopBtn.disabled = !live || !state.streaming;
-      drawnFamily = familyOf(daemon.forks(), ompId());
-      ctx.setFamily(drawnFamily);
     }
 
     function drawComposer() {
@@ -1714,7 +1710,6 @@ function createPane(body, ctx, daemon) {
         case 'plan':
           return lines.planChanged() ? 'plan' : null;
         case 'forks':
-          return familyOf(daemon.forks(), id) !== drawnFamily ? 'toolbar' : null;
         case 'recaps':
           return null;
         case 'rates':
@@ -1828,7 +1823,6 @@ function createPane(body, ctx, daemon) {
         info.destroy();
         clearInterval(compactionTimer);
         ctx.headActions.replaceChildren();
-        ctx.setFamily(null);
         ctx.headActions.removeEventListener('keydown', follow.onNavKey);
         follow.destroy();
         composer.destroy();
