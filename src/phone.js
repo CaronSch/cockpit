@@ -207,7 +207,8 @@ function edgeSwipeBack() {
   const settle = (to) => {
     const from = phoneEl.style.transform;
     phoneEl.style.transform = `translateX(${to}px)`;
-    return phoneEl.animate([{ transform: from }, { transform: phoneEl.style.transform }], { duration: 250, easing: EASE }).finished.then(noop, noop);
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250;
+    return phoneEl.animate([{ transform: from }, { transform: phoneEl.style.transform }], { duration, easing: EASE }).finished.then(noop, noop);
   };
   phoneEl.addEventListener('touchstart', (event) => {
     const touch = event.touches.length === 1 ? event.touches[0] : null;
