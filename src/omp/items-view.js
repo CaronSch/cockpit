@@ -9,7 +9,7 @@ import { readScheduled } from './scheduled-runs.js';
 import { isNarration } from './visibility.js';
 import { timeOfDay } from '../timeline/time.js';
 import { KINDS, elapsed } from './running-work.js';
-import { GLYPHS } from './running-chips.js';
+import { KIND_ICONS } from './running-chips.js';
 import { MAC } from './follow.js';
 /** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
@@ -288,26 +288,36 @@ export function renderWork(work, ctx, live = false) {
     }
   }
   const onlyNotes = notes.length > 0 && work.parts.every((p) => p.kind === 'note');
-  const failed = calls.filter((c) => c.status === 'error').length;
   const going = !onlyNotes && (live || calls.some((c) => c.status === 'running') || work.parts.some((p) => p.kind === 'assistant' && !p.ended));
-  /** How many steps of each kind, in the order each kind first ran. @type {Map<string, number>} */
+  /** How many steps of each kind ran and failed, in the order each kind first ran. @type {Map<string, { n: number, failed: number }>} */
   const kinds = new Map();
-  for (const c of calls) kinds.set(c.name, (kinds.get(c.name) ?? 0) + 1);
+  for (const c of calls) {
+    const kind = kinds.get(c.name) ?? { n: 0, failed: 0 };
+    kind.n++;
+    if (c.status === 'error') kind.failed++;
+    kinds.set(c.name, kind);
+  }
   const thought = onlyNotes || calls.length ? null : firstThought(work.parts);
   const label = onlyNotes ? `From omp · ${notes.map(noteName).join(', ')}` : calls.length ? (going ? 'Working' : 'Worked') : (thought ?? 'Thinking');
   const head = [...spinnerIf(going ? 'running' : ''), el('span', thought ? 'omp-work-summary omp-thought-line' : 'omp-work-summary', label)];
   if (calls.length) {
     const chips = el('span', 'omp-step-chips');
-    chips.setAttribute('aria-label', `${calls.length} step${calls.length === 1 ? '' : 's'}: ${[...kinds].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ')}`);
-    for (const [name, n] of kinds) {
-      const chip = el('span', 'omp-step-chip');
-      chip.setAttribute('aria-hidden', 'true');
-      chip.append(STEP_ICONS[name] || GLYPHS[KINDS[name]] ? stepMark(name) : el('span', 'omp-step-chip-name', name), el('span', 'omp-step-chip-count', String(n)));
-      chips.append(chip);
+    const said = [...kinds].map(([name, { n, failed }]) => `${n > 1 ? `${name} ×${n}` : name}${failed ? `, ${failed} failed` : ''}`);
+    chips.setAttribute('aria-label', `${calls.length} step${calls.length === 1 ? '' : 's'}: ${said.join('; ')}`);
+    /** @param {string} name @param {number} n @param {boolean} failed */
+    const chip = (name, n, failed) => {
+      const node = el('span', failed ? 'omp-step-chip is-failed' : 'omp-step-chip');
+      node.setAttribute('aria-hidden', 'true');
+      node.append(stepIcon(name) ? stepMark(name) : el('span', 'omp-step-chip-name', name), el('span', 'omp-step-chip-count', String(n)));
+      return node;
+    };
+    // A kind's failed steps split into a red chip of their own, so a lone failure is just its chip in red.
+    for (const [name, { n, failed }] of kinds) {
+      if (n > failed) chips.append(chip(name, n - failed, false));
+      if (failed) chips.append(chip(name, failed, true));
     }
     head.push(chips);
   }
-  if (failed) head.push(el('span', 'omp-work-failed', `${failed} failed`));
   /** @param {WorkItem['parts'][number]} part @returns {HTMLElement[]} */
   const show = (part) =>
     calls.length === 0 && part.kind === 'assistant'
@@ -461,10 +471,13 @@ const STEP_ICONS = {
   ask: askIcon,
 };
 
+/** @param {string} name @returns {(() => SVGElement) | undefined} */
+const stepIcon = (name) => STEP_ICONS[name] ?? KIND_ICONS[KINDS[name]];
+
 /** @param {string} name */
 function stepMark(name) {
-  const icon = STEP_ICONS[name];
-  const mark = el('span', 'omp-tool-mark', icon ? undefined : GLYPHS[KINDS[name]] ?? '•');
+  const icon = stepIcon(name);
+  const mark = el('span', 'omp-tool-mark', icon ? undefined : '•');
   if (icon) mark.append(icon());
   mark.setAttribute('aria-hidden', 'true');
   return mark;

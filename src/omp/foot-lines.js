@@ -7,7 +7,7 @@ import { openOnHover } from '../ui/hover-menu.js';
 import { duration, whenLabel } from '../timeline/time.js';
 import { linkRuns, linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 import { runningWork } from './running-work.js';
-import { GLYPHS, runningChips, tickChips } from './running-chips.js';
+import { kindMark, runningChips, tickChips } from './running-chips.js';
 import { subagentJournal } from './subagents.js';
 import { todoProgress } from './todos.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
@@ -119,8 +119,8 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
           const oldest = /** @type {import('./running-work.js').Work} */ (work.find((w) => w.kind === kind));
           const time = el('span', 'omp-chip-time');
           if (oldest.startedAt !== null) time.dataset.since = String(oldest.startedAt);
-          const glyph = GLYPHS[kind];
-          const face = [...(glyph ? [el('span', 'omp-chip-glyph', glyph)] : []), el('span', 'omp-chip-text', counted(rows.length, kind)), time];
+          const mark = kindMark(kind);
+          const face = [...(mark ? [mark] : []), el('span', 'omp-chip-text', counted(rows.length, kind)), time];
           const only = rows.length === 1 && rows[0] instanceof HTMLButtonElement ? rows[0] : null;
           return summary({ className: 'is-running', face, label: `${counted(rows.length, kind)} running. ${only ? 'Opens it' : 'Lists them'}`, head: `Running ${counted(rows.length, kind)}`, rows, direct: only });
         }),

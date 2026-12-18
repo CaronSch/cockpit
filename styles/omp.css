@@ -1376,11 +1376,6 @@
   rotate: 90deg;
 }
 
-.omp-work-failed {
-  flex: none;
-  color: var(--color-danger);
-}
-
 .omp-runs > .omp-fold-head .stroke-icon,
 .omp-scheduled-prompt .stroke-icon {
   flex: none;
@@ -1464,6 +1459,16 @@
 
 .omp-fold-head:hover .omp-step-chip {
   background: var(--color-hover-strong);
+}
+
+.omp-step-chip.is-failed,
+.omp-step-chip.is-failed :is(.omp-step-chip-count, .omp-tool-mark) {
+  color: var(--color-danger);
+}
+
+.omp-step-chip.is-failed,
+.omp-fold-head:hover .omp-step-chip.is-failed {
+  background: color-mix(in oklch, var(--color-danger) 14%, transparent);
 }
 
 .omp-tool-mark {
@@ -2165,9 +2170,14 @@ img.omp-form-image,
 /* What runs now, by the glyph of the window it opens in, breathing in the accent while at work. */
 .omp-chip-glyph {
   flex: none;
+  display: grid;
   color: var(--color-accent);
-  font: 500 var(--text-xs) / 1 var(--font-code);
   animation: omp-breathe 2.4s ease-in-out infinite;
+}
+
+.omp-chip-glyph .stroke-icon {
+  width: 13px;
+  height: 13px;
 }
 
 @keyframes omp-breathe {
