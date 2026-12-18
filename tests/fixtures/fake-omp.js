@@ -452,6 +452,21 @@ const held = [];
 const sayQueue = () =>
   out({ type: 'queue_update', steering: held.filter((h) => h.queue === 'steering').map((h) => h.text), followUp: held.filter((h) => h.queue === 'followUp').map((h) => h.text), liveSteered: 0 });
 
+/** Steering messages, handed to the agent as omp does once the tool calls in flight finish. */
+function takeSteers() {
+  const steers = held.filter((h) => h.queue === 'steering');
+  if (!steers.length) return [];
+  held.splice(0, held.length, ...held.filter((h) => h.queue !== 'steering'));
+  sayQueue();
+  return steers.map(({ text }) => {
+    const user = { role: 'user', content: [{ type: 'text', text }], attribution: 'user', timestamp: Date.now() };
+    const messageId = record(user);
+    out({ type: 'message_start', message: user, messageId });
+    out({ type: 'message_end', message: user, messageId });
+    return text;
+  });
+}
+
 /** @param {string | undefined} id @param {string} text */
 async function runTurn(id, text) {
   const stopped = Promise.withResolvers();
@@ -521,7 +536,9 @@ async function runPrompt(id, text, stopped) {
       abortedReply();
       return endTurn(id, firstMessage, 'aborted');
     }
-    streamAssistant('error' in asked ? `I could not read your answer: ${asked.error}` : `You picked **${asked.answer}**.`);
+    const steered = takeSteers();
+    const heard = steered.length ? `\n\nAnd I read: ${steered.join(' / ')}` : '';
+    streamAssistant('error' in asked ? `I could not read your answer: ${asked.error}` : `You picked **${asked.answer}**.${heard}`);
   } else if (/approve/.test(text)) {
     const answer = await dialog({ method: 'confirm', title: 'Allow this command?', message: 'rm -rf build' });
     streamAssistant(answer.cancelled ? 'Approval cancelled.' : answer.confirmed ? 'Approved: going ahead.' : 'Denied: not running it.');

@@ -104,6 +104,15 @@ export function researchPrompt(draft) {
 /** @param {string} text */
 export const isResearchPrompt = (text) => text.startsWith('Deep research: ') && text.endsWith(`\n\n${RESEARCH_SKILL}`);
 
+// omp refuses a form answer carrying a field its form lacks, so a note typed with the answers follows them as a message.
+const ANSWER_NOTE = 'A note with my answers above: ';
+
+/** @param {string} note */
+export const answerNote = (note) => `${ANSWER_NOTE}${note}`;
+
+/** The note in a message `answerNote` made, else null. @param {string} text */
+export const readAnswerNote = (text) => (text.startsWith(ANSWER_NOTE) ? text.slice(ANSWER_NOTE.length) : null);
+
 /** @param {string} draft */
 export function shellCommand(draft) {
   const text = draft.trim();

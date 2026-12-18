@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { foldTurns } from '../src/omp/visibility.js';
 
 /** @param {string} key @param {number} at */
-const prompt = (key, at) => ({ kind: 'user', key, rev: 0, text: key, images: 0, byAgent: false, continues: false, at });
+const prompt = (key, at) => ({ kind: 'user', key, rev: 0, text: key, images: 0, byAgent: false, continues: false, withAnswer: false, at });
 /** @param {string} key @param {number} at @param {'toolUse' | 'stop'} stopReason @param {boolean} [ended] */
 const said = (key, at, stopReason, ended = true) => ({ kind: 'assistant', key, rev: 0, blocks: [{ kind: 'text', text: key }], stopReason, errorMessage: null, model: null, ended, at });
 /** @param {string} key */

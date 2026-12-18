@@ -2,6 +2,7 @@ import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
 import { applyEvent, createTranscript } from '../src/omp/transcript.js';
 import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
+import { answerNote } from '../src/omp/message.js';
 /** @import { SessionEvent } from '../daemon/wire.js' */
 /** @import { Transcript } from '../src/omp/transcript.js' */
 
@@ -237,5 +238,19 @@ describe('an answer to the agent’s question', () => {
       ...askResult('c3', { text: 'Form field "database" must carry one string', details: {} }, true),
     ]);
     assert.deepEqual(answers(state), [['cancelled', []]]);
+  });
+
+  test('takes in the note sent with the answers, which stays a message where nothing was answered just before it', () => {
+    const said = (/** @type {string} */ id, /** @type {string} */ text) =>
+      frame({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }], attribution: 'user', timestamp: 3 }, messageId: id });
+    const state = run([
+      ...askResult('c5', { text: 'User answers: {}', details: { answers: [{ name: 'db', question: 'Which database?', answer: 'SQLite' }] } }),
+      said('n1', answerNote('Keep it in one file')),
+      frame({ type: 'message_end', message: assistant([{ type: 'text', text: 'Noted.' }]), messageId: 'a-n1' }),
+      said('n2', answerNote('Late')),
+    ]);
+    const answer = state.items.find((i) => i.kind === 'answer');
+    assert.equal(answer?.kind === 'answer' && answer.note, 'Keep it in one file');
+    assert.deepEqual(state.items.flatMap((i) => (i.kind === 'user' ? [[i.key, i.withAnswer]] : [])), [['msg:n1', true], ['msg:n2', false]]);
   });
 });

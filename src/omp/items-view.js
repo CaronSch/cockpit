@@ -106,6 +106,11 @@ export function renderItem(item, ctx) {
         }
         node.append(row);
       }
+      if (item.note) {
+        const note = el('p', 'omp-answer-note');
+        note.append(el('span', 'omp-answer-note-label', 'Note'), item.note);
+        node.append(note);
+      }
       return node;
     }
     case 'side': {

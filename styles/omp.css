@@ -815,6 +815,18 @@
   overflow-wrap: anywhere;
 }
 
+.omp-answer-note {
+  margin: 0;
+  color: var(--color-text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.omp-answer-note-label {
+  margin-inline-end: 6px;
+  color: var(--color-text-faint);
+}
+
 .omp-answer-chip .stroke-icon {
   flex: none;
   width: 12px;
@@ -1760,10 +1772,6 @@
   padding: var(--space-3);
 }
 
-.omp-dialog.is-form {
-  min-height: 0;
-}
-
 .omp-dialog-head {
   display: flex;
   align-items: flex-start;
@@ -1974,10 +1982,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-height: 0;
-  overflow: auto;
-  margin-inline: calc(-1 * var(--space-3));
-  padding-inline: var(--space-3);
 }
 
 .omp-form > * + * {
@@ -2698,6 +2702,29 @@ img.omp-form-image,
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* While the box answers the agent's question: Dismiss under the draft's start, Submit where Send is. */
+.omp-answer-foot {
+  gap: var(--space-2);
+}
+
+.omp-answer-dismiss {
+  margin-inline-start: -8px;
+}
+
+.omp-answer-waits {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-align: end;
+}
+
+@media (pointer: coarse) {
+  .omp-answer-submit > .omp-dialog-key {
+    display: none;
+  }
 }
 
 .omp-draft {
