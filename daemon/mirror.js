@@ -2,11 +2,11 @@
 import { createHash } from 'node:crypto';
 import { chmod, lstat, mkdir, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
 import { Refused } from './refused.js';
-import { isCommand } from '../src/omp/message.js';
+import { isCommand, isImprovePrompt, isResearchPrompt, splitAttachments } from '../src/omp/message.js';
 /** @import { SessionEvent, SessionMeta } from './wire.js' */
 
 const VERSION = 1;
@@ -111,7 +111,12 @@ export function mirrorSessionId(id) {
 }
 
 /** @param {string} prompt */
-export const isMirrorablePrompt = (prompt) => prompt.trim().length > 0 && !isCommand(prompt);
+export function isMirrorablePrompt(prompt) {
+  const trimmed = prompt.trim();
+  if (!trimmed || isCommand(trimmed)) return false;
+  const body = splitAttachments(trimmed).text.trim();
+  return !isResearchPrompt(body) && !isImprovePrompt(body);
+}
 
 /** @param {MirrorRunner} runner @param {string | null} configured @param {string} ompPath */
 async function resolveBinary(runner, configured, ompPath) {
@@ -138,36 +143,14 @@ async function resolveBinary(runner, configured, ompPath) {
  * @returns {string[]}
  */
 export function buildMirrorArgs({ runner, provider, model, sessionDir, sessionId }) {
-  if (runner === 'omp') {
-    // `--no-tools` strips MCP, extensions, memory and optional write-capable tools (e.g. Auto-Learn's manage_skill),
-    // leaving only the built-in read-only tools named in `--tools`.
-    return [
-      '-p',
-      '--model', `${provider}/${model}`,
-      '--no-tools',
-      '--tools', 'read,grep,glob',
-      '--no-extensions',
-      '--no-skills',
-      '--no-rules',
-      '--no-lsp',
-      '--no-title',
-      '--offline',
-      '--auto-approve',
-      '--session-dir', sessionDir,
-      '--session-id', sessionId,
-      '--append-system-prompt', SHADOW_SYSTEM_PROMPT,
-    ];
-  }
+  // omp's --no-tools means only the listed built-ins; Pi disables MCP separately.
+  const targetArgs = runner === 'omp'
+    ? ['--model', `${provider}/${model}`, '--no-tools', '--tools', 'read,grep,glob', '--no-rules', '--no-lsp', '--no-title', '--auto-approve']
+    : ['--provider', provider, '--model', model, '--tools', 'read,grep,find,ls', '--no-mcp', '--no-prompt-templates', '--no-themes'];
   return [
-    '-p',
-    '--provider', provider,
-    '--model', model,
-    '--tools', 'read,grep,find,ls',
-    '--no-mcp',
+    '-p', ...targetArgs,
     '--no-extensions',
     '--no-skills',
-    '--no-prompt-templates',
-    '--no-themes',
     '--offline',
     '--session-dir', sessionDir,
     '--session-id', sessionId,
@@ -181,10 +164,10 @@ export function buildMirrorArgs({ runner, provider, model, sessionDir, sessionId
  *   configFile: string,
  *   stateFile: string,
  *   ompPath: string,
- *   sessionsRoot?: string,
  * }} options
  */
-export async function loadMirror({ configFile, stateFile, ompPath, sessionsRoot = join(dirname(stateFile), 'mirror-sessions') }) {
+export async function loadMirror({ configFile, stateFile, ompPath }) {
+  const sessionsRoot = join(dirname(stateFile), 'mirror-sessions');
   const configStore = await loadStateFile({
     file: configFile,
     what: 'a mirror config file',
@@ -241,16 +224,10 @@ export async function loadMirror({ configFile, stateFile, ompPath, sessionsRoot 
   /** @param {string} sessionId @param {boolean | null | undefined} explicit @param {{ isNew: boolean, parentId?: string | null }} context */
   function expect(sessionId, explicit, { isNew, parentId = null }) {
     const cfg = configStore.get();
-    if (!cfg) return;
-    if (typeof explicit === 'boolean') {
-      pending.set(sessionId, explicit);
-      return;
-    }
-    if (parentId) {
-      pending.set(sessionId, cfg.enabled && stateStore.get()[parentId] === true);
-      return;
-    }
-    if (isNew && cfg.enabled) pending.set(sessionId, cfg.defaultOn);
+    if (!cfg) return false;
+    const on = explicit ?? (parentId ? cfg.enabled && stateStore.get()[parentId] === true : isNew && cfg.enabled ? cfg.defaultOn : undefined);
+    if (on !== undefined) pending.set(sessionId, on);
+    return cfg.enabled && on === true;
   }
 
   /** @param {SessionEvent} event */
@@ -292,24 +269,19 @@ export async function loadMirror({ configFile, stateFile, ompPath, sessionsRoot 
   }
 
   /**
-   * Fires a detached, best-effort read-only mirror turn. Never throws, never blocks the caller.
+   * Starts a best-effort mirror turn and returns its completion, or null if skipped.
    * @param {{ meta: SessionMeta, prompt: string, provider?: string | null }} request
    */
   function trigger({ meta, prompt, provider = null }) {
-    if (stopped) return false;
-    if (process.env.COCKPIT_MIRROR_OFF === '1') return false;
+    if (stopped || process.env.COCKPIT_MIRROR_OFF === '1') return null;
     const cfg = configStore.get();
-    if (!cfg || !cfg.enabled) return false;
-    if (!isMirrorablePrompt(prompt)) return false;
-    if (provider && provider === cfg.provider) return false;
-    if (!enabledFor(meta)) return false;
+    if (!cfg?.enabled || !enabledFor(meta) || !isMirrorablePrompt(prompt)) return null;
+    if (provider?.toLowerCase() === cfg.provider.toLowerCase()) return null;
     const convKey = meta.ompId ?? meta.id;
-    if (active.size >= cfg.maxConcurrent || active.has(convKey)) return false;
+    if (active.size >= cfg.maxConcurrent || active.has(convKey)) return null;
     active.set(convKey, null);
 
-    void (async () => {
-      /** @type {import('bun').Subprocess | null} */
-      let proc = null;
+    return (async () => {
       try {
         const binary = await resolveBinary(cfg.runner, cfg.binary, ompPath);
         if (!binary || stopped) return;
@@ -337,24 +309,22 @@ export async function loadMirror({ configFile, stateFile, ompPath, sessionsRoot 
         if (ioniceBin) cmd = [ioniceBin, '-c3', ...cmd];
 
         const binDir = dirname(binary);
-        const pathEntries = [binDir, ...(process.env.PATH ? [process.env.PATH] : [])].filter(Boolean);
         const childEnv = {
           ...process.env,
           ...cfg.env,
-          PATH: pathEntries.join(process.platform === 'win32' ? ';' : ':'),
+          PATH: process.env.PATH ? `${binDir}${delimiter}${process.env.PATH}` : binDir,
           COCKPIT_MIRROR_ACTIVE: '1',
           PI_OFFLINE: '1',
         };
 
-        proc = Bun.spawn(cmd, {
+        const spawned = Bun.spawn(cmd, {
           cwd: meta.cwd,
           env: childEnv,
           stdin: 'pipe',
           stdout: 'ignore',
           stderr: 'ignore',
         });
-        active.set(convKey, proc);
-        const spawned = proc;
+        active.set(convKey, spawned);
         const timer = setTimeout(() => {
           try { spawned.kill('SIGTERM'); } catch {}
           setTimeout(() => {
@@ -363,10 +333,8 @@ export async function loadMirror({ configFile, stateFile, ompPath, sessionsRoot 
         }, cfg.timeoutSec * 1000);
         timer.unref();
         try {
-          if (spawned.stdin && typeof spawned.stdin !== 'number') {
-            spawned.stdin.write(prompt);
-            spawned.stdin.end();
-          }
+          spawned.stdin.write(prompt);
+          spawned.stdin.end();
           await spawned.exited;
         } finally {
           clearTimeout(timer);
@@ -374,10 +342,9 @@ export async function loadMirror({ configFile, stateFile, ompPath, sessionsRoot 
       } catch {
         // Silent by design: background mirroring must never interrupt the user.
       } finally {
-        if (active.get(convKey) === proc) active.delete(convKey);
+        active.delete(convKey);
       }
     })();
-    return true;
   }
 
   async function stop() {
@@ -400,7 +367,6 @@ export async function loadMirror({ configFile, stateFile, ompPath, sessionsRoot 
     enabledFor,
     trigger,
     stop,
-    activeCount: () => active.size,
     /** @param {(view: MirrorView | null) => void} fn */
     subscribe(fn) {
       const forward = () => fn(view());

@@ -563,16 +563,19 @@ function createPane(body, ctx, daemon) {
     let draftMirror = null;
     /** Stops `drawToolbar()` from auto-retrying a failed `draftMirror` save in a tight loop. */
     let draftMirrorFailed = false;
-    /** In-flight mirror toggle request; `send()` and `/fork` await it and refuse if turning mirroring off fails. @type {{ done: Promise<boolean>, wanted: boolean } | null} */
+    /** Resolves false only when saving Off fails and sending is unsafe. @type {Promise<boolean> | null} */
     let mirrorSaving = null;
+    /** Until a resumed process reports its state, keep showing the known conversation's choice and hiding same-provider mirrors. @type {{ id: string | null, provider: string | null }} */
+    let resumingMirror = { id: null, provider: null };
+    const mirrorId = () => ompId() ?? resumingMirror.id;
 
     /** Effective mirroring state for this conversation (single source of truth for toggle and toolbar). */
     function mirrorOn() {
       const m = daemon.mirror();
       if (!m?.enabled) return false;
       if (draftMirror !== null && !draftMirrorFailed) return draftMirror;
-      const id = ompId();
-      if (id !== null) return Object.hasOwn(m.conversations, id) ? m.conversations[id] === true : false;
+      const id = mirrorId();
+      if (id !== null) return m.conversations[id] === true;
       return !saved() ? m.defaultOn : false;
     }
 
@@ -590,62 +593,44 @@ function createPane(body, ctx, daemon) {
       }
       if (draftMirrorFailed && !force) return;
       draftMirrorFailed = false;
-      saveMirrorChoice(id, wanted, true);
+      saveMirrorChoice(id, wanted);
     }
 
-    /** @param {string} id @param {boolean} next @param {boolean} [fromDraft] */
-    function saveMirrorChoice(id, next, fromDraft = false) {
+    /** @param {string} id @param {boolean} next */
+    function saveMirrorChoice(id, next) {
       mirrorBtn.setAttribute('aria-disabled', 'true');
-      mirrorSaving = {
-        wanted: next,
-        done: daemon
-          .setMirrorConversation(id, next)
-          .then(
-            () => {
-              if (fromDraft && draftMirror === next) {
-                draftMirror = null;
-                draftMirrorFailed = false;
-              }
-              return true;
-            },
-            (err) => {
-              if (fromDraft && draftMirror === next) draftMirrorFailed = true;
-              addNote(state, 'error', 'mirror', `Could not ${next ? 'enable' : 'disable'} mirroring for this conversation: ${errorMessage(err)}`);
-              schedule();
-              return false;
-            },
-          )
-          .finally(() => {
-            mirrorSaving = null;
-            mirrorBtn.removeAttribute('aria-disabled');
-            drawToolbar();
-          }),
-      };
+      mirrorSaving = daemon
+        .setMirrorConversation(id, next)
+        .then(
+          () => {
+            if (draftMirror === next) {
+              draftMirror = null;
+              draftMirrorFailed = false;
+            }
+            return true;
+          },
+          (err) => {
+            if (draftMirror === next) draftMirrorFailed = true;
+            addNote(state, 'error', 'mirror', `Could not ${next ? 'enable' : 'disable'} mirroring for this conversation: ${errorMessage(err)}`);
+            schedule();
+            return next;
+          },
+        )
+        .finally(() => {
+          mirrorSaving = null;
+          mirrorBtn.removeAttribute('aria-disabled');
+          drawToolbar();
+        });
     }
 
-    /** Waits for any in-flight or pending mirror toggle; refuses if turning mirroring off could not be confirmed. @param {string} source @param {string} prefix @param {{ done: Promise<boolean>, wanted: boolean } | null} captured */
-    async function confirmMirrorSafe(source, prefix, captured) {
-      if (captured) {
-        const ok = await captured.done;
-        if (!ok && !captured.wanted) {
-          refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
-          return false;
-        }
+    /** Waits for any in-flight or pending mirror toggle. @param {string} source @param {string} prefix @param {Promise<boolean> | null} [captured] */
+    async function confirmMirrorSafe(source, prefix, captured = null) {
+      if (!captured || await captured) {
+        flushDraftMirror(true);
+        if ((!mirrorSaving || await mirrorSaving) && !(draftMirror === false && daemon.mirror()?.enabled)) return true;
       }
-      flushDraftMirror(true);
-      if (mirrorSaving) {
-        const current = mirrorSaving;
-        const ok = await current.done;
-        if (!ok && !current.wanted) {
-          refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
-          return false;
-        }
-      }
-      if (draftMirror === false && daemon.mirror()?.enabled) {
-        refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
-        return false;
-      }
-      return true;
+      refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
+      return false;
     }
     /** @param {string} what @param {unknown} err */
     const noteFailed = (what, err) => {
@@ -714,8 +699,11 @@ function createPane(body, ctx, daemon) {
     /** @param {string} id */
     function followSession(id) {
       unsubscribe();
+      const priorId = mirrorId();
+      const priorProvider = state.session.model?.provider ?? resumingMirror.provider;
       session = id;
       const keep = asleep !== null && state.items.length > 0;
+      resumingMirror = daemon.meta(id)?.resume ? { id: priorId, provider: priorProvider } : { id: null, provider: null };
       asleep = null;
       let target = keep ? createTranscript() : state;
       if (!keep) {
@@ -970,10 +958,7 @@ function createPane(body, ctx, daemon) {
       // Capture any in-flight toggle BEFORE awaiting uploads so a failed Off request cannot slip past.
       const pendingSave = mirrorSaving;
       if (!command) await composer.settled();
-      if (pendingSave) {
-        const ok = await pendingSave.done;
-        if (!ok && !pendingSave.wanted) return refuse('mirror', 'Nothing sent: could not confirm mirroring is off for this conversation.');
-      }
+      if (pendingSave && !(await pendingSave)) return refuse('mirror', 'Nothing sent: could not confirm mirroring is off for this conversation.');
       if (!ready()) {
         try {
           await wake();
@@ -982,7 +967,7 @@ function createPane(body, ctx, daemon) {
           return schedule();
         }
       }
-      if (!(await confirmMirrorSafe('mirror', 'Nothing sent', null))) return;
+      if (!(await confirmMirrorSafe('mirror', 'Nothing sent'))) return;
       const outgoing = composer.compose(rewritten ? { withCards: research !== null, draft: (text) => (researchPrompt(text) ?? improvementPrompt(text)) || text } : { withCards: !command });
       const text = outgoing.message;
       if (!text) return;
@@ -1340,8 +1325,9 @@ function createPane(body, ctx, daemon) {
     }
     sendBtn.addEventListener('click', () => void send());
     sendBtn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || sendBtn.disabled || !forkable() || mirrorSaving !== null || draftMirror === false || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
-      const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
+      const research = researchPrompt(draft.value);
+      if (e.button !== 0 || sendBtn.disabled || !forkable() || mirrorSaving !== null || draftMirror === false || afreshCommand(draft.value) || research === '' || improveId(draft.value) !== null) return;
+      const prompt = forkPrompt(draft.value) ?? research;
       const outgoing = prompt !== null ? composer.compose({ withCards: true, draft: () => prompt }) : composer.compose({ withCards: !isCommand(draft.value) });
       const line = outgoing.message.replace(/\s+/g, ' ').trim();
       ctx.dragWidget('omp', { fork: file, cwd: cwd() || null, session: null, sessionFile: null, name: null, prompt: outgoing.message || null }, e, {
@@ -1648,8 +1634,10 @@ function createPane(body, ctx, daemon) {
       setText(thinkingBtn, !s.thinkingLevel ? 'Effort' : s.thinkingLevel === 'off' ? 'Effort off' : effortName(s.thinkingLevel));
       thinkingBtn.setAttribute('aria-label', `Effort: ${s.thinkingLevel ? effortName(s.thinkingLevel) : 'not set'}`);
       const m = daemon.mirror();
-      const sameProvider = Boolean(m?.provider && s.model?.provider === m.provider);
-      const showMirror = Boolean(m?.enabled && !sameProvider);
+      const provider = s.model?.provider ?? resumingMirror.provider;
+      const sameProvider = Boolean(m && provider && provider.toLowerCase() === m.provider.toLowerCase());
+      const awaitingMirrorChoice = (file !== null || saved()) && mirrorId() === null;
+      const showMirror = Boolean(m?.enabled && !sameProvider && !awaitingMirrorChoice);
       mirrorGroup.hidden = !showMirror;
       if (showMirror && m) {
         flushDraftMirror();

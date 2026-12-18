@@ -1175,8 +1175,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       accountListeners.add(fn);
       return () => accountListeners.delete(fn);
     },
-    async createSession({ cwd, resume, fork, prompt, workspace, harness, mirror: mirrorOn }) {
-      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness, mirror: mirrorOn }) });
+    async createSession(options) {
+      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify(options) });
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
         sessionsChanged();

@@ -1046,7 +1046,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             // Snapshot eligibility at submission so turning mirroring on mid-flight never retroactively mirrors a private prompt.
             const mirrorAtSubmit = mirror.enabledFor(session.meta());
             const result = await session.prompt(message, behavior);
-            if (result.ok && mirrorAtSubmit) mirror.trigger({ meta: session.meta(), prompt: mirrorPrompt ?? message, provider: hub.providerOf(session.meta().id) });
+            if (result.ok && mirrorAtSubmit) void mirror.trigger({ meta: session.meta(), prompt: mirrorPrompt ?? message, provider: hub.providerOf(session.meta().id) });
             tally(`rpc:${promptKind(message, behavior)}`);
             return json(result);
           },
