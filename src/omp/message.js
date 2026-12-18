@@ -53,6 +53,13 @@ export function splitAttachments(message) {
   return { text: parts.join('\n\n'), files };
 }
 
+/** Two messages as one, every attachment kept last so it still shows as one. @param {string} first @param {string} second */
+export function joinMessages(first, second) {
+  const a = splitAttachments(first);
+  const b = splitAttachments(second);
+  return composeMessage([a.text, b.text].filter((t) => t.trim()).join('\n\n'), [], [...a.files, ...b.files]);
+}
+
 /** @param {string} draft */
 export const isCommand = (draft) => /^[/!]/.test(draft.trim());
 

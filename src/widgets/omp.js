@@ -7,7 +7,7 @@ import { addAsides, addNote, applyEvent, conversationName, createTranscript, nee
 import { renderItem, renderPending, renderTurn, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
@@ -937,7 +937,7 @@ function createPane(body, ctx, daemon) {
       const waiting = queued();
       if (waiting === null) return message;
       const res = await rpc({ type: 'remove_queued_message', message: waiting, queue: 'followUp' });
-      return res?.success && res.data?.removed ? `${waiting}\n\n${message}` : message;
+      return res?.success && res.data?.removed ? joinMessages(waiting, message) : message;
     }
 
     /** A queued message back into the box, to edit. @param {string} text */
