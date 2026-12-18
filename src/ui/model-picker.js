@@ -1,6 +1,6 @@
 /** The model and effort popover of an agent window: a rail of providers, a searchable model list with favourites, and the effort levels. */
 import { el, button, svg } from './dom.js';
-import { searchIcon } from './icons.js';
+import { plusIcon, searchIcon } from './icons.js';
 import { readPref, writePref } from './prefs.js';
 import { errorMessage } from './format.js';
 
@@ -186,10 +186,11 @@ export function openModelPicker(anchor, load, signIn = null) {
     rail.hidden = providers.length < 2 && !stars.size && !signIn;
     rail.replaceChildren(railButton('*', starIcon(), 'Favorites'), railButton('', allIcon(), 'All models'), ...providers.map((p) => railButton(p, providerIcon(p), providerName(p))));
     if (signIn) {
-      const more = button('model-rail-item model-rail-more', '+', () => {
+      const more = button('model-rail-item', '', () => {
         close();
         signIn();
       });
+      more.append(plusIcon());
       more.setAttribute('aria-label', 'Sign in to more providers');
       rail.append(more);
     }
