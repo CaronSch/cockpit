@@ -124,8 +124,28 @@
   user-select: none;
 }
 
-.sessions-item:is(:hover, .is-pointed, :focus-within) {
+.sessions-item:is(.is-pointed, :focus-within) {
   background: var(--color-surface-raised);
+}
+
+/* Hover only where there is one: on iOS a tap that reveals something under :hover is spent on the hover. */
+@media (hover: hover) {
+  .sessions-item:hover {
+    background: var(--color-surface-raised);
+  }
+
+  .sessions-item:hover .sessions-tools {
+    padding-left: var(--space-2);
+    background: var(--color-surface-raised);
+  }
+
+  .sessions-item:hover .sessions-actions {
+    visibility: visible;
+  }
+
+  .sessions-item:hover .sessions-pin {
+    opacity: 1;
+  }
 }
 
 .sessions-item.is-current {
@@ -237,7 +257,7 @@
   gap: var(--space-1);
 }
 
-.sessions-item:is(:hover, :focus-within) .sessions-tools {
+.sessions-item:focus-within .sessions-tools {
   padding-left: var(--space-2);
   background: var(--color-surface-raised);
 }
@@ -248,7 +268,7 @@
   visibility: hidden;
 }
 
-.sessions-item:is(:hover, :focus-within) .sessions-actions {
+.sessions-item:focus-within .sessions-actions {
   visibility: visible;
 }
 
@@ -272,7 +292,7 @@
   opacity: 0;
 }
 
-.sessions-item:is(:hover, :focus-within) .sessions-pin {
+.sessions-item:focus-within .sessions-pin {
   opacity: 1;
 }
 

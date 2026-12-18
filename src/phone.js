@@ -197,11 +197,13 @@ notifyBtn.addEventListener('click', async () => {
 window.addEventListener('popstate', (event) => slide('back', event.hasUAVisualTransition));
 const viewport = window.visualViewport;
 if (viewport) {
+  // iOS pans the page to keep the caret in view; the app follows the pan, as undoing it made the
+  // two fight and the text flicker. iOS shrinks `innerHeight` with the keyboard, not the layout.
   const fit = () => {
     if (viewport.scale > 1) return;
     phoneEl.style.height = `${viewport.height}px`;
-    phoneEl.classList.toggle('has-keyboard', innerHeight - viewport.height > 100);
-    scrollTo(0, 0);
+    phoneEl.style.translate = viewport.pageTop ? `0 ${viewport.pageTop}px` : '';
+    phoneEl.classList.toggle('has-keyboard', document.documentElement.clientHeight - viewport.height > 100);
   };
   viewport.addEventListener('resize', fit);
   viewport.addEventListener('scroll', fit);
