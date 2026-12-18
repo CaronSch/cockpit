@@ -2086,6 +2086,65 @@ img.omp-form-image,
   color: var(--color-text-faint);
 }
 
+/* Commands are one line each, in columns: the name, what it takes, then what it does, in full
+   only where highlighted. */
+.omp-suggest:has(> .omp-suggestion > .omp-command) {
+  display: grid;
+  grid-template-columns: fit-content(14em) fit-content(9em) minmax(0, 1fr);
+  align-content: start;
+}
+
+.omp-suggest:has(> .omp-suggestion > .omp-command) > .omp-suggest-note {
+  grid-column: 1 / -1;
+}
+
+.omp-suggestion:has(> .omp-command) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 6px 10px;
+}
+
+.omp-command,
+.omp-command-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.omp-command {
+  color: var(--color-text);
+  font: 500 var(--text-sm) / 1.4 var(--font-ui);
+}
+
+.omp-command-faint {
+  color: var(--color-text-faint);
+  font-weight: var(--weight-regular);
+}
+
+.omp-command-hint {
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-code);
+}
+
+.omp-command-desc {
+  min-width: 0;
+  overflow: hidden;
+  margin-inline-start: var(--space-2);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.omp-suggestion.is-selected .omp-command-desc {
+  color: var(--color-text-dim);
+  white-space: normal;
+}
+
 .omp-composer {
   flex: none;
   display: flex;

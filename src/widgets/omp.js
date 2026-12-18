@@ -1239,12 +1239,15 @@ function createPane(body, ctx, daemon) {
       const all = commandsFor(agy(), state.commands);
       const starts = all.filter((c) => names(c).some((n) => n.startsWith(q)));
       const commands = [...starts, ...all.filter((c) => !starts.includes(c) && names(c).some((n) => n.includes(q)))].slice(0, MAX_SUGGESTIONS);
+      // Enter completes the highlighted command, as in Claude Code, unless what is typed is one already.
+      const typedOne = all.some((c) => names(c).includes(q));
       suggestions.show(
         commands.map((c) => {
-          const cells = [el('span', 'omp-suggestion-name', `/${c.name}`)];
-          if (c.aliases.length) cells.push(el('span', 'omp-muted', c.aliases.map((a) => `/${a}`).join(' ')));
-          if (c.hint) cells.push(el('span', 'omp-suggestion-hint', c.hint));
-          if (c.description) cells.push(el('span', 'omp-suggestion-desc', c.description));
+          const [, prefix, rest] = /^(skill:)?(.*)$/.exec(c.name) ?? [];
+          const name = el('span', 'omp-command');
+          name.append(el('span', 'omp-command-faint', `/${prefix ?? ''}`), rest);
+          const takes = [...c.aliases.map((a) => `/${a}`), c.hint].filter(Boolean).join(' ');
+          const cells = [name, el('span', 'omp-command-hint', takes), el('span', 'omp-command-desc', c.description)];
           return {
             cells,
             pick: () => {
@@ -1254,6 +1257,7 @@ function createPane(body, ctx, daemon) {
             },
           };
         }),
+        { enter: typedOne ? 'moved' : true },
       );
     }
 

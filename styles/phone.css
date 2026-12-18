@@ -643,3 +643,14 @@ html[data-way='back']::view-transition-new(root) {
   min-height: 44px;
   padding-inline: var(--space-4);
 }
+
+/* Too narrow for three columns: a command's description goes under its name, in full. */
+.phone .omp-suggest:has(> .omp-suggestion > .omp-command) {
+  grid-template-columns: fit-content(14em) minmax(0, 1fr);
+}
+
+.phone .omp-command-desc {
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: normal;
+}
