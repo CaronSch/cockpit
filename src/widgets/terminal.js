@@ -182,6 +182,8 @@ function pathSuggestions(t, box, id, daemon) {
           let same = 0;
           while (same < now.length && now[same] === done[same]) same++;
           typed = true;
+          asked++;
+          list.hide();
           daemon.typeInto(id, '\x7f'.repeat(now.length - same) + done.slice(same));
         },
       })),
