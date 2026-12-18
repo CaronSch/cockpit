@@ -220,6 +220,11 @@
   transition: opacity var(--duration-fast);
 }
 
+/* Only the phone lays the dock out as one box (phone.css). */
+.omp-dock {
+  display: contents;
+}
+
 .omp-session.is-cold:not(:focus-within) {
   opacity: 0.55;
 }

@@ -15,6 +15,9 @@
   /* The edge of something floating (menus, popovers, dialogs): a hairline under the shadow. */
   --color-hairline: oklch(100% 0 0 / 0.07);
   --color-line-focus: oklch(100% 0 0 / 0.3);
+  /* Glass: what floats over content that should show through it, blurred (the phone's bars). */
+  --color-glass: oklch(19.5% 0.005 286 / 0.72);
+  --color-glass-edge: oklch(100% 0 0 / 0.1);
 
   --color-text: oklch(98.5% 0.002 286);
   --color-text-dim: oklch(80% 0.006 286);

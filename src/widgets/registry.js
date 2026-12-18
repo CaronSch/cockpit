@@ -35,7 +35,8 @@ import runs from './runs.js';
  *   of `type` dropped on.
  * - `setUnread` lights the border and tab dot; `setActivity` the icon; `setLabel` names what it
  *   shows; `setCrumb` puts a quiet prefix before it in the head (the project), in the type's place.
- * - `headActions` holds the window's own controls in its head (they never drag it).
+ * - `headActions` holds the window's own controls in its head (they never drag it); `headInfo`,
+ *   where the host has one (the phone), takes the window's readings under its title.
  * - `setHoverCard(fill)` gives the window a card that opens under its title (or tab) while the
  *   pointer rests there or the keyboard focuses it; `fill(card)` draws it just before each showing,
  *   and setting a fill while it shows redraws it. null takes the card away.
@@ -55,6 +56,7 @@ import runs from './runs.js';
  *   setLabel(text: string | null): void,
  *   setCrumb(text: string | null): void,
  *   readonly headActions: HTMLElement,
+ *   readonly headInfo?: HTMLElement,
  *   readonly screen: Pick<Atom<ScreenWindows>, 'get' | 'subscribe'>,
  *   setHoverCard(fill: ((card: HTMLElement) => void) | null): void,
  *   outline(ids: readonly string[]): void,

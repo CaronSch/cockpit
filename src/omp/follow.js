@@ -21,11 +21,13 @@ function jumpIcon(direction) {
 }
 
 /**
- * @param {{ transcript: HTMLElement, node: HTMLElement, ctx: WidgetContext, nodeOf: (key: string) => HTMLElement | null,
+ * @param {{ transcript: HTMLElement, dock: HTMLElement, node: HTMLElement, ctx: WidgetContext, nodeOf: (key: string) => HTMLElement | null,
  *   streaming: () => boolean, unread: () => boolean, markRead: () => void, complete: () => void }} o
- *   `nodeOf` finds a drawn entry; `complete` draws whatever a partial draw left out.
+ *   `dock` is what stays under the transcript's end: where it floats over the transcript (the
+ *   phone), its height reaches the transcript as `--omp-dock`. `nodeOf` finds a drawn entry;
+ *   `complete` draws whatever a partial draw left out.
  */
-export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread, markRead, complete }) {
+export function createFollow({ transcript, dock, node, ctx, nodeOf, streaming, unread, markRead, complete }) {
   let following = true;
   /** @type {string | null} */
   let ending = null;
@@ -49,7 +51,9 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
   let topTaken = null;
 
   const startOf = (/** @type {string} */ key) => nodeOf(`response:${key}`) ?? nodeOf(key);
-  const below = (/** @type {HTMLElement} */ at) => at.getBoundingClientRect().top - transcript.getBoundingClientRect().top - transcript.clientTop;
+  // Where the visible part starts: the phone's head floats over the transcript's top (phone.css).
+  const viewTop = () => transcript.getBoundingClientRect().top + transcript.clientTop + (parseFloat(getComputedStyle(transcript).scrollPaddingTop) || 0);
+  const below = (/** @type {HTMLElement} */ at) => at.getBoundingClientRect().top - viewTop();
   const bottom = () => transcript.scrollHeight - transcript.clientHeight;
   const topAt = (/** @type {HTMLElement} */ at) => Math.max(0, Math.min(bottom(), transcript.scrollTop + below(at) - TOP_SLACK_PX));
   function holdAt() {
@@ -193,11 +197,14 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
       drawJump();
     };
   }
-  const resizes = new ResizeObserver(() => {
+  const resizes = new ResizeObserver((entries) => {
+    if (entries.some((entry) => entry.target === dock)) transcript.style.setProperty('--omp-dock', `${dock.offsetHeight}px`);
     pin();
     if (jumpWrap.hidden !== atBottom) drawJump();
   });
-  resizes.observe(transcript);
+  // The border box, so the room kept for the dock (padding) is no resize to observe again.
+  resizes.observe(transcript, { box: 'border-box' });
+  resizes.observe(dock);
   transcript.addEventListener('load', () => frame.measure(settle), { capture: true });
   /** @type {Element | null} */
   let watched = null;
@@ -208,7 +215,7 @@ export function createFollow({ transcript, node, ctx, nodeOf, streaming, unread,
     const was = oldest?.getBoundingClientRect().top ?? 0;
     complete();
     if (oldest) transcript.scrollTop += oldest.getBoundingClientRect().top - was;
-    const origin = transcript.getBoundingClientRect().top + transcript.clientTop - transcript.scrollTop;
+    const origin = viewTop() - transcript.scrollTop;
     const tops = responses.flatMap((key) => {
       const at = startOf(key);
       return at?.isConnected ? [at.getBoundingClientRect().top - origin - TOP_SLACK_PX] : [];

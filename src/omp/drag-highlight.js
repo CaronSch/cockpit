@@ -155,7 +155,7 @@ export function attachDragHighlight({ host, transcript, enabled }) {
     draw();
   };
   const resizes = new ResizeObserver(draw);
-  resizes.observe(transcript);
+  resizes.observe(transcript, { box: 'border-box' });
   document.addEventListener('pointerdown', onDown, true);
   document.addEventListener('pointerup', onUp);
   document.addEventListener('pointercancel', onUp);
