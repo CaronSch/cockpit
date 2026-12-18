@@ -116,12 +116,12 @@ const artifactsOf = (file) => (file.endsWith('.jsonl') ? file.slice(0, -'.jsonl'
  * @param {{
  *   hub: Pick<Hub, 'create' | 'get' | 'writing' | 'working' | 'subscribe'>, forks: ForksStore, scratchDir: string,
  *   nameFork: (prompt: string, sourceTitle: string | null) => Promise<string>,
- *   onForkCreated?: (meta: SessionMeta, parentId: string | null) => void,
+ *   onForkCreated?: (meta: SessionMeta, parentId: string | null) => boolean,
  *   onForkPrompt?: (meta: SessionMeta, prompt: string) => void,
  * }} options
  */
-export function createForker({ hub, forks, scratchDir, nameFork, onForkCreated = () => {}, onForkPrompt = () => {} }) {
-  /** @type {Map<string, { parent: string | null, prompt: string | null, cut: { file: string, source: string } | null, recorded: boolean }>} */
+export function createForker({ hub, forks, scratchDir, nameFork, onForkCreated = () => false, onForkPrompt = () => {} }) {
+  /** @type {Map<string, { parent: string | null, prompt: string | null, cut: { file: string, source: string } | null, recorded: boolean, mirrorPrompt: boolean }>} */
   const starting = new Map();
   /** @type {Map<string, string | null>} */
   const titles = new Map();
@@ -145,8 +145,8 @@ export function createForker({ hub, forks, scratchDir, nameFork, onForkCreated =
     if (fork.prompt && meta.status === 'ready' && session) {
       /** @type {PromptResult} */
       const res = await session.prompt(fork.prompt).catch((err) => ({ ok: false, error: String(err) }));
-      if (res.ok) onForkPrompt(session.meta(), fork.prompt);
-      else console.error(`[daemon] a fork did not take its prompt: ${res.error}`);
+      if (!res.ok) console.error(`[daemon] a fork did not take its prompt: ${res.error}`);
+      else if (fork.mirrorPrompt) onForkPrompt(session.meta(), fork.prompt);
     }
   }
 
@@ -202,8 +202,8 @@ export function createForker({ hub, forks, scratchDir, nameFork, onForkCreated =
       }
       const meta = hub.create({ cwd, resume: null, fork: cut?.file ?? file });
       const parent = head.id && OMP_ID.test(head.id) ? head.id : null;
-      starting.set(meta.id, { parent, prompt: prompt?.trim() || null, cut, recorded: false });
-      onForkCreated(meta, parent);
+      const mirrorAtCreation = onForkCreated(meta, parent);
+      starting.set(meta.id, { parent, prompt: prompt?.trim() || null, cut, recorded: false, mirrorPrompt: mirrorAtCreation });
       return meta;
     },
   };

@@ -237,7 +237,7 @@ const forker = createForker({
   scratchDir: join(stateDir, 'fork-sources'),
   nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { runHelper }),
   onForkCreated: (meta, parentId) => mirror.expect(meta.id, undefined, { isNew: false, parentId }),
-  onForkPrompt: (meta, prompt) => mirror.trigger({ meta, prompt, provider: hub.providerOf(meta.id) }),
+  onForkPrompt: (meta, prompt) => void mirror.trigger({ meta, prompt, provider: hub.providerOf(meta.id) }),
 });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
 const telegram = await loadTelegram({
