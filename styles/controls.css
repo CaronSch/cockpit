@@ -683,3 +683,19 @@ button.chip:hover:enabled {
   color: var(--color-accent);
   content: '✓' / '';
 }
+
+/* The card withTip shows (src/ui/tip.js), placed by its script beside its mark. */
+.tip-card {
+  position: fixed;
+  inset: auto;
+  max-width: min(24rem, calc(100vw - 16px));
+  margin: 0;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
+  pointer-events: none;
+}

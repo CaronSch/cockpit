@@ -56,7 +56,33 @@ function paint() {
   for (const kind of /** @type {const} */ (['comment', 'ask'])) {
     const ranges = [...windows.values()].flatMap((marks) => marks.flatMap((m) => (m.kind === kind ? [m.range] : [])));
     CSS.highlights.set(NAMES[kind], new Highlight(...ranges));
+    underlineCode(NAMES[kind], ranges);
   }
+}
+
+/** The inline code each highlight covers whole, by the highlight's name. @type {Map<string, Element[]>} */
+const underlined = new Map();
+
+/**
+ * A highlight's underline stops at an inline code chip's glyphs, short of its padding, so the
+ * chips `ranges` cover whole take the highlight's name as a class and draw their own (styles/omp.css).
+ * @param {string} name @param {Iterable<AbstractRange>} ranges
+ */
+export function underlineCode(name, ranges) {
+  for (const code of underlined.get(name) ?? []) code.classList.remove(name);
+  /** @type {Element[]} */
+  const covered = [];
+  for (const range of ranges) {
+    if (!(range instanceof Range)) continue;
+    const common = range.commonAncestorContainer;
+    const scope = common instanceof Element ? common : common.parentElement;
+    for (const code of scope?.querySelectorAll('code.md-inline-code') ?? []) {
+      const text = code.firstChild;
+      if (text instanceof Text && range.comparePoint(text, 0) === 0 && range.comparePoint(text, text.length) === 0) covered.push(code);
+    }
+  }
+  for (const code of covered) code.classList.add(name);
+  underlined.set(name, covered);
 }
 
 /** @param {HTMLElement} transcript @param {number} at */
