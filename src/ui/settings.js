@@ -224,14 +224,11 @@ export function memoryChoice(daemon, choice, openAgent) {
   return { root: group.root, show };
 }
 
-/** Which model prompts are mirrored to, if any, and whether new conversations mirror by default. @param {DaemonClient} daemon */
+/** Which model prompts are mirrored to, if any. @param {DaemonClient} daemon */
 function mirrorChoice(daemon) {
   const pick = button('btn', '');
   const off = button('btn btn-quiet', 'Turn off', () => void daemon.changeSettings({ mirrorModel: null }).catch(() => {}));
-  const target = actionRow('Mirror prompts to', 'Each prompt also goes to this model, with read-only tools, to load-test it; its replies are thrown away', pick, off);
-  const byDefault = switchRow('Mirror new conversations', 'Each conversation has a Mirror switch under its message box: turn it off there before a private prompt', true, (on, box) => {
-    daemon.changeSettings({ mirrorNewConversations: on }).catch(() => (box.checked = !on));
-  });
+  const target = actionRow('Mirror prompts to', 'A conversation’s prompts also go to this model once you turn on Mirror under its message box, with read-only tools, to load-test it; its replies are thrown away', pick, off);
   pick.addEventListener('click', () =>
     openModelPicker(pick, async () => {
       const current = daemon.settings()?.mirrorModel;
@@ -248,10 +245,9 @@ function mirrorChoice(daemon) {
   /** @param {DaemonSettings} next */
   function show(next) {
     pick.textContent = next.mirrorModel ? shortModelName(next.mirrorModel.name) : 'Choose a model';
-    off.hidden = byDefault.row.hidden = !next.mirrorModel;
-    byDefault.box.checked = next.mirrorNewConversations;
+    off.hidden = !next.mirrorModel;
   }
-  return { rows: [target.row, byDefault.row], show };
+  return { rows: [target.row], show };
 }
 
 /** @param {Notifier} notifier */

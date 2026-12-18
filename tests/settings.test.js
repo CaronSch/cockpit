@@ -19,6 +19,14 @@ test('memory starts in Cockpit’s own store in a new install only, never in one
   assert.equal((await loadSettings({ file: existing, firstRun: true })).all().memory, 'off');
 });
 
+test('a settings file saved while new conversations could start mirrored still loads', async () => {
+  const file = join(dir, 'mirror-default.json');
+  await Bun.write(file, JSON.stringify({ version: 1, settings: { setupDone: true, mirrorNewConversations: true } }));
+  const loaded = (await loadSettings({ file })).all();
+  assert.equal(loaded.setupDone, true);
+  assert.equal('mirrorNewConversations' in loaded, false);
+});
+
 test('another Git host is kept only as a name and an https link with one {n}', () => {
   const host = (/** @type {string} */ name, /** @type {string} */ pattern) => isSettingsPatch({ pullHosts: [{ name, pattern }] });
   assert.equal(host('Forge', 'https://git.example.com/#pulls?id={n}'), true);

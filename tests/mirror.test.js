@@ -70,6 +70,15 @@ describe('prompt mirroring', () => {
     assert.equal(await Bun.file(join(dir, 'mirror-conversations.json')).exists(), false);
   });
 
+  test('the latest choice comes last, for a new conversation to start with', async () => {
+    const mirror = await mirrorWith({ provider: 'p', modelId: 'm' });
+    await mirror.choose(A, true);
+    await mirror.choose(B, false);
+    assert.equal(Object.values(mirror.choices()).at(-1), false);
+    await mirror.prompted(meta(A), 'again', 'anthropic');
+    assert.deepEqual(Object.entries(JSON.parse(await readFile(join(dir, 'mirror-conversations.json'), 'utf8')).conversations).at(-1), [A, true]);
+  });
+
   test('a rewound conversation keeps its choice under its new id', async () => {
     const mirror = await mirrorWith({ provider: 'p', modelId: 'm' });
     await mirror.choose(A, true);

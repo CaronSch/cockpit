@@ -18,7 +18,7 @@ const SYSTEM_PROMPT =
   'Read-only exploration mode: you only have read-only tools; do not ask for others. Inspect the relevant code and write a complete ' +
   'technical analysis or proposed patch. Never read .env files, private keys or credential files.';
 
-/** Whether each conversation mirrors, as it was when its last prompt went or its toggle was clicked. @typedef {Readonly<Record<string, boolean>>} MirrorChoices */
+/** Whether each conversation mirrors, as it was when its last prompt went or its toggle was clicked; the latest last, as a new conversation starts with it. @typedef {Readonly<Record<string, boolean>>} MirrorChoices */
 /** @typedef {{ provider: string, id: string, name: string }} MirrorModel */
 
 /** omp's arguments for one mirrored turn, whose prompt comes on stdin. @param {ModelPick} target @param {string} sessionDir @param {string} conversation */
@@ -56,7 +56,8 @@ export async function loadMirror({ stateFile, ompPath, settings }) {
   /** @param {string} id @param {boolean} on */
   async function choose(id, on) {
     if (!OMP_ID.test(id)) throw new Refused(400, 'invalid conversation id');
-    if (chosen.get()[id] !== on) await chosen.set({ ...chosen.get(), [id]: on });
+    const { [id]: was, ...rest } = chosen.get();
+    if (was !== on || Object.keys(chosen.get()).at(-1) !== id) await chosen.set({ ...rest, [id]: on });
   }
 
   async function prune() {
