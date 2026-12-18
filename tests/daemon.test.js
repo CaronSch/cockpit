@@ -433,6 +433,28 @@ describe('loopback guard', () => {
     }
   });
 
+  test('a UI file is never served stale: it revalidates, and a changed one answers in full', async () => {
+    const root = await mkdtemp(join(cwd, 'ui-root-'));
+    const file = join(root, 'src', 'a.js');
+    await mkdir(dirname(file));
+    await writeFile(file, `export const a = '${'one '.repeat(100)}';\n`);
+    const ui = serveLoopback(createDaemon({ ...daemonOptions, root }), 0);
+    try {
+      const gzip = { 'accept-encoding': 'gzip' };
+      const first = await call({ daemon: ui.port, path: '/src/a.js', auth: false, headers: gzip });
+      assert.equal(first.headers.get('content-encoding'), 'gzip');
+      assert.equal(first.text, await Bun.file(file).text());
+      const etag = first.headers.get('etag') ?? '';
+      assert.equal((await call({ daemon: ui.port, path: '/src/a.js', auth: false, headers: { ...gzip, 'if-none-match': etag } })).status, 304);
+      await writeFile(file, "export const a = 'two';\n");
+      const changed = await call({ daemon: ui.port, path: '/src/a.js', auth: false, headers: { ...gzip, 'if-none-match': etag } });
+      assert.equal(changed.status, 200);
+      assert.equal(changed.text, "export const a = 'two';\n");
+    } finally {
+      await ui.stop(true);
+    }
+  });
+
   test('a service worker script asked for at any other address is one that unregisters itself; the phone app’s is its own', async () => {
     const worker = { 'service-worker': 'script' };
     for (const path of ['/impostor.js', '/src/sw.js', '/api/sw.js']) {

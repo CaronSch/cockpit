@@ -208,6 +208,8 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
   stream, or load history from the gzipped journal.
 - **A phone page's followed conversations only grow** until reload. *Response:* unfollow unshown
   ones.
+- **Every load rechecks ~130 UI files** over Bun's six HTTP/1.1 connections: ~2 s at 80 ms round
+  trip, though unchanged ones answer 304. *Response:* versioned, immutable file URLs.
 
 ## When Tailscale is upgraded past 1.106
 
