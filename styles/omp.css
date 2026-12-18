@@ -2620,37 +2620,21 @@ img.omp-form-image,
   color: var(--color-text-faint);
 }
 
-/* Gives way before the model chip when the composer is narrow. */
 .omp-compose-tools > .omp-mirror {
-  display: block;
-  flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
-  line-height: 28px;
-  text-overflow: ellipsis;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
   white-space: nowrap;
 }
 
-.omp-mirror::before {
-  content: '';
-  display: inline-block;
-  margin-right: 6px;
-  vertical-align: middle;
-  box-sizing: border-box;
-  width: 7px;
-  height: 7px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  corner-shape: round;
-}
-
 .omp-compose-tools > .omp-mirror[aria-pressed='true'] {
+  background: color-mix(in oklch, var(--color-accent) 16%, transparent);
   color: var(--color-text);
 }
 
-.omp-mirror[aria-pressed='true']::before {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+.omp-compose-tools > .omp-mirror[aria-pressed='true'] .stroke-icon {
+  color: var(--color-accent);
 }
 
 .omp-send,

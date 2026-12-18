@@ -1,5 +1,5 @@
 /** The agent pane. */
-import { button, el, setText } from '../ui/dom.js';
+import { button, el } from '../ui/dom.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
@@ -12,7 +12,7 @@ import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { copyIcon, historyIcon, sparkleIcon } from '../ui/icons.js';
+import { copyIcon, historyIcon, mirrorIcon, sparkleIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -550,6 +550,7 @@ function createPane(body, ctx, daemon) {
     modelBtn.setAttribute('aria-haspopup', 'dialog');
     let modelChipKey = '';
     const mirrorBtn = button('btn btn-quiet omp-mirror');
+    mirrorBtn.append(mirrorIcon(), el('span', '', 'Mirror'));
     mirrorBtn.hidden = true;
     composer.tools.append(modelBtn, mirrorBtn);
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
@@ -1572,7 +1573,7 @@ function createPane(body, ctx, daemon) {
       if (ompId() !== null || (file === null && !saved())) {
         mirrorBtn.hidden = !target || agy() || s.model?.provider === target.provider;
         if (target && !mirrorBtn.hidden) {
-          setText(mirrorBtn, `Mirror to ${shortModelName(target.name)}`);
+          mirrorBtn.setAttribute('aria-label', `Mirror to ${shortModelName(target.name)}`);
           mirrorBtn.setAttribute('aria-pressed', String(mirrorOn()));
         }
       }
