@@ -9,6 +9,7 @@ import { loadBugbot, BUGBOT_POLL_MS } from './bugbot.js';
 import { loadSchedule, scheduleTools } from './schedule.js';
 import { loadProblems, problemTools } from './problems.js';
 import { loadTelegram, telegramTools } from './telegram.js';
+import { loadMirror } from './mirror.js';
 import { connectBot } from './telegram-bot.js';
 import { resumeUser, startUserLogin } from './telegram-user.js';
 import { askReviewer, createDecisionReviews, isReviewsFile } from './decisions.js';
@@ -122,6 +123,7 @@ const decisions = createDecisionReviews({
   ask: (turn) => askReviewer(turn, { runHelper }),
 });
 const problems = await loadProblems({ file: join(stateDir, 'problems.json') }).catch(unreadable);
+const mirror = await loadMirror({ configFile: join(stateDir, 'mirror.json'), stateFile: join(stateDir, 'mirror-conversations.json'), ompPath }).catch(unreadable);
 const connectors = await loadConnectors({ file: join(stateDir, 'connectors.json'), dir: join(stateDir, 'connectors'), ompPath, agentDir: ompAgentDir, history, stats, runHelper }).catch(unreadable);
 const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
@@ -155,6 +157,7 @@ const hub = createHub({
     void recaps.moved(from, to).catch((err) => console.error(`[daemon] could not move the recap of conversation ${from}:`, err));
     void problems.moved(from, to).catch((err) => console.error(`[daemon] could not move the reported problems of conversation ${from}:`, err));
     void origins.moved(from, to);
+    void mirror.moved(from, to);
   },
   onTurnEnded: (transcript, turn, quiet) => {
     if (!quiet) {
@@ -222,12 +225,20 @@ function accountsOverlay() {
 // omp keeps a `/btw` answer only while its session runs, so each is saved as it ends.
 hub.subscribe((event) => {
   origins.heard(event);
+  mirror.heard(event);
   if (event.kind !== 'frame' || /** @type {Record<string, any>} */ (event.frame).type !== 'btw_record') return;
   const ompId = hub.get(event.session)?.meta().ompId;
   if (ompId) void asides.heard(ompId, /** @type {Record<string, any>} */ (event.frame).record).catch((err) => console.error(`[daemon] could not keep a side question of conversation ${ompId}:`, err));
 });
 stats.follow({ hub, workspaces, unread });
-const forker = createForker({ hub, forks, scratchDir: join(stateDir, 'fork-sources'), nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { runHelper }) });
+const forker = createForker({
+  hub,
+  forks,
+  scratchDir: join(stateDir, 'fork-sources'),
+  nameFork: (prompt, sourceTitle) => nameFork(prompt, sourceTitle, { runHelper }),
+  onForkCreated: (meta, parentId) => mirror.expect(meta.id, undefined, { isNew: false, parentId }),
+  onForkPrompt: (meta, prompt) => mirror.trigger({ meta, prompt, provider: hub.providerOf(meta.id) }),
+});
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
 const telegram = await loadTelegram({
   file: join(stateDir, 'telegram.json'),
@@ -333,6 +344,7 @@ const daemon = createDaemon({
   schedule,
   problems,
   telegram,
+  mirror,
   setup,
   remote,
   phoneLock,
@@ -388,7 +400,7 @@ async function stopWork() {
   bugbot.stop();
   stopWatchingConnectors();
   setup.login.cancel();
-  await Promise.all([hub.closeAll(), terminals.closeAll(), telegram.stop()]);
+  await Promise.all([hub.closeAll(), terminals.closeAll(), telegram.stop(), mirror.stop()]);
   // Count sessions as they close, before freezing the stores.
   await stats.close();
 }

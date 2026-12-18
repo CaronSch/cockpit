@@ -162,6 +162,14 @@ select.field option {
   cursor: default;
 }
 
+.config-setting:has(> .switch:disabled) {
+  cursor: default;
+}
+
+.config-setting:has(> .switch:disabled) > :not(.switch) {
+  opacity: 0.45;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
