@@ -1168,18 +1168,24 @@
 .omp-attachments {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
 
 .omp-attachments .md-image {
+  max-width: 100%;
   margin: 0;
 }
 
+/* One height for every thumbnail, so screenshots of any shape sit in a tidy row; a click shows the whole. */
 .omp-attachments .md-image img {
-  max-width: min(100%, 240px);
-  max-height: 120px;
+  width: auto;
+  max-width: 240px;
+  height: 96px;
+  max-height: none;
+  object-fit: cover;
+  object-position: top left;
   border: 0;
   border-radius: var(--radius-m);
   box-shadow: 0 0 0 1px var(--color-hairline);
