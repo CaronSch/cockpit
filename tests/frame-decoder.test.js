@@ -5,10 +5,7 @@ import { createFrameDecoder } from '../daemon/frame-decoder.js';
 /** @param {unknown} value */
 const line = (value) => Buffer.from(`${JSON.stringify(value)}\n`);
 
-/**
- * The rpc_chunk frames omp would send for one oversized object.
- * @param {unknown} payload @param {number} parts @param {string} [chunkId]
- */
+/** omp's rpc_chunk frames for one oversized object. @param {unknown} payload @param {number} parts @param {string} [chunkId] */
 function chunked(payload, parts, chunkId = 'rpc-1') {
   const bytes = Buffer.from(JSON.stringify(payload));
   const size = Math.ceil(bytes.length / parts);
@@ -26,7 +23,7 @@ describe('frame decoder', () => {
   test('splits newline-delimited frames even when a read ends mid-line and mid-character', () => {
     const decoder = createFrameDecoder();
     const bytes = Buffer.concat([line({ type: 'a', text: 'héllo ✓' }), line({ type: 'b' })]);
-    const cut = bytes.indexOf(Buffer.from('✓')) + 1; // inside the 3-byte character
+    const cut = bytes.indexOf(Buffer.from('✓')) + 1;
     const frames = [...decoder.push(bytes.subarray(0, cut)), ...decoder.push(bytes.subarray(cut))];
     assert.deepEqual(frames, [
       { ok: true, frame: { type: 'a', text: 'héllo ✓' } },

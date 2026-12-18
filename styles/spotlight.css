@@ -1,115 +1,106 @@
-/* Spotlight (src/ui/spotlight.js): a translucent panel floating over the workbench, as macOS's. */
+/* Spotlight (src/ui/spotlight.js) and the image viewer (ui/image-viewer.js), on the shared .dialog frame. */
 .spotlight {
-  inset: 14vh 0 auto;
+  inset-block-start: 14vh;
   width: min(680px, calc(100vw - 32px));
   max-height: 70vh;
-  margin: 0 auto;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid color-mix(in oklch, var(--color-line-strong) 70%, transparent);
-  border-radius: 14px;
-  background: color-mix(in oklch, var(--color-surface) 60%, transparent);
-  backdrop-filter: blur(24px) saturate(1.4);
-  box-shadow: var(--shadow-lift);
-  color: var(--color-text);
 }
 
-.spotlight[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.spotlight::backdrop {
-  background: oklch(0% 0 0 / 0.4);
-  backdrop-filter: blur(2px);
-}
-
-/* The image viewer (ui/image-viewer.js): a picture as large as the window allows, on the same
-   dimmed backdrop, its name under it; a click anywhere closes it. */
-.image-viewer {
-  max-width: 92vw;
-  max-height: 92vh;
-  margin: auto;
-  padding: 0;
-  overflow: visible;
-  border: 0;
-  background: transparent;
-  color: var(--color-text);
-  cursor: zoom-out;
-}
-
-.image-viewer::backdrop {
-  background: oklch(0% 0 0 / 0.72);
-  backdrop-filter: blur(4px);
-}
-
-.image-viewer-img {
-  display: block;
-  max-width: 92vw;
-  max-height: calc(92vh - 2rem);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-lift);
-}
-
-/* A diagram or chart, on the surface it is drawn for (a reply's visual card), scaled to fill.
-   Its padding is the room image-viewer.js `showDrawing` leaves around the drawing. */
-.image-viewer-drawing {
-  padding: 32px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-l);
-  background: var(--color-inset);
-  box-shadow: var(--shadow-lift);
-}
-
-.image-viewer-drawing svg {
-  display: block;
-}
-
-.image-viewer-caption {
-  margin: var(--space-2) 0 0;
-  color: var(--color-text-dim);
-  font-size: var(--text-xs);
-  text-align: center;
-}
-
-/* The field, with Ask at its end. */
 .spotlight-bar {
-  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding-right: var(--space-3);
-  border-bottom: 1px solid color-mix(in oklch, var(--color-line) 80%, transparent);
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--color-line);
 }
 
 .spotlight-input {
   flex: 1;
   min-width: 0;
-  padding: var(--space-3) var(--space-4);
+  height: 54px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--color-text);
-  font: var(--weight-regular) var(--text-lg) / 1.4 var(--font-ui);
+  font: var(--weight-regular) var(--text-lg) / 1.2 var(--font-ui);
   outline: none;
-}
-
-.spotlight-ask {
-  flex: none;
-  padding-block: 3px;
-}
-
-/* The agent's answer, above the conversations it names. */
-.spotlight-answer {
-  flex: none;
-  max-height: 40vh;
-  overflow-y: auto;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid color-mix(in oklch, var(--color-line) 80%, transparent);
-  font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-ui);
 }
 
 .spotlight-input::placeholder {
   color: var(--color-text-faint);
+}
+
+.spotlight-ask {
+  flex: none;
+}
+
+.spotlight-ask-key {
+  color: var(--color-text-faint);
+  font: 500 var(--text-2xs) / 1 var(--font-ui);
+  letter-spacing: 0.04em;
+}
+
+.spotlight-asked {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-line);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-ui);
+}
+
+.spotlight-asked-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.spotlight-asked-question {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotlight-asked-when {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.spotlight-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 17px;
+  list-style: none;
+  color: var(--color-text-faint);
+}
+
+.spotlight-steps li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotlight-steps .is-latest {
+  color: var(--color-text-dim);
+}
+
+.spotlight-steps-count {
+  margin: 0 0 0 17px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.spotlight-asked-error {
+  margin: 0;
+  color: var(--color-danger);
 }
 
 .spotlight-results {
@@ -119,7 +110,8 @@
   list-style: none;
 }
 
-.spotlight-results:empty {
+.spotlight-results:empty,
+.spotlight-status:empty {
   display: none;
 }
 
@@ -130,24 +122,21 @@
 }
 
 .spotlight-item[aria-selected='true'] {
-  background: color-mix(in oklch, var(--color-accent) 16%, transparent);
+  background: var(--color-hover);
 }
 
 .spotlight-title {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The word a search matched in a name: marked as in the passage, the accent since the name is bold. */
 .spotlight-title mark {
   background: none;
   color: var(--color-accent);
 }
 
-/* A heading over a search's conversations matched by name, or in what was said; the second
-   divides them with a rule. */
 .spotlight-group {
   padding: var(--space-2) var(--space-3) 2px;
   color: var(--color-text-faint);
@@ -157,7 +146,6 @@
 
 .spotlight-item + .spotlight-group {
   margin-top: var(--space-2);
-  padding-top: var(--space-3);
   border-top: 1px solid var(--color-line);
 }
 
@@ -189,20 +177,25 @@
   color: var(--color-text-dim);
 }
 
-.spotlight-status:empty {
-  display: none;
+.image-viewer {
+  inset-block-start: 4vh;
+  width: fit-content;
+  max-width: 92vw;
+  max-height: 92vh;
 }
 
-/* The top bar's Search: a quiet pill as wide as its words, the shortcut set apart and dimmer. */
-.spotlight-open {
-  gap: 10px;
-  border-color: var(--color-line);
-  color: var(--color-text);
-  font-weight: var(--weight-regular);
+.image-viewer .dialog-body {
+  padding: var(--space-3);
+  cursor: zoom-out;
 }
 
-.spotlight-key {
-  color: var(--color-text-dim);
-  font: inherit;
+.image-viewer-img {
+  display: block;
+  max-width: calc(92vw - 32px);
+  max-height: calc(92vh - 90px);
+  margin: auto;
 }
 
+.image-viewer-drawing svg {
+  display: block;
+}

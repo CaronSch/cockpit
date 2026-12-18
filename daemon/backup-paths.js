@@ -1,7 +1,4 @@
-/** Moving a backup to another home or checkout: translate project keys, journal headers and
- * structured references, never a message, recorded tool result or note. Source roots are only
- * string prefixes. The install paths always come from the local catalog, not this mapping.
- */
+/** Moving a backup to another home or checkout: translate project keys, journal headers and structured references. */
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
@@ -20,10 +17,8 @@ const ompKey = path => `--${path.slice(1).replace(/[/:\\]/g, '-')}--`;
 /** @param {string} path @param {string} home */
 const journalKey = (path, home) => under(path, home) ? path.slice(home.length).replace(/[/:\\]/g, '-') || '-' : ompKey(path);
 
-/** The session header follows a short, optional title. Read only the head of each journal.
- * omp writes the header first and its `cwd` absolute; a conversation's journal that does not is
- * refused, as Cockpit wakes the agent where any later header, or `~/…`, says, unchecked.
- * @param {string} file @param {Entry} entry */
+// Without an absolute-cwd first header Cockpit would wake the agent wherever a later header or `~/…` says.
+/** @param {string} file @param {Entry} entry */
 async function journal(file, entry) {
   if (!['sessions', 'archive'].includes(entry.group) || !/\.jsonl(?:\.gz)?$/.test(entry.path)) return null;
   let head = '';
@@ -112,7 +107,7 @@ export async function relocation(dir, m, roots, remap, signal) {
     return parts.join('/');
   }
 
-  /** @param {any} value untrusted JSON @param {string} [key] @returns {any} */
+  /** @param {any} value @param {string} [key] @returns {any} */
   function rewrite(value, key = '') {
     if (typeof value === 'string' && ['cwd', 'path', 'file', 'sessionFile', 'parentSession', 'parentFile', 'parentCwd', 'subagent', 'directory', 'dir', 'scanned', 'mainChat', 'project', 'where'].includes(key)) return map(value);
     if (Array.isArray(value)) return value.map(v => rewrite(v, key));
@@ -128,7 +123,7 @@ export async function relocation(dir, m, roots, remap, signal) {
     const updated = rewrite(header);
     if (updated.cwd === header.cwd && updated.parentSession === header.parentSession) return file;
     const out = join(dir, `journal-${i}`);
-    // A compressed journal inflates to a few times its size; a crafted one, to terabytes.
+    // Bound inflation: a crafted gzip can expand to terabytes.
     const limit = Math.max(MIN_INFLATED, m.files[i].size * MAX_RATIO);
     /** @param {AsyncIterable<Buffer>} chunks */
     async function* replaceHeader(chunks) {
@@ -141,7 +136,6 @@ export async function relocation(dir, m, roots, remap, signal) {
         offset += chunk.length;
       }
     }
-    // Truncate on every preview: the new directory name can be shorter than the old one.
     const source = createReadStream(file);
     const dest = createWriteStream(out);
     if (m.files[i].path.endsWith('.gz')) await pipeline(source, createGunzip(), replaceHeader, createGzip(), dest, { signal });

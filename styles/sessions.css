@@ -1,5 +1,4 @@
-/* Sessions window: every conversation, its controls in the window's top bar; row actions shown
-   on hover or focus. */
+/* Sessions window. */
 
 .sessions {
   display: flex;
@@ -12,44 +11,46 @@
   color: var(--color-text);
 }
 
-/* ── controls, in the window's top bar ── */
-/* The workspace and the directory: quiet menus showing which one, no native chrome, a thin chevron. */
+/* The workspace and directory filters: quiet triggers for their pickers, set apart from View. */
 .sessions-menu {
-  /* As wide as the choice it shows, not its longest one. */
-  field-sizing: content;
-  min-width: 0;
+  gap: 4px;
   max-width: 14em;
-  height: 24px;
-  padding: 0 20px 0 8px;
-  border: 0;
-  border-radius: var(--radius-s);
-  appearance: none;
-  background:
-    linear-gradient(45deg, transparent 50%, var(--color-text-faint) 50%) calc(100% - 11px) 55% / 4px 4px no-repeat,
-    linear-gradient(135deg, var(--color-text-faint) 50%, transparent 50%) calc(100% - 7px) 55% / 4px 4px no-repeat;
-  color: var(--color-text-dim);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
+}
+
+.sessions-menu-label {
+  overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
+  white-space: nowrap;
 }
 
-.sessions-menu:hover {
-  background-color: var(--color-hover);
-  color: var(--color-text);
+.sessions-menu:not(.is-set, :hover, [aria-expanded='true']) {
+  color: var(--color-text-faint);
 }
 
-.sessions-menu option {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
+.sessions-menu .stroke-icon {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  opacity: 0.7;
 }
 
-:is(.sessions-menu, .sessions-action):focus-visible,
+.sessions-filter.is-set {
+  color: var(--color-accent);
+}
+
+.sessions-view {
+  margin-left: var(--space-2);
+}
+
+.sessions-filter:not([hidden]) + .sessions-view {
+  margin-left: 0;
+}
+
 .sessions-item:focus-visible {
   outline: 1px solid var(--color-accent);
   outline-offset: -1px;
 }
 
-/* Loading, failing or empty; hidden while the list speaks for itself. */
 .sessions-status {
   margin: 0;
   padding: var(--space-1) var(--space-2);
@@ -73,52 +74,84 @@
   gap: 1px;
 }
 
+.sessions-group {
+  flex-shrink: 0;
+  padding-top: var(--space-2);
+}
+
+.sessions-group:first-child {
+  padding-top: 0;
+}
+
+.sessions-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 4px var(--space-2) 4px var(--space-4);
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--color-text-dim);
+  font: 500 var(--text-xs) / 1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+.sessions-group-toggle:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.sessions-group-count {
+  margin-left: auto;
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.sessions-group-toggle[aria-expanded='false'] .stroke-icon {
+  transform: rotate(-90deg);
+}
+
 .sessions-item {
   position: relative;
   flex-shrink: 0;
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  padding: 6px var(--space-2) 6px var(--space-4);
+  padding: 7px var(--space-2) 7px var(--space-4);
   border-radius: var(--radius-m);
   cursor: grab;
   user-select: none;
 }
 
-.sessions-item:is(:hover, .is-pointed, :focus-within) {
+.sessions-item:is(.is-pointed, :focus-within) {
   background: var(--color-surface-raised);
 }
 
-/* A short bar at the row's left edge says, in order: the conversation has news its user has not
-   read (its agent is done or asks), in the accent, as an unread window's outline; it is in the
-   agent window this screen used last (where a click shows sessions; the row is also filled),
-   near white; it is shown in another agent window here, grey. Working and asking are said in
-   words after its time. */
-.sessions-item:is(.is-shown, .is-current, .is-unread)::before {
-  content: '';
-  position: absolute;
-  top: 28%;
-  bottom: 28%;
-  left: 0;
-  width: 3px;
-  border-radius: 2px;
-  corner-shape: round;
-  background: var(--color-text-faint);
+/* Hover only where there is one: on iOS a tap that reveals something under :hover is spent on the hover. */
+@media (hover: hover) {
+  .sessions-item:hover {
+    background: var(--color-surface-raised);
+  }
+
+  .sessions-item:hover .sessions-tools {
+    padding-left: var(--space-2);
+    background: var(--color-surface-raised);
+  }
+
+  .sessions-item:hover .sessions-actions {
+    visibility: visible;
+  }
+
+  .sessions-item:hover .sessions-pin {
+    opacity: 1;
+  }
 }
 
 .sessions-item.is-current {
   background: var(--color-surface-raised);
 }
 
-.sessions-item.is-current::before {
-  background: color-mix(in oklch, var(--color-text) 80%, transparent);
-}
-
-.sessions-item.is-unread::before {
-  background: var(--color-accent);
-}
-
-/* Words for screen readers only (the bar says it to the eye). */
 .sessions-sr {
   position: absolute;
   width: 1px;
@@ -133,6 +166,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 1px;
 }
 
 .sessions-title {
@@ -144,6 +178,7 @@
 
 .sessions-meta {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
   color: var(--color-text-faint);
@@ -152,31 +187,68 @@
 }
 
 .sessions-dir {
+  flex: 1;
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
 }
 
 .sessions-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--color-text-dim);
 }
 
-.sessions-item.is-working .sessions-state {
+.sessions-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: currentColor;
+}
+
+.sessions-state.is-working {
   color: var(--color-accent);
 }
 
-.sessions-item.is-asking .sessions-state {
+.sessions-state.is-asking {
   color: var(--color-warn);
 }
 
-/* Unread: news the user has not read yet (daemon/unread.js). */
+.sessions-state.is-done {
+  color: var(--color-ok);
+}
+
+/* What is open in a window reads bright, the rest dimmer; unread adds a dot and weight. */
+.sessions-item:not(.is-shown, .is-current, .is-unread) .sessions-title {
+  color: var(--color-text-dim);
+}
+
 .sessions-item.is-unread .sessions-title {
   font-weight: 600;
 }
 
-/* Row actions and the pin float over the row's right end, so the text runs the row's full
-   width. Shown (on hover or focus), they sit on the row's own background, covering the text
-   beneath with a clean edge. */
+.sessions-item.is-unread .sessions-title::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--color-accent);
+  vertical-align: middle;
+}
+
+.sessions-item.is-pinned .sessions-dir::before {
+  content: '★';
+  margin-right: 5px;
+  color: var(--color-text-dim);
+  font-size: 10px;
+}
+
 .sessions-tools {
   position: absolute;
   inset: 0 var(--space-2) 0 auto;
@@ -185,69 +257,42 @@
   gap: var(--space-1);
 }
 
-.sessions-item:is(:hover, :focus-within) .sessions-tools {
+.sessions-item:focus-within .sessions-tools {
   padding-left: var(--space-2);
   background: var(--color-surface-raised);
 }
 
-/* A pinned row keeps room for its ★, which stays in view. */
-.sessions-item.is-pinned .sessions-main {
-  padding-right: 1.75em;
-}
-
-/* Row actions: bare icons, as the window's close button, shown while the row is hovered or holds
-   focus; a faint fill marks the one under the pointer. */
 .sessions-actions {
   display: flex;
   gap: 2px;
   visibility: hidden;
 }
 
-.sessions-item:is(:hover, :focus-within) .sessions-actions {
+.sessions-item:focus-within .sessions-actions {
   visibility: visible;
 }
 
 .sessions-action {
-  display: grid;
-  place-items: center;
   width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-s);
+  min-height: 24px;
   background: transparent;
-  color: var(--color-text-dim);
-  font-size: var(--text-xs);
-  cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
 }
 
-.sessions-action:hover:not(:disabled) {
+.sessions-action:hover {
   background: var(--color-hover);
-  color: var(--color-text);
 }
 
-.sessions-action:disabled {
-  color: var(--color-text-faint);
-  cursor: default;
-}
-
-/* Actions drawn as icons (ui/icons.js): Recap (a page), mark unread (a closed envelope) or read
-   (an open one), as a mail client has them, and Archive or Restore. */
-.sessions-icon .stroke-icon {
+.sessions-action .stroke-icon {
   width: 14px;
   height: 14px;
-  stroke-width: 1.25;
 }
 
-/* A pinned row's ★ stays in view; another row's ☆ shows with its actions. */
 .sessions-pin {
   font-size: var(--text-sm);
   opacity: 0;
 }
 
-.sessions-item:is(:hover, :focus-within) .sessions-pin,
-.sessions-item.is-pinned .sessions-pin {
+.sessions-item:focus-within .sessions-pin {
   opacity: 1;
 }
 
@@ -255,8 +300,6 @@
   color: var(--color-text);
 }
 
-/* A row's recap card (ui/recap-card.js), under the row whose recap icon is pointed at or pressed:
-   the pointer passes through it to the rows it covers. */
 .sessions-recap:popover-open {
   position-area: bottom span-right;
   position-try-fallbacks: top span-right;

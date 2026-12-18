@@ -1,41 +1,21 @@
-/**
- * Notifications on the phone (daemon/push.js), as the phone page's bell (src/phone.js) turns them
- * on and off. On asks the browser's permission, registers the phone app's service worker
- * (app/sw.js), subscribes it at the browser's push service with the daemon's key and hands the
- * subscription to the daemon; off undoes both. They are on in this browser while it holds a
- * subscription.
- *
- * A page that opens with them on hands its subscription to the daemon again (one whose state was
- * reset takes it anew; under a new daemon key it subscribes anew) and has the service worker look
- * for an update. Once the daemon has said what is unread, and whenever that changes, it closes the
- * notifications of conversations read since, wherever they were read. A tapped notification's
- * conversation reaches the page through `onOpen` when it is open already (the service worker's
- * message), or from its address when the tap opened it (`tappedConversation`).
- */
+/** Notifications on the phone (daemon/push.js), as the phone page's bell (src/phone.js) turns them on and off. */
 import { errorMessage } from '../ui/format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Subscription } from '../../daemon/push.js' */
 
 const WORKER = '/app/sw.js';
-/** The service worker's scope: the installed app's own (app/phone.webmanifest), so Android shows its notifications as the app's rather than Chrome's. */
 const SCOPE = '/phone';
 
-/** A conversation a tapped notification opens: its journal and directory. @typedef {{ file: string, cwd: string }} Tapped */
+/** @typedef {{ file: string, cwd: string }} Tapped */
 
-/** Whether this browser can be sent notifications: over HTTPS (or loopback), with service workers and the Push API. */
 export const pushSupported = () => isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-/**
- * The conversation a tapped notification names, from the strings the service worker gave
- * (app/sw.js); null if it named none.
- * @param {(name: string) => unknown} field @returns {Tapped | null}
- */
+/** @param {(name: string) => unknown} field @returns {Tapped | null} */
 function tapped(field) {
   const [file, cwd] = ['file', 'cwd'].map(field);
   return typeof file === 'string' && file && typeof cwd === 'string' ? { file, cwd } : null;
 }
 
-/** The conversation a tapped notification opened this page on (`?file=…`), taken out of its address; null if none. */
 export function tappedConversation() {
   const query = new URLSearchParams(location.search);
   if (!query.has('file')) return null;
@@ -43,16 +23,15 @@ export function tappedConversation() {
   return tapped((name) => query.get(name));
 }
 
-/** `key` in base64url, as the daemon gives its key. @param {ArrayBuffer | null} key */
+/** @param {ArrayBuffer | null} key */
 const base64url = (key) => (key ? btoa(String.fromCharCode(...new Uint8Array(key))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '') : null);
 
-/** `subscription` as the daemon takes it. @param {PushSubscription} subscription @returns {Subscription} */
+/** @param {PushSubscription} subscription @returns {Subscription} */
 function handed(subscription) {
   const { endpoint = '', keys = {} } = subscription.toJSON();
   return { endpoint, p256dh: keys.p256dh ?? '', auth: keys.auth ?? '' };
 }
 
-/** The service worker's registration, once its worker is active: subscribing needs one. */
 async function register() {
   const registration = await navigator.serviceWorker.register(WORKER, { scope: SCOPE });
   const pending = registration.installing ?? registration.waiting;
@@ -62,16 +41,13 @@ async function register() {
   return registration;
 }
 
-/**
- * @param {{ daemon: DaemonClient, onOpen: (conversation: Tapped) => void, onChange: () => void }} options
- *   `onChange` hears that `on()` or `problem()` changed
- */
+/** @param {{ daemon: DaemonClient, onOpen: (conversation: Tapped) => void, onChange: () => void }} options */
 export function createPhoneNotify({ daemon, onOpen, onChange }) {
   let on = false;
-  /** Why they could not be turned on or off, the last time. @type {string | null} */
+  /** @type {string | null} */
   let problem = null;
 
-  /** Subscribes `registration` with the daemon's key, if it is not yet, and hands the subscription to the daemon. @param {ServiceWorkerRegistration} registration */
+  /** @param {ServiceWorkerRegistration} registration */
   async function handOver(registration) {
     const key = await daemon.pushKey();
     let subscription = await registration.pushManager.getSubscription();
@@ -83,7 +59,6 @@ export function createPhoneNotify({ daemon, onOpen, onChange }) {
     await daemon.subscribePush(handed(subscription));
   }
 
-  /** Closes the notifications of conversations read since they were shown. */
   async function closeRead() {
     const registration = await navigator.serviceWorker.getRegistration(SCOPE);
     for (const note of (await registration?.getNotifications()) ?? []) if (daemon.unreadSince(note.tag) === null) note.close();
@@ -108,7 +83,7 @@ export function createPhoneNotify({ daemon, onOpen, onChange }) {
   return {
     on: () => on,
     problem: () => problem,
-    /** Turns them on (asking the browser's permission: only from a tap) or off. @param {boolean} want */
+    /** @param {boolean} want */
     async set(want) {
       problem = null;
       try {
@@ -118,7 +93,6 @@ export function createPhoneNotify({ daemon, onOpen, onChange }) {
         } else {
           const subscription = await (await navigator.serviceWorker.getRegistration(SCOPE))?.pushManager.getSubscription();
           if (subscription) {
-            // Its push service refuses it once unsubscribed, which has the daemon drop it anyway.
             daemon.unsubscribePush(subscription.endpoint).catch(() => {});
             await subscription.unsubscribe();
           }

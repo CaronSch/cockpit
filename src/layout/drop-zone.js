@@ -1,22 +1,20 @@
-/**
- * Drop-zone hit testing. VS Code's editor drop target uses fixed edge bands and
- * thirds; here we pick the nearest edge in normalized space, which behaves the
- * same on wide and tall widgets.
- */
+/** Drop-zone hit testing: the nearest edge in normalized space, so wide and tall windows behave alike. */
 
 /** @import { Direction } from './grid-model.js' */
 /** @import { Rect } from './compute-layout.js' */
-/** Zone under the pointer within a widget. @typedef {Direction} DropZone */
-/** Outer grid edge the pointer hugs. @typedef {Exclude<Direction, 'center'>} EdgeZone */
+/** @typedef {Direction} DropZone */
+/** @typedef {Exclude<Direction, 'center'>} EdgeZone */
 
-/** Pointer must be this far (normalized) from every edge to count as center. */
 const CENTER_BAND = 0.25;
 
 /** @param {number} v */
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 /**
- * @param {number} px @param {number} py @param {Rect} rect @param {{ allowCenter?: boolean }} [options]
+ * @param {number} px
+ * @param {number} py
+ * @param {Rect} rect
+ * @param {{ allowCenter?: boolean }} [options]
  * @returns {DropZone}
  */
 export function computeDropZone(px, py, rect, { allowCenter = true } = {}) {
@@ -31,8 +29,10 @@ export function computeDropZone(px, py, rect, { allowCenter = true } = {}) {
 }
 
 /**
- * Returns a direction when the pointer hugs an outer edge of the grid, else null.
- * @param {number} px @param {number} py @param {Rect} bounds @param {number} threshold
+ * @param {number} px
+ * @param {number} py
+ * @param {Rect} bounds
+ * @param {number} threshold
  * @returns {EdgeZone | null}
  */
 export function detectEdgeZone(px, py, bounds, threshold) {

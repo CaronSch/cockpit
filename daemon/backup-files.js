@@ -1,10 +1,4 @@
-/**
- * The files a backup can carry, in either direction. A name in the backup is relative to one
- * of four known roots, never a path chosen by the sender. The same rules prune the walk and
- * admit restored files. In particular there is no fallback for a new file beside the daemon's
- * token or omp's databases, and Claude projects contribute only their memory directories, as
- * Cockpit's memory only its projects' folders (not a cleanup's or an import's copies beside them).
- */
+/** The files a backup can carry, in either direction, each named relative to one of four known roots. */
 import { createReadStream } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -55,31 +49,27 @@ const CLAUDE_CONFIG = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'settings.json', 
 const CUSTOM = new Set(['skills', 'agents', 'commands', 'extensions', 'rules', 'hooks', 'prompts']);
 const OMP_CUSTOM = new Set(['themes', 'instructions', 'tools', 'modules']);
 const JOURNAL = /\.jsonl(?:\.gz)?$/;
-// What omp writes beside a journal (session/artifacts.ts, task/executor.ts): subagent journals and
-// answers, and tool output as `<n>.<tool>.log` or `<n>.log`.
+// omp writes beside a journal: subagent journals/answers and tool output as `<n>.<tool>.log` or `<n>.log`.
 const ARTIFACT = /(?:\.jsonl|\.md|^\d+(?:\.[\w-]+)?\.log)(?:\.gz)?$/;
 const SESSION_DATA = new Set(['local', 'blobs', 'btw-history', 'url-search']);
-// omp keeps a bare hash for reads, sometimes also a copy with a display extension (gc-cli.ts).
+// omp keeps a bare hash, sometimes also a copy with a display extension (gc-cli.ts).
 const BLOB = /^[a-f0-9]{64}(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,31})?$/;
 
-/** Reject traversal, separators, control characters and malformed UTF-8.
- * @param {string} name */
+/** @param {string} name */
 function portable(name) {
   return !!name && name !== '.' && name !== '..' && !/[\\:\x00-\x1f\x7f\uD800-\uDFFF]/u.test(name);
 }
 
-/** Even a user-maintained tree can have a checkout, runtime state or credentials in it.
- * @param {string} name */
+/** Even a user-maintained tree can hold a checkout, runtime state or credentials. @param {string} name */
 function excluded(name) {
-  // Names such as auth.md and tokens.md are valid memory topics and notes, not sign-in stores.
+  // auth.md, tokens.md etc. are valid memory topics, not sign-in stores.
   if (name.endsWith('.md')) return false;
   return /^(?:\.git|\.hg|\.svn|\.project-move|\.DS_Store|node_modules|vendor|\.?venv|__pycache__|\.?cache|\.?tmp|logs|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|\.pypirc|package-lock\.json|pnpm-lock\.yaml)$/i.test(name) ||
     /^\.?(?:env|secrets?|credentials?|auth|oauth|tokens?|api[-_]?keys?|private[-_]?keys?|id_(?:rsa|ed25519|ecdsa|dsa))(?:\.|$)/i.test(name) ||
     /(?:~|\.(?:lockb?|tmp|swp|bak|pyc|key|pem|p12|pfx|jks|db|sqlite3?)(?:[.-].*)?)$/i.test(name);
 }
 
-/** A directory is admitted only to reach files in a group, never as an archive entry itself.
- * @param {string[]} parts @param {boolean} directory */
+/** @param {string[]} parts @param {boolean} directory */
 function groupOf(parts, directory) {
   const [root, folder, name, child] = parts;
   const depth = parts.length;
@@ -90,14 +80,11 @@ function groupOf(parts, directory) {
     if (archive && name !== 'sessions' && !(root === 'state' && (name === 'agy' || name === 'acp'))) return;
     if (acpSessions && name !== 'sessions') return;
     const group = archive ? 'archive' : 'sessions';
-    // [<project>, <journal>.jsonl[.gz]] or [<project>, <journal>, …]: what omp or ACP keeps of a conversation.
     const tree = parts.slice(archive || acpSessions ? 3 : 1);
-    // omp reads `.mcp.json`, `.omp/` and the like in a directory as its project's configuration.
+    // omp reads `.mcp.json`, `.omp/` etc. in a directory as project configuration.
     if (tree.some(part => part.startsWith('.'))) return;
     if (tree.length < 2) return directory ? group : undefined;
     if (tree.length === 2) return directory || JOURNAL.test(tree[1]) ? group : undefined;
-    // Below the journal: its subagents' folders, journals and answers, tool output, and omp's
-    // folders of files (agents' local:// files, edit blobs, side questions, fetched pages).
     if (directory || tree.slice(2, -1).some(part => SESSION_DATA.has(part)) || ARTIFACT.test(tree[tree.length - 1])) return group;
     return;
   }
@@ -118,7 +105,6 @@ function groupOf(parts, directory) {
     } else if (folder === 'attachments') {
       if (depth === 2 || (/^\d{4}-\d{2}-\d{2}$/.test(name) && (directory ? depth === 3 : depth === 4 && ASSET_NAME.test(child)))) return 'attachments';
     } else if (folder === 'memory') {
-      // A project's folder is named by its key (letters, digits and `-`, as Claude Code's).
       if (depth === 2 ? directory : /^[A-Za-z0-9-]+$/.test(name) && (directory || depth > 3)) return 'memories';
     }
     return;
@@ -133,8 +119,7 @@ function groupOf(parts, directory) {
   if (CUSTOM.has(folder) || (root === 'agent' && OMP_CUSTOM.has(folder))) return 'agent';
 }
 
-/** Resolve only a file the inventory could emit. No decoding or normalization of archive names.
- * @param {BackupRoots} roots @param {string} path */
+/** No decoding or normalization of archive names. @param {BackupRoots} roots @param {string} path */
 export function destination(roots, path) {
   const parts = path.split('/');
   const root = ROOTS.find((id) => id === parts[0]);
@@ -143,11 +128,7 @@ export function destination(roots, path) {
   return { file: resolve(roots[root], ...parts.slice(1)), group };
 }
 
-/** Whether a backup can put files of names it chooses in `dir`, outside Agent setup: an agent
- * started there would read them as its project's instructions or configuration, MCP servers
- * included. No agent works in Cockpit's or omp's stores, so a journal naming one is refused.
- * Compared case-insensitively, as the Mac's file system does.
- * @param {BackupRoots} roots @param {string} dir */
+/** Case-insensitive, as the Mac's file system. @param {BackupRoots} roots @param {string} dir */
 export function holdsBackupFiles(roots, dir) {
   const folded = resolve(dir.trim()).normalize().toLowerCase();
   return ROOTS.some((root) => {
@@ -163,8 +144,7 @@ export const existing = path => lstat(path).catch((/** @type {NodeJS.ErrnoExcept
   if (e.code !== 'ENOENT') throw e;
 });
 
-/** A root can itself be nested under a link, notably sessions inside a linked agent directory.
- * @param {BackupRoots} roots @param {string} dir */
+/** A root can itself be nested under a link. @param {BackupRoots} roots @param {string} dir */
 export async function blockedDirectory(roots, dir) {
   let root = dir;
   for (const base of Object.values(roots)) if (root.startsWith(base + sep)) root = base;
@@ -206,7 +186,6 @@ export async function inventory(roots) {
     }
   }
 
-  // Missing roots are normal on a fresh installation.
   for (const root of ROOTS) {
     const dir = resolve(roots[root]);
     const blocked = await blockedDirectory(roots, dir);
@@ -216,12 +195,7 @@ export async function inventory(roots) {
   return { files, warnings };
 }
 
-/**
- * Scan the copied journals, not the originals. As in omp gc, even a torn JSON line may own a
- * blob. Match bytes in bounded chunks, retaining just a reference and its left word boundary;
- * defer a match at the very end of a chunk until its right boundary is known.
- * @param {BackupFile[]} files @returns {Promise<string[]>}
- */
+/** As in omp gc, even a torn JSON line may own a blob. @param {BackupFile[]} files @returns {Promise<string[]>} */
 export async function checkBlobs(files) {
   const available = new Set();
   for (const { path, group } of files) if (group === 'blobs') available.add(path.slice('agent/blobs/'.length));

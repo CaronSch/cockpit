@@ -1,41 +1,22 @@
-/**
- * The phone page's lock (the daemon's side: daemon/phone-lock.js): the page opens on a lock
- * screen, and only the phone's passkey, its face or fingerprint asked, unlocks it.
- *
- * Opened from the sign-in QR code on the Mac, whose link carries a one-time ticket (`?enrol=`),
- * the page first makes the passkey. Its answer gives the browser the unlock as a cookie, which
- * every request then carries. A write the daemon wants confirmed is signed by the passkey, over
- * its method, path and body (src/passkey.js), and sent again, through the `fetch` this hands the
- * page's daemon client. Told it is locked (the page's stream was gone too long, or the passkeys
- * were forgotten on the Mac), the page reloads to its lock screen.
- */
+/** The phone page's lock (the daemon's side. */
 import { DaemonError } from './daemon/client.js';
 import { PASSKEY_HEADER, UNLOCK, challengeFor, fromB64u, writePurpose } from './passkey.js';
 import { button, el } from './ui/dom.js';
 /** @import { ClientEnv } from './daemon/client.js' */
 
-/** How long the face or fingerprint is waited for: the daemon's challenge lasts two minutes. */
 const ASK_MS = 110_000;
-/** How often the lock screen tries again while the Mac cannot be reached. */
 const RETRY_MS = 1_500;
-/** COSE's ES256 (ECDSA on P-256 with SHA-256): the only passkey the daemon checks. */
 const ES256 = -7;
 
-/**
- * Why the passkey did nothing, in the browser's own words: Chrome refuses a page with a
- * certificate error ("WebAuthn is not supported on sites with TLS certificate errors") with the
- * same NotAllowedError as a cancelled prompt, telling them apart only by its message. A cancel or
- * a timeout just asks to try again.
- * @param {unknown} err
- */
+/** @param {unknown} err */
 function why(err) {
   if (!(err instanceof Error)) return String(err);
   return err.name === 'NotAllowedError' && /timed out or was not allowed/.test(err.message) ? 'try again.' : err.message;
 }
 
-/** What the daemon gives a passkey to answer. @typedef {{ challenge: string, rpId: string, passkeys: string[] }} Challenge */
+/** @typedef {{ challenge: string, rpId: string, passkeys: string[] }} Challenge */
 
-/** Asks the daemon, without the lock; throws a DaemonError with its reason. @param {string} path @param {unknown} [body] */
+/** @param {string} path @param {unknown} [body] */
 async function ask(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const answer = await res
@@ -49,7 +30,7 @@ async function ask(path, body) {
 /** @param {Challenge} challenge */
 const credentials = ({ passkeys }) => passkeys.map((id) => /** @type {const} */ ({ type: 'public-key', id: fromB64u(id) }));
 
-/** The passkey's answer for `purpose` (and a write's `body`), its face or fingerprint asked. @param {string} purpose @param {Uint8Array} [body] */
+/** @param {string} purpose @param {Uint8Array} [body] */
 async function answer(purpose, body) {
   /** @type {Challenge} */
   const given = await ask('/api/phone/challenge');
@@ -60,11 +41,7 @@ async function answer(purpose, body) {
   return credential.toJSON();
 }
 
-/**
- * Makes the phone's passkey with the QR code's `ticket`. No challenge of the daemon's: the ticket
- * vouches for it, and nothing the browser sends at registration is signed.
- * @param {Challenge} given @param {string} ticket
- */
+/** @param {Challenge} given @param {string} ticket */
 async function register(given, ticket) {
   const credential = await navigator.credentials.create({
     publicKey: {
@@ -83,11 +60,7 @@ async function register(given, ticket) {
   await ask('/api/phone/passkey', { ticket, id, key: response.publicKey });
 }
 
-/**
- * The page's requests: a write the daemon wants confirmed is signed by the passkey and sent again;
- * told it is locked, the page reloads to its lock screen.
- * @type {ClientEnv['fetch']}
- */
+/** @type {ClientEnv['fetch']} */
 async function lockedFetch(path, init = {}) {
   const res = await fetch(path, init);
   if (res.status !== 401) return res;
@@ -103,18 +76,12 @@ async function lockedFetch(path, init = {}) {
   try {
     headers.set(PASSKEY_HEADER, JSON.stringify(await answer(writePurpose(init.method ?? 'GET', url.pathname + url.search), body)));
   } catch {
-    // Not confirmed (the face or fingerprint was refused or cancelled): the write fails, saying why.
     return res;
   }
   return fetch(path, { ...init, headers });
 }
 
-/**
- * Shows the lock screen in `view` until the phone's passkey unlocks the page (making it first
- * when the page was opened from the QR code); resolves with what the page's daemon client makes
- * its requests through. The Mac's own address has no lock: there it resolves at once.
- * @param {HTMLElement} view @returns {Promise<Partial<ClientEnv>>}
- */
+/** @param {HTMLElement} view @returns {Promise<Partial<ClientEnv>>} */
 export function unlockPhone(view) {
   const params = new URLSearchParams(location.search);
   const ticket = params.get('enrol');
@@ -139,10 +106,9 @@ export function unlockPhone(view) {
     };
     /** @param {Challenge} given */
     const offer = (given) => {
-      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: on the Mac, open Config → Set up a phone and scan its QR code again.`);
-      // Opened from the QR code: a passkey is made, unless this phone has one already.
+      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: on the Mac, open Settings → Set up a phone and scan its QR code again.`);
       let made = ticket === null;
-      if (made && given.passkeys.length === 0) return stop('This phone has no passkey for Cockpit yet: on the Mac, open Config → Set up a phone and scan its QR code.');
+      if (made && given.passkeys.length === 0) return stop('This phone has no passkey for Cockpit yet: on the Mac, open Settings → Set up a phone and scan its QR code.');
       detail.textContent = made ? 'Its fingerprint or face unlocks Cockpit.' : 'Make a passkey on this phone: from now on, its fingerprint or face unlocks Cockpit, and confirms what you send.';
       go.textContent = made ? 'Unlock' : 'Make a passkey';
       go.hidden = false;
@@ -173,7 +139,7 @@ export function unlockPhone(view) {
           stop('Can’t reach the Mac: trying again…');
           return setTimeout(attempt, RETRY_MS);
         }
-        if (err.status !== 404) return stop(err.status === 401 ? 'Signed out: on the Mac, open Config → Set up a phone and scan its QR code.' : err.message);
+        if (err.status !== 404) return stop(err.status === 401 ? 'Signed out: on the Mac, open Settings → Set up a phone and scan its QR code.' : err.message);
         screen.remove();
         resolve({});
       });

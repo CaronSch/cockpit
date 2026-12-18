@@ -1,10 +1,4 @@
-/**
- * Sash (divider) resizing with magnetic detents.
- *
- * pointermove only records coordinates; one rAF per frame resolves the snapped
- * position and previews the tree. The store is committed once, on release.
- * Hold Alt to resize freely without snapping.
- */
+/** Sash (divider) resizing with magnetic detents: one rAF per frame snaps and previews, the release commits; Alt resizes freely. */
 import { nodeAt, setSizes } from '../layout/grid-model.js';
 import { resolveSashPosition, sizesFromSash, sashCandidates } from '../layout/snap.js';
 import { sashKey } from '../render/grid-renderer.js';

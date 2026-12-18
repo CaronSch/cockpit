@@ -1,7 +1,4 @@
-/**
- * The guard on deep research's gatherers (daemon/research/gatherer-guard.js): a gatherer reads
- * pages a search chose, so what it may read and write is all a hostile page can make it do.
- */
+/** The guard on deep research's gatherers: what a gatherer may read and write is all a hostile page can make it do. */
 import { expect, test } from 'bun:test';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -40,7 +37,7 @@ test('a gatherer reads one public page, the rest of a page it read, or one file 
     'local://notes.md',
     'cfg://task',
     'skill://cockpit-research',
-    // omp reads each part of a list, with no call of its own to judge.
+        // omp reads each part of a list, with no call of its own to judge.
     '~/research/x/none.md;/etc/hosts',
     '~/research/x/none.md,/etc/hosts',
     '~/research/x/none.md /etc/hosts',

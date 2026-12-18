@@ -1,31 +1,18 @@
-/**
- * Turns a split tree into absolute pixel rects for leaves and sashes.
- * Pure: the renderer diff-writes the result to the DOM.
- */
+/** Turns a split tree into absolute pixel rects for leaves and sashes. */
 
 /** @import { Axis, Branch, GridNode, Tree } from './grid-model.js' */
 /** @typedef {{ x: number, y: number, w: number, h: number }} Rect */
 /** @typedef {{ gap: number, minWidth: number, minHeight: number }} LayoutOptions */
 /**
- * A divider between children `index` and `index + 1` of the branch at `path`.
- * `pos` is its offset along the branch axis; `start`/`end` bound the pair it splits.
  * @typedef {Rect & { path: number[], index: number, axis: Axis, pos: number, start: number, end: number,
  *   minBefore: number, minAfter: number }} Sash
  */
-/**
- * `leaves`: every window's rect (a stack's tabs share their slot's); `hidden`: the tabs stacked
- * behind the one their stack shows, which the renderer hides and drops never land on.
- * @typedef {{ leaves: Map<string, Rect>, hidden: Set<string>, sashes: Sash[] }} Layout
- */
+/** @typedef {{ leaves: Map<string, Rect>, hidden: Set<string>, sashes: Sash[] }} Layout */
 
 /** @param {number[]} xs */
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
-/**
- * Minimum pixel extent of `node` along `axis` ('row' = width, 'col' = height).
- * @param {Tree} node @param {Axis} axis @param {LayoutOptions} opts
- * @returns {number}
- */
+/** @param {Tree} node @param {Axis} axis @param {LayoutOptions} opts @returns {number} */
 export function minSize(node, axis, opts) {
   if (!node) return 0;
   if (node.kind !== 'branch') return axis === 'row' ? opts.minWidth : opts.minHeight;
@@ -49,7 +36,13 @@ function childEdges(node, start, total, gap) {
   });
 }
 
-/** @param {GridNode} node @param {Rect} rect @param {number[]} path @param {LayoutOptions} opts @param {Layout} out */
+/**
+ * @param {GridNode} node
+ * @param {Rect} rect
+ * @param {number[]} path
+ * @param {LayoutOptions} opts
+ * @param {Layout} out
+ */
 function place(node, rect, path, opts, out) {
   if (node.kind === 'leaf') {
     out.leaves.set(node.id, rect);

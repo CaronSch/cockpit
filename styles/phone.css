@@ -1,58 +1,118 @@
-/* The phone page (phone.html, src/phone.js): a top bar over one widget, full screen. */
+/* The phone page (phone.html, src/phone.js). */
+
+:root {
+  --font-scale: 1.2;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.phone :is(.omp-transcript, input, textarea),
+.recap-card {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* A long-press on the user's own card opens its menu (omp.js), not iOS's text selection. */
+.phone .omp-user[data-key] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.phone .phone-view :is(input, textarea) {
+  font-size: max(16px, var(--text-base));
+}
 
 .phone {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
-  /* The viewport's interactive-widget=resizes-content shrinks this for the keyboard, so the
-     message box at the bottom stays above it. */
   height: 100dvh;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+/* Dragged in from the left edge (phone.js), the conversation slides over a darker backdrop. */
+body:has(.phone.is-edge-dragging) {
+  background: oklch(0% 0 0);
+}
+
+.phone.is-edge-dragging {
+  background: var(--color-bg);
+  box-shadow: -1px 0 0 var(--color-line), -16px 0 40px oklch(0% 0 0 / 0.8);
 }
 
 .phone-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  min-height: var(--topbar-h);
-  padding-inline: var(--space-2);
+  gap: var(--space-1);
+  min-height: calc(52px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) var(--space-2) 0;
   border-bottom: 1px solid var(--color-line);
+  view-transition-name: phone-bar;
 }
 
 .phone-back,
-.phone-work,
+.phone-new,
+.phone-more,
 .phone-notify {
   flex: none;
-  min-width: 36px;
-  min-height: 32px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-l);
   background: transparent;
   color: var(--color-text);
-  font: 500 var(--text-sm) / 1 var(--font-ui);
+  font: 400 26px / 1 var(--font-ui);
   cursor: pointer;
 }
 
-.phone-back {
-  font-size: var(--text-base);
+.phone-bar :is(button, select):active {
+  opacity: 0.55;
 }
 
-.phone-work[aria-pressed='true'],
-.phone-notify[aria-pressed='true'] {
-  border-color: var(--color-accent);
-  background: var(--color-surface-raised);
+.phone-bar [hidden] {
+  display: none;
 }
 
-/* The bell: on while this phone is sent notifications (sessions/phone-notify.js). */
+.phone-new {
+  width: 40px;
+  height: 40px;
+  margin-left: var(--space-1);
+  background: var(--color-accent-fill);
+  color: var(--color-accent-ink);
+}
+
 .phone-notify .stroke-icon {
-  display: block;
-  width: 16px;
-  height: 16px;
-  margin: auto;
+  width: 20px;
+  height: 20px;
 }
 
 .phone-notify[aria-pressed='false'] {
-  color: var(--color-text-dim);
+  color: var(--color-text-faint);
+}
+
+.phone-notify[aria-pressed='true'] {
+  color: var(--color-accent);
 }
 
 .phone-title {
@@ -60,31 +120,81 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--color-text-dim);
-  font: 500 var(--text-xs) / 1.4 var(--font-ui);
+  color: var(--color-text);
+  font: 600 var(--text-base) / 1.3 var(--font-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.phone-label {
-  margin-left: 6px;
-  color: var(--color-text);
+.phone[data-view='sessions'] .phone-title {
+  padding-left: var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.phone[data-view='sessions'] .phone-label {
+  margin-left: var(--space-2);
+  color: var(--color-text-faint);
   font-size: var(--text-sm);
   font-weight: 500;
-  letter-spacing: normal;
-  text-transform: none;
 }
 
 .phone-actions {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
+  gap: var(--space-1);
+  font: var(--weight-regular) var(--text-sm) / 1.4 var(--font-ui);
 }
 
-.phone-actions .omp-tool-btn {
-  min-height: 32px;
+.phone-actions:empty {
+  display: none;
+}
+
+.phone[data-view='sessions'] .phone-actions {
+  order: 1;
+  flex-basis: 100%;
+  overflow-x: auto;
+  padding: 0 0 var(--space-2) var(--space-1);
+  scrollbar-width: none;
+}
+
+.phone .sessions-menu {
+  height: 34px;
+  max-width: 60vw;
+  background: var(--color-field);
+  border-radius: 17px;
+  font-size: max(16px, var(--text-sm));
+}
+
+.phone-actions .btn {
+  min-height: 34px;
+  padding-inline: var(--space-3);
+  border-color: transparent;
+  border-radius: 17px;
+  font-size: max(16px, var(--text-sm));
+}
+
+.phone-actions .omp-nav-btn,
+.phone-actions .omp-stop:disabled {
+  display: none;
+}
+
+.phone-actions .omp-stop {
+  color: var(--color-danger);
+}
+
+.phone-actions:empty + .phone-more {
+  display: none;
+}
+
+.phone .omp-info {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.phone .omp-info > .omp-cwd {
+  display: inline-flex;
+  flex-shrink: 0;
 }
 
 .phone-status {
@@ -101,35 +211,403 @@
 }
 
 .phone-view {
-  /* The stretching row, whether or not the status line above it shows: a hidden one takes no
-     row, and the view would fall into its `auto` one and grow past the screen. */
   grid-row: 3;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* Outside what the phone does (no new agents, forks, pull requests, accounts, archiving,
-   pinning, rewinding or decision reviews), or shown only on hover (Copy). Hover reveals some on
-   the desktop; on a phone they would still take taps while invisible. */
+.phone.has-keyboard .phone-view {
+  padding-bottom: 0;
+}
+
+.phone .sessions {
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+/* A row is its content sliding over what its swipe uncovers (sessions.js). */
+.phone .sessions-item {
+  align-items: stretch;
+  min-height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  cursor: default;
+  touch-action: pan-y;
+}
+
+.phone .sessions-main {
+  z-index: 1;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-4) + var(--space-1));
+  background: var(--color-bg);
+  translate: var(--swipe, 0) 0;
+  transition: translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.phone .sessions-item.is-swiping .sessions-main {
+  transition: none;
+}
+
+.phone .sessions-item:is(:active, .is-pointed, :focus-within) .sessions-main {
+  background: var(--color-surface-raised);
+}
+
+.phone .sessions-swipe {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-accent-ink);
+  font-size: var(--text-xs);
+}
+
+.phone .sessions-item[data-swipe='right'] .sessions-swipe {
+  background: var(--color-accent-fill);
+}
+
+.phone .sessions-item[data-swipe='left'] .sessions-swipe {
+  background: var(--color-danger);
+}
+
+.phone .sessions-item.is-archived[data-swipe='left'] .sessions-swipe {
+  background: var(--color-ok);
+}
+
+.sessions-swipe > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 88px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.sessions-swipe .stroke-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.phone .sessions-item:not([data-swipe='right']) .sessions-swipe-mark,
+.phone .sessions-item:not([data-swipe='left']) :is(.sessions-archive, .sessions-restore) {
+  visibility: hidden;
+}
+
+:is(.sessions-archive, .sessions-restore):only-child {
+  margin-left: auto;
+}
+
+.sessions-undo {
+  position: fixed;
+  inset: auto var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+  z-index: 2;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: 14px;
+  background: var(--color-surface-raised);
+  box-shadow: 0 4px 24px oklch(0% 0 0 / 0.5);
+  font-size: var(--text-base);
+}
+
+.sessions-undo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessions-undo .btn {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  color: var(--color-accent);
+  font-size: var(--text-base);
+}
+
+.phone .sessions-title {
+  font-size: var(--text-base);
+}
+
+/* No windows on the phone, so no title dims for being closed (sessions.css). */
+.phone .sessions-item:not(.is-unread) .sessions-title {
+  color: var(--color-text);
+}
+
+.phone .sessions-meta {
+  font-size: var(--text-sm);
+}
+
+.phone .omp-setup {
+  flex: 1;
+  min-height: 0;
+  margin: 0 auto;
+  overflow-y: auto;
+}
+
+.phone .omp-setup-box {
+  min-height: 48px;
+}
+
+.phone .omp-setup-box .btn {
+  min-height: 38px;
+}
+
+.phone .omp-recent {
+  flex: none;
+}
+
+.phone .omp-recent-dir {
+  min-height: 52px;
+}
+
+.phone .omp-recent-dir:active {
+  background: var(--color-hover);
+}
+
+.phone .omp-mirror-full {
+  display: none;
+}
+
+.phone .omp-mirror-short {
+  display: inline;
+  max-width: 14ch;
+}
+
+.phone .omp-mirror-group {
+  margin-inline-end: 4px;
+}
+
+.phone .omp-mirror-group > .omp-mirror {
+  border-radius: var(--radius-m);
+}
+
+.phone .omp-mirror-group > .omp-mirror-menu {
+  display: none;
+}
+
 .phone .omp-decisions,
-.phone .omp-forks,
-.phone .sessions-archive,
-.phone .sessions-pin,
 .phone .omp-rewind-btn,
 .phone .md-code-copy,
 .phone .md-table-copy {
   display: none;
 }
 
-/* No Plan or Scheduled prompt window on the phone: the Plan line only says how far the plan is,
-   and a scheduled prompt's chip only removes it. */
-.phone .omp-chip.is-plan,
+.phone .omp-quote-dock .omp-quote-preview {
+  -webkit-line-clamp: 1;
+}
+
+.phone .omp-quote-actions > .btn {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+}
+
+.phone .omp-plan-chip,
 .phone .omp-chip-open {
   pointer-events: none;
 }
 
-/* The lock screen (src/phone-lock.js): what unlocks the page, and why it did not. */
+.context-menu:popover-open,
+.context-menu.is-at-point:popover-open,
+.picker:popover-open,
+.model-picker:popover-open,
+.recap-card:popover-open {
+  position: fixed;
+  position-area: none;
+  inset: auto var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+  width: auto;
+  max-width: none;
+  max-height: 70dvh;
+  margin: 0;
+  overflow: auto;
+  border-radius: 14px;
+  pointer-events: auto;
+  transition: translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .context-menu:popover-open,
+    .picker:popover-open,
+    .model-picker:popover-open,
+    .recap-card:popover-open {
+      translate: 0 110%;
+    }
+  }
+}
+
+.context-menu::backdrop,
+.picker::backdrop,
+.model-picker::backdrop,
+.recap-card::backdrop {
+  background: oklch(0% 0 0 / 0.45);
+}
+
+:root:has(:is(.context-menu, .picker, .model-picker, .recap-card):popover-open) .phone {
+  pointer-events: none;
+}
+
+.context-menu-item,
+.picker-item {
+  min-height: 50px;
+  white-space: normal;
+  padding-inline: var(--space-3);
+  font-size: var(--text-base);
+}
+
+.picker-item {
+  align-items: center;
+}
+
+.picker-search {
+  height: 50px;
+  font-size: max(16px, var(--text-base));
+}
+
+/* The model sheet stacks: providers as a row on top, the list, then effort as a segmented row under the thumb. */
+.model-picker:popover-open {
+  flex-direction: column;
+  height: 70dvh;
+  overflow: hidden;
+}
+
+.model-rail {
+  flex-direction: row;
+  padding: 6px;
+  overflow-x: auto;
+  border-right: 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.model-rail-item {
+  width: 44px;
+  height: 40px;
+}
+
+.model-rail-item.is-current::before {
+  inset: auto 10px -6px;
+  width: auto;
+  height: 2px;
+}
+
+.model-main {
+  min-height: 0;
+}
+
+.model-search {
+  height: 50px;
+}
+
+.model-search-field {
+  font-size: max(16px, var(--text-base));
+}
+
+.model-row {
+  min-height: 48px;
+  font-size: var(--text-base);
+}
+
+.model-star {
+  width: 40px;
+  height: 40px;
+  opacity: 1;
+}
+
+.model-effort {
+  width: auto;
+  border-top: 1px solid var(--color-line);
+  border-left: 0;
+}
+
+.model-effort-head {
+  height: 32px;
+  border-bottom: 0;
+}
+
+.model-effort-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 0 8px 8px;
+}
+
+.model-effort-item {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 40px;
+  align-items: center;
+  background: var(--color-hover);
+}
+
+.model-effort-item.is-current {
+  background: var(--color-accent-fill);
+  color: var(--color-accent-ink);
+}
+
+.model-effort-item.is-current::after {
+  content: none;
+}
+
+:is(.context-menu-item, .picker-item):active {
+  background: var(--color-hover);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-way='forward']::view-transition-new(root) {
+  animation-name: phone-enter;
+}
+
+html[data-way='forward']::view-transition-old(root) {
+  animation-name: phone-recede;
+}
+
+html[data-way='back']::view-transition-old(root) {
+  z-index: 1;
+  animation-name: phone-leave;
+}
+
+html[data-way='back']::view-transition-new(root) {
+  animation-name: phone-return;
+}
+
+@keyframes phone-enter {
+  from {
+    translate: 100% 0;
+  }
+}
+
+@keyframes phone-leave {
+  to {
+    translate: 100% 0;
+  }
+}
+
+@keyframes phone-recede {
+  to {
+    translate: -30% 0;
+    opacity: 0.5;
+  }
+}
+
+@keyframes phone-return {
+  from {
+    translate: -30% 0;
+    opacity: 0.5;
+  }
+}
+
 .phone-lock {
   display: flex;
   flex-direction: column;

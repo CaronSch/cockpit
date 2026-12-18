@@ -23,17 +23,17 @@ import {
 
 /** @import { Tree, GridNode, Branch, Leaf, Stack } from '../src/layout/grid-model.js' */
 
-/** Narrow to a branch, failing the test otherwise. @param {Tree | undefined} node @returns {Branch} */
+/** @param {Tree | undefined} node @returns {Branch} */
 const asBranch = (node) => {
   assert.ok(node?.kind === 'branch', 'expected a branch');
   return node;
 };
-/** Narrow to a leaf, failing the test otherwise. @param {GridNode | undefined} node @returns {Leaf} */
+/** @param {GridNode | undefined} node @returns {Leaf} */
 const asLeaf = (node) => {
   assert.ok(node?.kind === 'leaf', 'expected a leaf');
   return node;
 };
-/** Narrow to a stack, failing the test otherwise. @param {GridNode | null | undefined} node @returns {Stack} */
+/** @param {GridNode | null | undefined} node @returns {Stack} */
 const asStack = (node) => {
   assert.ok(node?.kind === 'stack', 'expected a stack');
   return node;

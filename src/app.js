@@ -1,9 +1,4 @@
-/**
- * Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together.
- *
- * The layout is the workspace this window shows (workspace/shown.js), which the daemon keeps;
- * the app starts once it is loaded, and swaps the layout when the window shows another.
- */
+/** Cockpit controller: owns the layout atom and wires rendering, interaction and widgets together. */
 import { activateTab, addTab, applyDrop, branch, findLeaf, findSlot, insertBeside, listLeaves, moveLeaf, removeLeaf, setLeafParams } from './layout/grid-model.js';
 import { computeLayout } from './layout/compute-layout.js';
 import { findNeighbor, DIRECTION_KEYS } from './layout/neighbors.js';
@@ -13,6 +8,7 @@ import { createDropIndicator } from './render/drop-indicator.js';
 import { createTabStrips, panelId, tabId } from './render/tab-strip.js';
 import { attachSashController } from './interaction/sash-controller.js';
 import { attachFullNames } from './ui/full-name.js';
+import { attachHoverCards } from './ui/hover-card.js';
 import { createDragController } from './interaction/drag-controller.js';
 import { createPalette } from './ui/palette.js';
 import { createWorkspaceSwitcher } from './ui/workspace-switcher.js';
@@ -20,13 +16,12 @@ import { createUpdateNotice } from './ui/update-notice.js';
 import { createRiskNotice } from './ui/risk-notice.js';
 import { createNotifier } from './sessions/notify.js';
 import { sessionLinks } from './sessions/links.js';
-import { createZoomControl } from './ui/zoom.js';
-import { createConfigMenu } from './ui/settings.js';
+import { createSettings } from './ui/settings.js';
 import { createSpotlight } from './ui/spotlight.js';
 import { createStats } from './ui/stats.js';
 import { createConnectors } from './ui/connectors.js';
 import { conversationMatch } from './sessions/running.js';
-import { button, el } from './ui/dom.js';
+import { button, el, iconButton } from './ui/dom.js';
 import { crossIcon, gripIcon, plusIcon } from './ui/icons.js';
 import { errorMessage } from './ui/format.js';
 import { getDaemon } from './daemon/client.js';
@@ -44,28 +39,14 @@ import { WIDGETS, newWidgetLeaf } from './widgets/registry.js';
 const LAYOUT_OPTIONS = Object.freeze({ gap: 6, minWidth: 180, minHeight: 120 });
 const STACK_BREAKPOINT = 640;
 const STACK_ROW_HEIGHT = 260;
-/** How many colours related windows' top bars are drawn in (`--color-family-1` … in tokens.css). */
-const FAMILY_COLOURS = 6;
-
-/** A family's name as a number, so its colour stays the same wherever it shows. @param {string} name */
-function familyHash(name) {
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + /** @type {number} */ (char.codePointAt(0))) >>> 0;
-  return hash;
-}
-
-/**
- * @template {Element} [T=HTMLElement]
- * @param {ParentNode} root @param {string} selector
- * @returns {T}
- */
+/** @template {Element} [T=HTMLElement] @param {ParentNode} root @param {string} selector @returns {T} */
 function query(root, selector) {
   const node = /** @type {T | null} */ (root.querySelector(selector));
   if (!node) throw new Error(`[app] missing required element ${selector}`);
   return node;
 }
 
-/** The windows on show: a stack's tabs behind the one it shows aside. @param {Layout} layout */
+/** @param {Layout} layout */
 const shownRects = (layout) => new Map([...layout.leaves].filter(([id]) => !layout.hidden.has(id)));
 
 /** @param {Map<string, Rect>} leaves @returns {[string, Rect] | null} */
@@ -76,11 +57,7 @@ const largestLeaf = (leaves) =>
     null,
   );
 
-/**
- * Narrow screens show the same widgets as a scrolling column, every tab of a stack a window of
- * its own; the saved tree is untouched.
- * @param {Tree} tree @returns {Tree}
- */
+/** @param {Tree} tree @returns {Tree} */
 function stackProjection(tree) {
   const leaves = listLeaves(tree);
   return leaves.length > 1 ? branch('col', leaves) : (leaves[0] ?? null);
@@ -100,18 +77,16 @@ export async function createApp(root) {
   const opened = await openWorkspace({ daemon });
   const layoutAtom = createAtom(opened.ok ? opened.shown.tree() : null);
 
-  // ── which windows there are, which was used last, which is pointed at (ctx.screen) ──
-  /** When each window was last used (pressed or focused), in order of use. @type {Map<string, number>} */
+  /** @type {Map<string, number>} */
   const usedAt = new Map();
   let uses = 0;
-  /** The window under the pointer, and the one holding focus. @type {{ hovered: string | null, focused: string | null }} */
+  /** @type {{ hovered: string | null, focused: string | null }} */
   const pointer = { hovered: null, focused: null };
   /** @returns {ScreenWindows} */
   function screenWindows() {
     const windows = listLeaves(layoutAtom.get());
     /** @type {Record<string, string>} */
     const used = {};
-    // Per type, the window used last; the first one in the screen until one has been.
     for (const w of windows) {
       const best = used[w.widget];
       if (best === undefined || (usedAt.get(w.id) ?? 0) > (usedAt.get(best) ?? 0)) used[w.widget] = w.id;
@@ -131,6 +106,7 @@ export async function createApp(root) {
   }
   layoutAtom.subscribe(refreshScreen);
   const indicator = createDropIndicator(gridEl);
+  const hoverCards = attachHoverCards(gridEl);
 
   let bounds = { x: 0, y: 0, w: 0, h: 0 };
   let layout = computeLayout(null, bounds, LAYOUT_OPTIONS);
@@ -142,7 +118,7 @@ export async function createApp(root) {
   /** @param {Leaf} leaf */
   function mountWidget(leaf) {
     const def = WIDGETS[leaf.widget];
-    const title = def?.title ?? `Unknown widget (${leaf.widget})`;
+    const title = def?.title ?? `Unknown window (${leaf.widget})`;
     const frameEl = el('article', 'widget');
     frameEl.dataset.id = leaf.id;
     frameEl.dataset.widget = leaf.widget;
@@ -154,42 +130,45 @@ export async function createApp(root) {
     grip.setAttribute('aria-label', `Move ${title}: drag, or Alt+Shift+Arrow keys`);
     const glyph = el('span', 'widget-glyph', def?.glyph ?? '?');
     glyph.setAttribute('aria-hidden', 'true');
-    const heading = el('h2', 'widget-title', title);
+    const heading = el('h2', 'widget-title');
     heading.id = `title-${leaf.id}`;
-    // What the window shows, beside its type: part of the heading, so it names the window too.
+    const type = el('span', 'widget-type', title);
+    const crumb = el('span', 'widget-crumb');
+    const sep = el('span', 'widget-crumb-sep', '/');
+    sep.setAttribute('aria-hidden', 'true');
     const label = el('span', 'widget-label');
-    label.hidden = true;
-    heading.append(' ', label); // a space, so the heading reads "Agent <name>", not "Agent<name>"
-    // In a stack, the tabs of its windows take the glyph's and title's place (render/tab-strip.js).
+    crumb.hidden = sep.hidden = label.hidden = true;
+    heading.append(type, ' ', crumb, sep, ' ', label);
+    // Only with a label, so the head never ends in "cockpit /".
+    const drawCrumb = () => {
+      const both = Boolean(crumb.textContent && label.textContent);
+      crumb.hidden = sep.hidden = !both;
+      type.hidden = both;
+    };
     const tabs = el('div', 'widget-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', 'Windows here');
-    // A widget that opens more of its kind as tabs (registry.js `newTab`) has a + after its title.
     /** @type {HTMLElement[]} */
     const plus = [];
     if (def?.newTab) {
-      const add = button('widget-plus');
-      add.append(plusIcon());
-      add.setAttribute('aria-label', `New ${title} here`);
+      const add = iconButton(plusIcon(), `New ${title} here`);
+      add.classList.add('widget-plus');
       plus.push(add);
     }
-    // The widget's own controls for the window, before its close button.
     const actions = el('div', 'widget-actions');
-    const close = button('widget-close');
-    close.append(crossIcon());
-    close.setAttribute('aria-label', `Close ${title}`);
+    const close = iconButton(crossIcon(), `Close ${title}`);
+    close.classList.add('widget-close');
     head.append(grip, glyph, heading, tabs, ...plus, actions, close);
 
     const body = el('div', 'widget-body');
     body.id = panelId(leaf.id);
     frameEl.append(head, body);
-    /** What the window's tab shows. @type {TabFace} */
+    /** @type {TabFace} */
     const face = { glyph: def?.glyph ?? '?', name: title, unread: false, activity: null };
     faces.set(leaf.id, face);
 
     /** @type {WidgetContext} */
     const ctx = {
-      // Read through the atom, not the mount-time leaf: params change after mount.
       get params() {
         return findLeaf(layoutAtom.get(), leaf.id)?.params ?? {};
       },
@@ -219,7 +198,6 @@ export async function createApp(root) {
       setActivity(/** @type {WindowActivity} */ activity) {
         if (face.activity === activity) return;
         face.activity = activity;
-        // The head's glyph turns or goes amber (styles/app.css), as its tab's does.
         if (activity) glyph.dataset.activity = activity;
         else delete glyph.dataset.activity;
         redrawTabs();
@@ -229,24 +207,24 @@ export async function createApp(root) {
         label.textContent = text ?? '';
         label.hidden = !text;
         face.name = text || title;
+        drawCrumb();
         redrawTabs();
       },
+      setCrumb(/** @type {string | null} */ text) {
+        if (crumb.textContent === (text ?? '')) return;
+        crumb.textContent = text ?? '';
+        drawCrumb();
+      },
       headActions: actions,
+      setHoverCard: (/** @type {((card: HTMLElement) => void) | null} */ fill) => hoverCards.set(leaf.id, fill),
       screen: screenAtom,
       outline(/** @type {readonly string[]} */ ids) {
         outlines.set(leaf.id, ids);
         drawOutlines();
       },
-      setFamily(/** @type {string | null} */ family) {
-        if ((families.get(leaf.id) ?? null) === family) return;
-        if (family) families.set(leaf.id, family);
-        else families.delete(leaf.id);
-        drawFamilies();
-      },
       get workspace() {
         return opened.ok ? opened.shown.id() : null;
       },
-      // The layout drawn last (the one being drawn, as a window mounts): not a tab behind another.
       get shown() {
         return !layout.hidden.has(leaf.id);
       },
@@ -255,16 +233,15 @@ export async function createApp(root) {
     /** @type {WidgetInstance} */
     let instance = { destroy() {} };
     if (!def) {
-      body.append(el('p', 'widget-empty', 'This widget type is not installed.'));
+      body.append(el('p', 'widget-empty', 'This kind of window is not installed.'));
     } else {
       try {
         instance = def.mount(body, ctx) ?? instance;
       } catch (err) {
         console.error(`[app] widget "${leaf.widget}" failed to mount`, err);
-        body.replaceChildren(el('p', 'widget-empty widget-error', 'This widget failed to load.'));
+        body.replaceChildren(el('p', 'widget-empty widget-error', 'This window failed to load.'));
       }
     }
-    // Settings also change from outside the window: another window shows something in it.
     let params = leaf.params;
     const offParams = layoutAtom.subscribe((tree) => {
       const next = findLeaf(tree, leaf.id)?.params;
@@ -278,57 +255,28 @@ export async function createApp(root) {
       shownChanged: () => instance.shownChanged?.(),
       destroy() {
         offParams();
+        hoverCards.set(leaf.id, null);
         instance.destroy?.();
         closers.delete(leaf.id);
         faces.delete(leaf.id);
         outlines.delete(leaf.id);
         drawOutlines();
-        families.delete(leaf.id);
-        drawFamilies();
       },
     };
   }
 
-  /** What each window's widget does when its user closes it (`closed`), by window id. @type {Map<string, () => void>} */
+  /** @type {Map<string, () => void>} */
   const closers = new Map();
 
-  /** What each window's tab shows, should it be in a stack, by window id. @type {Map<string, TabFace>} */
+  /** @type {Map<string, TabFace>} */
   const faces = new Map();
 
-  /** The windows each window has asked to outline (`ctx.outline`), by the asking window's id. @type {Map<string, readonly string[]>} */
+  /** @type {Map<string, readonly string[]>} */
   const outlines = new Map();
-  /** Outlines those windows, and the tabs of those stacked behind another. */
   function drawOutlines() {
     const ids = new Set([...outlines.values()].flat());
     for (const [id, frameEl] of renderer.frameElements()) frameEl.classList.toggle('is-outlined', ids.has(id));
     for (const [id, tab] of strips.tabs()) tab.classList.toggle('is-outlined', ids.has(id));
-  }
-
-  /** The family each window's conversation belongs to (`ctx.setFamily`), by window id. @type {Map<string, string>} */
-  const families = new Map();
-  /**
-   * Colours the top bars of windows whose conversations are related (forked from one another)
-   * alike, one colour per family shown in two or more windows of this screen; a family's colour
-   * follows from its name, and two families on screen never share one.
-   */
-  function drawFamilies() {
-    /** @type {Map<string, number>} */
-    const count = new Map();
-    for (const family of families.values()) count.set(family, (count.get(family) ?? 0) + 1);
-    /** @type {Map<string, number>} */
-    const colourOf = new Map();
-    for (const family of [...count.keys()].filter((f) => /** @type {number} */ (count.get(f)) > 1).sort()) {
-      let colour = familyHash(family) % FAMILY_COLOURS;
-      for (let tries = 0; tries < FAMILY_COLOURS && [...colourOf.values()].includes(colour); tries++) colour = (colour + 1) % FAMILY_COLOURS;
-      colourOf.set(family, colour);
-    }
-    for (const [id, frameEl] of renderer.frameElements()) {
-      const colour = colourOf.get(families.get(id) ?? '');
-      const family = colour === undefined ? undefined : String(colour + 1);
-      if (frameEl.dataset.family === family) continue;
-      if (family === undefined) delete frameEl.dataset.family;
-      else frameEl.dataset.family = family;
-    }
   }
 
   const renderer = createGridRenderer(gridEl, { mountWidget, prefersReducedMotion: () => reducedMotion.matches });
@@ -337,9 +285,9 @@ export async function createApp(root) {
     frameElements: () => renderer.frameElements(),
     describe: (id) => faces.get(id) ?? { glyph: '?', name: id, unread: false, activity: null },
   });
-  /** The tree on screen (the narrow column's, when narrow), whose stacks' strips are drawn. @type {Tree} */
+  /** @type {Tree} */
   let shownTree = null;
-  /** A tab to focus once the strips are drawn: one the keyboard moved to. @type {string | null} */
+  /** @type {string | null} */
   let focusTab = null;
   function drawTabs() {
     strips.draw(shownTree);
@@ -348,12 +296,10 @@ export async function createApp(root) {
 
   function focusDrawnTab() {
     if (!focusTab) return;
-    // A stack closed down to one window has no tabs left: its grip keeps the focus.
     (document.getElementById(tabId(focusTab)) ?? renderer.frameElement(focusTab)?.querySelector('.widget-grip'))?.focus();
     focusTab = null;
   }
   let tabsFrame = 0;
-  /** A window's title, unread mark or activity changed: its tab follows, once per frame. */
   function redrawTabs() {
     tabsFrame ||= requestAnimationFrame(() => {
       tabsFrame = 0;
@@ -380,7 +326,6 @@ export async function createApp(root) {
     shownTree = shown;
     drawTabs();
     focusDrawnTab();
-    drawFamilies(); // a window colours its bar as it mounts, before the renderer lists its frame
     emptyEl.hidden = Boolean(tree);
   }
 
@@ -417,11 +362,7 @@ export async function createApp(root) {
   if (opened.ok) layoutAtom.subscribe((/** @type {Tree} */ tree) => opened.shown.update(tree));
 
   const SLIDE_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
-  /**
-   * Shows another workspace's layout in place of this one's, sliding in from the side it lies
-   * on (`step`: how many places along the list it is), as macOS desktops do.
-   * @param {Tree} tree @param {number} step
-   */
+  /** @param {Tree} tree @param {number} step */
   function slideTo(tree, step) {
     cancelAnimationFrame(frame);
     frame = 0;
@@ -431,15 +372,13 @@ export async function createApp(root) {
     if (reducedMotion.matches || step === 0) return;
     gridEl.animate([{ transform: `translateX(${Math.sign(step) * 48}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: SLIDE_EASING });
   }
-  /** There is no workspace that way (`step`): the grid gives a little, and comes back. @param {number} step */
+  /** @param {number} step */
   function nudge(step) {
     if (reducedMotion.matches) return;
     gridEl.animate([{ transform: 'none' }, { transform: `translateX(${step < 0 ? 14 : -14}px)` }, { transform: 'none' }], { duration: 220, easing: SLIDE_EASING });
   }
   if (opened.ok) {
     opened.shown.onTree((tree, change) => (change.how === 'switch' ? slideTo(tree, change.step) : api.commitTree(tree, { animate: true })));
-    // ⌃⌥← and ⌃⌥→ show the workspace before or after this one, ⌃⌥1–9 one by its place: captured
-    // first, so they work from a terminal or a text box too.
     window.addEventListener(
       'keydown',
       (event) => {
@@ -479,24 +418,14 @@ export async function createApp(root) {
     api.commitTree(next, { animate: true });
   }
 
-  /**
-   * Shows `params` in the window of `type` used last in this screen (`screenAtom`'s `used`),
-   * bringing it to the front of its stack; opens a new window when there is none.
-   * @param {string} type @param {LeafParams} params
-   */
+  /** @param {string} type @param {LeafParams} params */
   function showWidget(type, params) {
     const target = screenAtom.get().used[type];
     if (!target) return addWidget(type, params);
     api.commitTree(activateTab(setLeafParams(layoutAtom.get(), target, params), target));
   }
 
-  /**
-   * Shows `params` without replacing what another window shows: brings forward the window of
-   * `type` on this screen that shows it already (`match.same`), else shows it in the window of
-   * `type` used last if that shows nothing yet (`match.blank`), else opens it as a new tab beside
-   * that window (a new window if there is none).
-   * @param {string} type @param {LeafParams} params @param {TabMatch} match
-   */
+  /** @param {string} type @param {LeafParams} params @param {TabMatch} match */
   function showInTab(type, params, match) {
     const { windows, used } = screenAtom.get();
     const open = windows.find((w) => w.widget === type && match.same(w.params ?? {}));
@@ -511,7 +440,7 @@ export async function createApp(root) {
     api.commitTree(addTab(tree, last.id, opened), { animate: true });
   }
 
-  /** Shows a tab of a stack, as used now; false when it was already shown. @param {string} id */
+  /** @param {string} id */
   function showTab(id) {
     usedAt.set(id, ++uses);
     const tree = layoutAtom.get();
@@ -524,13 +453,13 @@ export async function createApp(root) {
     return true;
   }
 
-  /** The user closes window `id`: its widget hears it (`closed`), then it goes. @param {string} id */
+  /** @param {string} id */
   function closeWindow(id) {
     closers.get(id)?.();
     api.commitTree(removeLeaf(layoutAtom.get(), id), { animate: true });
   }
 
-  /** After a keyboard close, focus the window the remaining stack shows. @param {string} id */
+  /** @param {string} id */
   function closeFocusedWindow(id) {
     const before = findSlot(layoutAtom.get(), id);
     const survivor = before?.kind === 'stack' ? before.tabs.find((tab) => tab.id !== id) : undefined;
@@ -540,7 +469,7 @@ export async function createApp(root) {
     focusTab = after?.kind === 'stack' ? after.active : survivor.id;
   }
 
-  /** Opens another window of window `id`'s kind as a tab beside it, as its `newTab` says. @param {string} id */
+  /** @param {string} id */
   function newTabBeside(id) {
     const tree = layoutAtom.get();
     const leaf = tree && findLeaf(tree, id);
@@ -565,11 +494,10 @@ export async function createApp(root) {
     );
   }
   gridEl.addEventListener('focusout', (event) => {
-    if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.widget')) return; // focusin follows
+    if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.widget')) return;
     pointer.focused = null;
     refreshScreen();
   });
-  // Fired on every element the pointer crosses: only a move into another window changes the screen.
   gridEl.addEventListener('pointerover', (event) => {
     const id = windowAt(event);
     if (id === pointer.hovered) return;
@@ -582,13 +510,12 @@ export async function createApp(root) {
   });
 
   attachSashController(api);
-  attachFullNames(gridEl);
+  attachFullNames(gridEl, (id) => !hoverCards.has(id));
   const drag = createDragController(api);
 
   /** @param {EventTarget | null} target */
   const tabAt = (target) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (target).closest?.('.widget-tab'));
 
-  // A window's head drags it; a tab drags its window, shown as it is pressed.
   gridEl.addEventListener('pointerdown', (event) => {
     const target = /** @type {Element} */ (event.target);
     const head = target.closest('.widget-head');
@@ -599,9 +526,7 @@ export async function createApp(root) {
     const frameEl = /** @type {HTMLElement} */ (head.closest('.widget'));
     const id = /** @type {string} */ (tab?.dataset.id ?? frameEl.dataset.id);
     if (tab) showTab(id);
-    drag.start({ kind: 'move', id }, event, {
-      label: /** @type {Element} */ (tab?.querySelector('.widget-tab-name') ?? head.querySelector('.widget-title')).textContent,
-    });
+    drag.start({ kind: 'move', id }, event, { label: faces.get(id)?.name ?? '' });
   });
 
   gridEl.addEventListener('click', (event) => {
@@ -620,7 +545,6 @@ export async function createApp(root) {
     if (tab && event.button === 1) closeWindow(/** @type {string} */ (tab.dataset.id));
   });
 
-  // A strip's tabs, as a tablist: arrows (and Home, End) show the next one, Delete closes one.
   gridEl.addEventListener('keydown', (event) => {
     const tab = tabAt(event.target);
     if (!tab || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -630,7 +554,7 @@ export async function createApp(root) {
     if (to !== undefined) {
       event.preventDefault();
       focusTab = /** @type {string} */ (tabs[(to + tabs.length) % tabs.length].dataset.id);
-      if (!showTab(focusTab)) focusDrawnTab(); // already shown: no layout redraw
+      if (!showTab(focusTab)) focusDrawnTab();
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       closeFocusedWindow(/** @type {string} */ (tab.dataset.id));
@@ -665,13 +589,22 @@ export async function createApp(root) {
     onAdd: addWidget,
   });
 
+  const starts = el('div', 'grid-empty-actions');
+  for (const [type, label] of [['omp', 'New agent'], ['sessions', 'Sessions'], ['scratchpad', 'Notes']]) {
+    const start = button('btn', '', () => addWidget(type));
+    const glyph = el('span', 'grid-empty-glyph', WIDGETS[type]?.glyph ?? '');
+    glyph.setAttribute('aria-hidden', 'true');
+    start.append(glyph, label);
+    starts.append(start);
+  }
+  emptyEl.replaceChildren(starts, el('p', 'grid-empty-hint', 'Or drag any window in from + Window'));
+
   const switcher = createWorkspaceSwitcher({ opened, describe: (tree) => describeWindows(tree, titleOf) });
-  query(root, '.topbar-actions').prepend(switcher.root);
+  query(root, '.topbar-start').append(switcher.root);
   if (opened.ok) {
     const { shown } = opened;
-    /** The workspace a drag would drop on now. @type {Workspace | null} */
+    /** @type {Workspace | null} */
     let dropTo = null;
-    // A window dragged onto a workspace in the switcher's menu moves there (a new one opens there).
     api.outside = {
       at(source, x, y) {
         dropTo = switcher.dropAt(x, y);
@@ -681,9 +614,7 @@ export async function createApp(root) {
         const to = dropTo;
         const leaf = source.kind === 'move' ? findLeaf(layoutAtom.get(), source.id) : source.leaf;
         if (!to || !leaf) return;
-        switcher.close();
         shown.moveWindow(leaf, to.id).then(
-          // Gone from here without being closed: its widget ends nothing (a terminal's shell runs on there).
           () => source.kind === 'move' && api.commitTree(removeLeaf(layoutAtom.get(), leaf.id), { animate: true }),
           (err) => switcher.report(`Could not move it to ${to.name}: ${errorMessage(err)}`),
         );
@@ -694,14 +625,8 @@ export async function createApp(root) {
       },
     };
   }
-  query(root, '.topbar-actions').prepend(createZoomControl().root);
-  /** Shows a conversation in an agent window, as Spotlight and the Telegram setup do. @param {LeafParams} params */
+  /** @param {LeafParams} params */
   const showFound = (params) => showInTab('omp', params, conversationMatch(params));
-  query(root, '.topbar-actions').prepend(createSpotlight({ daemon, show: showFound }).root);
-  query(root, '.topbar-actions').prepend(createStats({ daemon, widgets: WIDGETS }).root);
-  query(root, '.topbar-actions').prepend(createConnectors({ daemon }).root);
-  // Desktop notifications follow every awake session; Config turns them on or off. A window
-  // stacked behind another shows its conversation to nobody.
   const notifier = createNotifier({
     daemon,
     shown: () => {
@@ -711,16 +636,17 @@ export async function createApp(root) {
     show: (params) => showWidget('omp', params),
   });
   const openBackup = WIDGETS.backup ? () => showWidget('backup', {}) : null;
-  // A new agent window for Config's memory import, never a blank one that may show another directory's form.
+  // A new agent window for the memory import, never a blank one that may show another directory's form.
   const openAgent = (/** @type {LeafParams} */ params) => showInTab('omp', params, { same: () => false, blank: () => false });
-  query(root, '.topbar-actions').prepend(createConfigMenu({ daemon, notifier, openBackup, show: showFound, openAgent }).root);
-  // Shown only while a threshold in RISKS.md the daemon measures is crossed.
-  query(root, '.topbar-actions').prepend(createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root);
-  // Shown only while this page runs older UI files than the daemon serves.
-  query(root, '.topbar-actions').prepend(createUpdateNotice({ daemon }).root);
+  query(root, '#palette-toggle').before(
+    createUpdateNotice({ daemon }).root,
+    createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root,
+    createSpotlight({ daemon, show: showFound, notifications: () => notifier.active() }).root,
+    createStats({ daemon, widgets: WIDGETS }).root,
+    createConnectors({ daemon }).root,
+    createSettings({ daemon, notifier, openBackup, show: showFound, openAgent }).root,
+  );
 
-  // Until this machine has what agents need (daemon/settings.js `setupDone`), an empty screen
-  // opens Setup: decided once, as the page first hears the daemon's settings.
   let setupOffered = false;
   function offerSetup() {
     const atDaemon = daemon.settings();

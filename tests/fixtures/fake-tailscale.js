@@ -1,23 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Scripted stand-in for Tailscale's CLI (`tailscale`), for daemon and browser tests of Phone
- * access (daemon/remote.js): it answers `status --json`, `whois --json <address>` and Taildrop's
- * `file cp` in the shapes of Tailscale 1.104, in the fields the daemon reads.
- *
- * - `status --json` prints `$FAKE_TAILSCALE_STATUS_FILE`'s contents (re-read on every call, so a
- *   test can stop and start "Tailscale"), else `$FAKE_TAILSCALE_STATUS`, else a running node
- *   at 127.0.0.1 named mac.example.ts.net, owned by owner@example.com.
- * - `whois --json <address>` looks the address up in `$FAKE_TAILSCALE_PEERS` (JSON:
- *   `{ "<address>": { "login": string, "tags"?: string[] } }`, by default 127.0.0.1 is the
- *   owner's) and prints who it is; an address not there fails as the real CLI does, with
- *   `peer not found` and exit 1. `$FAKE_TAILSCALE_WHOIS_DELAY_MS` makes it answer that late.
- * - `file cp --targets` prints `$FAKE_TAILSCALE_FILE_TARGETS`, else an online `phone` at
- *   100.64.0.2 and an offline `tablet` at 100.64.0.3, one `<address>\t<name>[\t<why>]` line each.
- *   `file cp --name <name> - <address>:` writes what it reads to
- *   `$FAKE_TAILSCALE_FILES/<address>/<name>`; an address not among the targets fails.
- * - `$FAKE_TAILSCALE_LOG`, when set, names a file each call appends its arguments to, one line
- *   per call, so a test can count the lookups.
- */
+/** Scripted stand-in for Tailscale's CLI (`tailscale`), for daemon and browser tests of Phone access (daemon/remote.js). */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

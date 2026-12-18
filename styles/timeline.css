@@ -1,10 +1,4 @@
-/* Timeline window, split by a line at now: left of it, the conversations that want looking at
-   (unread ones, then those at work with their running subagents under them, then the problems
-   agents reported, then those asking their user something); right of it, scheduled prompts under the day each runs. Labels stack
-   in as many rows as the window holds (timeline.js sets `--timeline-rows`), wrapping into more
-   columns; those at work stack only once the left side runs past its share of the window
-   (`--timeline-working-rows`). The rows of labels are centred in the window (`--timeline-top`),
-   and subagents hang below them as far as there is room. */
+/* Timeline window, split by a line at now. */
 
 .widget-body:has(> .timeline) {
   padding: 0 var(--space-2);
@@ -16,8 +10,7 @@
   --timeline-row-gap: 4px;
   --timeline-rows: 1;
   --timeline-working-rows: 1;
-  --timeline-top: 4px;
-  /* The rows of labels, from the first's top to the last's bottom. */
+  --timeline-top: 8px;
   --timeline-block: calc(var(--timeline-rows) * (var(--timeline-chip-h) + var(--timeline-row-gap)) - var(--timeline-row-gap));
   position: relative;
   display: flex;
@@ -28,7 +21,6 @@
   color: var(--color-text);
 }
 
-/* The window's whole height: subagents hang into the room below the labels. */
 .timeline-track {
   position: relative;
   display: flex;
@@ -42,7 +34,6 @@
   list-style: none;
 }
 
-/* Both sides scroll sideways (a wheel or trackpad) with no scrollbar; what runs off fades out. */
 .timeline-active,
 .timeline-future {
   position: relative;
@@ -65,7 +56,6 @@
   padding: var(--timeline-top) var(--space-3) 0;
 }
 
-/* Labels stacked down as many rows as the window holds, then on in the next column. */
 .timeline-stack {
   display: grid;
   grid-auto-flow: column;
@@ -78,15 +68,12 @@
   display: none;
 }
 
-/* ── left of now: unread conversations, then those at work, then reports, then those asking ── */
 .timeline-active {
   flex: 0 1 auto;
   max-width: 55%;
   mask-image: linear-gradient(to right, transparent, #000 var(--space-4));
 }
 
-/* Never narrower than its labels: with more than its share of the window holds, the side
-   scrolls. Shrunk instead, a stack's column closes up and its labels lie over the next one's. */
 .timeline-active-list {
   flex: none;
   margin-left: auto;
@@ -100,14 +87,10 @@
   white-space: nowrap;
 }
 
-/* Those at work, each with its subagents under it: side by side (one row) until timeline.js
-   stacks them, then down `--timeline-working-rows` rows, however many the window holds: those
-   below its edge are cut off. */
 .timeline-working {
   grid-template-rows: repeat(var(--timeline-working-rows), var(--timeline-chip-h));
 }
 
-/* A conversation: its label, and its running subagents under it. */
 .timeline-entry {
   display: flex;
   flex-direction: column;
@@ -125,8 +108,7 @@
   display: none;
 }
 
-/* A subagent running: its name and how long it has run, the light going round it (ui/orbit.js)
-   as round its chip in the agent window. Round corners, so the light follows them. */
+/* A conversation's subagents hang under it as quiet lines, not chips of their own. */
 .timeline-subagent {
   position: relative;
   display: flex;
@@ -136,23 +118,24 @@
   max-width: 24ch;
   height: var(--timeline-chip-h);
   padding: 0 8px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
-  corner-shape: round;
   color: var(--color-text-dim);
   font-size: var(--text-2xs);
   white-space: nowrap;
 }
 
-/* No room for it below the labels. */
 .timeline-subagent[hidden] {
   display: none;
 }
 
-/* How many more run than there is room for. */
 .timeline-subagent.is-more {
-  border-color: transparent;
   color: var(--color-text-faint);
+}
+
+.timeline-subagent .timeline-dot {
+  width: 4px;
+  height: 4px;
+  background: var(--color-accent);
+  animation: timeline-pulse 2s ease-in-out infinite;
 }
 
 .timeline-subagent-name {
@@ -167,7 +150,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── now: a line between what wants looking at and what is scheduled, as tall as the labels ── */
 .timeline-now {
   flex: none;
   align-self: flex-start;
@@ -178,13 +160,11 @@
   background: var(--color-accent);
 }
 
-/* ── right of now: scheduled prompts, the soonest first, stacked under the day each runs ── */
 .timeline-future {
   flex: 1 1 0;
   mask-image: linear-gradient(to left, transparent, #000 var(--space-4));
 }
 
-/* A day: its heading beside its prompts, set off from the day before by a hairline. */
 .timeline-day-group {
   display: flex;
   flex: none;
@@ -198,7 +178,6 @@
   margin-left: var(--space-2);
 }
 
-/* The first day starts at now's line. */
 .timeline-day-group:first-child {
   padding-left: 0;
   border-left: 0;
@@ -226,7 +205,6 @@
   display: none;
 }
 
-/* ── labels ── */
 .timeline-chip {
   position: relative;
   display: flex;
@@ -236,31 +214,33 @@
   box-sizing: border-box;
   height: var(--timeline-chip-h);
   padding: 0 8px;
-  border: 1px solid var(--color-line);
+  border: 1px solid transparent;
   border-radius: var(--radius-s);
   corner-shape: round;
-  background: var(--color-surface);
+  background: var(--color-surface-raised);
   color: var(--color-text-dim);
   cursor: grab;
   user-select: none;
   white-space: nowrap;
 }
 
-.timeline-chip:hover,
-.timeline-chip:focus-visible {
-  outline: none;
-  border-color: var(--color-line-focus);
+.timeline-chip:hover {
+  background: color-mix(in oklch, var(--color-surface-raised), white 6%);
   color: var(--color-text);
 }
 
-/* Just the start of the name. */
+.timeline-chip:focus-visible {
+  outline: 1px solid var(--color-line-focus);
+  outline-offset: 1px;
+  color: var(--color-text);
+}
+
 .timeline-name {
   max-width: 14ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* How long ago its news came, or when its prompt runs. */
 .timeline-note {
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
@@ -270,7 +250,6 @@
   display: none;
 }
 
-/* A scheduled prompt's marks: a bell for one whose run notifies, ↻ for one that repeats. */
 .timeline-marks {
   display: inline-flex;
   gap: 2px;
@@ -294,18 +273,12 @@
   font-weight: 500;
 }
 
-/* News its user has not read (a scheduled prompt that ran, say): ringed as an unread window is. */
 .timeline-chip.is-conversation.is-unread {
-  border-color: var(--color-accent);
-  box-shadow:
-    inset 0 0 0 1px var(--color-accent),
-    inset 0 0 8px color-mix(in oklch, var(--color-accent) 35%, transparent);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-accent) 14%);
 }
 
-/* Its agent asks its user something: amber, as Sessions says it. */
 .timeline-chip.is-conversation.is-asking {
-  border-color: var(--color-warn);
-  box-shadow: inset 0 0 8px color-mix(in oklch, var(--color-warn) 25%, transparent);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-warn) 12%);
   color: var(--color-text);
 }
 
@@ -323,6 +296,7 @@
 
 .timeline-chip:is(.is-starting, .is-working) .timeline-dot {
   background: var(--color-accent);
+  animation: timeline-pulse 2s ease-in-out infinite;
 }
 
 .timeline-chip.is-unread .timeline-dot {
@@ -346,39 +320,26 @@
   }
 }
 
-/* Marks an unread, idle conversation read, or dismisses a report: in place of its note while pointed at. */
 .timeline-dismiss {
   display: none;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin-right: -3px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  corner-shape: round;
-  background: transparent;
-  color: var(--color-text-faint);
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
+  width: 16px;
+  min-height: 16px;
+  margin-right: -4px;
 }
 
-.timeline-dismiss:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
+.timeline-dismiss .stroke-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .timeline-chip:is(.is-unread:not(.is-busy), .is-report):is(:hover, :focus-visible) .timeline-dismiss {
-  display: grid;
+  display: inline-flex;
 }
 
 .timeline-chip:is(.is-unread:not(.is-busy), .is-report):is(:hover, :focus-visible) .timeline-note {
   display: none;
 }
 
-/* A problem an agent reported: marked as a failed delivery is, the start of its text after the
-   conversation's name. */
 .timeline-chip.is-report {
   color: var(--color-text);
 }
@@ -394,14 +355,12 @@
   text-overflow: ellipsis;
 }
 
-/* A scheduled prompt. */
 .timeline-chip.is-future {
   color: var(--color-text);
 }
 
-/* Missed while the daemon was off or the Mac slept: moved to ten minutes after it was found. */
 .timeline-chip.is-missed {
-  border-color: var(--color-accent);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-accent) 14%);
 }
 
 .timeline-chip.is-missed .timeline-note {
@@ -409,10 +368,9 @@
 }
 
 .timeline-chip:is(.is-failed, .is-report) {
-  border-color: var(--color-danger);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-danger) 14%);
 }
 
-/* ── what went wrong, if anything ── */
 .timeline-status {
   flex: none;
   margin: 0 var(--space-2);
@@ -426,25 +384,21 @@
   display: none;
 }
 
-/* ── dragging a label ── */
 .timeline-chip.is-drag-source {
   opacity: 0.4;
 }
 
-/* A conversation's whole name can be long: the ghost shows its start. */
 .timeline-ghost {
   max-width: 24rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Out of the window: dropping it deletes the prompt or archives the conversation. */
 .timeline-ghost.is-removing {
   border-color: var(--color-danger);
   color: var(--color-danger);
 }
 
-/* ── editing a scheduled prompt ── */
 .timeline-editor:popover-open {
   position: fixed;
   display: flex;
@@ -452,84 +406,29 @@
   gap: var(--space-2);
   width: min(360px, calc(100vw - 16px));
   padding: var(--space-2);
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
-}
-
-.timeline-editor-prompt,
-.timeline-editor-when {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-ui);
-}
-
-.timeline-editor-prompt {
-  min-height: 6em;
-  padding: 6px 8px;
-  resize: vertical;
 }
 
 .timeline-editor-when {
   flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 0 6px;
   color-scheme: dark;
 }
 
-.timeline-editor-prompt:focus,
-.timeline-editor-when:focus {
-  outline: none;
-  border-color: var(--color-line-focus);
-}
-
-.timeline-editor-actions {
+.timeline-editor-actions,
+.timeline-editor-notify {
   display: flex;
   gap: var(--space-1);
   align-items: center;
 }
 
 .timeline-editor-notify {
-  display: inline-flex;
-  flex: none;
-  gap: 4px;
-  align-items: center;
+  margin-right: var(--space-1);
   color: var(--color-text-dim);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
   cursor: pointer;
-}
-
-.timeline-editor-notify input {
-  margin: 0;
-  accent-color: var(--color-accent-fill);
-}
-
-.timeline-editor-cancel,
-.timeline-editor-save {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--color-text-dim);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
-  cursor: pointer;
-}
-
-.timeline-editor-save {
-  border-color: transparent;
-  background: var(--color-accent-fill);
-  color: var(--color-accent-ink);
-}
-
-.timeline-editor-save:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .timeline-editor-error {

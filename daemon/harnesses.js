@@ -12,6 +12,7 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { ACP_BASE_CAPABILITIES, OMP_CAPABILITIES, acpHint, quirksFor } from '../src/acp/profile.js';
 import { resolvePath } from './files.js';
+import { Refused } from './refused.js';
 import { loadStateFile } from './state-file.js';
 /** @import { AcpBase, AcpProfileHint, AcpQuirks, Capability } from '../src/acp/profile.js' */
 
@@ -21,13 +22,7 @@ const BUILTIN_IDS = new Set(['omp', 'agy']);
 const MAX_NAME = 60;
 
 /** Why a harness profile change was refused, as an HTTP status. */
-export class HarnessRefused extends Error {
-  /** @param {400 | 404 | 409} status @param {string} message */
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
+export class HarnessRefused extends Refused {}
 
 /**
  * One user-defined ACP harness profile as stored in `<state>/harnesses.json`.

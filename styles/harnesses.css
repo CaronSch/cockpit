@@ -1,17 +1,10 @@
-/* Harnesses (src/ui/harnesses.js): built-in and user-defined ACP profiles, floating over the
-   workbench in Stats' frame (styles/stats.css), with Connectors' header (styles/connectors.css). */
+/* Harnesses (src/ui/harnesses.js): built-in and user-defined ACP profiles, in the shared `.dialog` frame. */
 .harnesses {
-  inset: 6vh 0 auto;
   width: min(740px, calc(100vw - 32px));
-  max-height: min(88vh, 920px);
 }
 
-.harnesses-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 18px 20px;
-  scrollbar-width: thin;
+.harnesses .dialog-body {
+  padding-top: 12px;
 }
 
 .harnesses-card,
@@ -203,12 +196,6 @@
 
 @media (max-width: 560px) {
   .harnesses {
-    inset: 2vh 0 auto;
     width: calc(100vw - 16px);
-    max-height: 94vh;
-  }
-
-  .harnesses-body {
-    padding: 10px 12px 16px;
   }
 }

@@ -2,10 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- The keyboard shrinks the layout instead of covering it, so the message box stays above it. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <!-- The page runs under the status bar and the home indicator, which phone.css keeps clear of; where the browser lets it (Android), the keyboard shrinks the layout instead of covering it, so the message box stays above it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Cockpit</title>
-    <meta name="theme-color" content="#131317" />
+    <meta name="theme-color" content="#030304" />
+    <meta name="apple-mobile-web-app-title" content="Cockpit" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" href="app/icon-192.png" />
     <!-- What installing the page as an app reads: Chrome fetches it without cookies, and only over HTTPS it trusts (README, Phone). -->
     <link rel="manifest" href="app/phone.webmanifest" />
     <link
@@ -19,11 +22,11 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Inter:opsz,wght@14..32,400..600&display=swap"
     />
     <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/controls.css" />
     <link rel="stylesheet" href="styles/app.css" />
     <link rel="stylesheet" href="styles/omp.css" />
     <link rel="stylesheet" href="styles/sessions.css" />
     <link rel="stylesheet" href="styles/phone.css" />
-    <!-- Bare imports of dependencies resolve to the files the daemon serves for them (as in index.html). -->
     <script type="importmap">
       { "imports": { "temml": "/vendor/temml.mjs" } }
     </script>
@@ -34,9 +37,10 @@
       <header class="phone-bar">
         <button type="button" class="phone-back" aria-label="Back to the sessions" hidden>‹</button>
         <h1 class="phone-title"></h1>
-        <button type="button" class="phone-work" aria-pressed="false" hidden>Show work</button>
         <button type="button" class="phone-notify" aria-pressed="false" aria-label="Notifications on this phone" hidden></button>
+        <button type="button" class="phone-new" aria-label="New conversation" hidden>+</button>
         <div class="phone-actions"></div>
+        <button type="button" class="phone-more" aria-label="More" aria-haspopup="menu" hidden>⋯</button>
       </header>
       <p class="phone-status" role="status" hidden></p>
       <main class="phone-view"></main>

@@ -1,6 +1,4 @@
-/**
- * Daily estimated model spend, stacked by model or by feature. The selected day shows its full token and cost breakdown.
- */
+/** Daily estimated model spend, stacked by model or by feature. */
 import { button, el } from '../ui/dom.js';
 import { readPref, writePref } from '../ui/prefs.js';
 import { columns } from './charts.js';
@@ -49,8 +47,8 @@ export function createSpendChart() {
   const toggles = el('div', 'stats-spend-toggle');
   toggles.setAttribute('role', 'group');
   toggles.setAttribute('aria-label', 'Group spend by');
-  const model = button('', 'Model', () => setGrouping(false));
-  const feature = button('', 'Feature', () => setGrouping(true));
+  const model = button('btn btn-quiet', 'Model', () => setGrouping(false));
+  const feature = button('btn btn-quiet', 'Feature', () => setGrouping(true));
   toggles.append(model, feature);
   head.append(title, toggles);
 
@@ -58,7 +56,7 @@ export function createSpendChart() {
   preview.setAttribute('aria-hidden', 'true');
   const plot = el('div', '');
   const filters = el('div', 'stats-spend-filters');
-  const day = el('select', 'stats-spend-day');
+  const day = el('select', 'field');
   day.setAttribute('aria-label', 'Spend breakdown period');
   const caption = el('span', 'stats-spend-total');
   filters.append(day, caption);
@@ -149,7 +147,12 @@ export function createSpendChart() {
 
   return {
     root,
-    /** @param {string[]} window @param {Map<string, DayStats>} byDay @param {string[]} models @param {string} helperSince */
+    /**
+     * @param {string[]} window
+     * @param {Map<string, DayStats>} byDay
+     * @param {string[]} models
+     * @param {string} helperSince
+     */
     update(window, byDay, models, helperSince) {
       if (keys.at(-1) !== window.at(-1)) {
         const selected = day.value;

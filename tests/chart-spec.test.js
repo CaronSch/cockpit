@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { compile } from 'vega-lite';
 import { safeSpec } from '../src/omp/chart-spec.js';
 
-/** A Vega-Lite spec compiled as visuals.js compiles it, then made safe. @param {object} spec */
+/** @param {object} spec */
 const safe = (spec) => safeSpec(compile(/** @type {any} */ (spec)).spec);
 const values = [{ k: 'a', v: 3, secret: 's3cret' }];
 const encoding = { x: { field: 'k', type: 'nominal' }, y: { field: 'v', type: 'quantitative' } };

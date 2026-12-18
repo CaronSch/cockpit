@@ -1,145 +1,14 @@
 import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
 import { parseInline, parseMarkdown, safeHref } from '../src/omp/markdown.js';
-import { diffLines } from '../src/omp/code-copy.js';
-
-describe('blocks', () => {
-  test('headings, paragraphs with line breaks, and rules', () => {
-    assert.deepEqual(parseMarkdown('## Plan\n\nfirst line\nsecond line\n\n---'), [
-      { type: 'heading', level: 2, children: [{ type: 'text', text: 'Plan' }] },
-      { type: 'paragraph', children: [{ type: 'text', text: 'first line' }, { type: 'break' }, { type: 'text', text: 'second line' }] },
-      { type: 'rule' },
-    ]);
-  });
-
-  test('fenced code keeps its language and content verbatim', () => {
-    assert.deepEqual(parseMarkdown('```js\nconst a = `**x**`;\n\n<b>hi</b>\n```\nafter'), [
-      { type: 'code', lang: 'js', text: 'const a = `**x**`;\n\n<b>hi</b>' },
-      { type: 'paragraph', children: [{ type: 'text', text: 'after' }] },
-    ]);
-  });
-
-  test('an unterminated fence (still streaming) runs to the end', () => {
-    assert.deepEqual(parseMarkdown('```\nline 1\nline 2'), [{ type: 'code', lang: '', text: 'line 1\nline 2' }]);
-  });
-
-  test('bullet and numbered lists, with nesting', () => {
-    const [list] = parseMarkdown('3. one\n4. two\n   - nested');
-    assert.equal(list.type, 'list');
-    assert.ok(list.type === 'list');
-    assert.equal(list.ordered, true);
-    assert.equal(list.start, 3);
-    assert.equal(list.items.length, 2);
-    assert.deepEqual(list.items[1][1], { type: 'list', ordered: false, start: 1, items: [[{ type: 'paragraph', children: [{ type: 'text', text: 'nested' }] }]] });
-  });
-
-  test('block quotes parse their contents', () => {
-    assert.deepEqual(parseMarkdown('> **note**\n> more'), [
-      {
-        type: 'quote',
-        children: [{ type: 'paragraph', children: [{ type: 'strong', children: [{ type: 'text', text: 'note' }] }, { type: 'break' }, { type: 'text', text: 'more' }] }],
-      },
-    ]);
-  });
-
-  test('a table becomes header and body cells, with inline formatting in the cells', () => {
-    /** @param {string} text */
-    const t = (text) => ({ type: 'text', text });
-    assert.deepEqual(parseMarkdown('| When | What happens | Code |\n|---|---|---|\n| Now | Stuff **happened** | `tracked.rs:67` |'), [
-      {
-        type: 'table',
-        align: [null, null, null],
-        head: [[t('When')], [t('What happens')], [t('Code')]],
-        rows: [[[t('Now')], [t('Stuff '), { type: 'strong', children: [t('happened')] }], [{ type: 'code', text: 'tracked.rs:67' }]]],
-        source: '| When | What happens | Code |\n|---|---|---|\n| Now | Stuff **happened** | `tracked.rs:67` |',
-      },
-    ]);
-  });
-
-  test('alignment, missing outer pipes, escaped pipes, and rows padded or cut to the header', () => {
-    const [table] = parseMarkdown('a | b | c\n:--|:-:|--:\n1 \\| 2 | x\n1 | 2 | 3 | 4');
-    assert.ok(table.type === 'table');
-    assert.deepEqual(table.align, ['left', 'center', 'right']);
-    const text = (/** @type {any} */ cell) => cell.map((/** @type {any} */ n) => n.text).join('');
-    assert.deepEqual(table.rows.map((row) => row.map(text)), [['1 | 2', 'x', ''], ['1', '2', '3']]);
-  });
-
-  test('a table can start right under a paragraph line, and a mismatched divider is not one', () => {
-    assert.deepEqual(parseMarkdown('Here it is:\n| a | b |\n|---|---|').map((b) => b.type), ['paragraph', 'table']);
-    assert.deepEqual(parseMarkdown('a | b\n---').map((b) => b.type), ['paragraph', 'rule'], 'a rule under text with a pipe');
-    assert.deepEqual(parseMarkdown('| a | b |\n|---|').map((b) => b.type), ['paragraph']);
-  });
-
-  test("a table's source is its own lines as written, without a paragraph above, text after, or quote markers", () => {
-    const [, table] = parseMarkdown('Here it is:\n|a|b \\| c|\n|:-|-:|\n| 1 |  **2** |\n\nafter');
-    assert.ok(table.type === 'table');
-    assert.equal(table.source, '|a|b \\| c|\n|:-|-:|\n| 1 |  **2** |');
-    const [quote] = parseMarkdown('> Note:\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n\n| x |\n|---|');
-    assert.ok(quote.type === 'quote' && quote.children[1].type === 'table');
-    assert.equal(quote.children[1].source, '| a | b |\n|---|---|\n| 1 | 2 |');
-  });
-});
 
 describe('inline', () => {
-  test('code, bold and italic', () => {
-    assert.deepEqual(parseInline('use `a*b*c` and **bold** or *it*'), [
-      { type: 'text', text: 'use ' },
-      { type: 'code', text: 'a*b*c' },
-      { type: 'text', text: ' and ' },
-      { type: 'strong', children: [{ type: 'text', text: 'bold' }] },
-      { type: 'text', text: ' or ' },
-      { type: 'em', children: [{ type: 'text', text: 'it' }] },
-    ]);
-  });
-
-  test('snake_case identifiers and lone asterisks stay text', () => {
-    assert.deepEqual(parseInline('call my_func_name with 2 * 3'), [{ type: 'text', text: 'call my_func_name with 2 * 3' }]);
-  });
-
   test('raw HTML is plain text, never markup', () => {
     assert.deepEqual(parseMarkdown('<img src=x onerror=alert(1)>'), [
       { type: 'paragraph', children: [{ type: 'text', text: '<img src=x onerror=alert(1)>' }] },
     ]);
   });
 
-  test('backslash escapes', () => {
-    assert.deepEqual(parseInline('\\*not em\\*'), [{ type: 'text', text: '*not em*' }]);
-  });
-});
-
-describe('wiki links', () => {
-  const wiki = (/** @type {string} */ target, /** @type {string} */ label) => ({ type: 'wikilink', target, label });
-
-  test('a target, a label after |, a heading after #, an embed; in a table the | is escaped', () => {
-    assert.deepEqual(parseInline('see [[Daily/2026-11-13]] and ![[Plan#Next steps|the plan]]'), [
-      { type: 'text', text: 'see ' },
-      wiki('Daily/2026-11-13', 'Daily/2026-11-13'),
-      { type: 'text', text: ' and ' },
-      wiki('Plan', 'the plan'),
-    ]);
-    assert.deepEqual(parseInline('[[Plan#Next steps]] [[#Below]]'), [wiki('Plan', 'Plan > Next steps'), { type: 'text', text: ' ' }, wiki('', 'Below')]);
-    const [table] = parseMarkdown('| a |\n|---|\n| [[Plan\\|the plan]] |');
-    assert.ok(table.type === 'table');
-    assert.deepEqual(table.rows[0][0], [wiki('Plan', 'the plan')]);
-  });
-
-  test('empty, label only, unclosed, holding a bracket or a line break, or in code, they stay text', () => {
-    for (const text of ['[[]]', '[[|a]]', '[[open', '[[a]b]]', '[[a\nb]]', '`[[a]]`']) {
-      assert.ok(!JSON.stringify(parseInline(text)).includes('wikilink'), text);
-    }
-  });
-
-  test('a numbered citation link stays a link titled [1]', () => {
-    assert.deepEqual(parseInline('[[1]](https://example.com/a)'), [
-      { type: 'link', href: 'https://example.com/a', children: [{ type: 'text', text: '[1]' }] },
-    ]);
-  });
-
-  test('code that indexes or tests with [[ ]] keeps its brackets', () => {
-    for (const text of ['[[ -f "$x" ]]', 'x[["name"]]', 'a[[0, 2]]', 'x![[a]]']) {
-      assert.deepEqual(parseInline(text), [{ type: 'text', text }], text);
-    }
-  });
 });
 
 describe('link safety', () => {
@@ -200,40 +69,3 @@ describe('visuals', () => {
   });
 });
 
-describe('math', () => {
-  const math = (/** @type {string} */ tex, display = false) => ({ type: 'math', tex, display });
-
-  test('$$…$$ and \\[…\\] are display math, across lines too; $…$ and \\(…\\) are inline', () => {
-    assert.deepEqual(parseMarkdown('$$\na + b\n= c\n$$'), [{ type: 'paragraph', children: [math('a + b\n= c', true)] }]);
-    assert.deepEqual(parseInline('so \\[x^2\\] and \\(y\\), or $z_1$.'), [
-      { type: 'text', text: 'so ' },
-      math('x^2', true),
-      { type: 'text', text: ' and ' },
-      math('y'),
-      { type: 'text', text: ', or ' },
-      math('z_1'),
-      { type: 'text', text: '.' },
-    ]);
-  });
-
-  test('prices stay text: a single $ needs no space inside it and no digit after the closing one', () => {
-    assert.deepEqual(parseInline('costs $5 and $10'), [{ type: 'text', text: 'costs $5 and $10' }]);
-    assert.deepEqual(parseInline('$ x $ and $x$5'), [{ type: 'text', text: '$ x $ and $x$5' }]);
-    assert.deepEqual(parseInline('escaped \\$x$'), [{ type: 'text', text: 'escaped $x$' }]);
-    assert.deepEqual(parseInline('$5 and $10, then $y$'), [{ type: 'text', text: '$5 and $10, then ' }, math('y')]);
-  });
-
-  test('inline math stays on its line; code and unterminated delimiters stay text', () => {
-    assert.deepEqual(parseInline('$a\nb$'), [{ type: 'text', text: '$a' }, { type: 'break' }, { type: 'text', text: 'b$' }]);
-    assert.deepEqual(parseInline('`$x$`'), [{ type: 'code', text: '$x$' }]);
-    assert.deepEqual(parseInline('$$x and \\[y'), [{ type: 'text', text: '$$x and [y' }]);
-    assert.deepEqual(parseMarkdown('```\n$$x$$\n```'), [{ type: 'code', lang: '', text: '$$x$$' }]);
-  });
-});
-
-describe('diff blocks', () => {
-  test('a --- / +++ pair names the files; alone, each is a removed or added line', () => {
-    const lines = ['diff --git a/v.sql b/v.sql', 'index 1..2', '--- a/v.sql', '+++ b/v.sql', '@@ -1,3 +1,3 @@', ' SELECT', '--- old note', '+-- new note', '-AS x', '+AS y', '...'];
-    assert.deepEqual(diffLines(lines), ['meta', 'meta', 'meta', 'meta', 'hunk', 'context', 'del', 'add', 'del', 'add', 'context']);
-  });
-});

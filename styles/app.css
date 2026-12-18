@@ -1,7 +1,9 @@
+/* The page: top bar, the window grid and its chrome, menus, and the Settings dialog. */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  corner-shape: squircle;
 }
 
 [hidden] {
@@ -23,7 +25,6 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   font: var(--weight-regular) var(--text-base) / 1.4 var(--font-ui);
-  /* Optical sizes: Inter draws small text with its small-size shapes (the font link asks for the axis). */
   font-optical-sizing: auto;
   text-rendering: optimizeLegibility;
 }
@@ -33,31 +34,28 @@ button {
   color: inherit;
 }
 
-/* Smooth corners (squircles) wherever the browser draws them; one without `corner-shape`
-   draws the usual round ones. Circles and pills stay round. */
-*,
-::before,
-::after {
-  corner-shape: squircle;
-}
-
 input[type='radio'],
-.config-setting input,
-.config-setting input::before,
-.connectors-switch,
-.connectors-switch::before,
 .omp-working::before,
-.omp-chip,
 .timeline-dot,
-.widget-tab-dot,
-.timeline-stem::after {
+.widget-tab-dot {
   corner-shape: round;
 }
 
-/* A light going round an element's outline while it works (ui/orbit.js): glows set all round
-   it, each flaring in turn, by opacity alone (so the compositor runs it, never the page), seen
-   only where they cross the host's 1px border: the ring is laid over that border, with its
-   corners, and masked to it (its padding box cut out). The host is positioned. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.stroke-icon {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .orbit {
   position: absolute;
   inset: -1px;
@@ -69,8 +67,6 @@ input[type='radio'],
   pointer-events: none;
 }
 
-/* Each glow is centred where orbit.js places it (`translate`); its flare is the 4s turn's first
-   and last few percent, so it fades in as the light nears and out once it has passed. */
 .orbit-light {
   position: absolute;
   top: 0;
@@ -95,7 +91,6 @@ input[type='radio'],
   }
 }
 
-/* No light going round: the whole outline lit, steadily. */
 @media (prefers-reduced-motion: reduce) {
   .orbit-light {
     animation: none;
@@ -103,33 +98,42 @@ input[type='radio'],
   }
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
 .app {
   display: grid;
-  /* The top bar never widens the page past the window: on a narrow one, its controls scroll. */
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--topbar-h) minmax(0, 1fr);
   height: 100dvh;
 }
 
-/* ── Top bar ─────────────────────────────────────────── */
-/* No edge of its own: it is the page the windows sit on. */
 .topbar {
   position: relative;
   z-index: 20;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding-inline: var(--space-3) 6px;
+}
+
+.topbar-start,
+.topbar-end {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.topbar-start {
   gap: var(--space-4);
-  padding-inline: var(--space-4) var(--space-2);
+}
+
+.topbar-end {
+  justify-content: flex-end;
 }
 
 .brand {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
 }
@@ -145,233 +149,302 @@ input[type='radio'],
   font: 600 var(--text-sm) / 1 var(--font-ui);
 }
 
-.palette-hint {
-  margin: 0 0 var(--space-2);
-  padding-inline: 4px;
-  font: var(--weight-regular) var(--text-xs) / 1.3 var(--font-ui);
-  color: var(--color-text-faint);
-}
-
-.topbar-actions {
+.topbar-search {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  /* Room inside the scroller for the controls' focus outlines. */
-  margin-inline-end: -4px;
-  padding: 4px;
+  gap: var(--space-2);
+  width: 13rem;
+  height: 28px;
+  margin-right: var(--space-2);
+  padding: 0 5px 0 9px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--color-field);
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-sm) / 1 var(--font-ui);
+  cursor: pointer;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
 }
 
-@media (max-width: 640px) {
+.topbar-search:is(.is-asking, .is-ready) {
+  background: color-mix(in oklch, var(--color-accent) 14%, transparent);
+  color: var(--color-text);
+}
+
+.topbar-search:is(.is-asking, .is-ready) .topbar-search-key {
+  display: none;
+}
+
+.topbar-search:is(.is-asking, .is-ready)::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--color-accent);
+}
+
+.topbar-search.is-asking::after {
+  animation: search-asking 1.2s ease-in-out infinite;
+}
+
+.topbar-search.is-failed::after {
+  background: var(--color-danger);
+}
+
+@keyframes search-asking {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar-search.is-asking::after {
+    animation: none;
+  }
+}
+
+.topbar-search:hover {
+  background: var(--color-hover);
+  color: var(--color-text-dim);
+}
+
+.topbar-search .stroke-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.topbar-search-text {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-search-key {
+  color: var(--color-text-faint);
+  font: 500 var(--text-2xs) / 1 var(--font-ui);
+  letter-spacing: 0.04em;
+  padding-right: 4px;
+}
+
+#palette-toggle {
+  margin-left: var(--space-2);
+  padding-inline: 8px 10px;
+  color: var(--color-text-dim);
+}
+
+#palette-toggle:hover {
+  color: var(--color-text);
+}
+
+#palette-toggle .stroke-icon {
+  stroke-width: 2;
+}
+
+@media (max-width: 900px) {
+  .topbar-search {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .topbar-search:is(.is-asking, .is-ready)::after {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    margin: 0;
+  }
+
+  .topbar-search-text,
+  .topbar-search-key,
   .brand-name {
     display: none;
   }
 }
 
-/* The top bar's controls sit a little tighter than buttons elsewhere, to fit its height, and a
-   touch rounder. */
-.topbar-actions .btn {
-  margin-left: var(--space-1);
-  padding-block: 4px;
-  border-radius: var(--radius-m);
-}
-
-/* The update notice (src/ui/update-notice.js): its buttons are the top bar's own. */
 .update-notice {
   display: contents;
 }
 
-/* "Manual update required" only informs, through its tooltip: nothing to press. */
-.topbar-actions .update-info {
+.update-info {
   cursor: help;
 }
 
-/* The risk notice (src/ui/risk-notice.js): something to weigh, not to press at once, so outlined
-   in the warning colour; its dismissing cross joined to it as one control. */
-.topbar-actions .risk-notice {
+.btn-accent.is-scheduled {
+  background: color-mix(in oklch, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+
+.btn-accent.is-scheduled:hover {
+  background: var(--color-hover);
+}
+
+.risk-notice {
   display: inline-flex;
 }
 
-.topbar-actions .risk-notice .btn {
-  border-color: color-mix(in oklch, var(--color-warn) 60%, transparent);
+.risk-notice .btn {
+  background: color-mix(in oklch, var(--color-warn) 12%, transparent);
   color: var(--color-warn);
 }
 
-.topbar-actions .risk-notice-open {
+.risk-notice-open {
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
 
-.topbar-actions .risk-notice-dismiss {
-  margin-left: 0;
+.risk-notice-dismiss {
   border-inline-start: 0;
   border-start-start-radius: 0;
   border-end-start-radius: 0;
   padding-inline: 8px;
 }
 
-/* "Update scheduled": waiting for agents to finish, so outlined rather than filled. */
-.topbar-actions .btn-accent.is-scheduled {
-  border-color: color-mix(in oklch, var(--color-accent) 60%, transparent);
-  background: transparent;
-  color: var(--color-accent);
-}
-
-.topbar-actions .btn-accent.is-scheduled:hover {
-  background: var(--color-hover);
-}
-
-/* + Widget: its full-width ＋ brings room of its own on the left, so the button gives less. */
-#palette-toggle {
-  gap: 4px;
-  padding-left: 7px;
-}
-
-/* Its own buttons (Config, the screen switcher): white, with no frame until pointed at; only
-   what is disabled reads faint. */
-.topbar-btn {
+.ws-tabs {
   display: flex;
-  gap: var(--space-2);
   align-items: center;
-  padding: 4px 10px;
-  border: 1px solid transparent;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  overflow-x: auto;
   border-radius: var(--radius-m);
+  background: var(--color-field);
+  scrollbar-width: none;
+}
+
+.ws-seg {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-radius: var(--radius-s);
+}
+
+.ws-seg:has([aria-selected='true']) {
+  background: var(--color-surface-raised);
+}
+
+.ws-tab {
+  max-width: 12rem;
+  height: 26px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-s);
   background: transparent;
-  color: var(--color-text);
-  font: 500 var(--text-sm) / 1.4 var(--font-ui);
+  color: var(--color-text-faint);
+  font: 500 var(--text-sm) / 1 var(--font-ui);
+  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
+  transition: color var(--duration-fast);
 }
 
-.topbar-btn:hover:enabled,
-.topbar-btn[aria-expanded='true'],
-.topbar-btn:has(+ :popover-open) {
-  background: var(--color-hover);
+.ws-tab:hover,
+.ws-tab[aria-selected='true'] {
   color: var(--color-text);
 }
 
-.topbar-btn:disabled {
-  color: var(--color-text-faint);
-  cursor: default;
+.ws-tab[aria-selected='true'] {
+  padding-right: 2px;
 }
 
-/* Text size: − 100% +, joined into one quiet control (tight together, with room around it); the
-   percentage resets it. */
-.zoom {
-  display: flex;
-  margin-inline: var(--space-2);
-  border-radius: var(--radius-m);
+.ws-tab.is-unsaved {
+  box-shadow: inset 0 0 0 1px var(--color-danger);
 }
 
-.zoom-btn {
-  padding: 4px 6px;
+.ws-tab.is-drop {
+  background: color-mix(in oklch, var(--color-accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+  color: var(--color-text);
+}
+
+.ws-tabs .btn-icon {
+  width: 24px;
+  min-height: 26px;
+}
+
+.ws-tabs .btn-icon .stroke-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.ws-rename {
+  flex: none;
+  width: 10rem;
+  height: 26px;
+}
+
+.ws-note:popover-open {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline;
+  width: min(20rem, calc(100vw - 16px));
+  margin: 6px 0 0;
+  padding: 10px 12px;
   border: 0;
-  border-radius: var(--radius-m);
-  background: transparent;
-  color: var(--color-text);
-  font: 500 var(--text-sm) / 1.4 var(--font-ui);
-  cursor: pointer;
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--color-text-dim);
+  font: var(--weight-regular) var(--text-xs) / 1.45 var(--font-ui);
 }
 
-.zoom-btn:hover:enabled {
-  background: var(--color-hover);
-  color: var(--color-text);
+.ws-note p {
+  margin: 0;
 }
 
-.zoom-btn:disabled {
-  color: var(--color-text-faint);
-  cursor: default;
+.ws-note-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
-.zoom-level {
-  min-width: 4.5ch;
-  padding-inline: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
-  background: var(--color-field);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform var(--duration-fast);
-}
-
-.btn:hover {
-  background: var(--color-hover);
-}
-
-.btn:active {
-  transform: translateY(1px);
-}
-
-.btn-accent {
-  border-color: transparent;
-  background: var(--color-accent-fill);
-  color: var(--color-accent-ink);
-}
-
-.btn-accent:hover {
-  background: color-mix(in oklch, var(--color-accent-fill) 85%, white);
-}
-
-.btn-danger {
-  border-color: color-mix(in oklch, var(--color-danger) 60%, transparent);
-  color: var(--color-danger);
-}
-
-/* A button that cannot be pressed now says so. */
-.btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* ── Popovers ────────────────────────────────────────── */
-/* Menus are popovers: in the top layer, placed beside the button that opens them (its
-   implicit anchor) and kept on screen by position-try-fallbacks. */
 [popover] {
   inset: auto;
   margin: 0;
   color: inherit;
 }
 
-/* A menu of actions on one thing (src/ui/context-menu.js): beside its control, or at the
-   pointer that right-clicked. */
 .context-menu:popover-open {
   position-area: bottom span-left;
   position-try-fallbacks: flip-inline, flip-block;
   margin: 4px 0;
   display: flex;
   flex-direction: column;
-  min-width: 9rem;
-  padding: var(--space-1);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-m);
+  min-width: 10rem;
+  max-width: min(28rem, calc(100vw - 16px));
+  max-height: min(60vh, 480px);
+  overflow: auto;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-l);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
 }
 
 .context-menu.is-at-point:popover-open {
   position-area: none;
+  left: var(--at-x);
+  top: var(--at-y);
   margin: 0;
 }
 
 .context-menu-item {
-  padding: 5px 8px;
+  flex: none;
+  overflow: hidden;
+  padding: 6px 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: transparent;
   color: var(--color-text);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
+  font: var(--weight-regular) var(--text-sm) / 1.35 var(--font-ui);
   text-align: left;
   cursor: pointer;
 }
@@ -382,9 +455,8 @@ input[type='radio'],
   background: var(--color-hover);
 }
 
-/* A switch: its tick in a gutter of its own, shown while it is on. */
-.context-menu-item[role='menuitemcheckbox']::before {
-  /* Drawn, not read: `aria-checked` says it, and the item keeps its own name. */
+.context-menu-item[role='menuitemcheckbox']::before,
+.context-menu:has([role='menuitemcheckbox']) .context-menu-item[role='menuitem']::before {
   content: '✓' / '';
   display: inline-block;
   width: 1.4em;
@@ -398,23 +470,21 @@ input[type='radio'],
 
 .context-menu-sep {
   height: 1px;
-  margin: var(--space-1) 4px;
+  margin: 4px 6px;
   background: var(--color-line);
 }
 
-/* ── Palette ─────────────────────────────────────────── */
 .palette {
   position-area: bottom span-left;
   margin-top: 6px;
-  width: min(360px, calc(100vw - 32px));
-  /* Under the top bar, scrolling in a short window rather than moving up over its own button. */
+  width: min(340px, calc(100vw - 32px));
   max-height: calc(100dvh - 3.5rem);
   overflow-y: auto;
-  padding: var(--space-2);
-  border: 1px solid var(--color-line-strong);
+  padding: 4px;
+  border: 0;
   border-radius: var(--radius-l);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
   transition: opacity var(--duration-fast);
 }
 
@@ -425,22 +495,22 @@ input[type='radio'],
 
 .palette-list {
   display: grid;
-  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .palette-item {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  column-gap: var(--space-3);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
   width: 100%;
-  padding: 8px;
+  padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-m);
   background: transparent;
   text-align: left;
+  white-space: nowrap;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -450,132 +520,139 @@ input[type='radio'],
   background: var(--color-hover);
 }
 
-.palette-glyph {
-  grid-row: span 2;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
-  background: var(--color-field);
-  color: var(--color-text-dim);
+.palette-item:focus-visible {
+  outline: none;
+  background: var(--color-hover);
 }
 
-.palette-item:hover .palette-glyph {
+.palette-glyph {
+  flex: none;
+  width: 16px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.palette-item:is(:hover, :focus-visible) .palette-glyph {
   color: var(--color-accent);
 }
 
 .palette-name {
+  flex: none;
   font-size: var(--text-sm);
   font-weight: 500;
 }
 
 .palette-desc {
-  font-size: var(--text-xs);
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
   color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
 }
 
-/* ── Config ──────────────────────────────────────────── */
-/* App-wide switches: the menu drops under its button, looking like the omp menus. */
-.config-menu:popover-open {
-  position-area: bottom span-left;
-  position-try-fallbacks: flip-inline;
-  margin-top: 4px;
+.palette-hint {
+  margin: 0;
+  padding: 6px 8px 4px;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.3 var(--font-ui);
+}
+
+.settings {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.settings-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  width: min(22rem, calc(100vw - 16px));
-  /* Under the top bar (its button's bottom is under 3rem down): scrolls rather than moving up over it. */
-  max-height: calc(100dvh - 3.5rem);
-  overflow-y: auto;
-  padding: var(--space-1);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-l);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
-  font: var(--weight-regular) var(--text-sm) / 1.4 var(--font-ui);
+  gap: var(--space-4);
 }
 
-/* Whose settings follow: this browser's, or the daemon's (every browser's). */
-.config-heading {
-  margin: var(--space-2) 8px 2px;
+.settings-section + .settings-section {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+
+.settings-heading {
+  margin: 0 0 var(--space-1);
   color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  font-weight: 500;
+  font: 600 var(--text-2xs) / 1.4 var(--font-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
-.config-heading:first-child {
-  margin-top: 4px;
+.settings .config-legend {
+  display: none;
 }
 
-/* A switch or choice: its control centred on the label's line, the detail under the label. */
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 7px 0;
+}
+
+.settings-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.settings-row.is-error .config-detail {
+  color: var(--color-danger);
+}
+
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.zoom-level {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+}
+
 .config-setting {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: start;
   gap: 1px var(--space-3);
-  padding: 6px 8px;
-  border-radius: var(--radius-m);
+  padding: 7px 0;
   cursor: pointer;
 }
 
-.config-setting:hover {
-  background: var(--color-hover);
+.config-setting:has(> .switch) {
+  grid-template-columns: 1fr auto;
 }
 
-.config-setting input,
-.connectors-switch {
+.config-setting > .switch {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   align-self: center;
-  margin: 0;
-  appearance: none;
-  cursor: pointer;
-  transition: background-color var(--duration-fast), border-color var(--duration-fast);
 }
 
-.config-setting input:disabled,
-.connectors-switch:disabled {
-  opacity: 0.4;
-  cursor: default;
+.config-setting > input[type='radio'] {
+  align-self: center;
 }
 
-/* A toggle: a pill whose knob slides across, filled in the accent while on (Config's, and the
-   Connectors window's, ui/connectors.js). */
-.config-setting input[type='checkbox'],
-.connectors-switch {
-  position: relative;
-  width: 26px;
-  height: 15px;
-  border-radius: 999px;
-  background: var(--color-line-strong);
+.config-name {
+  font-size: var(--text-sm);
 }
 
-.config-setting input[type='checkbox']::before,
-.connectors-switch::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--color-text-dim);
-  transition: transform var(--duration-fast) var(--ease-snap), background-color var(--duration-fast);
+.config-detail {
+  grid-column: 2;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
 }
 
-.config-setting input[type='checkbox']:checked,
-.connectors-switch:checked {
-  background: var(--color-accent-fill);
+.config-setting:has(> .switch) > .config-detail {
+  grid-column: 1;
 }
 
-.config-setting input[type='checkbox']:checked::before,
-.connectors-switch:checked::before {
-  transform: translateX(11px);
-  background: white;
-}
-
-/* A choice of one, anywhere (Config, an agent's questions): no ring, a soft disc that turns the
-   accent, with a white centre, once picked. */
 input[type='radio'] {
   flex: none;
   width: 14px;
@@ -597,87 +674,25 @@ input[type='radio']:checked {
   background: radial-gradient(var(--color-accent-ink) 0 2.5px, transparent 3px), var(--color-accent-fill);
 }
 
-.config-setting input[type='radio'] {
-  justify-self: center;
-}
-
-.config-detail {
-  grid-column: 2;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-}
-
-/* In the Config menu, a switch's or choice's description floats under its name only while the
-   pointer rests on the name, or its control has the keyboard's focus: out of view, it stays in the
-   label for screen readers, and over the rows below, so nothing moves under the pointer. */
-.config-menu .config-setting {
-  position: relative;
-}
-
-.config-menu .config-name {
-  justify-self: start;
-}
-
-.config-menu .config-setting > .config-detail {
-  position: absolute;
-  grid-row: 1;
-  top: calc(100% + 4px);
-  left: -8px;
-  right: 0;
-  z-index: 1;
-  padding: 4px 8px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-m);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
-  color: var(--color-text-dim);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--duration-fast);
-}
-
-.config-menu .config-name:hover + .config-detail,
-.config-menu .config-setting:has(input:focus-visible) > .config-detail {
-  opacity: 1;
-}
-
-.config-menu .config-name:hover + .config-detail {
-  transition-delay: 150ms;
-}
-
-/* A choice of one (the agents' browser): its rows are the menu's own, under a heading. */
 .config-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   margin: 0;
-  padding: var(--space-1) 0 0;
+  padding: 0;
   border: 0;
-  border-top: 1px solid var(--color-line);
-}
-
-.config-legend {
-  padding: 4px 8px 0;
 }
 
 .config-group > .config-detail {
-  margin: 0;
-  padding: 0 8px;
+  margin: 0 0 var(--space-1);
 }
 
-/* Phone access, while on: how it is doing, and Set up a phone. Memory, while on: Import. */
 .config-phone-panel,
 .config-memory-import {
   display: flex;
   flex-direction: column;
   align-items: start;
-  gap: var(--space-1);
-  padding: 0 6px 4px;
-}
-
-.config-phone-panel[hidden],
-.config-memory-import[hidden] {
-  display: none;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
 }
 
 .config-phone-panel p,
@@ -685,512 +700,29 @@ input[type='radio']:checked {
   margin: 0;
 }
 
-/* Its switch lines up with the menu's others, outside the panel's padding. */
 .config-memory-import > .config-setting {
   align-self: stretch;
-  margin: 0 -6px;
 }
 
 .config-phone-panel.is-error .config-phone-state {
   color: var(--color-danger);
 }
 
-/* How long the phone's passkey unlocks sending: a whole number of minutes, inline. */
 .config-phone-unlock {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   font-size: var(--text-sm);
 }
 
 .config-phone-minutes {
   width: 5em;
-  padding: 2px 6px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
-  background: var(--color-field);
-  color: var(--color-text);
-  font: inherit;
+  height: 26px;
 }
 
-/* Phone setup (ui/phone-setup.js): a panel over the workbench, on Spotlight's dimmed backdrop.
-   The dialog has no padding of its own, so a click on it is a click outside its body. */
-.phone-setup {
-  width: min(460px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  margin: auto;
-  padding: 0;
-  overflow: auto;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 14px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-lift);
-  color: var(--color-text);
-}
-
-.phone-setup::backdrop {
-  background: oklch(0% 0 0 / 0.4);
-  backdrop-filter: blur(2px);
-}
-
-.phone-setup-body {
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  gap: var(--space-2);
-  padding: var(--space-4);
-}
-
-.phone-setup-body p {
-  margin: 0;
-}
-
-.phone-setup-head {
-  display: flex;
-  align-self: stretch;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.phone-setup-title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.phone-setup-steps,
-.phone-setup-send {
-  display: contents;
-}
-
-.phone-setup-step {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-
-.phone-setup-detail {
-  color: var(--color-text-dim);
-  font-size: var(--text-sm);
-}
-
-.phone-setup-state.is-error {
-  color: var(--color-danger);
-}
-
-.phone-setup-warning {
-  color: var(--color-text);
-}
-
-/* Dark modules on light, whatever the theme, as phone cameras read them. */
-.phone-setup-qr {
-  width: 12rem;
-  height: 12rem;
-  padding: 8px;
-  border-radius: var(--radius-s);
-  background: white;
-}
-
-.phone-setup-url,
-.phone-setup-fingerprint {
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.phone-setup-fingerprint {
-  font-family: var(--font-code);
-  font-size: var(--text-sm);
-}
-
-.phone-setup-devices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-/* Accounts and Telegram: one row each, its button at its end. */
-.config-accounts {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 1px var(--space-3);
-  margin-top: var(--space-1);
-  padding: var(--space-2) 8px 6px;
-  border-top: 1px solid var(--color-line);
-}
-
-.config-accounts > .config-detail {
-  grid-column: 1;
-}
-
-.config-accounts > .btn {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  padding: 3px 10px;
-  font-size: var(--text-xs);
-}
-
-/* ── omp login (ui/login.js), in Setup and Accounts ──── */
-.login {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.login-status {
-  margin: 0;
-  color: var(--color-text-dim);
-  font-size: var(--text-sm);
-}
-
-.login-hint {
-  margin: 0;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  line-height: 1.4;
-}
-
-/* What omp waits on, then Cancel, side by side where they fit; the question over its box. */
-.login-browser,
-.login-form,
-.login-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.login-browser > .login-hint {
-  flex: 1 1 16rem;
-}
-
-.login-question {
-  flex-basis: 100%;
-  color: var(--color-text-dim);
-  font-size: var(--text-xs);
-}
-
-.login-input,
-.login-pick-input {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-m);
-  background: var(--color-field);
-  color: var(--color-text);
-  font: var(--weight-regular) var(--text-sm) / 1.3 var(--font-ui);
-}
-
-.login-input:focus-visible,
-.login-pick-input:focus-visible {
-  border-color: var(--color-line-focus);
-  outline: none;
-}
-
-/* The provider list: a box to search, its matches dropping down under it while it has focus. */
-.login-pick {
-  position: relative;
-  display: flex;
-  max-width: 26rem;
-}
-
-.login-pick-list {
-  position: absolute;
-  top: calc(100% + 4px);
-  inset-inline: 0;
-  z-index: 2;
-  max-height: 15rem;
-  margin: 0;
-  padding: 4px;
-  overflow: auto;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-m);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
-  list-style: none;
-  scrollbar-width: thin;
-}
-
-.login-pick-option,
-.login-pick-empty {
-  padding: 6px 8px;
-  border-radius: var(--radius-s);
-  font-size: var(--text-sm);
-}
-
-.login-pick-option {
-  cursor: pointer;
-}
-
-.login-pick-option:hover,
-.login-pick-option.is-active {
-  background: var(--color-hover);
-}
-
-.login-pick-option.is-active {
-  box-shadow: inset 2px 0 0 var(--color-accent);
-}
-
-.login-pick-empty {
-  color: var(--color-text-faint);
-}
-
-.login-details > summary {
-  width: fit-content;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  cursor: pointer;
-}
-
-.login-output {
-  max-height: 16rem;
-  margin: var(--space-1) 0 0;
-  padding: var(--space-2);
-  overflow: auto;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
-  background: var(--color-inset);
-  font: var(--weight-regular) var(--text-xs) / 1.5 var(--font-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* ── Workspace switcher ──────────────────────────────── */
-/* The workspace shown, by name, and a chevron. */
-.ws-switch {
-  gap: 5px;
-  max-width: 14rem;
-  padding-inline: 8px;
-}
-
-.ws-switch .stroke-icon {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--color-text-dim);
-}
-
-.ws-switch .ws-caret {
-  width: 8px;
-  height: 8px;
-  stroke-width: 1.75;
-}
-
-.ws-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The layout is not being saved: shown, never hidden. */
-.ws-switch.is-unsaved,
-.ws-switch.is-unsaved:hover {
-  border-color: var(--color-danger);
-}
-
-/* The menu, set as Config's: a row per workspace, and New workspace at its foot. */
-.ws-menu:popover-open {
-  position-area: bottom span-left;
-  position-try-fallbacks: flip-inline;
-  margin-top: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(20rem, calc(100vw - 16px));
-  max-height: calc(100dvh - 3.5rem);
-  overflow-y: auto;
-  padding: var(--space-1);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-l);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
-  font: var(--weight-regular) var(--text-sm) / 1.4 var(--font-ui);
-}
-
-.ws-row {
-  position: relative;
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  padding: 6px 8px;
-  border-radius: var(--radius-m);
-  cursor: pointer;
-}
-
-.ws-row:hover,
-.ws-row:focus-visible {
-  outline: none;
-  background: var(--color-hover);
-}
-
-/* A window dragged here moves to this workspace. */
-.ws-row.is-drop {
-  background: color-mix(in oklch, var(--color-accent) 22%, transparent);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
-}
-
-.ws-row-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ws-row-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-dim);
-}
-
-/* The one shown: filled, its name bright, as the Sessions row of the window used last is. */
-.ws-row[aria-current='true'] {
-  background: var(--color-hover);
-}
-
-.ws-row[aria-current='true'] .ws-row-name {
-  color: var(--color-text);
-  font-weight: 500;
-}
-
-.ws-row-detail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-}
-
-.ws-row-keys {
-  flex: none;
-  color: var(--color-text-faint);
-  font: var(--text-xs) / 1 var(--font-ui);
-  letter-spacing: 0.04em;
-}
-
-/* Rename and Delete float over the row's right end (its shortcut), as a Sessions row's actions
-   do: shown while the row is pointed at or focused, on the row's own fill. */
-.ws-row-tools {
-  position: absolute;
-  inset: 0 6px 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-left: var(--space-2);
-  border-radius: var(--radius-m);
-  /* The row's fill laid over the menu's, so it is as opaque as the row looks. */
-  background: linear-gradient(var(--color-hover), var(--color-hover)) var(--color-surface-raised);
-  visibility: hidden;
-}
-
-/* Not while a window is dragged over the rows to drop it on one. */
-body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
-  visibility: visible;
-}
-
-.ws-row:is(:hover, :focus-within) .ws-row-keys {
-  visibility: hidden;
-}
-
-.ws-row-action {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--color-text-dim);
-  cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
-}
-
-.ws-row-action:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
-}
-
-.ws-row-action:focus-visible {
-  outline: 1px solid var(--color-accent);
-}
-
-.ws-row-action .stroke-icon {
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.25;
-}
-
-.ws-rename {
-  display: flex;
-  padding: 3px 4px;
-}
-
-.ws-rename-input {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 6px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-}
-
-.ws-rename-input:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
-.ws-note {
-  margin: 0;
-  padding: 6px 8px;
-  color: var(--color-text-dim);
-  font-size: var(--text-xs);
-}
-
-.ws-actions {
-  display: flex;
-  gap: var(--space-2);
-  padding: 2px 8px 6px;
-}
-
-/* New workspace: an item of the menu's own, under a hairline. */
-.ws-new {
-  margin-top: 2px;
-  padding: 2px 0 0;
-  border-top: 1px solid var(--color-line);
-}
-
-.ws-new .btn {
-  justify-content: flex-start;
-  width: 100%;
-  margin-top: 2px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-m);
-  background: transparent;
-  color: var(--color-text-dim);
-  font-weight: var(--weight-regular);
-}
-
-.ws-new .btn::before {
-  content: '+';
-  width: 1em;
-  color: var(--color-text-faint);
-}
-
-.ws-new .btn:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
-}
-
-/* ── Deck & grid ─────────────────────────────────────── */
 .deck {
   min-height: 0;
-  padding: 0 var(--space-2) var(--space-2);
+  padding: 0 6px 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
   background-color: var(--color-deck);
@@ -1203,7 +735,6 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   contain: strict;
 }
 
-/* Narrow screens: stacked projection that scrolls instead of splitting. */
 .grid.is-stacked .sash {
   display: none;
 }
@@ -1216,12 +747,27 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
 .grid-empty {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  border-radius: var(--radius-l);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+}
+
+.grid-empty-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.grid-empty-glyph {
   color: var(--color-text-faint);
-  font: var(--weight-regular) var(--text-sm) / 1 var(--font-ui);
+  font-size: var(--text-xs);
+}
+
+.grid-empty-hint {
+  margin: 0;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }
 
 .widget {
@@ -1247,7 +793,6 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   opacity: 0.35;
 }
 
-/* A tab dragged from its strip: the strip stays readable, to drop it back along it. */
 .widget.is-tabbed.is-drag-source {
   opacity: 1;
 }
@@ -1256,59 +801,40 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   opacity: 0.35;
 }
 
-/* A tab of a stack behind the one it shows: still mounted (its state and scroll kept), but
-   neither seen nor reached (render/grid-renderer.js also makes it inert), and its contents
-   skipped by style, layout and paint, so a page of many tabs costs what its shown windows do. */
+/* Behind the tab shown in its place, its contents skipped. No `visibility` or `inert`: both are
+   inherited, so flipping them restyles every element of a long transcript on each switch. */
 .widget.is-tab-hidden {
-  visibility: hidden;
+  z-index: -1;
+  border-color: transparent;
+  background: none;
   content-visibility: hidden;
 }
 
-/* Inset, because `contain: strict` clips anything painted outside the frame. */
-.widget.is-unread {
-  border-color: var(--color-accent);
-  box-shadow:
-    inset 0 0 0 1px var(--color-accent),
-    inset 0 0 0 4px color-mix(in oklch, var(--color-accent) 12%, transparent);
-}
-
-/* The windows a Sessions row or a Timeline label points at (ctx.outline): inset, as above, so
-   nothing shifts; after it, so pointing at an unread window still shows. */
 .widget.is-outlined {
-  border-color: var(--color-text);
-  box-shadow: inset 0 0 0 1px var(--color-text);
+  border-color: var(--color-line-focus);
 }
 
 .widget-head {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 6px 0 4px;
+  height: 36px;
+  padding: 0 5px 0 14px;
   border-bottom: 1px solid var(--color-line);
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
 
-/* Windows of related conversations (a conversation and its forks) shown together: their top
-   bars striped and tinted in the family's colour (app.js drawFamilies). */
-.widget[data-family='1'] { --family: var(--color-family-1); }
-.widget[data-family='2'] { --family: var(--color-family-2); }
-.widget[data-family='3'] { --family: var(--color-family-3); }
-.widget[data-family='4'] { --family: var(--color-family-4); }
-.widget[data-family='5'] { --family: var(--color-family-5); }
-.widget[data-family='6'] { --family: var(--color-family-6); }
-
-.widget[data-family] .widget-head {
-  background: color-mix(in oklch, var(--family) 12%, transparent);
-  box-shadow: inset 0 3px 0 var(--family);
+/* Finished while unseen: a line along the top, findable among the windows without framing one. */
+.widget.is-unread .widget-head {
+  box-shadow: inset 0 2px 0 var(--color-accent);
 }
 
 .widget-actions {
   flex: none;
-  /* Pushed to the bar's right end, whatever sits before it (a title, a stack's tabs, its +). */
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -1317,83 +843,87 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   cursor: default;
 }
 
-.widget-actions:empty {
-  display: none;
-}
-
-.widget-grip,
-.widget-plus,
-.widget-close {
+.widget-grip {
+  position: absolute;
+  inset: 0 auto 0 0;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 14px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: var(--color-text-faint);
   cursor: inherit;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
+  opacity: 0;
+  transition: opacity var(--duration-fast);
 }
 
-.widget-head:hover .widget-grip {
-  color: var(--color-text-dim);
+.widget-head:hover .widget-grip,
+.widget-grip:focus-visible {
+  opacity: 1;
 }
 
-.widget-plus,
-.widget-close {
-  cursor: pointer;
+.widget-head > .btn-icon {
+  width: 26px;
+  min-height: 26px;
 }
 
-/* A drawn × or +, centred in its button (ui/dom.js crossIcon, plusIcon). */
-.stroke-icon {
+.widget-head > .btn-icon .stroke-icon {
   width: 10px;
   height: 10px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-.widget-tab-close .stroke-icon {
-  width: 8px;
-  height: 8px;
-}
-
-.widget-plus:hover,
-.widget-close:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
 }
 
 .widget-glyph {
-  color: var(--color-accent);
-  font-size: 12px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
 }
 
 .widget-title {
+  display: flex;
   flex: 0 1 auto;
+  gap: 5px;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   color: var(--color-text-dim);
-  font: 500 var(--text-xs) / 1 var(--font-ui);
-  text-overflow: ellipsis;
+  font: 500 var(--text-sm) / 1 var(--font-ui);
   white-space: nowrap;
 }
 
-.widget-label {
-  margin-left: 4px;
-  color: var(--color-text);
-  font-weight: 500;
+.widget-title > * {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* A stack's tabs, in its shown window's head instead of the glyph and title (render/tab-strip.js). */
+.widget-crumb {
+  flex-shrink: 100;
+  min-width: 3em;
+}
+
+.widget-crumb,
+.widget-crumb-sep {
+  color: var(--color-text-faint);
+  font-weight: var(--weight-regular);
+}
+
+.widget-crumb-sep {
+  flex: none;
+}
+
+.widget-label {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
 .widget-tabs {
   display: none;
   flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
   min-width: 0;
   align-self: stretch;
+  margin-left: -2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1406,65 +936,63 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   display: none;
 }
 
+/* Its close floats over the name's faded end on hover, so no tab spends room on a hidden button. */
 .widget-tab {
+  position: relative;
   flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 72px;
-  max-width: 200px;
-  padding: 0 4px 0 8px;
+  min-width: 52px;
+  max-width: 180px;
+  height: 26px;
+  padding: 0 10px 0 8px;
   border: 0;
+  border-radius: var(--radius-m);
   background: transparent;
   color: var(--color-text-faint);
-  font: 500 var(--text-xs) / 1 var(--font-ui);
+  font: 500 var(--text-sm) / 1 var(--font-ui);
   cursor: inherit;
-  transition: color var(--duration-fast), box-shadow var(--duration-fast);
+  transition: color var(--duration-fast), background-color var(--duration-fast);
 }
 
 .widget-tab:hover {
+  background: var(--color-field);
   color: var(--color-text-dim);
 }
 
 .widget-tab[aria-selected='true'] {
+  flex-shrink: 0.2;
+  background: var(--color-hover);
   color: var(--color-text);
-  box-shadow: inset 0 -2px 0 var(--color-accent);
 }
 
-/* Outlined, from the keyboard or from elsewhere, a tab's corners are round, as a window's are. */
 .widget-tab:focus-visible {
   outline-offset: -2px;
-  border-radius: var(--radius-m);
 }
 
-/* Pointed at from elsewhere (ctx.outline) while stacked behind another window. */
 .widget-tab.is-outlined {
+  background: var(--color-hover-strong);
   color: var(--color-text);
-  border-radius: var(--radius-m);
-  box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
 .widget-tab-glyph {
-  color: var(--color-accent);
-  font-size: 12px;
-  opacity: 0.6;
+  flex: none;
+  width: 14px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-align: center;
 }
 
-.widget-tab[aria-selected='true'] .widget-tab-glyph {
-  opacity: 1;
-}
-
-/* Its agent at work, the glyph turns, in a lone window's head and on its tab (ctx.setActivity). */
 .widget-glyph[data-activity='working'],
 .widget-tab[data-activity='working'] .widget-tab-glyph {
+  color: var(--color-accent);
   animation: glyph-turn 2.4s linear infinite;
 }
 
-/* Its agent asking its user something, the glyph is amber, as Sessions says it. */
 .widget-glyph[data-activity='asking'],
 .widget-tab[data-activity='asking'] .widget-tab-glyph {
   color: var(--color-warn);
-  opacity: 1;
 }
 
 @keyframes glyph-turn {
@@ -1473,12 +1001,10 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   }
 }
 
-/* No turning: the glyph lit in full instead, as the shown tab's is. */
 @media (prefers-reduced-motion: reduce) {
   .widget-glyph[data-activity='working'],
   .widget-tab[data-activity='working'] .widget-tab-glyph {
     animation: none;
-    opacity: 1;
   }
 }
 
@@ -1504,26 +1030,50 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
 }
 
 .widget-tab-close {
-  flex: none;
+  position: absolute;
+  top: 50%;
+  right: 5px;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
+  translate: 0 -50%;
   border-radius: var(--radius-s);
-  color: var(--color-text-faint);
-  font-size: 14px;
+  color: var(--color-text-dim);
   opacity: 0;
   cursor: pointer;
   transition: opacity var(--duration-fast), background-color var(--duration-fast);
 }
 
-.widget-tab:is(:hover, :focus-visible, [aria-selected='true']) .widget-tab-close {
+.widget-tab:is(:hover, :focus-visible) .widget-tab-close {
   opacity: 1;
 }
 
+.widget-tab:is(:hover, :focus-visible) .widget-tab-name {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent calc(100% - 12px));
+}
+
+.widget-tab:is(:hover, :focus-visible) .widget-tab-dot {
+  visibility: hidden;
+}
+
+/* Five or more: a resting tab drops its glyph unless its agent works or asks, so names keep the room. */
+.widget-tabs:has(> :nth-child(5)) .widget-tab:not([aria-selected='true'], [data-activity]) .widget-tab-glyph {
+  display: none;
+}
+
+.widget-tabs:has(> :nth-child(5)) .widget-tab {
+  min-width: 40px;
+}
+
 .widget-tab-close:hover {
-  background: var(--color-hover);
+  background: var(--color-hover-strong);
   color: var(--color-text);
+}
+
+.widget-tab-close .stroke-icon {
+  width: 8px;
+  height: 8px;
 }
 
 .widget-body {
@@ -1558,7 +1108,6 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   color: var(--color-danger);
 }
 
-/* ── Sashes ──────────────────────────────────────────── */
 .sash {
   position: absolute;
   top: 0;
@@ -1595,7 +1144,6 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   height: 2px;
 }
 
-/* Hit area wider than the visible gap. */
 .sash::after {
   content: '';
   position: absolute;
@@ -1620,7 +1168,6 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   transition-delay: 0ms;
 }
 
-/* ── Drop indicator & snap guide ─────────────────────── */
 .drop-indicator {
   position: absolute;
   inset: 0;
@@ -1647,7 +1194,7 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
 }
 
 .drop-fill {
-  background-color: color-mix(in oklch, var(--color-accent-fill) 18%, oklch(15% 0.004 286 / 0.92));
+  background-color: color-mix(in oklch, var(--color-accent-fill) 18%, color-mix(in oklch, var(--color-surface) 92%, transparent));
 }
 
 .drop-label {
@@ -1663,7 +1210,6 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   transition: transform var(--duration-snap) var(--ease-snap);
 }
 
-/* Where a tab dropped into a window's head goes (drag-controller.js). */
 .drop-caret {
   position: absolute;
   top: 0;
@@ -1705,35 +1251,46 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   opacity: 0.9;
 }
 
-/* A window's whole name, under its tab or title where that cuts it short (ui/full-name.js). */
 .full-name:popover-open {
   position-area: bottom span-right;
   position-try-fallbacks: flip-inline;
   max-width: min(36rem, calc(100vw - 16px));
   margin: 4px 0 0;
   padding: 5px 8px;
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
   color: var(--color-text);
   font: 500 var(--text-xs) / 1.4 var(--font-ui);
   overflow-wrap: anywhere;
   pointer-events: none;
 }
 
-/* A conversation's recap (ui/recap-card.js): under a Sessions row the pointer rests on, or under an
-   agent window's Recap; each places it (sessions.css, omp.css). */
 .recap-card:popover-open {
   width: min(24rem, calc(100vw - 16px));
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-m);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-l);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
   color: var(--color-text);
   font: var(--weight-regular) var(--text-sm) / 1.45 var(--font-ui);
   overflow-wrap: anywhere;
+}
+
+.hover-card:popover-open {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline, flip-block;
+  margin: 6px 0;
+  animation: hover-card-in var(--duration-fast) var(--ease-snap);
+}
+
+@keyframes hover-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
 }
 
 .recap-name {
@@ -1773,7 +1330,6 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   font-size: var(--text-xs);
 }
 
-/* A manual popover, so it stays above the top bar's menus (which a drag can drop into). */
 .drag-ghost {
   position: fixed;
   inset: 0 auto auto 0;
@@ -1782,10 +1338,10 @@ body:not(.is-dragging) .ws-row:is(:hover, :focus-within) .ws-row-tools {
   color: var(--color-text);
   margin: 14px 0 0 14px;
   padding: 6px 10px;
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-float);
   font: 500 var(--text-xs) / 1 var(--font-ui);
   white-space: nowrap;
   pointer-events: none;

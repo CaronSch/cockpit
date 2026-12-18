@@ -1,20 +1,4 @@
-/**
- * The omp transcript's selection highlight, drawn as in Google Docs: while the pointer drags,
- * it already covers whole words (ui/word-snap.js) and its edges glide from word to word. The
- * real selection is the browser's own and is left alone until the pointer lets go, when the
- * selection popup snaps it to the same words; so copying, Comment and Ask are unchanged.
- *
- * The browser's highlight is made transparent in the transcript and one box per line is drawn
- * in a layer over it instead: the layer is not inside the transcript, whose children are its
- * items, so it follows the transcript's scroll by moving its content. Boxes are reused from
- * one draw to the next, which is what lets CSS animate them.
- *
- * Only what is on screen is measured and drawn, again as the transcript scrolls: a drag past a
- * window's edge selects from there to the top of the page, and measuring all of a long
- * transcript on every change of the selection took seconds.
- *
- * Off (the app's "Animated selection" setting), the browser draws the selection as usual.
- */
+/** The omp transcript's selection highlight, drawn as in Google Docs. */
 import { el } from '../ui/dom.js';
 import { cancel, measure } from '../ui/frame.js';
 import { snappedRange } from '../ui/word-snap.js';
@@ -22,12 +6,7 @@ import { onSelectionIn } from './selection-watch.js';
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
 
-/**
- * Text boxes merged into one box per line: a line's boxes (a word in bold, a bit of code)
- * overlap vertically by more than half the shorter one's height. Empty boxes, and those outside
- * `view` (the transcript's visible box), are dropped.
- * @param {Iterable<Box>} boxes @param {DOMRect} view @returns {Box[]} top to bottom
- */
+/** @param {Iterable<Box>} boxes @param {DOMRect} view @returns {Box[]} */
 function lineBoxes(boxes, view) {
   /** @type {Box[]} */
   const lines = [];
@@ -47,11 +26,7 @@ function lineBoxes(boxes, view) {
   return lines.sort((a, b) => a.top - b.top);
 }
 
-/**
- * The first of `items` (in the order they are laid out, top to bottom) for which `past` holds,
- * or their count if none: `past` is false for some first items and true for the rest.
- * @param {HTMLCollection} items @param {(item: Element) => boolean} past
- */
+/** @param {HTMLCollection} items @param {(item: Element) => boolean} past */
 function firstPast(items, past) {
   let low = 0;
   let high = items.length;
@@ -63,10 +38,7 @@ function firstPast(items, past) {
   return low;
 }
 
-/**
- * The part of `range` in the transcript's items on screen (`view`), or null if none is.
- * @param {Range} range @param {HTMLElement} transcript @param {DOMRect} view @returns {Range | null}
- */
+/** @param {Range} range @param {HTMLElement} transcript @param {DOMRect} view @returns {Range | null} */
 function onScreen(range, transcript, view) {
   const items = transcript.children;
   const first = firstPast(items, (item) => item.getBoundingClientRect().bottom > view.top);
@@ -76,30 +48,22 @@ function onScreen(range, transcript, view) {
   shown.setStartBefore(items[first]);
   shown.setEndAfter(items[end - 1]);
   const part = range.cloneRange();
-  // Moving one end past the other collapses the range: nothing of it is on screen.
   if (range.compareBoundaryPoints(Range.START_TO_START, shown) < 0) part.setStart(shown.startContainer, shown.startOffset);
   if (range.compareBoundaryPoints(Range.END_TO_END, shown) > 0) part.setEnd(shown.endContainer, shown.endOffset);
   return part.collapsed ? null : part;
 }
 
-/**
- * The boxes of the text `range` covers inside `within`, leaving out what cannot be selected
- * (a table's Copy button): the range's own boxes would include whole blocks it spans. Walks
- * from the range's first text node to its last: asking each node whether the range holds it
- * costs as much as the transcript has items, every time.
- * @param {Range} range @param {Node} within @returns {DOMRect[]}
- */
+/** @param {Range} range @param {Node} within @returns {DOMRect[]} */
 function textBoxes(range, within) {
   if (!within.contains(range.startContainer)) return [];
   const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
-  /** The first text node at or after the boundary point `container`, `offset`. @param {Node} container @param {number} offset */
+  /** @param {Node} container @param {number} offset */
   const textFrom = (container, offset) => {
     if (container instanceof Text) return container;
     /** @type {Node | undefined} */
     let node = container.childNodes[offset];
     if (node instanceof Text) return node;
     if (!node) {
-      // At the container's end: after its last descendant.
       node = container;
       while (node.lastChild) node = node.lastChild;
     }
@@ -127,11 +91,7 @@ function textBoxes(range, within) {
   return boxes;
 }
 
-/**
- * Draws `transcript`'s selection in a layer added to `host` (the transcript's positioned
- * parent) while `enabled()`; call `refresh` when that changes.
- * @param {{ host: HTMLElement, transcript: HTMLElement, enabled: () => boolean }} options
- */
+/** @param {{ host: HTMLElement, transcript: HTMLElement, enabled: () => boolean }} options */
 export function attachDragHighlight({ host, transcript, enabled }) {
   const layer = el('div', 'omp-highlight');
   layer.setAttribute('aria-hidden', 'true');
@@ -141,21 +101,18 @@ export function attachDragHighlight({ host, transcript, enabled }) {
   /** @type {HTMLElement[]} */
   const marks = [];
   let pressed = false;
-  /** Whether the next draw follows a scroll: its boxes jump to their lines, never glide. */
+  // Whether the next draw follows a scroll: its boxes jump to their lines, never glide.
   let scrolled = false;
 
-  /** Reads where the selection's lines are on screen; returns what draws them. */
   function update() {
     const on = enabled();
     const sel = document.getSelection();
     const range = on && sel && sel.rangeCount && !sel.isCollapsed && transcript.checkVisibility() ? sel.getRangeAt(0) : null;
     const view = transcript.getBoundingClientRect();
-    // While dragging, words are already whole; afterwards the selection is what it shows.
     const part = range && onScreen(pressed ? snappedRange(range) : range, transcript, view);
     const lines = part ? lineBoxes(textBoxes(part, transcript), view) : [];
     const jump = scrolled;
     scrolled = false;
-    // Over the transcript's visible box; the boxes in its content's coordinates.
     const box = { top: transcript.offsetTop, left: transcript.offsetLeft, width: transcript.clientWidth, height: transcript.clientHeight };
     const dx = transcript.scrollLeft - view.left - transcript.clientLeft;
     const dy = transcript.scrollTop - view.top - transcript.clientTop;
@@ -179,10 +136,8 @@ export function attachDragHighlight({ host, transcript, enabled }) {
       for (const mark of marks.slice(lines.length)) mark.hidden = true;
     };
   }
-  /** Draws in the next frame, once however often the selection changes before it. */
   const draw = () => measure(update);
   const follow = () => (content.style.transform = `translate(${-transcript.scrollLeft}px, ${-transcript.scrollTop}px)`);
-  // What scrolls into view is drawn as it comes.
   const onScroll = () => {
     follow();
     if (document.getSelection()?.isCollapsed ?? true) return;

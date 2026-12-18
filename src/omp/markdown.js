@@ -1,15 +1,4 @@
-/**
- * Safe markdown subset for agent text: parses into a small block/inline tree, never HTML.
- *
- * Supported: paragraphs (newlines kept as line breaks), ATX headings, fenced code with a
- * language, inline code, bold/italic, bullet and numbered lists, block quotes, horizontal
- * rules, links and autolinks, Obsidian wiki links (`[[note]]`, `[[note#heading|label]]`, embeds `![[note]]`; not a citation link `[[1]](url)` nor code such as `a[[0]]`), `mermaid` diagrams and `vega-lite` charts (a closed fence), images on this machine (`![alt](/abs/or/~/path.png)`), and GFM tables (column alignment, inline formatting in cells;
- * a table may start right under a paragraph line), and TeX math: `$$…$$` and `\[…\]` on their
- * own as display math, `$…$` and `\(…\)` inline (markdown-dom.js renders it). Raw HTML is
- * plain text. Only
- * http, https and mailto targets become links; anything else stays text. An unterminated
- * fence (text still streaming) runs to the end of the input.
- */
+/** Safe markdown subset for agent text: parses into a small block/inline tree, never HTML. */
 
 /**
  * @typedef {(
@@ -49,16 +38,12 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 const LIST_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/;
 const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
-/** Fenced languages drawn rather than shown as code (visuals.js). @typedef {'mermaid' | 'vega-lite'} VisualLang */
+/** @typedef {'mermaid' | 'vega-lite'} VisualLang */
 /** @param {string} lang @returns {lang is VisualLang} */
 const isVisualLang = (lang) => lang === 'mermaid' || lang === 'vega-lite';
-/** An image file named by an absolute or `~/` path (the daemon serves these: `/api/file`). */
 const LOCAL_IMAGE = /^~?\/[^\s]*\.(png|jpe?g|gif|webp|avif)$/i;
 
-/**
- * Returns the href if it is an absolute http(s) or mailto URL, else null.
- * @param {string} raw @returns {string | null}
- */
+/** @param {string} raw @returns {string | null} */
 export function safeHref(raw) {
   const href = raw.trim();
   // Control characters and whitespace inside a URL are never legitimate here.
@@ -75,18 +60,12 @@ export function parseMarkdown(source) {
 /** @param {string} line */
 const isBlank = (line) => line.trim() === '';
 
-/**
- * True when `line` would open a block other than a paragraph (so it ends a paragraph).
- * @param {string} line
- */
+/** @param {string} line */
 function startsBlock(line) {
   return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || LIST_ITEM.test(line);
 }
 
-/**
- * The cells of a table row: split on unescaped pipes, outer pipes optional, `\|` a literal pipe.
- * @param {string} line @returns {string[]}
- */
+/** @param {string} line @returns {string[]} */
 function splitRow(line) {
   let row = line.trim();
   if (row.startsWith('|')) row = row.slice(1);
@@ -94,10 +73,7 @@ function splitRow(line) {
   return row.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
 }
 
-/**
- * The column alignments if `lines[i]` is a table header with a matching divider under it.
- * @param {string[]} lines @param {number} i @returns {Align[] | null}
- */
+/** @param {string[]} lines @param {number} i @returns {Align[] | null} */
 function tableAt(lines, i) {
   const divider = lines[i + 1];
   if (!lines[i].includes('|') || divider === undefined || !TABLE_DIVIDER.test(divider) || !divider.includes('-')) return null;
@@ -141,7 +117,6 @@ function parseBlocks(lines) {
         i++;
       }
       const lang = fence[2] ?? '';
-      // A diagram or chart is drawn once its fence closes; while it streams in, it is code.
       if (closed && isVisualLang(lang)) blocks.push({ type: 'visual', lang, source: body.join('\n') });
       else blocks.push({ type: 'code', lang, text: body.join('\n') });
       continue;
@@ -165,7 +140,6 @@ function parseBlocks(lines) {
       const inner = [];
       while (i < lines.length && !isBlank(lines[i])) {
         const quoted = QUOTE.exec(lines[i]);
-        // Lazy continuation: an unmarked line right after quoted text continues it.
         inner.push(quoted ? quoted[1] : lines[i]);
         i++;
       }
@@ -186,7 +160,6 @@ function parseBlocks(lines) {
       /** @param {string} row */
       const cells = (row) => {
         const raw = splitRow(row);
-        // Every row has the header's columns: missing cells are empty, extra ones dropped.
         return align.map((_, c) => parseInline(raw[c] ?? ''));
       };
       const start = i;
@@ -195,7 +168,6 @@ function parseBlocks(lines) {
       /** @type {Inline[][][]} */
       const rows = [];
       while (i < lines.length && !isBlank(lines[i]) && lines[i].includes('|')) rows.push(cells(lines[i++]));
-      // The table's own lines as written, for copying it back out as Markdown.
       blocks.push({ type: 'table', align, head, rows, source: lines.slice(start, i).join('\n') });
       continue;
     }
@@ -216,10 +188,7 @@ function stripIndent(line, count) {
   return line.slice(n);
 }
 
-/**
- * @param {string[]} lines @param {number} start
- * @returns {{ block: Block, next: number }}
- */
+/** @param {string[]} lines @param {number} start @returns {{ block: Block, next: number }} */
 function parseList(lines, start) {
   const first = /** @type {RegExpExecArray} */ (LIST_ITEM.exec(lines[start]));
   const ordered = /\d/.test(first[2]);
@@ -239,7 +208,6 @@ function parseList(lines, start) {
     while (i < lines.length) {
       const next = lines[i];
       if (isBlank(next)) {
-        // A blank line continues the item only if indented content follows it.
         let j = i;
         while (j < lines.length && isBlank(lines[j])) j++;
         if (j < lines.length && indentOf(lines[j]) >= contentIndent) {
@@ -253,12 +221,11 @@ function parseList(lines, start) {
       } else if (LIST_ITEM.test(next) || startsBlock(next)) {
         break;
       } else {
-        body.push(next.trim()); // lazy paragraph continuation
+        body.push(next.trim());
       }
       i++;
     }
     items.push(body);
-    // Blank lines between items keep the list going.
     let j = i;
     while (j < lines.length && isBlank(lines[j])) j++;
     if (j > i && j < lines.length && LIST_ITEM.test(lines[j])) i = j;
@@ -276,9 +243,7 @@ const PUNCTUATION = /[!-/:-@[-`{-~]/;
 const WORD = /[\p{L}\p{N}]/u;
 const BARE_URL = /^(https?:\/\/[^\s<]+[^\s<.,;:!?'")\]}])/;
 
-/**
- * @param {string} text @returns {Inline[]}
- */
+/** @param {string} text @returns {Inline[]} */
 export function parseInline(text) {
   /** @type {Inline[]} */
   const out = [];
@@ -339,7 +304,6 @@ export function parseInline(text) {
         i = span.next;
         continue;
       }
-      // An unmatched run of delimiters is literal text.
       let run = 1;
       while (text[i + run] === ch) run++;
       buf += text.slice(i, i + run);
@@ -406,7 +370,6 @@ export function parseInline(text) {
   return out;
 }
 
-/** Math delimiters: what opens, what closes, and whether it is display math. */
 const MATH = /** @type {const} */ ([
   ['$$', '$$', true],
   ['\\[', '\\]', true],
@@ -414,15 +377,7 @@ const MATH = /** @type {const} */ ([
   ['$', '$', false],
 ]);
 
-/**
- * TeX math starting at `start`, or null. Display math may span lines; inline math may not.
- * A single `$` only counts as Pandoc has it, so prices stay text ("$5 and $10"): the opening
- * `$` has no space after it, and the next `$` closes it only with no space before it and no
- * digit after it (else neither is math).
- * Without its closing delimiter, a `\[` or `\(` is the Markdown escape it also is.
- * @param {string} text @param {number} start
- * @returns {{ node: Inline, next: number } | null}
- */
+/** @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null} */
 function parseMath(text, start) {
   for (const [open, close, display] of MATH) {
     if (!text.startsWith(open, start)) continue;
@@ -440,12 +395,7 @@ function parseMath(text, start) {
   return null;
 }
 
-/**
- * `**strong**`, `__strong__`, `*em*`, `_em_` starting at `start`. Underscores only count
- * at word boundaries, so snake_case identifiers stay intact.
- * @param {string} text @param {number} start
- * @returns {{ node: Inline, next: number } | null}
- */
+/** @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null} */
 function parseEmphasis(text, start) {
   const ch = text[start];
   const double = text[start + 1] === ch;
@@ -473,27 +423,12 @@ function parseEmphasis(text, start) {
   return null;
 }
 
-/**
- * `[[…]]` (or the embed `![[…]]`) on one line, nothing in it but the closing brackets, no space
- * just inside either pair (`[[ -f "$x" ]]` is a shell test), and no `(` right after it
- * (`[[1]](url)` is a link titled `[1]`).
- */
 const WIKI_LINK = /^!?\[\[(?!\s)([^[\]\n]+)(?<!\s)\]\](?!\()/;
 
-/** A letter or a digit: one right before `[[` makes it code (`x[["name"]]`, `a[[0, 2]]`), not a link. */
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
-/**
- * An Obsidian wiki link at `start`: the note it names (`target`, as written: the reader finds it
- * in a vault) and the text it shows, as Obsidian shows it: its label after a `|` (written `\|` in
- * a table), else the note and the heading after a `#`, `Note > Heading`. An embed (`![[…]]`) is a
- * link too: the workbench shows no note inside another. A link to a heading of the same note has no
- * target. Null where `[[…]]` is more likely code or a link than a wiki link (WIKI_LINK, WORD_CHAR),
- * so it reads as it would without wiki links.
- * @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null}
- */
+/** @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null} */
 function parseWikiLink(text, start) {
-  // An embed's `!` may have been left as text already: what counts is the character before it.
   const lead = text[start] !== '!' && text[start - 1] === '!' ? start - 1 : start;
   if (WORD_CHAR.test(text[lead - 1] ?? '')) return null;
   const match = WIKI_LINK.exec(text.slice(start));
@@ -503,29 +438,18 @@ function parseWikiLink(text, start) {
   const path = bar === -1 ? inner : inner.slice(0, bar);
   const target = path.split('#')[0].trim();
   const label = (bar === -1 ? '' : inner.slice(bar + 1).trim()) || path.split('#').map((part) => part.trim()).filter(Boolean).join(' > ');
-  // `[[|label]]` names nothing: it stays as written.
   if (!path.trim() || !label) return null;
   return { node: { type: 'wikilink', target, label }, next: start + match[0].length };
 }
 
-/**
- * `![alt](path)` for an image file on this machine (an absolute or `~/` path); null for any
- * other target, which is then read as a link: a remote image is never fetched, since the URL
- * an agent picks could carry what it read.
- * @param {string} text @param {number} start at the `!`
- * @returns {{ node: Inline, next: number } | null}
- */
+/** @param {string} text @param {number} start @returns {{ node: Inline, next: number } | null} */
 function parseImage(text, start) {
   const parts = linkParts(text, start + 1);
   if (!parts || !LOCAL_IMAGE.test(parts.target)) return null;
   return { node: { type: 'image', path: parts.target, alt: parts.label }, next: parts.next };
 }
 
-/**
- * `[label](target)`. Unsafe targets keep their label as plain text.
- * @param {string} text @param {number} start
- * @returns {{ nodes: Inline[], next: number } | null}
- */
+/** @param {string} text @param {number} start @returns {{ nodes: Inline[], next: number } | null} */
 function parseLink(text, start) {
   const parts = linkParts(text, start);
   if (!parts) return null;
@@ -535,8 +459,8 @@ function parseLink(text, start) {
 }
 
 /**
- * The label and target of `[label](target)` at `start`, and where it ends.
- * @param {string} text @param {number} start
+ * @param {string} text
+ * @param {number} start
  * @returns {{ label: string, target: string, next: number } | null}
  */
 function linkParts(text, start) {
@@ -554,7 +478,6 @@ function linkParts(text, start) {
     }
   }
   if (end === -1 || text[end + 1] !== '(') return null;
-  // The target may hold balanced parentheses, e.g. a Wikipedia URL.
   let close = -1;
   for (let j = end + 2, parens = 0; j < text.length; j++) {
     if (text[j] === '(') parens++;

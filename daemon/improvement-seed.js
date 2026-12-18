@@ -1,13 +1,4 @@
-/**
- * The improvements Cockpit ships to every user (improvements.js starts each catalog from them). Agent
- * instructions, hooks and skills that paid off for someone working with agents every day,
- * written so an agent can fit each to another user's machine and habits.
- *
- * Each entry says when it fits (`fits`: what in a user's usage suggests it), what it is for
- * (`goal`), and how to set it up (`setup`), which `/improve <id>` hands the agent as its brief.
- * The small model that keeps the catalog reads `fits` against the user's usage, retires an entry
- * that clearly does not fit, and adds entries of its own in the same shape.
- */
+/** The improvements Cockpit ships to every user (improvements.js starts each catalog from them). */
 /** @import { CatalogEntry } from './improvements.js' */
 
 /** @type {readonly Omit<CatalogEntry, 'source' | 'added'>[]} */

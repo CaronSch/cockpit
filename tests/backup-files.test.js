@@ -62,12 +62,10 @@ test('a portable inventory finds all memory trees and both archives without walk
       const root = roots[/** @type {keyof typeof roots} */ (prefix)];
       await put(join(root, ...parts));
     }
-    // Cockpit's memory: only a project's own folder, never a cleanup's copy or the folder it replaced.
     for (const path of ['token', 'phone-passkeys.json', 'push.json', 'phone-tls.json', 'restart.json', 'scratchpads/note.md.1.tmp', 'memory/stray.md', 'memory/-Users-test-A.cleanup/MEMORY.md', 'memory/-Users-test-A.before-cleanup-2026-12-16T160000/MEMORY.md']) await put(join(roots.state, path));
     for (const path of ['agent.db', 'secrets.yml', 'sessions/-wrong/other.jsonl', 'extensions/tool/.env', 'extensions/tool/node_modules/lib/index.js']) await put(join(roots.agent, path));
     await put(join(roots.claude, 'projects/-Users-test-A/unrelated.jsonl'));
     await put(join(roots.sessions, '-A/.one.jsonl.lock.os'));
-    // Only what omp writes beside a journal: nothing an agent started there would read as configuration.
     for (const path of ['mcp.json', '.mcp.json', '.omp/mcp.json', 'worker/settings.json', 'local/.claude/x.md']) await put(join(roots.sessions, '-A/one', path));
     await symlink(roots.state, join(roots.agent, 'skills', 'linked'));
     await symlink(join(roots.state, 'token'), join(roots.claude, 'projects/-Users-test-A/memory/linked.md'));

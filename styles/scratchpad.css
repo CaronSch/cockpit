@@ -1,5 +1,4 @@
-/* Notes window: its text, with images and files between blocks, filling the window as a page;
-   the pad switcher (All notes) sits in the window's title bar. */
+/* Notes window. */
 
 .widget-body:has(> .scratchpad) {
   padding: 0;
@@ -18,85 +17,6 @@
   outline: 2px dashed var(--color-accent);
   outline-offset: -4px;
 }
-
-/* ── pad switcher ── */
-
-.pad-switch:has(+ :popover-open) {
-  background: var(--color-hover);
-  color: var(--color-text);
-}
-
-.pad-menu:popover-open {
-  position-area: bottom span-left;
-  position-try-fallbacks: flip-inline, flip-block;
-  margin-top: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(360px, calc(100vw - 16px));
-  max-height: 320px;
-  padding: var(--space-1);
-  overflow: auto;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-l);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lift);
-}
-
-.pad-menu-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--color-text);
-  font: var(--weight-regular) var(--text-sm) / 1.35 var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-
-.pad-menu-item:hover,
-.pad-menu-item:focus-visible {
-  background: var(--color-hover);
-  outline: none;
-}
-
-.pad-menu-item[aria-current='true'] .pad-menu-label::before {
-  content: '✓ ';
-  color: var(--color-accent);
-}
-
-.pad-menu-item.is-danger {
-  color: var(--color-danger);
-}
-
-.pad-menu-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pad-menu-detail {
-  color: var(--color-text-faint);
-  font: var(--weight-regular) var(--text-2xs) / 1.4 var(--font-ui);
-}
-
-.pad-menu-sep {
-  height: 1px;
-  margin: var(--space-1) 0;
-  background: var(--color-line);
-}
-
-.pad-menu-confirm {
-  margin: 0;
-  padding: 6px 8px;
-  font-size: var(--text-sm);
-}
-
-/* ── conflict ── */
 
 .scratchpad-conflict {
   display: flex;
@@ -142,25 +62,37 @@
   overflow-wrap: anywhere;
 }
 
-/* ── document ── */
-
-/* Where the notes are written: the whole window but the status line, in the colour of a field,
-   so it reads as a place to type. */
+/* A page: a reading column, centred, on the window's own surface. */
 .pad-doc {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   min-height: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: 20px max(24px, calc((100% - 44rem) / 2)) 40px;
   overflow: auto;
-  border-bottom: 1px solid var(--color-line);
-  background: var(--color-field);
   cursor: text;
 }
 
-.pad-text {
+/* Markdown drawn styled (.pad-marks) under the textarea, whose own text is transparent: both must lay text out alike, so one monospace face
+   (Plex Mono keeps every advance across weights and italics) and nothing that changes a character's width. */
+.pad-block {
+  position: relative;
   flex-shrink: 0;
+}
+
+.pad-text,
+.pad-marks {
+  font: var(--weight-regular) var(--text-xs) / 1.65 var(--font-code);
+  font-synthesis: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 4;
+}
+
+.pad-text {
+  position: relative;
+  display: block;
   width: 100%;
   min-height: 1.55em;
   padding: 0;
@@ -168,9 +100,12 @@
   resize: none;
   border: 0;
   background: transparent;
-  color: var(--color-text);
-  font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-code);
-  tab-size: 4;
+  color: transparent;
+  caret-color: var(--color-text);
+}
+
+.pad-text::selection {
+  color: transparent;
 }
 
 .pad-text:focus {
@@ -181,7 +116,130 @@
   color: var(--color-text-faint);
 }
 
-/* The remove button sits beside the image or file, never over it or the text below. */
+.pad-marks {
+  position: absolute;
+  inset: 0;
+  color: var(--color-text);
+  pointer-events: none;
+  user-select: none;
+}
+
+.pad-line {
+  min-height: 1lh;
+}
+
+/* The Markdown's own markers stay, faint, so what is typed is what the file holds. */
+.pad-marks .mk-marker {
+  color: var(--color-text-faint);
+}
+
+.pad-marks .mk-heading {
+  font-weight: 600;
+}
+
+.pad-marks .mk-heading.mk-marker {
+  color: var(--color-accent);
+}
+
+.pad-marks .mk-strong {
+  font-weight: 600;
+}
+
+.pad-marks .mk-em {
+  font-style: italic;
+}
+
+.pad-marks .mk-strike:not(.mk-marker),
+.pad-marks .mk-done {
+  text-decoration: line-through;
+}
+
+.pad-marks .mk-done {
+  color: var(--color-text-faint);
+}
+
+.pad-marks .mk-link:not(.mk-marker) {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* `code`, a blue chip: its backticks, faint, are the chip's padding. */
+.pad-marks .mk-code {
+  background: color-mix(in oklch, var(--color-accent) 20%, transparent);
+  color: var(--color-code);
+}
+
+.pad-marks .mk-code.mk-marker {
+  color: color-mix(in oklch, var(--color-code) 40%, transparent);
+}
+
+.pad-marks .mk-code.mk-start {
+  border-radius: 4px 0 0 4px;
+}
+
+.pad-marks .mk-code.mk-end {
+  border-radius: 0 4px 4px 0;
+}
+
+/* A list's dash, star or plus is drawn as a bullet over the hidden marker, a hollow one when nested. */
+.pad-marks .mk-bullet {
+  position: relative;
+  color: transparent;
+}
+
+.pad-marks .mk-bullet::before {
+  position: absolute;
+  inset: 0;
+  color: var(--color-accent);
+  text-align: center;
+  content: '•';
+}
+
+.pad-marks .mk-bullet.is-nested::before {
+  content: '◦';
+}
+
+.pad-marks :is(.mk-number, .mk-task) {
+  color: var(--color-accent);
+}
+
+.pad-marks .mk-task.is-done {
+  color: var(--color-text-faint);
+}
+
+.pad-marks .mk-quote {
+  color: var(--color-text-dim);
+  font-style: italic;
+}
+
+.pad-line.mk-quoted {
+  position: relative;
+}
+
+.pad-line.mk-quoted::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--space-2));
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  content: '';
+}
+
+/* Fenced code: a band the width of the pad, past the text on each side; opaque, each line overlapping the next by a pixel, so no seams. */
+.pad-line.mk-fence {
+  --fence: var(--color-surface-raised);
+
+  background: var(--fence);
+  box-shadow:
+    calc(-1 * var(--space-2)) 0 0 var(--fence),
+    var(--space-2) 0 0 var(--fence),
+    0 1px 0 var(--fence);
+  color: var(--color-code);
+}
+
 .pad-image,
 .pad-file {
   display: flex;
@@ -201,36 +259,51 @@
   display: block;
   max-width: 100%;
   max-height: 480px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
+  box-shadow: 0 0 0 1px var(--color-hairline);
 }
 
-.pad-file a {
-  display: inline-block;
-  padding: 4px 8px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
+.pad-file .chip {
+  min-height: 28px;
   color: var(--color-text);
-  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
-.pad-file a::before {
-  content: '📄 ';
+.pad-file .stroke-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pad-file:has(> .pad-table) {
+  flex-wrap: wrap;
+  align-self: stretch;
+}
+
+.pad-table {
+  flex-basis: 100%;
+  max-height: 360px;
+  overflow: auto;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.pad-table .md-table-wrap {
+  overflow: visible;
+}
+
+.pad-table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+}
+
+.pad-table-more {
+  margin-top: var(--space-1);
+  color: var(--color-text-faint);
 }
 
 .pad-remove {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-s);
-  background: var(--color-surface-raised);
-  color: var(--color-text-dim);
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
   opacity: 0;
 }
 
@@ -240,23 +313,25 @@
   opacity: 1;
 }
 
-/* ── footer ── */
-
 .scratchpad-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  padding: 6px var(--space-4);
   color: var(--color-text-faint);
   font: var(--weight-regular) var(--text-2xs) / 1.4 var(--font-ui);
+  opacity: 0.8;
 }
 
 .scratchpad-status.is-error {
   color: var(--color-danger);
 }
 
-.scratchpad-file {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The title's hover card: the pad's name and the file it is kept in. */
+.scratchpad-card-title {
+  margin: 0;
+  font-weight: 500;
+}
+
+.scratchpad-card-path {
+  margin: 2px 0 0;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-code);
 }

@@ -1,14 +1,11 @@
 /**
- * Notes beside the agents: text with screenshots and files in it, filling its window. Each new
- * Notes window (or the + after its title, a tab beside it) starts its own pad, named in the
- * window's title by its first line; All notes, in the title bar, reopens any pad (two windows may
- * show the same one), starts another or deletes this one.
- *
- * A pad is a Markdown file the daemon keeps (`~/.cockpit/scratchpads/<id>.md`), so
- * closing a window loses nothing. Pasted or dropped files are stored beside it and shown
- * inline between text blocks (see `scratchpad/blocks.js`).
+ * Notes beside the agents: Markdown with screenshots and files in it, styled as it is typed (scratchpad/markdown.js), filling its
+ * window. Each new Notes window starts its own pad, named by its first line; All notes reopens any pad, starts another or deletes this one.
  */
-import { button, carriesFiles, el } from '../ui/dom.js';
+import { button, carriesFiles, el, iconButton } from '../ui/dom.js';
+import { crossIcon, fileIcon } from '../ui/icons.js';
+import { openContextMenu } from '../ui/context-menu.js';
+import { askConfirm } from '../ui/dialog.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
 import { tabIndent } from '../ui/indent.js';
@@ -16,14 +13,18 @@ import { onZoom } from '../ui/zoom.js';
 import { getDaemon } from '../daemon/client.js';
 import { getScratchpad } from '../scratchpad/store.js';
 import { IMAGE_TYPES, DEFAULT_PAD, PAD_ID, assetUrl, insertAsset, parseBlocks, serializeBlocks, titleOf, withGaps } from '../scratchpad/blocks.js';
+import { listEnter, markLines } from '../scratchpad/markdown.js';
 import { opensInViewer } from '../ui/image-viewer.js';
+import { relativeTime } from '../sessions/order.js';
+import { delimitedTable, tableDelimiter } from '../files/csv.js';
+import { renderTable } from '../omp/markdown-dom.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ScratchpadStore } from '../scratchpad/store.js' */
 /** @import { Block } from '../scratchpad/blocks.js' */
-/** @import { ScratchpadSummary } from '../../daemon/wire.js' */
+/** @import { MarkedLine } from '../scratchpad/markdown.js' */
+/** @import { MenuItem } from '../ui/context-menu.js' */
 
-/** Image types shown inline, to the extension a file of that type is stored under (the first listed). */
 const INLINE_IMAGES = /** @type {Record<string, string>} */ (
   Object.fromEntries(Object.entries(IMAGE_TYPES).reverse().map(([ext, type]) => [type, ext]))
 );
@@ -34,9 +35,8 @@ export default {
   type: 'scratchpad',
   title: 'Notes',
   glyph: '✎',
-  description: 'Notes with screenshots and files; each new window starts a fresh page',
+  description: 'A page for screenshots and files',
   newParams: () => ({ pad: newPadId() }),
-  /** The + after its title: fresh notes as a tab beside it. */
   newTab: () => ({ pad: newPadId() }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
@@ -45,11 +45,70 @@ export default {
   },
 };
 
-/** A name the daemon will serve the way the file is meant to be shown. @param {File} file */
+const TABLE_ROWS = 200;
+/** A file's name never changes what it holds, so each is fetched once. @type {Map<string, Promise<string>>} */
+const tableTexts = new Map();
+
+/** A CSV or TSV in a note, shown as the table it is. @param {string} url @param {string} delimiter */
+function tablePreview(url, delimiter) {
+  const node = el('div', 'pad-table omp-md');
+  let text = tableTexts.get(url);
+  if (!text) {
+    text = fetch(url).then((res) => (res.ok ? res.text() : Promise.reject(new Error(`the daemon answered ${res.status}`))));
+    tableTexts.set(url, text);
+  }
+  text.then(
+    (source) => {
+      const table = delimitedTable(source, delimiter, TABLE_ROWS);
+      if (!table) return;
+      node.append(renderTable(table.block));
+      if (table.shown < table.total) node.append(el('p', 'pad-table-more', `The first ${table.shown} of ${table.total.toLocaleString()} rows`));
+    },
+    (err) => {
+      tableTexts.delete(url);
+      node.append(el('p', 'pad-table-more', `Cannot show the table: ${errorMessage(err)}`));
+    },
+  );
+  return node;
+}
+
+/** @param {File} file */
 function fileName(file) {
   const ext = INLINE_IMAGES[file.type];
   const name = file.name || (ext ? 'screenshot' : 'file');
   return ext && !name.toLowerCase().endsWith(ext) && !(ext === '.jpg' && /\.jpe?g$/i.test(name)) ? `${name}${ext}` : name;
+}
+
+/** The lines each marks layer last drew. @type {WeakMap<Element, MarkedLine[]>} */
+const drawnLines = new WeakMap();
+
+/** @param {MarkedLine} line */
+function lineNode(line) {
+  const node = el('div', line.cls ? `pad-line ${line.cls}` : 'pad-line');
+  for (const part of line.parts) node.append(part.cls ? el('span', part.cls, part.text) : part.text);
+  return node;
+}
+
+/**
+ * Draws `text`'s Markdown into a block's marks layer, redrawing only the lines between the
+ * unchanged ones at its start and end: a keystroke changes one line of what may be many.
+ * @param {Element} layer @param {string} text
+ */
+function paintMarks(layer, text) {
+  const next = markLines(text);
+  const prev = drawnLines.get(layer) ?? [];
+  /** @param {MarkedLine} a @param {MarkedLine} b */
+  const same = (a, b) => a.text === b.text && a.cls === b.cls;
+  let head = 0;
+  while (head < prev.length && head < next.length && same(prev[head], next[head])) head++;
+  let tail = 0;
+  while (tail < prev.length - head && tail < next.length - head && same(prev[prev.length - 1 - tail], next[next.length - 1 - tail])) tail++;
+  const after = layer.children[prev.length - tail] ?? null;
+  for (const node of [...layer.children].slice(head, prev.length - tail)) node.remove();
+  const fresh = document.createDocumentFragment();
+  fresh.append(...next.slice(head, next.length - tail).map(lineNode));
+  layer.insertBefore(fresh, after);
+  drawnLines.set(layer, next);
 }
 
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
@@ -58,16 +117,10 @@ function createScratchpadWindow(body, ctx, daemon) {
 
   const root = el('div', 'scratchpad');
 
-  // ── pad switcher, in the window's title bar ──
-  const switcher = button('omp-tool-btn pad-switch', 'All notes');
+  const switcher = button('btn btn-quiet', 'All notes');
   switcher.setAttribute('aria-haspopup', 'menu');
-  const menu = el('div', 'pad-menu');
-  menu.setAttribute('role', 'menu');
-  menu.popover = 'auto';
-  switcher.popoverTargetElement = menu;
-  ctx.headActions.append(switcher, menu);
+  ctx.headActions.append(switcher);
 
-  // ── conflict ──
   const conflict = el('div', 'scratchpad-conflict');
   conflict.setAttribute('role', 'alert');
   const keepMine = button('btn btn-accent', 'Keep mine');
@@ -83,24 +136,22 @@ function createScratchpadWindow(body, ctx, daemon) {
     conflictActions,
   );
 
-  // ── document ──
   const doc = el('div', 'pad-doc');
   const footer = el('div', 'scratchpad-footer');
   const status = el('span', 'scratchpad-status');
   status.setAttribute('aria-live', 'polite');
-  const where = el('span', 'scratchpad-file');
-  footer.append(status, where);
+  footer.append(status);
   root.append(conflict, doc, footer);
   body.append(root);
 
   /** @type {ScratchpadStore} */
   let store = getScratchpad(padId());
   let off = store.subscribe(draw);
-  /** The rendered blocks, gaps included; edits change them in place. @type {Block[]} */
+  /** @type {Block[]} */
   let blocks = [];
-  /** The pad text the blocks were last rendered from (or typed into). @type {string | null} */
+  /** @type {string | null} */
   let rendered = null;
-  /** What an upload in progress is doing, shown instead of the save status. @type {string | null} */
+  /** @type {string | null} */
   let busy = null;
   /** @type {{ dir: string, home: string } | null} */
   let paths = null;
@@ -109,7 +160,6 @@ function createScratchpadWindow(body, ctx, daemon) {
     .config()
     .then(({ scratchpadDir, home }) => {
       paths = { dir: scratchpadDir, home };
-      draw();
     })
     .catch(() => {});
 
@@ -123,12 +173,17 @@ function createScratchpadWindow(body, ctx, daemon) {
       area.dataset.index = String(index);
       area.setAttribute('aria-label', 'Notes text');
       if (onlyBlock) area.placeholder = 'Notes, links, commands… Paste a screenshot or drop a file to add it.';
-      return area;
+      const marks = el('div', 'pad-marks');
+      marks.setAttribute('aria-hidden', 'true');
+      paintMarks(marks, block.text);
+      const box = el('div', 'pad-block');
+      box.append(marks, area);
+      return box;
     }
     const url = assetUrl(block.path);
     const box = el('div', block.kind === 'image' ? 'pad-image' : 'pad-file');
     box.dataset.index = String(index);
-    const link = el('a', '');
+    const link = el('a', block.kind === 'image' ? '' : 'chip');
     link.href = url;
     if (block.kind === 'image') {
       link.target = '_blank';
@@ -141,11 +196,13 @@ function createScratchpadWindow(body, ctx, daemon) {
       opensInViewer(/** @type {HTMLAnchorElement} */ (link), block.name);
     } else {
       link.download = block.name;
-      link.textContent = block.name;
+      link.append(fileIcon(), block.name);
     }
-    const remove = button('pad-remove', '×');
-    remove.setAttribute('aria-label', `Remove ${block.name}`);
+    const remove = iconButton(crossIcon(), `Remove ${block.name}`);
+    remove.classList.add('pad-remove');
     box.append(link, remove);
+    const delimiter = block.kind === 'file' ? tableDelimiter(block.path) : null;
+    if (delimiter) box.append(tablePreview(url, delimiter));
     return box;
   }
 
@@ -154,7 +211,7 @@ function createScratchpadWindow(body, ctx, daemon) {
     for (const area of textAreas()) autosize(area, { scroller: doc });
   };
 
-  /** Rebuilds the blocks from `text`, keeping the caret where it was if possible. @param {string} text */
+  /** @param {string} text */
   function renderDoc(text) {
     const active = /** @type {HTMLTextAreaElement | null} */ (doc.contains(document.activeElement) ? document.activeElement : null);
     const caret = active?.classList.contains('pad-text')
@@ -196,15 +253,16 @@ function createScratchpadWindow(body, ctx, daemon) {
         error: `Not saved: ${s.error}. Retrying when the daemon is back.`,
         conflict: 'Not saved: choose a version above',
       }[s.phase];
-    if (paths) {
-      const file = `${paths.dir}/${padId()}.md`;
-      where.textContent = tildeHome(file, paths.home);
-    }
   }
 
-  /** Shows pad `id` in this window. @param {string} id */
+  ctx.setHoverCard((card) => {
+    const title = titleOf(store.state().text) || 'Untitled';
+    card.replaceChildren(el('p', 'scratchpad-card-title', title));
+    if (paths) card.append(el('p', 'scratchpad-card-path', tildeHome(`${paths.dir}/${padId()}.md`, paths.home)));
+  });
+
+  /** @param {string} id */
   function showPad(id) {
-    menu.hidePopover();
     if (id === padId()) return;
     ctx.setParams({ pad: id });
     off();
@@ -214,11 +272,7 @@ function createScratchpadWindow(body, ctx, daemon) {
     draw();
   }
 
-  // ── files ──
-  /**
-   * Stores each file beside the pad and puts it into text block `index` at `caret`, in order.
-   * @param {File[]} files @param {number} index @param {number} caret
-   */
+  /** @param {File[]} files @param {number} index @param {number} caret */
   async function addFiles(files, index, caret) {
     const pad = padId();
     let at = { index, caret };
@@ -244,7 +298,6 @@ function createScratchpadWindow(body, ctx, daemon) {
     draw();
   }
 
-  /** Where typing would go: the caret of a focused text block, else the end of the pad. */
   function insertionPoint() {
     const active = document.activeElement;
     if (active instanceof HTMLTextAreaElement && doc.contains(active)) {
@@ -259,6 +312,7 @@ function createScratchpadWindow(body, ctx, daemon) {
     const area = /** @type {HTMLTextAreaElement} */ (event.target);
     if (!area.classList.contains('pad-text')) return;
     blocks[Number(area.dataset.index)] = { kind: 'text', text: area.value };
+    paintMarks(/** @type {Element} */ (area.previousElementSibling), area.value);
     autosize(area, { scroller: doc });
     rendered = serializeBlocks(blocks);
     store.edit(rendered);
@@ -270,8 +324,6 @@ function createScratchpadWindow(body, ctx, daemon) {
     event.preventDefault();
     void addFiles(files, Number(area.dataset.index), /** @type {HTMLTextAreaElement} */ (area).selectionStart);
   });
-  // Where the last press began: a drag that selects text and is let go below it ends in a click
-  // on the pad itself, which must not move the caret away from the selection.
   let pressedOnPad = false;
   doc.addEventListener('pointerdown', (event) => {
     pressedOnPad = event.target === doc;
@@ -279,7 +331,6 @@ function createScratchpadWindow(body, ctx, daemon) {
   doc.addEventListener('click', (event) => {
     if (event.target === doc) {
       if (!pressedOnPad) return;
-      // A click below the last block types at the end, as in any editor.
       const last = textAreas().at(-1);
       last?.focus();
       last?.setSelectionRange(last.value.length, last.value.length);
@@ -289,6 +340,20 @@ function createScratchpadWindow(body, ctx, daemon) {
     const box = /** @type {HTMLElement | null} */ (remove?.parentElement ?? null);
     if (!box) return;
     commit(blocks.filter((_, i) => i !== Number(box.dataset.index)));
+  });
+  // Enter on a list item or a quote starts the next one.
+  doc.addEventListener('keydown', (event) => {
+    const area = event.target;
+    if (!(area instanceof HTMLTextAreaElement) || event.key !== 'Enter' || area.readOnly) return;
+    if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (area.selectionStart !== area.selectionEnd) return;
+    const edit = listEnter(area.value, area.selectionStart);
+    if (!edit) return;
+    event.preventDefault();
+    // Through execCommand, as indent.js explains: on the textarea's own undo stack, firing `input`.
+    area.setSelectionRange(edit.from, edit.to);
+    document.execCommand(edit.text ? 'insertText' : 'delete', false, edit.text);
+    area.setSelectionRange(edit.caret, edit.caret);
   });
   tabIndent(doc);
   root.addEventListener('keydown', (event) => {
@@ -318,84 +383,41 @@ function createScratchpadWindow(body, ctx, daemon) {
   keepMine.addEventListener('click', () => store.keepMine());
   takeTheirs.addEventListener('click', () => store.takeTheirs());
 
-  // ── switcher menu ──
-  /** @param {string} label @param {string} [detail] */
-  function menuItem(label, detail) {
-    const item = button('pad-menu-item');
-    item.setAttribute('role', 'menuitem');
-    item.append(el('span', 'pad-menu-label', label));
-    if (detail) item.append(el('span', 'pad-menu-detail', detail));
-    return item;
-  }
-
-  /** @param {ScratchpadSummary[]} pads */
-  function fillMenu(pads) {
-    const current = padId();
-    const listed = pads.some((p) => p.id === current);
-    const items = [];
-    if (!listed) items.push({ id: current, title: titleOf(store.state().text), modifiedAt: null });
-    items.push(...pads);
-    menu.replaceChildren();
-    for (const pad of items) {
-      const when = pad.modifiedAt === null ? 'not saved yet' : new Date(pad.modifiedAt).toLocaleString();
-      const item = menuItem(pad.title || 'Untitled', when);
-      if (pad.id === current) item.setAttribute('aria-current', 'true');
-      item.addEventListener('click', () => showPad(pad.id));
-      menu.append(item);
-    }
-    menu.append(el('div', 'pad-menu-sep'));
-    const fresh = menuItem('New notes');
-    fresh.addEventListener('click', () => showPad(newPadId()));
-    menu.append(fresh);
-    if (listed) {
-      const remove = menuItem('Delete these notes…');
-      remove.classList.add('is-danger');
-      remove.addEventListener('click', confirmDelete);
-      menu.append(remove);
-    }
-  }
-
-  function confirmDelete() {
-    const id = padId();
-    const title = titleOf(store.state().text) || 'Untitled';
-    const yes = button('btn btn-danger', 'Delete');
-    const no = button('btn', 'Cancel');
-    const actions = el('div', 'scratchpad-row');
-    actions.append(yes, no);
-    menu.replaceChildren(el('p', 'pad-menu-confirm', `Delete “${title}” and its files, for every window showing it?`), actions);
-    no.addEventListener('click', () => menu.hidePopover());
-    yes.addEventListener('click', () => {
-      daemon
-        .deleteScratchpad(id)
-        .then(() => showPad(newPadId()))
-        .catch((err) => {
-          busy = `Could not delete: ${errorMessage(err)}`;
-          menu.hidePopover();
-          draw();
-        });
-    });
-    yes.focus();
-  }
-
-  menu.addEventListener('toggle', (event) => {
-    if (/** @type {ToggleEvent} */ (event).newState !== 'open') return;
-    menu.replaceChildren(el('p', 'pad-menu-confirm', 'Loading…'));
+  switcher.addEventListener('click', () => {
     daemon
       .scratchpads()
       .then((pads) => {
-        if (!menu.matches(':popover-open')) return;
-        fillMenu(pads);
-        /** @type {HTMLElement | null} */ (menu.querySelector('[aria-current="true"]') ?? menu.querySelector('.pad-menu-item'))?.focus();
+        const current = padId();
+        const listed = pads.some((p) => p.id === current);
+        const all = listed ? pads : [{ id: current, title: titleOf(store.state().text), modifiedAt: null }, ...pads];
+        /** @type {MenuItem[]} */
+        const items = all.map((pad) => ({
+          label: `${pad.title || 'Untitled'} · ${pad.modifiedAt === null ? 'not saved yet' : relativeTime(pad.modifiedAt, Date.now())}`,
+          checked: pad.id === current,
+          run: () => showPad(pad.id),
+        }));
+        items.push('separator', { label: 'New notes', run: () => showPad(newPadId()) });
+        if (listed) items.push({ label: 'Delete these notes…', run: () => void confirmDelete() });
+        openContextMenu(switcher, items);
       })
-      .catch((err) => menu.replaceChildren(el('p', 'pad-menu-confirm', `Could not list notes: ${errorMessage(err)}`)));
+      .catch(failed('Could not list notes'));
   });
-  menu.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const items = /** @type {HTMLElement[]} */ ([...menu.querySelectorAll('button')]);
-    const at = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
-    items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
-  });
+
+  /** @param {string} what */
+  const failed = (what) => (/** @type {unknown} */ err) => {
+    busy = `${what}: ${errorMessage(err)}`;
+    draw();
+  };
+
+  async function confirmDelete() {
+    const id = padId();
+    const title = titleOf(store.state().text) || 'Untitled';
+    if (!(await askConfirm(`Delete “${title}” and its files, for every window showing it?`, 'Delete'))) return;
+    daemon
+      .deleteScratchpad(id)
+      .then(() => padId() === id && showPad(newPadId()))
+      .catch(failed('Could not delete'));
+  }
 
   const resize = new ResizeObserver(sizeAll);
   resize.observe(doc);
@@ -404,11 +426,11 @@ function createScratchpadWindow(body, ctx, daemon) {
 
   return {
     destroy() {
-      // The store is the page's, not this window's: it still saves anything typed here.
       off();
       resize.disconnect();
       offZoom();
       ctx.headActions.replaceChildren();
+      ctx.setHoverCard(null);
       root.remove();
     },
   };

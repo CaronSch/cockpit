@@ -1,4 +1,5 @@
-/* Backup & Restore: the category list, verification and choices all fit the window’s own width. */
+/* Backup & Restore. */
+
 .backup {
   container-type: inline-size;
   flex: none;
@@ -35,7 +36,7 @@
   opacity: 1;
 }
 
-.backup .omp-field {
+.backup .field {
   max-width: 100%;
   font-size: inherit;
 }
@@ -90,7 +91,7 @@
 }
 
 .backup-list {
-  border: 1px solid var(--color-line);
+  background: var(--color-field);
   border-radius: var(--radius-m);
 }
 

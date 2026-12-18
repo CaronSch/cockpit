@@ -1,14 +1,5 @@
-/**
- * Click-to-focus, as in a terminal: a plain click on a window's own surface puts the caret at
- * the end of its main text box, while clicks on controls, in boxes of their own, and those
- * that end a text selection do what they did before. A tap is reading, not typing: it focuses
- * nothing (it would open a phone's keyboard, and wake an asleep conversation).
- */
+/** Click-to-focus, as in a terminal. */
 
-/**
- * What a click is meant for already: controls, form fields, menus and anything focusable.
- * `summary` toggles its `details`; `label` toggles its field; `[popover]` is an open menu.
- */
 const INTERACTIVE = [
   'a[href]',
   'button',
@@ -26,22 +17,20 @@ const INTERACTIVE = [
   '[role="tab"]',
 ].join(', ');
 
-/**
- * Focuses `field` on a plain click anywhere in `surface`, without scrolling, unless the click
- * lands on (or in) a control, in an element matching `ignore`, or ends a text selection. It
- * acts on `click`, never on press, so dragging to select text keeps working.
- * @param {HTMLElement} surface @param {HTMLTextAreaElement} field
- * @param {string} ignore selector for regions whose clicks are their own (dialogs, popups)
- */
+/** @param {HTMLElement} surface @param {HTMLTextAreaElement} field @param {string} ignore */
 export function focusOnClick(surface, field, ignore) {
+  /** @param {Event} e */
+  const onControl = (e) => {
+    const path = e.composedPath();
+    return path.slice(0, path.indexOf(surface)).some((node) => node instanceof Element && node.matches(`${INTERACTIVE}, ${ignore}`));
+  };
+  // A drag that starts in the field and ends past it clicks their common parent; the field keeps its selection.
+  let pressedOnControl = false;
+  surface.addEventListener('pointerdown', (e) => (pressedOnControl = onControl(e)));
   surface.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
     if (field.disabled || (e instanceof PointerEvent && e.pointerType === 'touch')) return;
-    // The path as dispatched, not the target's ancestors now: a control's own handler may
-    // already have replaced it (Comment swaps itself for its box), detaching it from the pane.
-    const path = e.composedPath();
-    const inside = path.slice(0, path.indexOf(surface));
-    if (inside.some((node) => node instanceof Element && node.matches(`${INTERACTIVE}, ${ignore}`))) return;
+    if (pressedOnControl || onControl(e)) return;
     if (!(document.getSelection()?.isCollapsed ?? true)) return;
     field.focus({ preventScroll: true });
     const end = field.value.length;

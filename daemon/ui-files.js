@@ -1,35 +1,18 @@
-/**
- * The files that make up the browser UI: which ones the daemon serves, and a version that
- * changes whenever any of them does, so an open page can tell it is running older code.
- *
- * The daemon reads these files from disk on every request, so they change under a running
- * daemon (a `git pull`) as well as across restarts; the version is computed when asked.
- */
+/** The files that make up the browser UI and a version that changes whenever any of them does. */
 import { extname, join } from 'node:path';
 
-/**
- * Directories served under their own name, besides the pages. `app/` holds what installing
- * the phone's page as an app reads (its manifest and icons) and its service worker, served as
- * `src/` is, without the token, because Chrome fetches a manifest without cookies.
- */
+/** `app/` is served without the token because Chrome fetches a manifest without cookies. */
 export const STATIC_DIRS = ['src', 'styles', 'app'];
-/** The pages: the workbench (`/`) and the phone's (`/phone`). */
 export const PAGE_FILES = ['index.html', 'phone.html'];
-/**
- * Files from dependencies, each served at a stable path of its own (index.html's import map
- * names them), so the page loads what it needs and nothing else of `node_modules`.
- */
+/** Stable paths named by index.html's import map; nothing else of `node_modules` is served. */
 export const VENDOR_FILES = /** @type {Record<string, string>} */ ({
   'vendor/temml.mjs': 'node_modules/temml/dist/temml.mjs',
-  // Loaded only when a reply holds a diagram or chart (src/omp/visuals.js): classic scripts.
   'vendor/mermaid.min.js': 'node_modules/mermaid/dist/mermaid.min.js',
   'vendor/vega.min.js': 'node_modules/vega/build/vega.min.js',
   'vendor/vega-lite.min.js': 'node_modules/vega-lite/build/vega-lite.min.js',
-  // Loaded only when a terminal window first opens (src/widgets/terminal.js): ES modules and a stylesheet.
   'vendor/xterm.mjs': 'node_modules/@xterm/xterm/lib/xterm.mjs',
   'vendor/xterm.css': 'node_modules/@xterm/xterm/css/xterm.css',
 });
-/** The file types served, and so the only ones a version counts. */
 export const CONTENT_TYPES = /** @type {Record<string, string>} */ ({
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -44,7 +27,7 @@ export const CONTENT_TYPES = /** @type {Record<string, string>} */ ({
 
 const ALL_FILES = new Bun.Glob('**');
 
-/** @param {string} root @returns {Promise<string[]>} every served file, relative to `root` */
+/** @param {string} root @returns {Promise<string[]>} */
 async function servedFiles(root) {
   const files = [...PAGE_FILES, ...Object.values(VENDOR_FILES)];
   for (const dir of STATIC_DIRS) {
@@ -52,16 +35,12 @@ async function servedFiles(root) {
       for await (const path of ALL_FILES.scan({ cwd: join(root, dir), dot: true })) {
         if (CONTENT_TYPES[extname(path)]) files.push(join(dir, path));
       }
-    } catch {} // a missing directory serves nothing
+    } catch {}
   }
   return files.sort();
 }
 
-/**
- * The UI version for the files under `root`: a hash of every served file's path and bytes.
- * Contents are re-read only when a file's size or modification time has changed.
- * @param {string} root
- */
+/** Contents re-read only when size or mtime changes. @param {string} root */
 export function createUiVersion(root) {
   let signature = '';
   let version = '';

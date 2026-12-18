@@ -1,53 +1,37 @@
-/**
- * Copy control for a rendered Markdown table: a button whose menu copies the table as Markdown, CSV or a PNG image.
- *
- * The image is drawn on a canvas from the parsed cells (not a screenshot of the page), in the
- * rendered table's fonts and colours.
- */
+/** Copy control for a rendered Markdown table. */
 import { button, el } from '../ui/dom.js';
+import { openContextMenu } from '../ui/context-menu.js';
 import { errorMessage } from '../ui/format.js';
 import { inlineText, tableCsv } from './table-text.js';
 /** @import { Align, TableBlock } from './markdown.js' */
 
 const REPORT_MS = 1500;
-/** Widest a column of the image grows before its text wraps, in CSS px. */
 const MAX_COLUMN = 420;
 
-/**
- * The Copy button and its menu (to be placed right after it), for `table` rendered from `block`.
- * @param {TableBlock} block @param {HTMLTableElement} table @returns {[HTMLButtonElement, HTMLElement]}
- */
+/** @param {TableBlock} block @param {HTMLTableElement} table */
 export function tableCopy(block, table) {
   const copy = button('md-table-copy', 'Copy');
-  const menu = el('div', 'omp-menu md-table-copy-menu');
-  menu.popover = 'auto';
-  copy.popoverTargetElement = menu;
   const report = copyReport(copy);
-  /** @type {[string, () => Promise<void>][]} */
-  const formats = [
-    ['Markdown', async () => navigator.clipboard.writeText(block.source)],
-    ['CSV', async () => navigator.clipboard.writeText(tableCsv(block))],
-    // Handing over the promise keeps the click's user activation while the image is drawn and encoded.
-    ['PNG image', async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': tablePng(block, table) })])],
-  ];
-  menu.append(
-    ...formats.map(([label, write]) =>
-      button('omp-menu-item', label, () => {
-        menu.hidePopover();
-        write().then(
-          () => report('Copied'),
-          (err) => report('Copy failed', errorMessage(err)),
-        );
-      }),
-    ),
+  /** @param {() => Promise<void>} write */
+  const run = (write) => () =>
+    write().then(
+      () => report('Copied'),
+      (err) => report('Copy failed', errorMessage(err)),
+    );
+  copy.addEventListener('click', () =>
+    openContextMenu(copy, [
+      { label: 'Markdown', run: run(async () => navigator.clipboard.writeText(block.source)) },
+      { label: 'CSV', run: run(async () => navigator.clipboard.writeText(tableCsv(block))) },
+      { label: 'PNG image', run: run(async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': tablePng(block, table) })])) },
+    ]),
   );
-  return [copy, menu];
+  return copy;
 }
 
 /**
- * Reports a copy on `copy`'s label for a moment: `Copied`, or `Copy failed` with why as its
- * tooltip, before it reads `rest` (`Copy`) again.
- * @param {HTMLButtonElement} copy @param {string} [rest] @returns {(label: string, title?: string) => void}
+ * @param {HTMLButtonElement} copy
+ * @param {string} [rest]
+ * @returns {(label: string, title?: string) => void}
  */
 export function copyReport(copy, rest = 'Copy') {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -75,10 +59,7 @@ function cellLook(cell) {
   return { font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`, color: s.color, background: s.backgroundColor };
 }
 
-/**
- * How the rendered table looks: its header, body and even-row cells, spacing, borders and backdrop.
- * @param {HTMLTableElement} table @returns {TableLook}
- */
+/** @param {HTMLTableElement} table @returns {TableLook} */
 function tableLook(table) {
   const th = /** @type {Element} */ (table.querySelector('th'));
   const td = table.querySelector('tbody td') ?? th;
@@ -88,7 +69,7 @@ function tableLook(table) {
     head: cellLook(th),
     body: cellLook(td),
     even: cellLook(table.querySelector('tbody tr:nth-child(even) td') ?? td),
-    lineHeight: Number.isNaN(lineHeight) ? parseFloat(s.fontSize) * 1.2 : lineHeight, // 'normal'
+    lineHeight: Number.isNaN(lineHeight) ? parseFloat(s.fontSize) * 1.2 : lineHeight,
     padX: parseFloat(s.paddingLeft),
     padY: parseFloat(s.paddingTop),
     border: parseFloat(s.borderTopWidth),
@@ -97,11 +78,7 @@ function tableLook(table) {
   };
 }
 
-/**
- * The background the table sits on: that of its first ancestor that paints one, if any.
- * Computed colours may be `oklch(…)` or `color(srgb …)`, so a 1×1 canvas tells whether one is transparent.
- * @param {Element} table @returns {string | null}
- */
+/** @param {Element} table @returns {string | null} */
 function backdrop(table) {
   const probe = /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCanvas(1, 1).getContext('2d'));
   for (let node = table.parentElement; node; node = node.parentElement) {
@@ -114,16 +91,13 @@ function backdrop(table) {
   return null;
 }
 
-/** Width of the widest line of `text` in `font`. @param {CanvasRenderingContext2D} ctx @param {string} font @param {string} text */
+/** @param {CanvasRenderingContext2D} ctx @param {string} font @param {string} text */
 function textWidth(ctx, font, text) {
   ctx.font = font;
   return Math.max(...text.split('\n').map((line) => ctx.measureText(line).width));
 }
 
-/**
- * `text` broken into lines no wider than `width`: at its line breaks, at spaces, and inside a word wider than `width`.
- * @param {CanvasRenderingContext2D} ctx @param {string} text @param {number} width @returns {string[]}
- */
+/** @param {CanvasRenderingContext2D} ctx @param {string} text @param {number} width @returns {string[]} */
 function wrap(ctx, text, width) {
   /** @param {string} s */
   const fits = (s) => ctx.measureText(s).width <= width;
@@ -152,27 +126,21 @@ function wrap(ctx, text, width) {
   });
 }
 
-/**
- * Where the border lines go around and between cells of `sizes`, each line `border` thick.
- * @param {number[]} sizes @param {number} border @returns {number[]}
- */
+/** @param {number[]} sizes @param {number} border @returns {number[]} */
 function gridLines(sizes, border) {
   const at = [0];
   for (const size of sizes) at.push(at[at.length - 1] + border + size);
   return at;
 }
 
-/**
- * The table drawn on a canvas from `block`'s cells, in the look of its rendering `table`, as a PNG.
- * @param {TableBlock} block @param {HTMLTableElement} table @returns {Promise<Blob>}
- */
+/** @param {TableBlock} block @param {HTMLTableElement} table @returns {Promise<Blob>} */
 async function tablePng(block, table) {
   const look = tableLook(table);
   const canvas = el('canvas');
   const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
   const cells = [block.head, ...block.rows].map((row) => row.map(inlineText));
   /** @param {number} r */
-  const lookOf = (r) => (r === 0 ? look.head : r % 2 === 0 ? look.even : look.body); // body rows 2, 4, … are the even ones
+  const lookOf = (r) => (r === 0 ? look.head : r % 2 === 0 ? look.even : look.body);
   const widths = block.align.map((_, c) =>
     Math.min(MAX_COLUMN, Math.ceil(Math.max(...cells.map((row, r) => textWidth(ctx, lookOf(r).font, row[c]))))),
   );
@@ -213,9 +181,13 @@ async function tablePng(block, table) {
 }
 
 /**
- * The lines of one cell, aligned within its content box at (`x`, `y`) of `width`.
- * @param {CanvasRenderingContext2D} ctx @param {string[]} lines @param {Align} align
- * @param {number} x @param {number} y @param {number} width @param {number} lineHeight
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string[]} lines
+ * @param {Align} align
+ * @param {number} x
+ * @param {number} y
+ * @param {number} width
+ * @param {number} lineHeight
  */
 function drawCell(ctx, lines, align, x, y, width, lineHeight) {
   ctx.textAlign = align ?? 'left';

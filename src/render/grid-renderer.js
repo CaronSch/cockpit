@@ -1,19 +1,9 @@
-/**
- * Imperative, diffed DOM writer for the grid.
- *
- * - Frames are keyed by leaf id and mounted once; layout changes only move them.
- * - Every style write is skipped when the cached value is unchanged
- *   (the same trick as VS Code's FastDomNode).
- * - Structural changes animate with FLIP on `transform` only.
- * - A stack's tabs share their slot's rect; those behind the one it shows stay mounted (their
- *   state, scroll and all, is kept) but hidden and inert (`is-tab-hidden`), and their widget
- *   hears when that flips (`shownChanged`).
- */
+/** Imperative, diffed DOM writer for the grid. */
 import { listLeaves } from '../layout/grid-model.js';
 
 /** @import { Axis, Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Layout, Rect, Sash } from '../layout/compute-layout.js' */
-/** A mounted widget: its frame element plus optional hooks, run as it goes and as it is shown or hidden behind a tab. @typedef {{ el: HTMLElement, destroy?: () => void, shownChanged?: () => void }} MountedWidget */
+/** @typedef {{ el: HTMLElement, destroy?: () => void, shownChanged?: () => void }} MountedWidget */
 /**
  * @typedef {object} GridRendererOptions
  * @property {(leaf: Leaf) => MountedWidget} mountWidget
@@ -77,14 +67,12 @@ export function createGridRenderer(gridEl, { mountWidget, prefersReducedMotion }
   /** @param {Frame} frame @param {boolean} hidden */
   function writeHidden(frame, hidden) {
     frame.hidden = hidden;
-    frame.el.inert = hidden;
+    // `content-visibility: hidden` already keeps the contents out of the tab order; what had focus lets go.
+    if (hidden && document.activeElement instanceof HTMLElement && frame.el.contains(document.activeElement)) document.activeElement.blur();
     frame.el.classList.toggle('is-tab-hidden', hidden);
   }
 
-  /**
-   * @param {Tree} tree @param {Layout} layout @param {boolean} animate
-   * @returns {Frame[]} the frames shown or hidden behind a tab since the last render
-   */
+  /** @param {Tree} tree @param {Layout} layout @param {boolean} animate @returns {Frame[]} */
   function syncFrames(tree, layout, animate) {
     /** @type {Set<string>} */
     const live = new Set();
@@ -191,7 +179,7 @@ export function createGridRenderer(gridEl, { mountWidget, prefersReducedMotion }
     },
     /** @param {string} id */
     frameElement: (id) => frames.get(id)?.el ?? null,
-    /** Every mounted window's frame element, by window id. @returns {Iterable<[string, HTMLElement]>} */
+    /** @returns {Iterable<[string, HTMLElement]>} */
     *frameElements() {
       for (const [id, frame] of frames) yield [id, frame.el];
     },

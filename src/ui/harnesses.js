@@ -7,8 +7,9 @@
  * sessions of an edited or removed profile sleep so they wake with the new setup, and past
  * conversations of a removed profile stay listed and readable.
  */
-import { button, el } from './dom.js';
-import { binIcon, crossIcon, pencilIcon } from './icons.js';
+import { button, el, iconButton } from './dom.js';
+import { dialogFrame } from './dialog.js';
+import { binIcon, pencilIcon } from './icons.js';
 import { errorMessage } from './format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { HarnessInfo } from '../../daemon/harnesses.js' */
@@ -28,28 +29,16 @@ export function harnessesSummary(harnesses) {
 /** Opens the Harnesses window, unless it is open already. @param {DaemonClient} daemon */
 export function openHarnesses(daemon) {
   if (shown) return;
-  const dialog = /** @type {HTMLDialogElement} */ (el('dialog', 'harnesses'));
-  dialog.setAttribute('aria-label', 'Harnesses');
-  const titles = el('div', 'connectors-titles');
-  titles.append(el('h2', 'connectors-title', 'Harnesses'), el('span', 'connectors-tagline', 'ACP agent profiles Cockpit can run'));
-  const status = el('span', 'connectors-status');
-  status.setAttribute('aria-live', 'polite');
-  const close = button('connectors-close', undefined, () => dialog.close());
-  close.append(crossIcon());
-  close.setAttribute('aria-label', 'Close');
-  const head = el('header', 'connectors-head');
-  head.append(titles, status, close);
-
+  const { dialog, status, body } = dialogFrame('Harnesses', { className: 'harnesses', detail: 'ACP agent profiles Cockpit can run' });
   const note = el(
     'p',
     'connectors-note',
     'Each profile runs an ACP command as you. Keep API keys and proxy tokens inside a wrapper script, never in profile arguments. Removing a profile keeps its past conversations readable.',
   );
-  const body = el('div', 'harnesses-body');
   const listWrap = el('div', 'harnesses-list');
   const formWrap = el('section', 'harnesses-form-card');
   body.append(listWrap, formWrap);
-  dialog.append(head, note, body);
+  body.before(note);
 
   /** Profile id currently being edited, or null when adding a new profile. @type {string | null} */
   let editingId = null;
@@ -225,10 +214,8 @@ export function openHarnesses(daemon) {
     row.append(main);
     if (!h.builtin) {
       const actions = el('div', 'harnesses-row-actions');
-      const editBtn = button('accounts-icon', undefined, () => openForm(h));
-      editBtn.append(pencilIcon());
-      editBtn.setAttribute('aria-label', `Edit ${h.name}`);
-      const removeBtn = button('accounts-icon', undefined, async () => {
+      const editBtn = iconButton(pencilIcon(), `Edit ${h.name}`, () => openForm(h));
+      const removeBtn = iconButton(binIcon(), `Remove ${h.name}`, async () => {
         status.textContent = '';
         try {
           await daemon.removeHarness(h.id);
@@ -242,8 +229,6 @@ export function openHarnesses(daemon) {
           status.textContent = errorMessage(err);
         }
       });
-      removeBtn.append(binIcon());
-      removeBtn.setAttribute('aria-label', `Remove ${h.name}`);
       actions.append(editBtn, removeBtn);
       row.append(actions);
     }
@@ -266,9 +251,6 @@ export function openHarnesses(daemon) {
   }
 
   const off = daemon.onHarnesses(() => render());
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.close();
-  });
   dialog.addEventListener('close', () => {
     off();
     shown = null;

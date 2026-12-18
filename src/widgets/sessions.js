@@ -1,53 +1,14 @@
-/**
- * omp conversations, one list, sortable and narrowed to a directory. A click shows a conversation in the
- * agent window this screen used last (or a new one); dragging it shows it in the agent window it
- * is dropped on, or in a new window where it is dropped.
- *
- * Every journal is listed, with how it is doing while a session holds it (sessions/running.js):
- * working, needs you, done (unread) or idle; asleep or awake is the daemon's business, not
- * the list's. Showing a conversation needs no omp: its window shows the journal until
- * something is sent.
- *
- * The window's top bar holds its controls: a workspace menu (with more than one workspace: the
- * conversations started in one, daemon/origins.js, open or not; one from before that was kept
- * counts as the workspace's whose windows show it), a directory menu (narrowing runs here) and
- * View, a menu of the sort order, its direction and the archived list. They are this window's own
- * settings, so two Sessions windows can show different slices. Searching is Spotlight's
- * (ui/spotlight.js). The list follows the daemon as journals change, so nothing refreshes it.
- *
- * Archive moves a conversation out of omp's sessions into the daemon's archive (omp's own
- * resume no longer offers it); "Archived" switches the window to the archived ones, each with
- * Restore. An archived one shows as any other, to read: carrying it on means restoring it. One whose agent is working is not archived until it is done. A new session
- * nothing was sent to has no journal yet: archiving it ends it, and it is gone, not archived.
- *
- * A conversation with news its user has not read (daemon/unread.js) has an indigo bar at its left edge and a bold
- * title, archived or not, and the window's top bar counts those it lists. Showing one from
- * here does not read it: its window does as its user comes in, after drawing where the unread
- * part starts. As in a mail client, a row's envelope marks it unread (closed) or read (open),
- * as its menu (a right-click, the ContextMenu key, Shift+F10) does, beside the row's other actions.
- *
- * Pinned conversations (daemon/pins.js) come first, in the window's order, each with a ★; the
- * ☆ on a row pointed at, or its menu, pins it.
- *
- * Rows show how their conversations are doing (working, needs you, done) and where they are on
- * this screen (sessions/links.js): the one in the agent window used last (where a click shows
- * conversations) is filled with a near-white bar at its left edge, and one shown in another agent window has a grey bar. Pointing at
- * a row (hover, or keyboard focus: a click also focuses a row, but that is not pointing at it
- * once the pointer moves on) outlines its windows, and pointing at an agent window lights its
- * conversation's row.
- *
- * A row's page icon shows its card while the pointer rests on it, or, pressed, until a click
- * elsewhere: the conversation's whole name and its recap (daemon/recaps.js: goal, approach, where
- * it stands). The card lets the pointer through; the row's menu's Recap recaps it afresh.
- */
+/** omp conversations, one list, sortable and narrowed to a directory. */
 import { button, el } from '../ui/dom.js';
-import { archiveIcon, mailIcon, mailOpenIcon, recapIcon, unarchiveIcon } from '../ui/icons.js';
+import { archiveIcon, chevronIcon, filterIcon, mailIcon, mailOpenIcon, recapIcon, unarchiveIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relativeTime, sortSessions } from '../sessions/order.js';
 import { STATE_LABELS, conversationMatch, listConversations, runningState, showConversation } from '../sessions/running.js';
 import { conversationsIn, sessionLinks } from '../sessions/links.js';
 import { openContextMenu, opensContextMenu } from '../ui/context-menu.js';
+import { onLongPress } from '../ui/long-press.js';
+import { openPicker } from '../ui/picker.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -55,12 +16,14 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { Listed, RunningState } from '../sessions/running.js' */
 /** @import { Workspace } from '../../daemon/wire.js' */
 /** @import { SortDir, SortKey } from '../sessions/order.js' */
+/** @import { LeafParams } from '../layout/grid-model.js' */
+/** @import { PickerItem } from '../ui/picker.js' */
 
 export default {
   type: 'sessions',
   title: 'Sessions',
   glyph: '☰',
-  description: 'Agent conversations: click or drag one to show it in an agent window',
+  description: 'Every agent conversation',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {
@@ -68,61 +31,85 @@ export default {
   },
 };
 
+const GROUPS = ['Needs you', 'Working', 'Idle'];
+
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
 function createSessionsWindow(body, ctx, daemon) {
   const root = el('div', 'sessions');
   body.append(root);
+  // The phone has no hover and no right-click: its rows swipe and long-press instead.
+  const phone = root.closest('.phone') !== null;
 
   /** @returns {SortKey} */
   const sortKey = () => (isSortKey(ctx.params.sort) ? ctx.params.sort : 'active');
   /** @returns {SortDir} */
   const sortDir = () => (ctx.params.dir === 'asc' || ctx.params.dir === 'desc' ? ctx.params.dir : naturalDir(sortKey()));
   const showArchived = () => ctx.params.archived === true;
-  /** The one directory this window shows, or null for all. */
   const directory = () => (typeof ctx.params.directory === 'string' && ctx.params.directory ? ctx.params.directory : null);
-  /** The workspace whose conversations this window shows, or null for all (and for one deleted since). */
+  const grouped = () => ctx.params.grouped === true;
   const workspace = () => daemon.workspaces()?.find((w) => w.id === ctx.params.workspace) ?? null;
 
-  // ── controls, in the window's top bar ──
-  const workspaces = el('select', 'sessions-menu');
-  workspaces.setAttribute('aria-label', 'Workspace');
-  /** What the workspace options were last built from, so an open menu is not rebuilt for nothing. */
-  let workspacesSignature = '';
-  const directories = el('select', 'sessions-menu');
-  directories.setAttribute('aria-label', 'Directory');
-  /** What the directory options were last built from, so an open menu is not rebuilt for nothing. */
-  let directoriesSignature = '';
-  const view = button('omp-tool-btn sessions-view', 'View');
+  /** @param {string} name */
+  const filterButton = (name) => {
+    const node = button('btn btn-quiet sessions-menu', '');
+    node.setAttribute('aria-haspopup', 'listbox');
+    node.setAttribute('aria-label', name);
+    node.append(el('span', 'sessions-menu-label'), chevronIcon());
+    return node;
+  };
+  const workspaces = filterButton('Workspace');
+  const directories = filterButton('Directory');
+  // Below NARROW_PX the two filters fold into this one funnel, so the head keeps the window's name readable.
+  const filter = button('btn btn-icon sessions-filter', '');
+  filter.setAttribute('aria-haspopup', 'listbox');
+  filter.setAttribute('aria-label', 'Filter');
+  filter.append(filterIcon());
+  const view = button('btn btn-quiet sessions-view', 'View');
   view.setAttribute('aria-haspopup', 'menu');
-  ctx.headActions.replaceChildren(workspaces, directories, view);
-  // Loading, failing, empty: said once, above the list; a full list says nothing.
+  ctx.headActions.replaceChildren(workspaces, directories, filter, view);
+  let narrow = false;
   const status = el('p', 'sessions-status');
   status.setAttribute('aria-live', 'polite');
   const list = el('ul', 'sessions-list');
   list.setAttribute('aria-label', 'Sessions');
   root.append(status, list);
+  /** @type {Map<number, boolean>} */
+  const folded = new Map();
+  let total = 0;
+  /** @param {number} g */
+  const isCollapsed = (g) => folded.get(g) ?? (g === GROUPS.length - 1 && total > 20);
+  const headings = GROUPS.map((_, g) => {
+    const heading = el('li', 'sessions-group');
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '2');
+    heading.append(
+      button('sessions-group-toggle', '', () => {
+        folded.set(g, !isCollapsed(g));
+        draw();
+      }),
+    );
+    return heading;
+  });
 
   /** @type {PastSession[]} */
   let sessions = [];
   /** @type {string | null} */
   let error = null;
-  /** Why the last row action (Archive, Restore, a mark) failed, until the next one. @type {string | null} */
+  /** @type {string | null} */
   let moveError = null;
   let loading = false;
   let loaded = false;
   let requestSeq = 0;
   /** @type {string | null} */
   let home = null;
-  /** Rows, by conversation key. @type {Map<string, { signature: string, node: HTMLElement }>} */
+  /** @type {Map<string, { signature: string, node: HTMLElement }>} */
   const rows = new Map();
-  /** What each row shows, by its key, as last drawn. @type {Map<string, Listed>} */
+  /** @type {Map<string, Listed>} */
   let shown = new Map();
-  /** Where conversations are shown on this screen (see drawLinks). */
   let links = sessionLinks(ctx.screen.get());
-  /** The rows pointed at: under the pointer, and holding focus. @type {{ hovered: string | null, focused: string | null }} */
+  /** @type {{ hovered: string | null, focused: string | null }} */
   const pointing = { hovered: null, focused: null };
   let frame = 0;
-  /** Redraws once per frame however many events arrive. */
   const scheduleDraw = () => {
     frame ||= requestAnimationFrame(() => {
       frame = 0;
@@ -165,14 +152,9 @@ function createSessionsWindow(body, ctx, daemon) {
     return tildeHome(cwd, home);
   }
 
-  /** Every conversation this window may list: archived ones on their own, else every one, awake or not, in its directory. */
   const candidates = () => listConversations(sessions, showArchived() ? [] : daemon.sessions(), { directory: directory() });
 
-  /**
-   * The conversations of `candidates` that belong to workspace `w`: those started there, and
-   * those with no workspace noted (started before origins were kept) that its windows show.
-   * @param {Listed[]} all @param {Workspace} w
-   */
+  /** @param {Listed[]} all @param {Workspace} w */
   function inWorkspace(all, w) {
     const origins = daemon.origins();
     const shown = conversationsIn(w.tree);
@@ -182,14 +164,13 @@ function createSessionsWindow(body, ctx, daemon) {
     });
   }
 
-  /** The conversations this window lists: in its workspace, if it has one. */
   function listed() {
     const all = candidates();
     const chosen = workspace();
     return chosen ? inWorkspace(all, chosen) : all;
   }
 
-  /** What a row's conversation is called: its awake session's name, else its journal's. @param {Listed} c */
+  /** @param {Listed} c */
   const nameOf = (c) => (c.meta && daemon.activity(c.meta.id)?.name) ?? (c.title || c.firstPrompt ? displayTitle(c) : null);
 
   /** @param {Listed} c */
@@ -198,42 +179,41 @@ function createSessionsWindow(body, ctx, daemon) {
   /** @param {Listed} c */
   const isPinned = (c) => daemon.isPinned(c.meta?.ompId ?? (c.id || null));
 
-  /** How an awake conversation is doing, or null for one asleep. @param {Listed} c @returns {RunningState | null} */
+  /** @param {Listed} c @returns {RunningState | null} */
   const stateOf = (c) => (c.meta ? runningState(daemon.activity(c.meta.id), c.meta, isUnread(c)) : null);
 
-  /** How many shells and subagents an awake conversation has running (omp/running-work.js). @param {Listed} c */
+  /** @param {Listed} c */
   const workOf = (c) => (c.meta ? (daemon.activity(c.meta.id)?.work ?? 0) : 0);
 
-  /**
-   * Whether Archive is offered for `c`: a listed journal, or a new session omp has not written
-   * one for (nothing sent yet, nothing to keep), unless it is still starting or working.
-   * @param {Listed} c
-   */
+  /** @param {Listed} c */
+  const group = (c) => {
+    const state = stateOf(c);
+    if (state === 'asking' || isUnread(c)) return 0;
+    return state === 'working' || state === 'starting' ? 1 : 2;
+  };
+
+  /** @param {Listed} c */
   const archivable = (c) => (isEmpty(c) ? stateOf(c) === 'idle' : sessions.some((s) => s.file === c.file));
 
-  /** An awake session with no listed journal: a new one nothing was sent to. @param {Listed} c */
+  /** @param {Listed} c */
   const isEmpty = (c) => c.meta !== null && !sessions.some((s) => s.file === c.file);
 
-  /** The row's conversation, as last drawn. @param {HTMLElement} row */
+  /** @param {HTMLElement} row */
   const conversationAt = (row) => shown.get(row.dataset.key ?? '') ?? null;
 
-  /**
-   * The agent window settings that show the row's conversation (an archived one to read, until
-   * it is restored).
-   * @param {HTMLElement} row @returns {import('../layout/grid-model.js').LeafParams | null}
-   */
+  /** @param {HTMLElement} row @returns {import('../layout/grid-model.js').LeafParams | null} */
   function paramsFor(row) {
     const c = conversationAt(row);
     return c ? showConversation({ file: c.file, meta: c.meta, cwd: c.cwd, name: nameOf(c) }) : null;
   }
 
-  /** omp's id for the row's conversation (what its unread mark is kept under), if known. @param {HTMLElement} row */
+  /** @param {HTMLElement} row */
   function ompIdOf(row) {
     const c = conversationAt(row);
     return c?.meta?.ompId ?? (c?.id || null);
   }
 
-  /** Marks the row's conversation read or unread. @param {HTMLElement} row @param {boolean} unread */
+  /** @param {HTMLElement} row @param {boolean} unread */
   function mark(row, unread) {
     const id = ompIdOf(row);
     const since = daemon.unreadSince(id);
@@ -244,7 +224,7 @@ function createSessionsWindow(body, ctx, daemon) {
     });
   }
 
-  /** Pins the row's conversation to the top, or unpins it. @param {HTMLElement} row @param {boolean} pinned */
+  /** @param {HTMLElement} row @param {boolean} pinned */
   function pin(row, pinned) {
     const id = ompIdOf(row);
     if (id === null) return;
@@ -254,22 +234,14 @@ function createSessionsWindow(body, ctx, daemon) {
     });
   }
 
-  /**
-   * Shows the row's conversation: in a new tab beside the agent window this screen used last
-   * (the window showing it already, if one does). It stays unread until its user comes into that
-   * window, which draws its unread line first.
-   * @param {HTMLElement} row
-   */
+  /** @param {HTMLElement} row */
   function show(row) {
     const params = paramsFor(row);
     if (!params) return;
     ctx.showInTab('omp', params, conversationMatch(params));
   }
 
-  /**
-   * Opens the row's menu: show it, mark it read or unread, and its own last action.
-   * @param {HTMLElement} row @param {HTMLElement} anchor @param {{ x: number, y: number }} [at]
-   */
+  /** @param {HTMLElement} row @param {HTMLElement} anchor @param {{ x: number, y: number }} [at] */
   function openRowMenu(row, anchor, at) {
     /** @type {import('../ui/context-menu.js').MenuItem[]} */
     const items = [];
@@ -283,24 +255,24 @@ function createSessionsWindow(body, ctx, daemon) {
       items.push({ label: pinned ? 'Unpin' : 'Pin to top', run: () => pin(row, !pinned) });
       if (c && journalOf(c)) items.push({ label: 'Recap', run: () => recapRow(row) });
     }
-    /** The row's own button for an action, which shows that the action is under way. @param {string} kind */
+    /** @param {string} kind */
     const control = (kind) => /** @type {HTMLButtonElement} */ (row.querySelector(`.sessions-${kind}`));
     if (c?.file && showArchived()) items.push({ label: 'Restore', run: () => void move(c, control('restore')) });
     else if (c && archivable(c)) items.push({ label: 'Archive', run: () => void move(c, control('archive')) });
     openContextMenu(anchor, items, at);
   }
 
-  /**
-   * Archives or restores `c`, then lists again: the row moves to the other list.
-   * @param {Listed} c @param {HTMLButtonElement} control
-   */
+  /** @param {Listed} c @param {HTMLButtonElement} control */
   async function move(c, control) {
     control.disabled = true;
     moveError = null;
     try {
       if (showArchived()) await daemon.restorePastSession(c.file);
       else if (c.meta && isEmpty(c)) await daemon.end(c.meta.id);
-      else await daemon.archivePastSession(c.file);
+      else {
+        const archived = await daemon.archivePastSession(c.file);
+        if (phone) offerUndo(c, archived);
+      }
     } catch (err) {
       moveError = `Could not ${showArchived() ? 'restore' : 'archive'} “${nameOf(c) ?? c.file}”: ${errorMessage(err)}`;
       control.disabled = false;
@@ -308,42 +280,76 @@ function createSessionsWindow(body, ctx, daemon) {
     await load();
   }
 
-  /**
-   * A row's text: its title on one line, and a dimmer line of facts below it.
-   * @param {string} title @param {string[]} facts
-   */
-  function rowText(title, facts) {
-    const main = el('div', 'sessions-main');
-    const meta = el('div', 'sessions-meta');
-    // The spaces keep the facts separate words for copy and screen readers; flex layout ignores them.
-    facts.forEach((fact, i) => meta.append(...(i ? [' '] : []), el('span', i === 0 ? 'sessions-dir' : '', fact)));
-    main.append(el('div', 'sessions-title', title), meta);
-    return main;
+  const UNDO_MS = 5000;
+  const undoBar = el('div', 'sessions-undo');
+  undoBar.setAttribute('role', 'status');
+  let undoTimer = 0;
+  /** @param {Listed} c @param {string} archived where its journal went */
+  function offerUndo(c, archived) {
+    clearTimeout(undoTimer);
+    const undo = button('btn btn-quiet', 'Undo', async () => {
+      undoBar.remove();
+      try {
+        await daemon.restorePastSession(archived);
+      } catch (err) {
+        moveError = `Could not restore “${nameOf(c) ?? c.file}”: ${errorMessage(err)}`;
+      }
+      await load();
+    });
+    undoBar.replaceChildren(el('span', 'sessions-undo-text', `Archived “${nameOf(c) ?? 'New session'}”`), undo);
+    root.append(undoBar);
+    undoTimer = window.setTimeout(() => undoBar.remove(), UNDO_MS);
   }
 
-  /** Says "Unread" to a screen reader; the row's bar says it to the eye. @param {boolean} unread */
+  /** What a row's swipe uncovers: marking it read or unread from the left, archiving or restoring it from the right. @param {Listed} c @param {boolean} unread @param {boolean} archived */
+  function swipeActions(c, unread, archived) {
+    const under = el('div', 'sessions-swipe');
+    /** @param {HTMLElement} node @param {SVGElement} icon @param {string} label */
+    const action = (node, icon, label) => {
+      node.append(icon, el('span', '', label));
+      return node;
+    };
+    // Marking needs no button: a row never rests open on it, as the swipe itself marks.
+    if (c.meta?.ompId || c.id) under.append(action(el('span', 'sessions-swipe-mark'), unread ? mailOpenIcon() : mailIcon(), unread ? 'Read' : 'Unread'));
+    if (archived) under.append(action(button('sessions-restore'), unarchiveIcon(), 'Restore'));
+    else if (archivable(c)) under.append(action(button('sessions-archive'), archiveIcon(), 'Archive'));
+    return under;
+  }
+
+  /** @param {boolean} unread */
   function unreadLabel(unread) {
     return unread ? [el('span', 'sessions-sr', 'Unread')] : [];
   }
 
-  /** A row action drawn as an icon: `label` says what it does, to screen readers. @param {string} name @param {SVGElement} icon @param {string} label */
+  /** @param {string} name @param {SVGElement} icon @param {string} label */
   function iconAction(name, icon, label) {
-    const action = button(`sessions-action sessions-icon ${name}`);
+    const action = button(`btn btn-icon sessions-action ${name}`);
     action.append(icon);
     action.setAttribute('aria-label', label);
     return action;
   }
 
-  /** The row's ★ (pinned) or ☆, which pins or unpins it. @param {boolean} pinned */
+  /** @param {boolean} pinned */
   function pinButton(pinned) {
-    const star = button('sessions-action sessions-pin', pinned ? '★' : '☆');
+    const star = button('btn btn-icon sessions-action sessions-pin', pinned ? '★' : '☆');
     star.setAttribute('aria-label', 'Pin to top');
     star.setAttribute('aria-pressed', String(pinned));
     return star;
   }
 
-  /** States worth a word in the row: the rest read from the bar (done) or need none (idle). */
-  const SAID = new Set(['starting', 'working', 'asking']);
+  /** @type {Map<string, string>} */
+  let projects = new Map();
+  /** @param {(string | null)[]} cwds */
+  function projectNames(cwds) {
+    const parts = [...new Set(cwds)].flatMap((cwd) => (cwd ? [/** @type {[string, string[]]} */ ([cwd, tildeHome(cwd, home).split('/').filter(Boolean)])] : []));
+    const last = (/** @type {string[]} */ p) => p.at(-1) ?? '~';
+    /** @type {Map<string, number>} */
+    const uses = new Map();
+    for (const [, p] of parts) uses.set(last(p), (uses.get(last(p)) ?? 0) + 1);
+    return new Map(parts.map(([cwd, p]) => [cwd, (uses.get(last(p)) ?? 0) > 1 ? p.slice(-2).join('/') : last(p)]));
+  }
+  /** @param {string | null} cwd */
+  const project = (cwd) => (cwd ? (projects.get(cwd) ?? cwd) : 'No project');
 
   /** @param {Listed} c @param {number} now */
   function renderRow(c, now) {
@@ -354,69 +360,90 @@ function createSessionsWindow(body, ctx, daemon) {
     const row = el('li', `sessions-item${state ? ` is-${state}` : ''}${archived ? ' is-archived' : ''}${unread ? ' is-unread' : ''}${pinned ? ' is-pinned' : ''}`);
     row.tabIndex = 0;
     row.dataset.key = c.key;
-    const facts = [shortDir(c.cwd), relativeTime(c.modifiedAt, now), ...(c.prompts ? [`${c.prompts} prompt${c.prompts === 1 ? '' : 's'}`] : [])];
-    const main = rowText(nameOf(c) ?? 'New session', facts);
-    if (state && SAID.has(state)) main.querySelector('.sessions-meta')?.append(' ', el('span', 'sessions-state', STATE_LABELS[state]));
+    const top = el('div', 'sessions-meta');
+    top.append(el('span', 'sessions-dir', project(c.cwd)));
     const work = workOf(c);
-    if (work) main.querySelector('.sessions-meta')?.append(' ', el('span', 'sessions-state', `${work} running`));
-    // Recap and mark read/unread first, the most used; archive last, away from the row's
-    // leading edge where a stray click would take a conversation out of the list.
+    if (work) top.append(el('span', 'sessions-work', `${work} running`));
+    const said = state && state !== 'idle' ? state : unread ? 'done' : null;
+    if (said) top.append(el('span', `sessions-state is-${said}`, STATE_LABELS[said]));
+    else top.append(el('span', 'sessions-time', relativeTime(c.modifiedAt, now).replace(/ ago$/, '')));
+    const main = el('div', 'sessions-main');
+    main.append(top, el('div', 'sessions-title', nameOf(c) ?? 'New session'));
+    if (phone) {
+      row.append(...unreadLabel(unread), swipeActions(c, unread, archived), main);
+      return row;
+    }
     const actions = el('div', 'sessions-actions');
     if ((c.meta?.ompId || c.id) && journalOf(c)) actions.append(iconAction('sessions-recap-btn', recapIcon(), 'Recap'));
-    // As a mail client: a closed envelope marks it unread, an open one marks an unread one read.
     if (c.meta?.ompId || c.id) actions.append(unread ? iconAction('sessions-mark', mailOpenIcon(), 'Mark as read') : iconAction('sessions-mark', mailIcon(), 'Mark as unread'));
     if (archived) actions.append(iconAction('sessions-restore', unarchiveIcon(), 'Restore'));
     else if (archivable(c)) actions.append(iconAction('sessions-archive', archiveIcon(), 'Archive'));
-    // Over the row's right end, not beside its text: hidden, they take none of its width.
     const tools = el('div', 'sessions-tools');
     tools.append(actions, ...(c.meta?.ompId || c.id ? [pinButton(pinned)] : []));
     row.append(...unreadLabel(unread), main, tools);
     return row;
   }
 
-  /** The workspace menu: every workspace, each with how many conversations it lists; hidden while there is only one. */
-  function drawWorkspaces() {
-    const all = daemon.workspaces() ?? [];
-    const candidatesNow = candidates();
-    const options = all.map((w) => ({ value: w.id, text: `${w.name} (${inWorkspace(candidatesNow, w).length})` }));
-    const signature = JSON.stringify(options);
-    if (signature !== workspacesSignature) {
-      workspacesSignature = signature;
-      const any = el('option', '', 'All workspaces');
-      any.value = '';
-      workspaces.replaceChildren(
-        any,
-        ...options.map((o) => {
-          const option = el('option', '', o.text);
-          option.value = o.value;
-          return option;
-        }),
-      );
-    }
-    workspaces.value = workspace()?.id ?? '';
-    workspaces.hidden = all.length < 2 && !workspace();
+  /** @param {HTMLElement} node @param {string | null} chosen @param {string} all */
+  function label(node, chosen, all) {
+    const text = /** @type {HTMLElement} */ (node.firstElementChild);
+    if (text.textContent !== (chosen ?? all)) text.textContent = chosen ?? all;
+    node.classList.toggle('is-set', chosen !== null);
   }
 
-  function drawDirectories() {
-    const options = directoryCounts(sessions, directory()).map((d) => ({ value: d.cwd, text: `${shortDir(d.cwd)} (${d.count})` }));
-    const signature = JSON.stringify(options);
-    if (signature !== directoriesSignature) {
-      directoriesSignature = signature;
-      const all = el('option', '', 'All directories');
-      all.value = '';
-      directories.replaceChildren(
-        all,
-        ...options.map((o) => {
-          const option = el('option', '', o.text);
-          option.value = o.value;
-          return option;
-        }),
-      );
-    }
-    directories.value = directory() ?? '';
+  /** Whether a workspace filter is worth offering: there is more than one workspace, or one is chosen. */
+  const offersWorkspaces = () => (daemon.workspaces()?.length ?? 0) > 1 || workspace() !== null;
+
+  function drawFilters() {
+    const chosenWorkspace = workspace();
+    const chosenDirectory = directory();
+    label(workspaces, chosenWorkspace?.name ?? null, 'All workspaces');
+    label(directories, chosenDirectory && shortDir(chosenDirectory), 'All directories');
+    workspaces.hidden = narrow || !offersWorkspaces();
+    directories.hidden = narrow;
+    filter.hidden = !narrow;
+    filter.classList.toggle('is-set', chosenWorkspace !== null || chosenDirectory !== null);
+    const chosen = [chosenWorkspace?.name, chosenDirectory && shortDir(chosenDirectory)].filter(Boolean).join(', ');
+    filter.setAttribute('aria-label', chosen ? `Filter: ${chosen}` : 'Filter');
   }
 
-  /** @param {number} count how many conversations are listed */
+  /** @param {LeafParams} params */
+  const choose = (params) => {
+    ctx.setParams(params);
+    draw();
+  };
+
+  /** @returns {PickerItem[]} */
+  function workspaceItems() {
+    const chosen = workspace()?.id ?? null;
+    const now = candidates();
+    return [
+      { label: 'All workspaces', current: chosen === null, pick: () => choose({ workspace: null }) },
+      ...(daemon.workspaces() ?? []).map((w) => ({ label: w.name, detail: String(inWorkspace(now, w).length), current: w.id === chosen, pick: () => choose({ workspace: w.id }) })),
+    ];
+  }
+
+  /** @returns {PickerItem[]} */
+  function directoryItems() {
+    const chosen = directory();
+    return [
+      { label: 'All directories', current: chosen === null, pick: () => choose({ directory: null }) },
+      ...directoryCounts(sessions, chosen).map((d) => ({ label: shortDir(d.cwd), detail: String(d.count), current: d.cwd === chosen, pick: () => choose({ directory: d.cwd }) })),
+    ];
+  }
+
+  function openFilter() {
+    openPicker(
+      filter,
+      [
+        ...(offersWorkspaces() ? workspaceItems().map((i) => ({ ...i, group: 'Workspace' })) : []),
+        ...directoryItems().map((i) => ({ ...i, group: 'Directory' })),
+      ],
+      { placeholder: 'Find a workspace or directory', search: true },
+    );
+  }
+
+  /** @param {number} count */
   function drawStatus(count = shown.size) {
     status.classList.toggle('is-error', error !== null || moveError !== null);
     if (error) status.textContent = `Could not list sessions: ${error}`;
@@ -427,7 +454,6 @@ function createSessionsWindow(body, ctx, daemon) {
     status.hidden = status.textContent === '';
   }
 
-  /** View's menu: what the list is sorted by, which way, and whether it lists the archive. */
   function openView() {
     const key = sortKey();
     openContextMenu(view, [
@@ -448,6 +474,14 @@ function createSessionsWindow(body, ctx, daemon) {
           draw();
         },
       },
+      {
+        label: 'Group by status',
+        checked: grouped(),
+        run: () => {
+          ctx.setParams({ grouped: !grouped() });
+          draw();
+        },
+      },
       'separator',
       { label: 'Archived sessions', checked: showArchived(), run: toggleArchived },
     ]);
@@ -455,7 +489,6 @@ function createSessionsWindow(body, ctx, daemon) {
 
   function toggleArchived() {
     ctx.setParams({ archived: !showArchived() });
-    // The other list's rows are not these; show none until it arrives.
     sessions = [];
     loaded = false;
     moveError = null;
@@ -465,20 +498,32 @@ function createSessionsWindow(body, ctx, daemon) {
 
   function draw() {
     list.setAttribute('aria-label', showArchived() ? 'Archived sessions' : 'Sessions');
-    drawWorkspaces();
-    drawDirectories();
+    drawFilters();
 
     const now = Date.now();
-    // Pinned ones come first.
     const sorted = sortSessions(listed(), sortKey(), sortDir());
     const conversations = [...sorted.filter(isPinned), ...sorted.filter((c) => !isPinned(c))];
+    const groupOf = new Map(conversations.map((c) => [c.key, grouped() ? group(c) : 0]));
+    conversations.sort((a, b) => (groupOf.get(a.key) ?? 0) - (groupOf.get(b.key) ?? 0));
     shown = new Map(conversations.map((c) => [c.key, c]));
+    projects = projectNames(conversations.map((c) => c.cwd));
     drawStatus(conversations.length);
-    // Rows are rebuilt only when what they show changed, so a redraw does not steal focus.
     const live = new Set();
+    const several = grouped() && new Set(groupOf.values()).size > 1;
+    total = conversations.length;
+    /** @type {HTMLElement[]} */
+    const nodes = [];
     conversations.forEach((c, i) => {
+      const g = groupOf.get(c.key) ?? 0;
+      if (several && g !== groupOf.get(conversations[i - 1]?.key)) {
+        const toggle = /** @type {HTMLButtonElement} */ (headings[g].firstElementChild);
+        toggle.setAttribute('aria-expanded', String(!isCollapsed(g)));
+        toggle.replaceChildren(el('span', '', GROUPS[g]), el('span', 'sessions-group-count', String(conversations.filter((o) => groupOf.get(o.key) === g).length)), chevronIcon());
+        nodes.push(headings[g]);
+      }
+      if (several && isCollapsed(g)) return;
       live.add(c.key);
-      const signature = JSON.stringify([nameOf(c), c.firstPrompt, c.cwd, c.prompts, relativeTime(c.modifiedAt, now), home, showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file)]);
+      const signature = JSON.stringify([nameOf(c), c.firstPrompt, project(c.cwd), relativeTime(c.modifiedAt, now), showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file)]);
       let entry = rows.get(c.key);
       if (!entry || entry.signature !== signature) {
         const node = renderRow(c, now);
@@ -490,17 +535,15 @@ function createSessionsWindow(body, ctx, daemon) {
         entry = { signature, node };
         rows.set(c.key, entry);
       }
-      const at = list.children[i];
-      if (at !== entry.node) list.insertBefore(entry.node, at ?? null);
+      nodes.push(entry.node);
     });
-    for (const [key, entry] of rows) {
-      if (!live.has(key)) {
-        entry.node.remove();
-        rows.delete(key);
-      }
-    }
+    nodes.forEach((node, i) => {
+      const at = list.children[i];
+      if (at !== node) list.insertBefore(node, at ?? null);
+    });
+    while (list.children.length > nodes.length) list.lastElementChild?.remove();
+    for (const key of rows.keys()) if (!live.has(key)) rows.delete(key);
     drawLinks();
-    // The card follows its row: drawn again (under the row's new node, if it was rebuilt), or gone with it.
     if (cardOpen()) {
       const node = cardKey === null ? null : rows.get(cardKey)?.node;
       if (!node) closeCard();
@@ -517,13 +560,10 @@ function createSessionsWindow(body, ctx, daemon) {
     ctx.setLabel([showArchived() ? 'Archived' : '', unread ? `${unread} unread` : ''].filter(Boolean).join(' · ') || null);
   }
 
-  // ── interaction ──
   /** @param {EventTarget | null} target @returns {HTMLElement | null} */
   const rowAt = (target) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (target)?.closest?.('.sessions-item'));
 
-  // A row drags out from anywhere on it; its actions only act.
   root.addEventListener('pointerdown', (event) => {
-    // Pressing a recap icon toggles its card (pressRecap); anywhere else on the rows closes it.
     const recap = recapAt(event.target);
     if (recap) heldAtPress = cardHeld && cardOpen() && cardKey === keyAt(recap);
     else if (rowAt(event.target)) closeCard();
@@ -543,7 +583,7 @@ function createSessionsWindow(body, ctx, daemon) {
   });
   root.addEventListener('click', (event) => {
     const row = rowAt(event.target);
-    if (!row) return;
+    if (!row || swiped) return;
     const control = /** @type {Element} */ (event.target).closest('button');
     const c = conversationAt(row);
     if (!control) show(row);
@@ -569,58 +609,124 @@ function createSessionsWindow(body, ctx, daemon) {
     }
   });
 
-  workspaces.addEventListener('change', () => {
-    ctx.setParams({ workspace: workspaces.value || null });
-    draw();
-  });
-  directories.addEventListener('change', () => {
-    ctx.setParams({ directory: directories.value || null });
-    draw();
-  });
+  const SWIPE_SLOP_PX = 10;
+  const ACTION_PX = 88;
+  /** @type {{ row: HTMLElement, id: number, x: number, y: number, dx: number, sideways: boolean } | null} */
+  let swipe = null;
+  /** The row a short swipe left holds open on its Archive. @type {HTMLElement | null} */
+  let opened = null;
+  // Whether the press that just ended was a swipe or closed a row, so its click opens nothing.
+  let swiped = false;
+
+  /** @param {HTMLElement} row @param {number} dx */
+  function slideRow(row, dx) {
+    if (dx) row.dataset.swipe = dx < 0 ? 'left' : 'right';
+    row.style.setProperty('--swipe', `${dx}px`);
+  }
+
+  /** @param {PointerEvent} event */
+  function endSwipe(event) {
+    if (swipe?.id !== event.pointerId) return;
+    const { row, dx, sideways } = swipe;
+    swipe = null;
+    if (!sideways) return;
+    swiped = true;
+    row.classList.remove('is-swiping');
+    const c = conversationAt(row);
+    const control = /** @type {HTMLButtonElement | null} */ (row.querySelector('.sessions-archive, .sessions-restore'));
+    if (event.type === 'pointerup' && c && control && dx < -row.clientWidth / 2) {
+      slideRow(row, -row.clientWidth);
+      void move(c, control).then(() => slideRow(row, 0));
+    } else if (event.type === 'pointerup' && dx < -ACTION_PX / 2) {
+      slideRow(row, -ACTION_PX);
+      opened = row;
+    } else {
+      if (event.type === 'pointerup' && dx > ACTION_PX) mark(row, !row.classList.contains('is-unread'));
+      slideRow(row, 0);
+    }
+  }
+
+  if (phone) {
+    onLongPress(root, '.sessions-item', (row) => openRowMenu(row, row));
+    root.addEventListener('pointerdown', (event) => {
+      swiped = false;
+      const row = rowAt(event.target);
+      if (opened?.isConnected) {
+        if (opened.contains(/** @type {Element} */ (event.target).closest('.sessions-archive, .sessions-restore'))) return;
+        slideRow(opened, 0);
+        opened = null;
+        swiped = true;
+        return;
+      }
+      opened = null;
+      if (event.pointerType !== 'touch' || !row) return;
+      swipe = { row, id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, sideways: false };
+    });
+    root.addEventListener('pointermove', (event) => {
+      if (swipe?.id !== event.pointerId) return;
+      const dx = event.clientX - swipe.x;
+      const dy = event.clientY - swipe.y;
+      if (!swipe.sideways) {
+        if (Math.abs(dy) >= SWIPE_SLOP_PX && Math.abs(dy) > Math.abs(dx)) swipe = null;
+        if (!swipe || Math.abs(dx) < SWIPE_SLOP_PX) return;
+        swipe.sideways = true;
+        swipe.row.setPointerCapture(event.pointerId);
+        swipe.row.classList.add('is-swiping');
+      }
+      const left = swipe.row.querySelector('.sessions-archive, .sessions-restore') !== null;
+      const right = swipe.row.querySelector('.sessions-swipe-mark') !== null;
+      swipe.dx = dx < 0 ? (left ? dx : 0) : right ? dx : 0;
+      slideRow(swipe.row, swipe.dx);
+    });
+    root.addEventListener('pointerup', endSwipe);
+    root.addEventListener('pointercancel', endSwipe);
+  }
+
+  workspaces.addEventListener('click', () => openPicker(workspaces, workspaceItems(), { placeholder: 'Find a workspace', search: true }));
+  directories.addEventListener('click', () => openPicker(directories, directoryItems(), { placeholder: 'Find a directory', search: true }));
+  filter.addEventListener('click', openFilter);
   view.addEventListener('click', openView);
+
+  const NARROW_PX = 420;
+  const widths = new ResizeObserver(([entry]) => {
+    const now = entry.contentRect.width < NARROW_PX;
+    if (now === narrow) return;
+    narrow = now;
+    drawFilters();
+  });
+  // The phone gives the filters a scrolling row of their own, so they never need to fold there.
+  if (!phone) widths.observe(root);
 
   const offUnread = daemon.onUnread(scheduleDraw);
   const offPins = daemon.onPins(scheduleDraw);
   const offSessions = daemon.onSessions(scheduleDraw);
   const offActivity = daemon.onActivity(scheduleDraw);
-  // A workspace's windows change what it shows; its name and the list of them, the menu; where
-  // a conversation was started is noted once omp names it.
   const offWorkspaces = daemon.onWorkspaces(scheduleDraw);
   const offOrigins = daemon.onOrigins(scheduleDraw);
   const offStatus = daemon.onStatus((s) => {
     if (s === 'open') void load();
   });
-  // The daemon says when a journal changes: omp wrote one, or a session was archived or restored.
   const offHistory = daemon.onHistory(() => void load());
   const offRecaps = daemon.onRecaps(() => cardOpen() && drawCard());
 
-  // ── recap: a card under the row whose recap icon is pointed at or pressed (ui/recap-card.js) ──
   // It lets the pointer through, so it never blocks the rows it covers: a fresh recap is asked
-  // for from the row's menu.
   const card = el('div', 'recap-card sessions-recap');
-  // Light-dismissed (a click elsewhere, Esc), which a touch screen opening it needs.
   card.popover = 'auto';
   root.append(card);
-  /** The row whose card shows (or last showed), the node it is anchored to, and why the last Recap was refused. */
   let cardKey = /** @type {string | null} */ (null);
   let cardAnchor = /** @type {HTMLElement | null} */ (null);
   let cardFailed = /** @type {string | null} */ (null);
-  /** Whether the card stays once the pointer leaves its icon: it was pressed, or the menu's Recap opened it. */
   let cardHeld = false;
-  /** Whether the card the last pointerdown on a recap icon found was held there, before light dismiss could close it. @type {boolean | null} */
+  /** @type {boolean | null} */
   let heldAtPress = null;
-  /** The row whose recap icon the pointer is on. @type {string | null} */
+  /** @type {string | null} */
   let cardPointed = null;
   let restTimer = 0;
   const cardOpen = () => card.matches(':popover-open');
   /** @param {EventTarget | null} target @returns {HTMLElement | null} */
   const recapAt = (target) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (target)?.closest?.('.sessions-recap-btn'));
 
-  /**
-   * The journal of `c`, to recap it from: a listed one, or the one its awake session writes
-   * (the daemon reads either); null for a session omp has not given one yet.
-   * @param {Listed} c
-   */
+  /** @param {Listed} c */
   const journalOf = (c) => c.file || null;
 
   function drawCard() {
@@ -631,10 +737,7 @@ function createSessionsWindow(body, ctx, daemon) {
     drawRecap(card, { name: nameOf(c), state, now: Date.now(), failed: cardFailed, onRecap: null, hint });
   }
 
-  /**
-   * Shows the card of row `key`, under `row`; `held`, it stays once the pointer leaves the icon.
-   * @param {string} key @param {HTMLElement} row @param {boolean} held
-   */
+  /** @param {string} key @param {HTMLElement} row @param {boolean} held */
   function openCard(key, row, held) {
     clearTimeout(restTimer);
     if (key !== cardKey) cardFailed = null;
@@ -655,17 +758,16 @@ function createSessionsWindow(body, ctx, daemon) {
     if (cardOpen()) card.hidePopover();
   }
 
-  /** The row's recap icon pressed: its card, held, or closed if it was held already. @param {HTMLElement} row */
+  /** @param {HTMLElement} row */
   function pressRecap(row) {
     const key = row.dataset.key ?? null;
-    // A keyboard press has no pointerdown before it.
     const held = heldAtPress ?? (cardHeld && cardOpen() && cardKey === key);
     heldAtPress = null;
     if (key === null || held) closeCard();
     else openCard(key, row, true);
   }
 
-  /** The row's menu's Recap: its card, and a new recap. @param {HTMLElement} row */
+  /** @param {HTMLElement} row */
   function recapRow(row) {
     const c = conversationAt(row);
     const id = ompIdOf(row);
@@ -681,9 +783,8 @@ function createSessionsWindow(body, ctx, daemon) {
     });
   }
 
-  /** How long the pointer rests on a recap icon before its card shows: crossing it on the way elsewhere shows nothing. */
   const CARD_REST_MS = 250;
-  /** The pointer moved onto recap icon `icon` (null: off every one). @param {HTMLElement | null} icon */
+  /** @param {HTMLElement | null} icon */
   function pointCard(icon) {
     const row = icon && rowAt(icon);
     const key = row?.dataset.key ?? null;
@@ -693,14 +794,11 @@ function createSessionsWindow(body, ctx, daemon) {
     if (cardOpen() && !cardHeld && key !== cardKey) closeCard();
     if (key === null || !row || (cardOpen() && key === cardKey)) return;
     restTimer = window.setTimeout(() => {
-      // Not over a menu someone opened, nor during a drag.
       if (document.querySelector(':popover-open:not(.sessions-recap)') || document.body.classList.contains('is-dragging')) return;
       openCard(key, row, false);
     }, CARD_REST_MS);
   }
 
-  // ── links to this screen's agent windows ──
-  /** Marks each row by where its conversation is shown, and outlines the pointed row's windows. */
   function drawLinks() {
     for (const [key, { node }] of rows) {
       node.classList.toggle('is-shown', links.windows.has(key));
@@ -730,15 +828,13 @@ function createSessionsWindow(body, ctx, daemon) {
     drawLinks();
     pointCard(null);
   });
-  // Only keyboard focus points: a click focuses its row too, and that focus would otherwise
-  // keep the row's windows outlined after the pointer has moved on.
   root.addEventListener('focusin', (event) => {
     const target = /** @type {Element} */ (event.target);
     pointing.focused = target.matches(':focus-visible') ? keyAt(target) : null;
     drawLinks();
   });
   root.addEventListener('focusout', (event) => {
-    if (root.contains(/** @type {Node | null} */ (event.relatedTarget))) return; // focusin follows
+    if (root.contains(/** @type {Node | null} */ (event.relatedTarget))) return;
     pointing.focused = null;
     drawLinks();
   });
@@ -749,12 +845,14 @@ function createSessionsWindow(body, ctx, daemon) {
   return {
     destroy() {
       closeCard();
+      clearTimeout(undoTimer);
       offRecaps();
       offHistory();
       offScreen();
       ctx.outline([]);
+      widths.disconnect();
       ctx.headActions.replaceChildren();
-      requestSeq++; // drop any answer still on its way
+      requestSeq++;
       offSessions();
       offUnread();
       offPins();

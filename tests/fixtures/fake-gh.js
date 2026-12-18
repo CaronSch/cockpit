@@ -1,21 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Scripted stand-in for the GitHub CLI (`gh`), for daemon and browser tests: it answers the
- * commands the daemon runs (daemon/github.js) from a `.fake-gh.json` in the directory it runs in
- * or one above it, as `gh` finds a repository from its git checkout, and writes what it is told
- * to do back there. Without one, it fails as `gh` does outside a repository. A command that
- * names its repository (`-R owner/name`, `api repos/owner/name/…`) reads the one checked out at
- * `$FAKE_GH_ROOT/owner/name`, as `gh` finds any repository on GitHub, and fails as `gh` does for
- * one that does not exist. `repo list owner` lists the repositories checked out under
- * `$FAKE_GH_ROOT/owner/`. `api user --jq .login` names the account signed in: `$FAKE_GH_USER`.
- *
- * `.fake-gh.json`: `{ repo: 'owner/name', description?, pushedAt?, pulls: [Pull-like objects,
- * with `diff` and `reviewComments` in GitHub's REST shape], bugbot?: { afterMs, body, comments } }`. Commenting
- * `bugbot go` makes Cursor Bugbot "review" `afterMs` later, with that body and those line
- * comments; comments made are kept in `issueComments`, Bugbot's reviews in `botReviews`.
- *
- * Shapes and error messages follow gh 2.103.3 and GitHub's REST API, in the fields the daemon reads.
- */
+/** Scripted stand-in for the GitHub CLI (`gh`), for daemon and browser tests, driven by `.fake-gh.json`. */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -27,7 +11,6 @@ function fail(message) {
   process.exit(1);
 }
 
-/** The `.fake-gh.json` of the repository the command names, else of the directory or one above it. */
 function stateFile() {
   const named = option('-R') ?? /^repos\/([^/]+\/[^/]+)\//.exec(args[0] === 'api' ? (args[1] ?? '') : '')?.[1];
   if (named) {
@@ -51,7 +34,6 @@ const option = (name) => {
 const print = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 const nowIso = () => new Date().toISOString();
-// An owner's repositories: those checked out under $FAKE_GH_ROOT/<owner>/, wherever it runs.
 if (args[0] === 'repo' && args[1] === 'list') {
   const owner = args[2] ?? fail('fake gh: repo list needs an owner');
   const dir = join(process.env.FAKE_GH_ROOT ?? fail('fake gh: FAKE_GH_ROOT is not set'), owner);
@@ -61,7 +43,7 @@ if (args[0] === 'repo' && args[1] === 'list') {
   print(listed.map((s) => Object.fromEntries(fields.map((f) => [f, { nameWithOwner: s.repo, description: s.description ?? '', pushedAt: s.pushedAt ?? '' }[f]]))));
   process.exit(0);
 }
-// Who is signed in (Setup's check, daemon/setup.js): `$FAKE_GH_USER`, `octocat` unless set; set empty, nobody.
+// Empty $FAKE_GH_USER means signed out.
 if (args[0] === 'api' && args[1] === 'user') {
   const user = process.env.FAKE_GH_USER ?? 'octocat';
   if (!user) {
@@ -71,7 +53,6 @@ if (args[0] === 'api' && args[1] === 'user') {
   process.stdout.write(`${user}\n`);
   process.exit(0);
 }
-// The repository named, else the one the directory is in.
 const file = stateFile();
 if (!file) fail('failed to run git: fatal: not a git repository (or any of the parent directories): .git');
 /** @type {any} */
@@ -80,7 +61,7 @@ const save = () => writeFileSync(file, JSON.stringify(state, null, 2));
 const url = (/** @type {number} */ n) => `https://github.com/${state.repo}/pull/${n}`;
 /** @param {unknown} n */
 const pull = (n) => state.pulls.find((/** @type {any} */ p) => p.number === Number(n)) ?? fail(`GraphQL: Could not resolve to a PullRequest with the number of ${n}. (repository.pullRequest)`);
-/** A pull request in `gh pr` JSON, in the fields asked for. @param {any} p @param {string} fields */
+/** @param {any} p @param {string} fields */
 const asJson = (p, fields) => {
   const full = { ...p, author: { login: p.author }, url: url(p.number), comments: (p.comments ?? []).map((/** @type {any} */ c) => ({ ...c, author: { login: c.author } })), reviews: p.reviews ?? [] };
   return Object.fromEntries(fields.split(',').map((f) => [f, full[f]]));

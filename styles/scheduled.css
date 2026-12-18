@@ -1,6 +1,4 @@
-/* scheduled prompt window: a prompt an agent scheduled, to read and edit (widgets/scheduled.js):
-   when it runs and whether it notifies over its text, which fills the window; from the palette,
-   the list of them. */
+/* Scheduled prompt window. */
 
 .widget-body:has(> .sched) {
   padding: 0;
@@ -37,7 +35,6 @@
 }
 
 .sched-when {
-  padding-block: 3px;
   font-family: var(--font-code);
   color-scheme: dark;
 }
@@ -47,7 +44,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Notify me: a switch saved as it flips. */
 .sched-notify {
   display: inline-flex;
   align-items: center;
@@ -55,11 +51,6 @@
   color: var(--color-text-dim);
   font-size: var(--text-xs);
   cursor: pointer;
-}
-
-.sched-notify input {
-  margin: 0;
-  accent-color: var(--color-accent-fill);
 }
 
 .sched-status {
@@ -79,7 +70,6 @@
   color: var(--color-danger);
 }
 
-/* The prompt, as the agent reads it: the window's height, wrapped at its width. */
 .sched-text {
   flex: 1;
   min-height: 0;
@@ -97,17 +87,11 @@
   color: var(--color-text-dim);
 }
 
-/* The list of scheduled prompts, from the palette. */
 .sched-list {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: var(--space-3) var(--space-4) var(--space-4);
-}
-
-.sched-title {
-  margin: 0 0 var(--space-2);
-  font: 600 var(--text-base) / 1.3 var(--font-ui);
 }
 
 .sched-items {
@@ -116,31 +100,10 @@
   list-style: none;
 }
 
-.sched-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-m);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sched-item:hover,
-.sched-item:focus-visible {
-  background: var(--color-hover);
-}
-
 .sched-item-name {
   font-weight: 500;
 }
 
-/* A prompt whose run notifies its user. */
 .sched-bell {
   display: inline-flex;
   margin-inline-end: 4px;

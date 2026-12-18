@@ -1,10 +1,13 @@
-/* Setup window: the steps a new machine goes through, each saying how it stands. */
+/* Setup window (widgets/setup.js): a short checklist, then two folded choices. */
 
 .setup {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  max-width: 46rem;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-2);
   font: var(--weight-regular) var(--text-sm) / 1.5 var(--font-ui);
 }
 
@@ -12,32 +15,103 @@
   margin: 0;
 }
 
-.setup-lead,
-.setup-about {
-  color: var(--color-text-dim);
+.setup-head,
+.setup-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.setup-step {
+.setup-title {
+  margin: 0 auto 0 0;
+  font: 600 var(--text-lg) / 1.2 var(--font-ui);
+}
+
+.setup-group {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-.setup-step-title {
+.setup-list {
+  display: flex;
+  flex-direction: column;
   margin: 0;
-  font-size: var(--text-base);
+  padding: 0;
+  background: var(--color-field);
+  border-radius: var(--radius-l);
+  list-style: none;
 }
 
-.setup-state {
-  font-weight: var(--weight-regular);
-  color: var(--color-text-faint);
+.setup-item,
+.setup-choice {
+  border-top: 1px solid var(--color-line);
 }
 
-.setup-step[data-state='ok'] .setup-state {
+:is(.setup-item, .setup-choice):first-child {
+  border-top: 0;
+}
+
+.setup-item {
+  display: flex;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+}
+
+.setup-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: 50%;
+  corner-shape: round;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.setup-item[data-state='ok'] .setup-mark {
+  border-color: transparent;
+  background: color-mix(in oklch, var(--color-ok) 18%, transparent);
   color: var(--color-ok);
 }
 
-.setup-step[data-state='missing'] .setup-state {
+.setup-item[data-state='ok'] .setup-mark::before {
+  content: '✓';
+}
+
+.setup-item[data-state='missing'] .setup-mark {
+  border-color: transparent;
+  background: color-mix(in oklch, var(--color-danger) 18%, transparent);
+  color: var(--color-danger);
+}
+
+.setup-item[data-state='missing'] .setup-mark::before {
+  content: '✕';
+}
+
+.setup-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setup-name {
+  font-weight: 500;
+}
+
+.setup-detail {
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+}
+
+.setup-item[data-state='missing'] .setup-detail {
   color: var(--color-danger);
 }
 
@@ -45,45 +119,63 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--color-line-strong);
+  margin-top: var(--space-2);
+  color: var(--color-text-dim);
 }
 
-/* A command to type, coloured as a reply's inline code; one click selects all of it. */
 .setup-command {
   color: var(--color-code);
+  overflow-wrap: anywhere;
   user-select: all;
 }
 
-.setup-prefs,
-.setup .config-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.setup-command.is-block {
+  display: block;
+  padding: 6px 10px;
+  border-radius: var(--radius-m);
+  background: var(--color-code-bg);
 }
 
-/* The phone step's instructions and Phone access, once Tailscale runs here. */
-.setup-phone {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.setup .config-phone {
+  margin-top: var(--space-2);
 }
 
-.setup-phone[hidden] {
+.setup-choice summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  list-style: none;
+  cursor: pointer;
+}
+
+.setup-choice summary::-webkit-details-marker {
   display: none;
 }
 
-/* The Config menu's rows, at the window's own width. */
-.setup .config-group {
+.setup-choice summary .setup-name {
+  margin-right: auto;
+}
+
+.setup-choice summary::after {
+  content: '›';
+  color: var(--color-text-faint);
+  transition: rotate var(--duration-fast);
+}
+
+.setup-choice details[open] summary::after {
+  rotate: 90deg;
+}
+
+.setup-choice summary:hover {
+  background: var(--color-hover);
+}
+
+.setup-choice .config-group {
+  padding: 0 var(--space-3) var(--space-3);
   border-top: 0;
-  padding: 0;
 }
 
-.setup .config-legend {
-  display: none; /* the step's own heading names it */
-}
-
-.setup-actions {
-  display: flex;
-  gap: var(--space-2);
+.setup-choice .config-legend {
+  display: none;
 }

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cockpit</title>
-    <meta name="theme-color" content="#131317" />
+    <meta name="theme-color" content="#030304" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='10' height='10' rx='2' fill='%23808aff'/%3E%3C/svg%3E"
@@ -16,12 +16,12 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Inter:opsz,wght@14..32,400..600&display=swap"
     />
     <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/controls.css" />
     <link rel="stylesheet" href="styles/app.css" />
     <link rel="stylesheet" href="styles/omp.css" />
     <link rel="stylesheet" href="styles/sessions.css" />
     <link rel="stylesheet" href="styles/timeline.css" />
     <link rel="stylesheet" href="styles/plan.css" />
-    <link rel="stylesheet" href="styles/subagent.css" />
     <link rel="stylesheet" href="styles/shell.css" />
     <link rel="stylesheet" href="styles/scheduled.css" />
     <link rel="stylesheet" href="styles/runs.css" />
@@ -37,7 +37,6 @@
     <link rel="stylesheet" href="styles/telegram.css" />
     <link rel="stylesheet" href="styles/backup.css" />
     <link rel="stylesheet" href="styles/terminal.css" />
-    <!-- Bare imports of dependencies resolve to the files the daemon serves for them. -->
     <script type="importmap">
       {
         "imports": {
@@ -51,24 +50,24 @@
   <body>
     <div class="app">
       <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true"></span>
-          <span class="brand-name">Cockpit</span>
+        <div class="topbar-start">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">Cockpit</span>
+          </div>
         </div>
-        <nav class="topbar-actions" aria-label="Layout">
-          <button type="button" class="btn btn-accent" id="palette-toggle" popovertarget="palette">
-            <span aria-hidden="true">＋</span> Widget
-          </button>
+        <nav class="topbar-end" aria-label="Cockpit">
+          <button type="button" class="btn" id="palette-toggle" popovertarget="palette" aria-label="Add a window">Window</button>
         </nav>
-        <aside id="palette" class="palette" popover aria-label="Widget palette">
-          <p class="palette-hint">Drag onto the grid — or press Enter to add</p>
+        <aside id="palette" class="palette" popover aria-label="Add a window">
+          <p class="palette-hint">Drag into place, or press Enter to add</p>
           <ul class="palette-list" role="list"></ul>
         </aside>
       </header>
 
       <main class="deck">
-        <section class="grid" id="grid" aria-label="Widget grid">
-          <p class="grid-empty" hidden>Drop a widget anywhere to start your cockpit</p>
+        <section class="grid" id="grid" aria-label="Windows">
+          <div class="grid-empty" hidden></div>
           <div class="drop-indicator" aria-hidden="true">
             <div class="drop-edge"></div>
             <div class="drop-fill"></div>

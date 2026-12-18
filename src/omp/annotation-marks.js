@@ -1,33 +1,13 @@
-/**
- * Highlights on the parts of agent replies the user commented on or asked about
- * (daemon/annotations.js), as in Google Docs: drawn with the CSS Custom Highlight API, so the
- * transcript's DOM is never touched, comments in the accent and questions in their own teal,
- * and a plain click on one opens it again (selection-popup.js `open`).
- *
- * An annotation names its reply by the message's `at` (items-view.js tags each rendered piece of
- * an assistant message with it, `data-at`) and its part by the quoted text and which occurrence
- * of it in the reply's text it is. Text is matched without its whitespace, which differs between
- * a selection's text (a line break between blocks) and the DOM's (nothing between them); a quote
- * no longer found (a rewound conversation, a view that hides it) is simply not drawn.
- */
+/** Highlights on the parts of agent replies the user commented on or asked about (daemon/annotations.js), as in Google Docs. */
 /** @import { Annotation } from '../../daemon/annotations.js' */
 
-/**
- * Where an annotation sits: its assistant message's `at`, and which occurrence of its quote in
- * that message's text it is.
- * @typedef {{ at: number, occurrence: number }} Anchor
- */
+/** @typedef {{ at: number, occurrence: number }} Anchor */
 
-/** The highlight each kind is drawn with (styles/omp.css `::highlight`). */
 const NAMES = /** @type {const} */ ({ comment: 'omp-annotation-comment', ask: 'omp-annotation-ask' });
 const SPACE = /\s/;
 
-/**
- * `texts` (a reply's text nodes, in order) without whitespace, and where each character of that
- * came from: `from[i]` is `[text index, offset]` of its `i`th character.
- * @param {readonly string[]} texts @returns {{ chars: string, from: Array<[number, number]> }}
- */
-export function squeeze(texts) {
+/** @param {readonly string[]} texts @returns {{ chars: string, from: Array<[number, number]> }} */
+function squeeze(texts) {
   let chars = '';
   /** @type {Array<[number, number]>} */
   const from = [];
@@ -41,7 +21,7 @@ export function squeeze(texts) {
   return { chars, from };
 }
 
-/** Where each match of `quote` (squeezed already) starts in `chars`, overlapping ones too. @param {string} chars @param {string} quote */
+/** @param {string} chars @param {string} quote */
 export function matches(chars, quote) {
   /** @type {number[]} */
   const starts = [];
@@ -50,16 +30,16 @@ export function matches(chars, quote) {
   return starts;
 }
 
-/** `text` without whitespace. @param {string} text */
-export const squeezed = (text) => text.replace(/\s+/g, '');
+/** @param {string} text */
+const squeezed = (text) => text.replace(/\s+/g, '');
 
 /**
- * The `occurrence`th match of `quote` in `texts`: from `[text index, offset]` to the same just
- * after its last character; null if there is no such match.
- * @param {readonly string[]} texts @param {string} quote @param {number} occurrence
+ * @param {readonly string[]} texts
+ * @param {string} quote
+ * @param {number} occurrence
  * @returns {{ start: [number, number], end: [number, number] } | null}
  */
-export function findQuote(texts, quote, occurrence) {
+function findQuote(texts, quote, occurrence) {
   const { chars, from } = squeeze(texts);
   const q = squeezed(quote);
   const start = matches(chars, q)[occurrence];
@@ -68,10 +48,9 @@ export function findQuote(texts, quote, occurrence) {
   return { start: from[start], end: [t, o + 1] };
 }
 
-/** Every highlight range of every agent window, by window, so each window draws its own. @type {Map<object, Array<{ kind: Annotation['kind'], range: Range }>>} */
+/** @type {Map<object, Array<{ kind: Annotation['kind'], range: Range }>>} */
 const windows = new Map();
 
-/** Draws every window's ranges in their highlights. */
 function paint() {
   if (!('highlights' in CSS)) return;
   for (const kind of /** @type {const} */ (['comment', 'ask'])) {
@@ -80,10 +59,10 @@ function paint() {
   }
 }
 
-/** The text blocks of the assistant message `at` as `transcript` shows it. @param {HTMLElement} transcript @param {number} at */
+/** @param {HTMLElement} transcript @param {number} at */
 const blocksOf = (transcript, at) => [...transcript.querySelectorAll(`[data-at="${CSS.escape(String(at))}"] > .omp-md`)];
 
-/** The text nodes of `blocks`, in order, but for a Comment or Ask box open among them (selection-popup.js). @param {readonly Element[]} blocks */
+/** @param {readonly Element[]} blocks */
 function textNodes(blocks) {
   /** @type {Text[]} */
   const nodes = [];
@@ -95,13 +74,10 @@ function textNodes(blocks) {
   return nodes;
 }
 
-/**
- * Highlights `transcript`'s annotations, and opens one on a plain click on its text.
- * @param {{ transcript: HTMLElement, onOpen: (annotation: Annotation, range: Range) => void }} options
- */
+/** @param {{ transcript: HTMLElement, onOpen: (annotation: Annotation, range: Range) => void }} options */
 export function attachAnnotationMarks({ transcript, onOpen }) {
   const key = {};
-  /** What each annotation was last drawn on (its reply's text blocks) and its range there, by id. @type {Map<string, { anchor: string, blocks: Element[], range: Range | null }>} */
+  /** @type {Map<string, { anchor: string, blocks: Element[], range: Range | null }>} */
   const drawn = new Map();
   /** @type {Annotation[]} */
   let shown = [];
@@ -109,14 +85,13 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
   /** @param {MouseEvent} e */
   const onClick = (e) => {
     if (e.button !== 0 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
-    if (!(document.getSelection()?.isCollapsed ?? true)) return; // a drag that selected text
-    // The newest one under the pointer, where several overlap.
+    if (!(document.getSelection()?.isCollapsed ?? true)) return;
     for (const annotation of [...shown].reverse()) {
       const range = drawn.get(annotation.id)?.range;
       if (!range) continue;
       const hit = [...range.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
       if (!hit) continue;
-      e.preventDefault(); // the box opens instead of the click focusing the message box
+      e.preventDefault();
       onOpen(annotation, range);
       return;
     }
@@ -124,11 +99,7 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
   transcript.addEventListener('click', onClick);
 
   return {
-    /**
-     * Where a selection of `quote` (`range`) is, if it lies in one assistant message's text;
-     * null otherwise (it is not annotated then).
-     * @param {Range} range @param {string} quote @returns {Anchor | null}
-     */
+    /** @param {Range} range @param {string} quote @returns {Anchor | null} */
     anchor(range, quote) {
       const holder = (/** @type {Node} */ node) => (node instanceof Element ? node : node.parentElement)?.closest('[data-at]');
       const start = holder(range.startContainer);
@@ -136,7 +107,6 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
       const at = Number(start?.getAttribute('data-at'));
       if (!start || !end || !transcript.contains(start) || start.getAttribute('data-at') !== end.getAttribute('data-at') || !Number.isFinite(at)) return null;
       const nodes = textNodes(blocksOf(transcript, at));
-      // How many of the message's characters (whitespace aside) come before the selection.
       let before = 0;
       for (const node of nodes) {
         if (node === range.startContainer) {
@@ -149,11 +119,7 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
       const occurrence = matches(squeeze(nodes.map((n) => n.data)).chars, squeezed(quote)).indexOf(before);
       return occurrence === -1 ? null : { at, occurrence };
     },
-    /**
-     * Highlights `annotations` where the transcript shows them; call after every redraw of the
-     * transcript. A reply not redrawn since keeps its ranges.
-     * @param {readonly Annotation[]} annotations
-     */
+    /** @param {readonly Annotation[]} annotations */
     draw(annotations) {
       shown = [...annotations];
       const ids = new Set(shown.map((a) => a.id));

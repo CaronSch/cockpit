@@ -1,25 +1,4 @@
-/**
- * A subagent at work, followed live from its journal (omp/subagent-follow.js), read only: the
- * assignment its parent gave it and what agents wrote to it since, each as a prompt from that
- * agent (`Main → Reviewer`); each step it takes, folded as an agent window folds work; and each
- * answer it handed back (`Reviewer → Main`). Its head says how it stands: running, done, or
- * stopped (its conversation's omp went first), which kind of agent it is, its model, how long it
- * has run, its tool calls, tokens and cost. While it runs, a Running line lists the shells and
- * subagents it runs itself; a chip opens that one as a tab here, as the agent window's chips
- * open its own (omp/running-chips.js).
- *
- * Opened from a subagent's chip in an agent window's Running line (a click shows it as a tab of
- * that window, a drag places it). A reply shows as it ends, not as it streams: omp's journal
- * holds a message once it is whole.
- *
- * Selected text offers Ask, as an agent window's does (omp/selection-popup.js): a side question
- * about what the subagent is doing, or why. No one can prompt a subagent, so its conversation's
- * agent answers (omp's `btw`, told which subagent the quote is from; woken if it sleeps), from
- * what it knows: the work it handed out and what came back. The answer shows in a box at the
- * window's foot and joins no conversation.
- *
- * Params (persisted with the layout): `file`, the subagent's journal.
- */
+/** A subagent at work, followed live from its journal (omp/subagent-follow.js), read only. */
 import { el, setText } from '../ui/dom.js';
 import { shortCount } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
@@ -39,17 +18,15 @@ import { btwQuestions } from '../omp/side-questions.js';
 /** @import { Item } from '../omp/transcript.js' */
 /** @import { WorkItem } from '../omp/visibility.js' */
 
-/** How near its foot the transcript must be scrolled for new work to keep it there, in px. */
 const BOTTOM_SLACK_PX = 48;
 
-/** What each status shows as: stopped, it never ended, but nothing runs it any more (its conversation's omp went first). @type {Readonly<Record<SubagentState['status'], string>>} */
+/** @type {Readonly<Record<SubagentState['status'], string>>} */
 const STATUS = { running: 'Running', done: 'Done', stopped: 'Stopped · its session ended' };
 
 export default {
   type: 'subagent',
   title: 'Subagent',
   glyph: '↳',
-  description: 'A subagent at work, live: what it was asked, each step it takes and what it answers. Opened from its chip in an agent window',
   newParams: () => ({ file: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
@@ -64,22 +41,21 @@ function createSubagentWindow(body, ctx, daemon) {
 
   const root = el('div', 'omp subagent');
   const session = el('div', 'omp-session');
-  const head = el('div', 'omp-toolbar subagent-head');
-  const statusEl = el('span', 'subagent-status');
-  const agentEl = el('span', 'subagent-agent');
-  const modelEl = el('span', 'omp-meter');
-  const timeEl = el('span', 'omp-meter subagent-time');
-  const toolsEl = el('span', 'omp-meter');
-  const tokensEl = el('span', 'omp-meter');
-  const costEl = el('span', 'omp-meter');
+  const head = el('div', 'omp-info');
+  const statusEl = el('span', 'omp-status');
+  const agentEl = el('span', 'omp-status-name');
+  const modelEl = el('span', 'chip omp-meter');
+  const timeEl = el('span', 'chip omp-meter');
+  const toolsEl = el('span', 'chip omp-meter');
+  const tokensEl = el('span', 'chip omp-meter');
+  const costEl = el('span', 'chip omp-meter');
   head.append(statusEl, agentEl, modelEl, timeEl, toolsEl, tokensEl, costEl);
   const transcript = el('div', 'omp-transcript');
   transcript.setAttribute('role', 'log');
   transcript.setAttribute('aria-live', 'polite');
   const working = el('div', 'omp-working', 'Working…');
-  // Where a question about its work is asked and answered: out of the transcript, which is drawn again as it works.
   const dock = el('div', 'omp-quote-dock');
-  const running = el('div', 'omp-running');
+  const running = el('div', 'omp-line');
   running.hidden = true;
   session.append(head, transcript, dock, running);
   root.append(session);
@@ -88,7 +64,7 @@ function createSubagentWindow(body, ctx, daemon) {
   let destroyed = false;
   let frame = 0;
   const schedule = () => {
-    if (destroyed || !ctx.shown) return; // drawn as it is shown again
+    if (destroyed || !ctx.shown) return;
     frame ||= requestAnimationFrame(() => {
       frame = 0;
       draw();
@@ -96,9 +72,7 @@ function createSubagentWindow(body, ctx, daemon) {
   };
 
   const sub = followSubagent(daemon, schedule);
-  // Token prices looked up (daemon/model-rates.js): the cost of requests omp recorded at nothing.
   const offRates = daemon.onModelRates(schedule);
-  // Its conversation, followed once something is asked: the answers come in its session's events.
   const conversation = followConversation(
     daemon,
     () => ({ sessionFile: sub.root(), session: null }),
@@ -122,18 +96,15 @@ function createSubagentWindow(body, ctx, daemon) {
 
   /** @type {Map<string, { rev: string, node: HTMLElement }>} */
   const drawn = new Map();
-  /** The parts of items opened by the reader, kept open as they are drawn again. @type {Set<string>} */
+  /** @type {Set<string>} */
   const openDetails = new Set();
-  /** Which of the journal's transcripts was drawn (`restarts`): another one is drawn afresh. */
   let drawnRestarts = -1;
   let runningKey = '';
-  // Follow new work only while the reader is at the foot; scrolling up stops it.
   let stickToBottom = true;
   transcript.addEventListener('scroll', () => {
     stickToBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < BOTTOM_SLACK_PX;
   });
 
-  // How long it has run, and its subagents and shells, tick on while it runs.
   const tick = setInterval(() => {
     if (sub.info()?.status === 'running' && ctx.shown) {
       drawHead();
@@ -141,7 +112,7 @@ function createSubagentWindow(body, ctx, daemon) {
     }
   }, 1000);
 
-  /** Shows journal `file` (none: nothing to show), and nothing asked of the one shown before. @param {string | null} file */
+  /** @param {string | null} file */
   function show(file) {
     popup.close();
     conversation.reset();
@@ -168,7 +139,7 @@ function createSubagentWindow(body, ctx, daemon) {
     const model = sub.model();
     head.hidden = !info;
     if (!info) return;
-    statusEl.className = `subagent-status is-${info.status}`;
+    statusEl.className = `omp-status is-${info.status}`;
     setText(statusEl, STATUS[info.status]);
     setText(agentEl, info.agent ?? '');
     setText(modelEl, model ? model.slice(model.indexOf('/') + 1) : '');
@@ -179,7 +150,7 @@ function createSubagentWindow(body, ctx, daemon) {
     setText(costEl, cost > 0 ? `$${cost < 1 ? cost.toFixed(3) : cost.toFixed(2)}` : '');
   }
 
-  /** What the window says while there is no conversation to show. @param {string | null} file */
+  /** @param {string | null} file */
   function emptyText(file) {
     if (!file) return 'Shows a subagent at work: click a subagent’s chip under an agent’s conversation.';
     if (sub.error()) return `Could not read ${subagentId(file)}: ${sub.error()}`;
@@ -194,11 +165,11 @@ function createSubagentWindow(body, ctx, daemon) {
       for (const entry of drawn.values()) entry.node.remove();
       drawn.clear();
       working.remove();
-      const note = el('p', 'omp-muted subagent-empty', empty);
+      const note = el('p', 'omp-muted omp-empty', empty);
       transcript.replaceChildren(note);
       return;
     }
-    transcript.querySelector(':scope > .subagent-empty')?.remove();
+    transcript.querySelector(':scope > .omp-empty')?.remove();
     const state = sub.transcript();
     const senders = sub.senders();
     const self = subagentId(file);
@@ -214,7 +185,6 @@ function createSubagentWindow(body, ctx, daemon) {
     /** @type {Array<{ key: string, rev: string, render: () => HTMLElement }>} */
     const entries = folded.map((/** @type {Item | WorkItem} */ item) => {
       if (item.kind === 'work') return { key: item.key, rev: item.key === liveWork ? `${item.rev}:live` : item.rev, render: () => renderWork(item, itemCtx, item.key === liveWork) };
-      // Each answer it ends a run with is what its parent gets back.
       if (item.kind === 'assistant' && isResponse(item)) {
         return {
           key: item.key,
@@ -228,7 +198,6 @@ function createSubagentWindow(body, ctx, daemon) {
       }
       return { key: item.key, rev: String(item.rev), render: () => renderItem(item, itemCtx) };
     });
-    // Each before the next, from the newest: only what changed is built again.
     const live = new Set();
     /** @type {Element | null} */
     let next = null;
@@ -250,14 +219,12 @@ function createSubagentWindow(body, ctx, daemon) {
       entry.node.remove();
       drawn.delete(key);
     }
-    // Given its work and not yet at it, or between steps: it is working.
     if (state.streaming && (!last || last.kind === 'user')) transcript.append(working);
     else working.remove();
     transcript.classList.toggle('is-streaming', state.streaming);
     if (stickToBottom) transcript.scrollTop = transcript.scrollHeight;
   }
 
-  /** The shells and subagents it runs now; a chip shows that one in a window of its own (omp/running-chips.js). */
   function drawRunning() {
     const file = sub.file();
     const work = file ? runningWork(sub.transcript()) : [];

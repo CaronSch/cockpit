@@ -1,33 +1,20 @@
-/**
- * The phone page (`/phone`, phone.html): the Sessions list, then one conversation full screen,
- * then Back, for a phone reaching the daemon over its owner's tailnet (daemon/remote.js).
- *
- * It mounts the workbench's own Sessions and Agent widgets, one at a time, with a context of its
- * own instead of the grid's: no grid or workspace, as a phone shows one widget at a time.
- * Opening a conversation pushes a history entry holding its params,
- * so the back gesture returns to the list and a reload reopens the conversation. The page's
- * daemon client is scoped: it streams the events of the conversations opened here only. Read and
- * reply only: no agent is started from the phone. The list's bell turns the phone's notifications
- * on and off (sessions/phone-notify.js), and a tapped one shows its conversation.
- */
+/** The phone page (`/phone`, phone.html). */
 import { getDaemon, useScopedDaemon } from './daemon/client.js';
 import { unlockPhone } from './phone-lock.js';
-import { setSetting, settings, storedSetting } from './ui/settings.js';
 import { el } from './ui/dom.js';
+import { openContextMenu } from './ui/context-menu.js';
 import { bellIcon } from './ui/icons.js';
 import { createPhoneNotify, pushSupported, tappedConversation } from './sessions/phone-notify.js';
 import { showConversation } from './sessions/running.js';
 import { WIDGETS } from './widgets/registry.js';
 /** @import { LeafParams } from './layout/grid-model.js' */
+/** @import { MenuItem } from './ui/context-menu.js' */
 /** @import { ScreenWindows, WidgetContext } from './widgets/registry.js' */
 /** @import { ConnectionStatus } from './daemon/client.js' */
 /** @import { Tapped } from './sessions/phone-notify.js' */
 
-// Nothing is asked of the daemon until the phone's passkey unlocks the page.
 useScopedDaemon(await unlockPhone(/** @type {HTMLElement} */ (document.querySelector('.phone-view'))));
 const daemon = getDaemon();
-// Prompts and responses only, until this browser chooses otherwise: a phone is for reading.
-if (storedSetting('onlyResponses') === null) setSetting('onlyResponses', true);
 
 /** @template {HTMLElement} T @param {string} selector @returns {T} */
 function query(selector) {
@@ -35,60 +22,84 @@ function query(selector) {
   if (!node) throw new Error(`[phone] missing required element ${selector}`);
   return node;
 }
+const phoneEl = query('.phone');
 const backBtn = query('.phone-back');
 const titleEl = query('.phone-title');
-const workBtn = query('.phone-work');
+const newBtn = query('.phone-new');
+const moreBtn = query('.phone-more');
 const notifyBtn = /** @type {HTMLButtonElement} */ (query('.phone-notify'));
 const actionsEl = query('.phone-actions');
 const statusEl = query('.phone-status');
 const viewEl = query('.phone-view');
 
-/** A screen with no windows: the phone shows one widget, never beside another. @type {ScreenWindows} */
+/** @type {ScreenWindows} */
 const EMPTY = Object.freeze({ windows: [], used: {}, pointed: null });
 const SCREEN = { get: () => EMPTY, subscribe: () => () => {} };
 const noop = () => {};
 
-/** The phone's notifications, where this browser can be sent them. */
 const notify = pushSupported() ? createPhoneNotify({ daemon, onOpen: (tapped) => showTapped(tapped), onChange: () => drawNotify() }) : null;
 notifyBtn.append(bellIcon());
 
-/** What the top bar says while the page cannot use the daemon. @type {Partial<Record<ConnectionStatus, string>>} */
+/** @type {Partial<Record<ConnectionStatus, string>>} */
 const STATUS_TEXT = {
   down: 'Can’t reach the Mac',
-  unauthorized: 'Scan the QR code in Config → Phone access on the Mac',
+  unauthorized: 'Scan the QR code in Settings → Phone access on the Mac',
 };
 
-/** The list's own settings (search, sort, directory), kept for as long as the page is open. @type {LeafParams} */
-let listParams = {};
+/** @type {LeafParams} */
+let listParams = { grouped: true };
 
-/** @typedef {{ type: string, params: LeafParams, instance: { destroy(): void, paramsChanged?(): void } }} View */
-/** The widget shown. @type {View | null} */
+const IN_MENU = '.omp-nav-btn';
+
+/** The shown conversation's recap: a sheet from the ⋯ menu, as the phone has no hover. */
+const recapCard = el('div', 'recap-card');
+recapCard.popover = 'auto';
+document.body.append(recapCard);
+/** @type {((card: HTMLElement) => void) | null} */
+let fillRecap = null;
+
+/**
+ * @typedef {{ type: string, params: LeafParams, instance: { destroy(): void, paramsChanged?(): void } }} View
+ */
+/** @type {View | null} */
 let shown = null;
 
-/** The conversation the page's history entry shows, if any. @returns {LeafParams | null} */
+/** @returns {LeafParams | null} */
 const conversationParams = () => /** @type {{ params?: LeafParams } | null} */ (history.state)?.params ?? null;
 
-/** Shows a conversation full screen, a step the Back button undoes. @param {string} widget @param {LeafParams} params */
+/** @param {string} widget @param {LeafParams} params */
 function show(widget, params) {
   if (widget !== 'omp') return;
   history.pushState({ params }, '');
-  render();
+  slide('forward');
 }
 
-/**
- * Mounts `type` with `params` in place of what was shown, which is destroyed (that never ends
- * a session: it is the daemon's).
- * @param {'sessions' | 'omp'} type @param {LeafParams} params
- */
+/** @param {'forward' | 'back'} way @param {boolean} [animated] */
+function slide(way, animated = false) {
+  if (animated || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return render();
+  sliding = true;
+  document.documentElement.dataset.way = way;
+  document.startViewTransition(render);
+}
+
+// Whether a slide waits to draw the screen the history entry names.
+let sliding = false;
+
+/** @param {'sessions' | 'omp'} type @param {LeafParams} params */
 function mount(type, params) {
   shown?.instance.destroy();
+  fillRecap = null;
+  if (recapCard.matches(':popover-open')) recapCard.hidePopover();
   actionsEl.replaceChildren();
   const def = WIDGETS[type];
   const body = el('div', 'widget-body');
   const label = el('span', 'phone-label');
-  titleEl.replaceChildren(def.title, label);
+  titleEl.replaceChildren(...(type === 'omp' ? [] : [def.title]), label);
+  phoneEl.dataset.view = type;
   /** @type {View} */
   const view = { type, params, instance: { destroy: noop } };
+  const untitled = () => (type !== 'omp' ? '' : view.params.session || view.params.sessionFile ? def.title : 'New conversation');
+  label.textContent = untitled();
   /** @type {WidgetContext} */
   const ctx = {
     get params() {
@@ -96,29 +107,32 @@ function mount(type, params) {
     },
     setParams(patch) {
       view.params = { ...view.params, ...patch };
-      if (shown !== view) return; // gone already: its history entry is another's now
+      if (shown !== view || sliding) return;
       if (type === 'sessions') listParams = view.params;
-      else if (view.params.session || view.params.sessionFile) history.replaceState({ params: view.params }, '');
-      // The conversation is gone (nothing was ever said in it): the phone starts no new one.
-      else return history.back();
+      else history.replaceState({ params: view.params }, '');
       view.instance.paramsChanged?.();
     },
     addWidget: noop,
     showWidget: show,
-    // One conversation at a time here: a new tab is the conversation shown.
     showInTab: (widget, p) => show(widget, p),
-    openTab: noop,
+    openTab: show,
     dragWidget: noop,
     setUnread: noop,
-    // No glyph here: the transcript's own Working line says it.
     setActivity: noop,
     setLabel(text) {
-      label.textContent = text ?? '';
+      label.textContent = text ?? untitled();
     },
+    setCrumb: noop,
     headActions: actionsEl,
     screen: SCREEN,
+    setHoverCard(fill) {
+      if (shown !== view) return;
+      fillRecap = fill;
+      if (!recapCard.matches(':popover-open')) return;
+      if (fill) fill(recapCard);
+      else recapCard.hidePopover();
+    },
     outline: noop,
-    setFamily: noop,
     workspace: null,
     shown: true,
   };
@@ -126,20 +140,32 @@ function mount(type, params) {
   viewEl.replaceChildren(body);
   shown = view;
   view.instance = def.mount(body, ctx);
-  backBtn.hidden = type !== 'omp';
-  workBtn.hidden = type !== 'omp';
+  backBtn.hidden = moreBtn.hidden = type !== 'omp';
+  newBtn.hidden = type !== 'sessions';
   notifyBtn.hidden = !notify || type !== 'sessions';
 }
 
-/** Shows what the page's history entry names: a conversation, else the list. */
 function render() {
+  sliding = false;
   const params = conversationParams();
   if (params) mount('omp', params);
   else mount('sessions', listParams);
 }
 
-function drawWork() {
-  workBtn.setAttribute('aria-pressed', String(!settings.get().onlyResponses));
+function openMore() {
+  const own = /** @type {HTMLButtonElement[]} */ ([...actionsEl.querySelectorAll(IN_MENU)]).filter((b) => !b.hidden && !b.disabled);
+  /** @type {MenuItem[]} */
+  const items = own.map((b) => ({ label: b.getAttribute('aria-label') ?? b.textContent ?? '', run: () => b.click() }));
+  const fill = fillRecap;
+  if (fill)
+    items.push({
+      label: 'Recap',
+      run: () => {
+        fill(recapCard);
+        recapCard.showPopover();
+      },
+    });
+  openContextMenu(moreBtn, items);
 }
 
 function drawStatus() {
@@ -153,23 +179,120 @@ function drawNotify() {
   drawStatus();
 }
 
-/** Shows the conversation a tapped notification names; its window reads it as its user comes in. @param {Tapped} tapped */
+/** @param {Tapped} tapped */
 function showTapped({ file, cwd }) {
   if (conversationParams()?.sessionFile !== file) show('omp', showConversation({ file, meta: null, cwd, name: null }));
 }
 
+/** The edge swipe's slide out, under way while its history.back() lands. @type {Promise<void> | null} */
+let edgeLeaving = null;
+/** @type {Navigator & { standalone?: boolean }} */
+const iosNavigator = navigator;
+// A home-screen app has no system edge swipe to go back, so the page draws its own; Safari has one.
+if (iosNavigator.standalone === true || matchMedia('(display-mode: standalone)').matches) edgeSwipeBack();
+
+/** A finger dragged in from the screen's left edge takes the conversation back to the list, as iOS's own swipe does. */
+function edgeSwipeBack() {
+  const EDGE_PX = 20;
+  const FLICK_PX_PER_MS = 0.3;
+  // A finger that stopped this long before lifting did not flick.
+  const FLICK_REST_MS = 100;
+  const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+  /** @type {{ id: number, x: number, y: number, dx: number, at: number, speed: number, dragging: boolean } | null} */
+  let edge = null;
+  /** @param {TouchEvent} event */
+  const touchOf = (event) => (edge ? [...event.changedTouches].find((t) => t.identifier === edge?.id) : undefined);
+  /** @param {number} to @returns {Promise<void>} */
+  const settle = (to) => {
+    const from = phoneEl.style.transform;
+    phoneEl.style.transform = `translateX(${to}px)`;
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250;
+    return phoneEl.animate([{ transform: from }, { transform: phoneEl.style.transform }], { duration, easing: EASE }).finished.then(noop, noop);
+  };
+  phoneEl.addEventListener('touchstart', (event) => {
+    const touch = event.touches.length === 1 ? event.touches[0] : null;
+    if (!touch || touch.clientX > EDGE_PX || phoneEl.dataset.view !== 'omp' || sliding || edgeLeaving || document.querySelector(':popover-open')) return;
+    edge = { id: touch.identifier, x: touch.clientX, y: touch.clientY, dx: 0, at: event.timeStamp, speed: 0, dragging: false };
+  });
+  phoneEl.addEventListener(
+    'touchmove',
+    (event) => {
+      const touch = touchOf(event);
+      if (!edge || !touch) return;
+      const dx = Math.max(0, touch.clientX - edge.x);
+      // The first move decides: once iOS has begun scrolling, preventDefault no longer stops it.
+      if (!edge.dragging) {
+        if (Math.abs(touch.clientY - edge.y) >= dx) {
+          edge = null;
+          return;
+        }
+        edge.dragging = true;
+        phoneEl.classList.add('is-edge-dragging');
+      }
+      event.preventDefault();
+      edge.speed = (edge.speed + (dx - edge.dx) / Math.max(1, event.timeStamp - edge.at)) / 2;
+      edge.dx = dx;
+      edge.at = event.timeStamp;
+      phoneEl.style.transform = `translateX(${dx}px)`;
+    },
+    { passive: false },
+  );
+  /** @param {TouchEvent} event */
+  const release = (event) => {
+    if (!touchOf(event) || !edge) return;
+    const { dx, speed, at, dragging } = edge;
+    edge = null;
+    if (!dragging) return;
+    const flicked = speed > FLICK_PX_PER_MS && event.timeStamp - at < FLICK_REST_MS;
+    if (event.type === 'touchend' && (dx > phoneEl.clientWidth / 3 || flicked)) {
+      edgeLeaving = settle(phoneEl.clientWidth);
+      history.back();
+    } else void settle(0).then(edgeDropped);
+  };
+  phoneEl.addEventListener('touchend', release);
+  phoneEl.addEventListener('touchcancel', release);
+}
+
+function edgeDropped() {
+  phoneEl.classList.remove('is-edge-dragging');
+  phoneEl.style.transform = '';
+}
+
 backBtn.addEventListener('click', () => history.back());
-workBtn.addEventListener('click', () => setSetting('onlyResponses', !settings.get().onlyResponses));
+newBtn.addEventListener('click', () => show('omp', {}));
+moreBtn.addEventListener('click', openMore);
 notifyBtn.addEventListener('click', async () => {
   if (!notify) return;
   notifyBtn.disabled = true;
   await notify.set(!notify.on());
   notifyBtn.disabled = false;
 });
-window.addEventListener('popstate', render);
-settings.subscribe(drawWork);
+window.addEventListener('popstate', (event) => {
+  const leaving = edgeLeaving;
+  if (!leaving) return slide('back', event.hasUAVisualTransition);
+  // The drag already slid the conversation away: the list replaces it once it is gone, with no slide of its own.
+  edgeLeaving = null;
+  sliding = true;
+  void leaving.then(() => {
+    render();
+    edgeDropped();
+  });
+});
+const viewport = window.visualViewport;
+if (viewport) {
+  // iOS pans the page to keep the caret in view; the app follows the pan, as undoing it made the
+  // two fight and the text flicker. iOS shrinks `innerHeight` with the keyboard, not the layout.
+  const fit = () => {
+    if (viewport.scale > 1) return;
+    phoneEl.style.height = `${viewport.height}px`;
+    phoneEl.style.translate = viewport.pageTop ? `0 ${viewport.pageTop}px` : '';
+    phoneEl.classList.toggle('has-keyboard', document.documentElement.clientHeight - viewport.height > 100);
+  };
+  viewport.addEventListener('resize', fit);
+  viewport.addEventListener('scroll', fit);
+  fit();
+}
 daemon.onStatus(drawStatus);
-drawWork();
 drawStatus();
 render();
 const tapped = tappedConversation();

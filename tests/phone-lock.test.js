@@ -10,11 +10,7 @@ import { fakePasskey } from './fixtures/fake-passkey.js';
 const SITE = { rpId: 'mac.example.ts.net', origin: 'https://mac.example.ts.net:4777' };
 const utf8 = new TextEncoder();
 
-/**
- * A lock of the test's own, its clock moved by hand and its minutes set by hand, and the phone's
- * passkey registered.
- * @param {{ minutes?: number }} [options]
- */
+/** @param {{ minutes?: number }} [options] */
 async function lockWithPasskey({ minutes = 0 } = {}) {
   const clock = { now: Date.parse('2026-12-12T09:00:00Z') };
   const config = { phoneUnlockMinutes: minutes };
@@ -35,10 +31,7 @@ async function unlock({ lock, passkey }) {
   return id;
 }
 
-/**
- * A request as the phone's page sends it.
- * @param {string} path @param {{ method?: string, unlock?: string, body?: string, passkey?: object }} [options]
- */
+/** @param {string} path @param {{ method?: string, unlock?: string, body?: string, passkey?: object }} [options] */
 function request(path, { method = 'GET', unlock, body, passkey } = {}) {
   /** @type {Record<string, string>} */
   const headers = {};
@@ -120,7 +113,6 @@ describe('the phone listener’s requests', () => {
     const setup = await lockWithPasskey({ minutes: 5 });
     const { lock, clock, config } = setup;
     const id = await unlock(setup);
-    // The page holds its stream open throughout, as it does while shown.
     lock.streaming(request('/api/stream', { unlock: id }));
     const write = () => lock.check(request('/api/sessions/abc/rpc', { method: 'POST', unlock: id, body: '{}' }), SITE, false);
     assert.equal(await write(), null);

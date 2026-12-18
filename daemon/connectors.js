@@ -1,39 +1,5 @@
 /**
- * Connectors: which MCP servers, skills and omp settings the agents Cockpit launches load, chosen
- * per project (the Connectors window, src/ui/connectors.js), so a session does not pay in context
- * for what its project never uses. omp's own config files are never written: the choice reaches
- * an omp as one more `--config` overlay after the workbench's own (omp-session.js), generated per
- * directory in `<dir>/` and only when it changes something, so a project with no choices launches
- * exactly as before. A running omp keeps what it started with; one idle in the project goes to
- * sleep after a change (hub.js `launchChanged`) and wakes with it.
- *
- * A project is a git repository (projects.js): its worktrees share its choices. Each item is on
- * or off for all projects, and may be set otherwise for one project; effective is the project's
- * choice, else the all-projects choice, else on (a setting: omp's own value). What omp's own
- * config turns off stays off, and cannot be turned on here. In the overlay, MCP servers become
- * `mcp.allowedServers` (the servers left on; while any is off), skills `skills.ignoredSkills`
- * (the directory's own list, which an overlay replaces, and the skills turned off), settings
- * the keys chosen otherwise than omp's value.
- *
- * Every MCP server and skill seen is remembered (`known`). The first time the user level, or a
- * project, is looked at, everything there counts as already present and stays on. One that
- * appears later in a project's own files is on for that project and off for all others; one in
- * the user's files is put down to the project of the conversation that added it (of those active
- * in the last 15 minutes, the one whose tool calls name it: connector-usage.js `addedIn`): on
- * there, off elsewhere; added outside an agent (or no telling which), it is on everywhere, as omp
- * would have it. New ones are noticed as the window shows a project, as an omp is launched, and
- * as the user's MCP file or skills directory changes.
- *
- * The agents get a `connectors` tool (omp's RPC host tools, omp-session.js `HostTools`): `status`
- * says what this project has on and off and why, `enable` turns one on for this project or all
- * of them, as the user answered when asked. And Suggest settings has a one-shot omp read a
- * project's history (how often its agents used each server and skill, as the Stats reader counts
- * them in omp's journals: stats-journals.js) and
- * propose what to turn off or on, each with its reason; nothing changes until the user applies it.
- *
- * `<file>` (state-file.js): `{ version: 1, levels: { '*' | <project>: Level }, known, scanned }`:
- * the choices for all projects (`*`) and per project, each with who made it and when; every item
- * seen, with where first; which levels were looked at once already.
+ * Connectors: which MCP servers, skills and omp settings the agents Cockpit launches load, chosen per project.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, watch, writeFileSync } from 'node:fs';
@@ -53,32 +19,27 @@ import { defuseMentions, restoreMentions } from '../src/omp/defuse-mentions.js';
 /** @import { HostTools } from './omp-session.js' */
 
 const VERSION = 1;
-/** The level holding the choices for all projects. */
 const ALL = '*';
 /** `mcp.allowedServers` with every server off: a name no source defines, which omp skips. */
 const NO_SERVER = 'cockpit-no-mcp-server';
-/** How far back a conversation counts as the one that added a user-level item. */
 const ADDED_WITHIN_MS = 15 * 60_000;
-/** How much of a recent journal is read for the tool calls that added an item. */
 const TAIL_BYTES = 1024 * 1024;
-/** How long after the user's MCP file or skills change they are looked at: editors write twice. */
 const WATCH_SETTLE_MS = 2000;
-/** How long the model may take to suggest settings. */
 const SUGGEST_TIMEOUT_MS = 120_000;
 const KINDS = /** @type {const} */ (['mcp', 'skill', 'setting']);
 
 /** @typedef {Record<ConnectorKind, Record<string, ConnectorChoice>>} Level */
-/** Where an item was first seen: a project, or null for the user's own files; `note` how it came. @typedef {{ where: string | null, note?: string }} Known */
+/** @typedef {{ where: string | null, note?: string }} Known */
 /** @typedef {{ levels: Record<string, Level>, known: Record<'mcp' | 'skill', Record<string, Known>>, scanned: string[] }} ConnectorsState */
 
 /** @returns {Level} */
 const emptyLevel = () => ({ mcp: {}, skill: {}, setting: {} });
 
-/** @param {any} c parsed untrusted JSON @returns {c is ConnectorChoice} */
+/** @param {any} c @returns {c is ConnectorChoice} */
 const isChoice = (c) => typeof c?.on === 'boolean' && typeof c.by === 'string' && Number.isFinite(c.at);
 /** @param {any} o */
 const isRecord = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
-/** @param {any} data parsed untrusted JSON @returns {data is { version: 1 } & ConnectorsState} */
+/** @param {any} data @returns {data is { version: 1 } & ConnectorsState} */
 const isConnectorsFile = (data) =>
   data?.version === VERSION &&
   isRecord(data.levels) &&
@@ -88,7 +49,6 @@ const isConnectorsFile = (data) =>
   Array.isArray(data.scanned) &&
   data.scanned.every((/** @type {unknown} */ s) => typeof s === 'string');
 
-/** What the suggesting model is told it is: its whole system prompt. */
 export const SUGGEST_SYSTEM_PROMPT = [
   "You choose which MCP servers and skills a developer's coding agents load in one project. Each one loaded costs context in every session, so load only what the project's work needs.",
   'You are given how many conversations the project has had, then one line per item: its kind (mcp or skill), its name, whether it is on now, how many times its agents used it in those conversations, and its description.',
@@ -96,11 +56,8 @@ export const SUGGEST_SYSTEM_PROMPT = [
   'Answer with JSON only, no prose and no Markdown fence: {"items":[{"kind":"mcp","name":"…","on":true,"reason":"…"}]}, one entry per item listed, each reason one short sentence on this project.',
 ].join('\n');
 
-/**
- * The proposals in the model's answer: the JSON object in it, its items as they parse.
- * @param {string} answer @returns {ConnectorProposal[]}
- */
-export function parseProposals(answer) {
+/** @param {string} answer @returns {ConnectorProposal[]} */
+function parseProposals(answer) {
   const json = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1);
   /** @type {any} */
   let data;
@@ -116,16 +73,13 @@ export function parseProposals(answer) {
   );
 }
 
-/**
- * Asks omp's `smol` model which items to keep on, from `input` (the project's history and items).
- * @param {string} input @param {RunModelHelper} runHelper @returns {Promise<ConnectorProposal[]>}
- */
+/** @param {string} input @param {RunModelHelper} runHelper @returns {Promise<ConnectorProposal[]>} */
 async function askSuggestions(input, runHelper) {
   const answer = await runHelper('connector-suggestions', input, { systemPrompt: SUGGEST_SYSTEM_PROMPT, timeoutMs: SUGGEST_TIMEOUT_MS });
   return parseProposals(answer);
 }
 
-/** Sets dotted `key` (`git.enabled`) in `into`. @param {Record<string, any>} into @param {string} key @param {unknown} value */
+/** @param {Record<string, any>} into @param {string} key @param {unknown} value */
 function setPath(into, key, value) {
   const parts = key.split('.');
   let at = into;
@@ -134,11 +88,10 @@ function setPath(into, key, value) {
 }
 
 /**
- * Loads the choices kept in `file`; overlays go in `dir`.
  * @param {{
  *   file: string, dir: string, ompPath: string, agentDir: string, runHelper: RunModelHelper,
  *   history: { list(query?: string, options?: { archived?: boolean }): Promise<PastSession[]> }, stats: Pick<Stats, 'report'>,
- * }} options `agentDir`: omp's user directory (`~/.omp/agent`); `stats` counts what the journals say
+ * }} options
  */
 export async function loadConnectors({ file, dir, ompPath, agentDir, history, stats, runHelper }) {
   const store = await loadStateFile({
@@ -152,16 +105,16 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFile(everything, EVERYTHING_OVERLAY);
 
-  /** omp's settings by directory, as last asked. @type {Map<string, OmpSettings>} */
+  /** @type {Map<string, OmpSettings>} */
   const settingsOf = new Map();
-  /** The skills found by directory, as last asked. @type {Map<string, CatalogItem[]>} */
+  /** @type {Map<string, CatalogItem[]>} */
   const skillsOf = new Map();
-  /** Each overlay's text as last written, by file. @type {Map<string, string>} */
+  /** @type {Map<string, string>} */
   const written = new Map();
-  /** Looks one at a time, so an item new to two of them is added once. @type {Promise<unknown>} */
+  /** One look at a time, so an item new to two is added once. @type {Promise<unknown>} */
   let looking = Promise.resolve();
 
-  /** The choice in force for `name` in `project` (null: all projects), and at which level. @param {string | null} project @param {ConnectorKind} kind @param {string} name */
+  /** @param {string | null} project @param {ConnectorKind} kind @param {string} name */
   function choiceOf(project, kind, name) {
     const { levels } = store.get();
     const here = project === null ? null : (levels[project]?.[kind][name] ?? null);
@@ -169,11 +122,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     return { here, all, choice: here ?? all };
   }
 
-  /**
-   * Everything the overlay for directory `cwd` sets, and why, empty when nothing differs from
-   * omp's own values.
-   * @param {string} cwd @param {string} project
-   */
+  /** @param {string} cwd @param {string} project */
   function overlayOf(cwd, project) {
     /** @type {Record<string, any>} */
     const settings = {};
@@ -181,8 +130,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     const servers = mcpServers(cwd, agentDir).filter((s) => !s.ompOff);
     const isOff = (/** @type {string} */ name) => choiceOf(project, 'mcp', name).choice?.on === false;
     if (servers.some((s) => isOff(s.name))) {
-      // Every server known to be on in the project, not only those found here: omp skips a name
-      // no source defines.
+      // Every known server, not only those found here: omp skips a name no source defines.
       const on = [...new Set([...Object.keys(store.get().known.mcp), ...servers.map((s) => s.name)])].filter((name) => !isOff(name)).sort();
       settings.mcp = { allowedServers: on.length ? on : [NO_SERVER] };
       notes.push(
@@ -196,7 +144,6 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     const skillsOff = named('skill').filter((name) => choiceOf(project, 'skill', name).choice?.on === false);
     const settingKeys = named('setting');
     if (skillsOff.length || settingKeys.length) {
-      // Read at once when never read: rarely, the first launch in a directory with choices to apply.
       const omp = settingsOf.get(cwd) ?? settingsOf.get(project) ?? ompSettingsSync(cwd, { ompPath });
       settingsOf.set(cwd, omp);
       const ignored = omp.ignoredSkills;
@@ -206,8 +153,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
         notes.push("# skills.ignoredSkills: the directory's own list, which this replaces, and the skills turned off.");
       }
       const values = new Map(omp.booleans.map((s) => [s.key, s.value]));
-      // Only a boolean omp lists here goes in: a key it does not know (or `__proto__.x`, from a
-      // restored file or the API) never reaches setPath.
+      // Only booleans omp lists: unknown keys (or `__proto__.x` from a file or the API) never reach setPath.
       for (const key of settingKeys) {
         const choice = choiceOf(project, 'setting', key).choice;
         if (choice && values.has(key) && choice.on !== values.get(key)) setPath(settings, key, choice.on);
@@ -216,13 +162,9 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     return { settings, notes };
   }
 
-  /**
-   * Looks at what omp finds in `cwd` (and so at the user level): remembers every MCP server and
-   * skill, and sets one new since the last look as the header says.
-   * @param {string} cwd
-   */
+  /** @param {string} cwd */
   async function lookAt(cwd) {
-    if (!existsSync(cwd)) return; // a removed worktree, or a project gone
+    if (!existsSync(cwd)) return;
     const [project, found, settings] = await Promise.all([projectOf(cwd), skills(cwd, { ompPath, everything }), ompSettings(cwd, { ompPath })]);
     skillsOf.set(cwd, found);
     settingsOf.set(cwd, settings);
@@ -231,13 +173,9 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     const state = store.get();
     /** @type {ConnectorsState['known']} */
     const known = { mcp: {}, skill: {} };
-    /** Items new since the last look, each with the project it is on for. @type {Array<{ kind: 'mcp' | 'skill', name: string, home: string, by: string }>} */
+    /** @type {Array<{ kind: 'mcp' | 'skill', name: string, home: string, by: string }>} */
     const added = [];
-    /**
-     * The project's own items that another project's new one turned off for all (`rule`, not a
-     * choice of the user's): on here, at whatever look finds them in this project's files.
-     * @type {Array<{ kind: 'mcp' | 'skill', name: string }>}
-     */
+    /** @type {Array<{ kind: 'mcp' | 'skill', name: string }>} */
     const own = [];
     for (const item of items) {
       const isNew = !Object.hasOwn(state.known[item.kind], item.name);
@@ -273,17 +211,14 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     await store.set({ levels, known: { mcp: { ...latest.known.mcp, ...known.mcp }, skill: { ...latest.known.skill, ...known.skill } }, scanned });
   }
 
-  /** Looks at `cwd` once the looks before it are done. @param {string} cwd @returns {Promise<void>} */
+  /** @param {string} cwd @returns {Promise<void>} */
   function notice(cwd) {
     const look = looking.then(() => lookAt(cwd));
     looking = look.catch(() => {});
     return look;
   }
 
-  /**
-   * The project of the conversation that added user-level item `name` lately, if exactly one did.
-   * @param {string} name
-   */
+  /** @param {string} name */
   async function addedBy(name) {
     const since = Date.now() - ADDED_WITHIN_MS;
     const recent = (await history.list()).filter((s) => s.modifiedAt >= since && s.cwd);
@@ -298,7 +233,6 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     return addedIn(name, read, since);
   }
 
-  /** The projects in the history, live and archived, most recently active first (each directory's asked of git at once), with those that have choices. */
   async function projects() {
     const all = [...(await history.list()), ...(await history.list('', { archived: true }))];
     const dirs = [...new Set(all.flatMap((s) => (s.cwd ? [s.cwd] : [])))];
@@ -313,12 +247,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     return [...last].sort((a, b) => b[1] - a[1]).map(([root]) => root);
   }
 
-  /**
-   * How many conversations `project` had, and how often its agents (subagents included) used each
-   * MCP tool and skill, as the Stats reader counts them per directory (stats-journals.js); null
-   * when that reader failed, so the window still shows the items, without counts.
-   * @param {string} project
-   */
+  /** @param {string} project */
   async function usageOf(project) {
     const journals = (await stats.report()).journals;
     if (!journals) return null;
@@ -329,11 +258,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     return { sessions, usage };
   }
 
-  /**
-   * Every item for `project` (null: all projects) as found in `cwd`, with its state there.
-   * @param {string | null} project @param {string} cwd @param {Usage | null} usage
-   * @returns {ConnectorItem[]}
-   */
+  /** @param {string | null} project @param {string} cwd @param {Usage | null} usage @returns {ConnectorItem[]} */
   function itemsOf(project, cwd, usage) {
     const { known } = store.get();
     const servers = mcpServers(cwd, agentDir);
@@ -364,8 +289,6 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
       ...servers.map((s) => row('mcp', s, s.name, s.description, !s.ompOff)),
       ...(skillsOf.get(cwd) ?? []).map((s) => row('skill', s, s.name, s.description, !s.ompOff)),
     ];
-    // A server or skill only another project has, chosen at the level shown (a new one's
-    // all-projects off), is listed too, so the choice can be seen and taken back.
     const level = store.get().levels[project ?? ALL] ?? emptyLevel();
     const elsewhere = /** @type {const} */ (['mcp', 'skill']).flatMap((kind) =>
       Object.keys(level[kind])
@@ -378,22 +301,14 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     return [...found, ...elsewhere, ...settings.map((s) => row('setting', null, s.key, s.description, s.value))];
   }
 
-  /**
-   * The window's view of `project` (null: all projects, as omp finds things outside any project),
-   * as omp finds things in `cwd` (the project's directory unless given), with how often its
-   * agents used each item unless `usage` is false.
-   * @param {string | null} project @param {{ cwd?: string, usage?: boolean }} [options] @returns {Promise<ConnectorsView>}
-   */
+  /** @param {string | null} project @param {{ cwd?: string, usage?: boolean }} [options] @returns {Promise<ConnectorsView>} */
   async function view(project, { cwd = project ?? tmpdir(), usage = true } = {}) {
     await notice(cwd);
     const [list, used] = await Promise.all([projects(), project && usage ? usageOf(project) : null]);
     return { project, projects: list, sessions: used?.sessions ?? null, items: itemsOf(project, cwd, used?.usage ?? null) };
   }
 
-  /**
-   * Sets `changes` for `project` (null: all projects), each made `by` someone.
-   * @param {string | null} project @param {readonly ConnectorChange[]} changes @param {string} by
-   */
+  /** @param {string | null} project @param {readonly ConnectorChange[]} changes @param {string} by */
   async function change(project, changes, by) {
     const level = project ?? ALL;
     const levels = { ...store.get().levels };
@@ -406,7 +321,6 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
     await store.set({ ...store.get(), levels });
   }
 
-  /** Looks again once the user's MCP file or skills directory has settled after a change. */
   function watchUserFiles() {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let pending;
@@ -418,7 +332,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
       try {
         return [watch(at, (_type, name) => (at !== agentDir || /^\.?mcp\.json$/.test(String(name)) ? settle() : undefined))];
       } catch {
-        return []; // not there: nothing to watch
+        return [];
       }
     });
     return () => {
@@ -428,19 +342,14 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
   }
 
   return {
-    /** Hears every change to the choices. */
     subscribe: store.subscribe,
     notice,
     view,
     change,
     watch: watchUserFiles,
-    /** The user-level skills omp finds, by name, as the last look saw them (`notice`). @returns {string[]} */
+    /** @returns {string[]} */
     userSkills: () => [...new Set([...skillsOf.values()].flat().filter((s) => s.level === 'user').map((s) => s.name))].sort(),
-    /**
-     * The overlay an omp launched now in `cwd` takes after the workbench's own (written to its
-     * file, one per directory, if it changed), or null when the project's choices change nothing.
-     * @param {string} cwd @returns {{ file: string, text: string } | null}
-     */
+    /** @param {string} cwd @returns {{ file: string, text: string } | null} */
     overlay(cwd) {
       const project = projectOfSync(cwd);
       const { settings, notes } = overlayOf(cwd, project);
@@ -453,11 +362,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
       }
       return { file: at, text };
     },
-    /**
-     * Proposals for `project` from its history: what a model would turn on or off, with why,
-     * only where it differs from what is in force.
-     * @param {string} project @returns {Promise<ConnectorProposal[]>}
-     */
+    /** @param {string} project @returns {Promise<ConnectorProposal[]>} */
     async suggest(project) {
       await notice(project);
       const used = await usageOf(project);
@@ -465,8 +370,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
       const { sessions, usage } = used;
       const items = itemsOf(project, project, usage).filter((i) => i.kind !== 'setting' && !i.ompOff);
       if (!items.length) return [];
-      // Descriptions are MCP commands and URLs, and skill descriptions, from the project's own
-      // files: their `@` mentions are defused, as omp would attach the files they name.
+      // Descriptions come from project files: defuse `@` mentions, which omp would attach as files.
       const input = defuseMentions([
         `Project: ${basename(project)} (${project})`,
         `Conversations in its history: ${sessions}`,
@@ -481,12 +385,7 @@ export async function loadConnectors({ file, dir, ompPath, agentDir, history, st
 
 /** @typedef {Awaited<ReturnType<typeof loadConnectors>>} Connectors */
 
-/**
- * The tool every omp the daemon launches is given. Discoverable rather than essential: it is
- * needed rarely and every session would pay for its whole description, while omp lists a
- * discoverable tool in its catalog by its description's first line, which says when to reach
- * for it, so an agent short of a connector still finds it.
- */
+/** omp lists a discoverable tool by its description's first line only. */
 const CONNECTORS_TOOL = Object.freeze({
   name: 'connectors',
   label: 'Connectors',
@@ -509,15 +408,11 @@ const CONNECTORS_TOOL = Object.freeze({
   loadMode: 'discoverable',
 });
 
-/** Why an item is on or off. @param {ConnectorItem} i */
+/** @param {ConnectorItem} i */
 const why = (i) =>
   i.ompOff ? "off in omp's config" : i.here ? `${i.on ? 'on' : 'off'} for this project` : i.all ? `${i.on ? 'on' : 'off'} for all projects` : 'on by default';
 
-/**
- * The daemon's tools for the omps it launches: the connectors tool, run by `connectors`;
- * `nameOf` names a session's conversation, for the record of who changed what.
- * @param {Connectors} connectors @param {(meta: SessionMeta) => string | null} nameOf @returns {HostTools}
- */
+/** @param {Connectors} connectors @param {(meta: SessionMeta) => string | null} nameOf @returns {HostTools} */
 export const connectorTools = (connectors, nameOf) => ({
   tools: [CONNECTORS_TOOL],
   async call(meta, name, args) {

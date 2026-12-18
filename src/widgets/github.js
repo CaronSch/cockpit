@@ -1,22 +1,5 @@
-/**
- * A GitHub pull request to review beside the agent that works on it: its description and
- * conversation, and its changes with the comments on their lines. Highlighted parts take a
- * comment or a question (omp/selection-popup.js), collected with a note of the reviewer's own
- * and sent to the agent's conversation as one message (github/review.js, through the daemon,
- * which wakes the conversation if it is asleep). **Bugbot** comments `bugbot go` on the pull
- * request and has the daemon send Cursor Bugbot's review to the agent once it is posted
- * (daemon/bugbot.js).
- *
- * Params (persisted with the layout): where the pull request is, `repo` (`owner/name`) or else
- * `cwd` (a directory of its repository, where `gh` runs), its `number`, `name` (its title, for
- * the window's top bar), `tab` (`conversation` or `files`), and
- * the conversation it reviews for: `parentFile` (its journal), `parentSession` and
- * `parentCwd`, set by the agent window it was opened from. Without them, the review goes to
- * the agent window this screen used last. Without a pull request, the window lists the
- * repository's to pick one, open ones and drafts standing out from those merged or closed,
- * narrowed to the `status` and `author` (params too) picked above the list (github/pull-filter.js).
- */
-import { button, el, setText } from '../ui/dom.js';
+/** A GitHub pull request to review beside the agent that works on it. */
+import { button, el, iconButton, setText } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
@@ -30,11 +13,12 @@ import { attachPullDrag, pullParams } from '../github/pull-window.js';
 import { STATUS_FILTERS, authorsOf, filterPulls, pullStatus, statusFilter } from '../github/pull-filter.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { BugbotWatch, ConversationTarget, Pull, PullSummary, ReviewComment } from '../../daemon/wire.js' */
+/**
+ * @import { BugbotWatch, ConversationTarget, Pull, PullSummary, ReviewComment } from '../../daemon/wire.js'
+ */
 /** @import { DiffFile } from '../github/diff.js' */
 /** @import { Review, ReviewNote } from '../github/review.js' */
 
-/** A file shows this many of its lines at most; the rest are on GitHub. */
 const MAX_FILE_LINES = 3000;
 const EXCERPT_CHARS = 120;
 
@@ -42,7 +26,7 @@ export default {
   type: 'github',
   title: 'Pull request',
   glyph: '⇄',
-  description: 'Review a GitHub pull request beside its agent: comment, ask, and send it all back',
+  description: 'Review a GitHub pull request',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount(body, ctx) {
@@ -65,19 +49,16 @@ const excerpt = (text) => {
   return line.length > EXCERPT_CHARS ? `${line.slice(0, EXCERPT_CHARS - 1)}…` : line;
 };
 
-/** @param {string} url @returns {string | null} the repository a pull request's URL is in */
+/** @param {string} url @returns {string | null} */
 const repoOfUrl = (url) => pullOfUrl(url)?.repo ?? null;
 
-/**
- * @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon
- */
+/** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
 function createPullPane(body, ctx, daemon) {
   const root = el('div', 'gh');
   body.append(root);
   let destroyed = false;
-  /** `paramsChanged` hears every change of params, made here or by another window. @type {{ destroy(): void, paramsChanged?(): void } | null} */
+  /** @type {{ destroy(): void, paramsChanged?(): void } | null} */
   let view = null;
-  /** What the view shows, so a change of params replaces it. */
   let shownKey = '';
 
   const params = () => ({
@@ -91,11 +72,7 @@ function createPullPane(body, ctx, daemon) {
     parentCwd: str(ctx.params.parentCwd),
   });
 
-  /**
-   * The conversation the review goes to: the one this window was opened for, else the one the
-   * agent window this screen used last shows.
-   * @returns {ConversationTarget | null}
-   */
+  /** @returns {ConversationTarget | null} */
   function target() {
     const p = params();
     if (p.parentFile || p.parentSession) return { sessionFile: p.parentFile, session: p.parentSession, cwd: p.parentCwd ?? p.cwd ?? '~' };
@@ -107,7 +84,7 @@ function createPullPane(body, ctx, daemon) {
     return { sessionFile, session, cwd: str(agent?.cwd) ?? p.cwd ?? '~' };
   }
 
-  /** What the agent window showing `t`'s conversation calls it, if one on this screen does. @param {ConversationTarget} t */
+  /** @param {ConversationTarget} t */
   function targetName(t) {
     const shown = ctx.screen
       .get()
@@ -129,12 +106,11 @@ function createPullPane(body, ctx, daemon) {
     view = where && p.number ? reviewView(p.repo ? { repo: p.repo } : { cwd: /** @type {string} */ (p.cwd) }, p.number) : pickView(p.cwd);
   }
 
-  // ── picking a pull request ──
   /** @param {string | null} cwd */
   function pickView(cwd) {
     const form = el('form', 'gh-pick');
     const label = el('label', 'omp-label', 'Repository directory');
-    const input = el('input', 'omp-field');
+    const input = el('input', 'field');
     input.type = 'text';
     input.spellcheck = false;
     input.autocomplete = 'off';
@@ -146,27 +122,25 @@ function createPullPane(body, ctx, daemon) {
     go.type = 'submit';
     const row = el('div', 'omp-row');
     row.append(input, go);
-    // Narrowing what is listed, by status and author: the window's own choice, kept in its params.
     const filters = el('div', 'gh-pick-filters');
     filters.hidden = true;
-    const statusSelect = el('select', 'gh-filter');
+    const statusSelect = el('select', 'field');
     statusSelect.setAttribute('aria-label', 'Status');
     statusSelect.append(...STATUS_FILTERS.map(({ key, label }) => option(key, label)));
-    const authorSelect = el('select', 'gh-filter');
+    const authorSelect = el('select', 'field');
     authorSelect.setAttribute('aria-label', 'Author');
     const count = el('span', 'omp-muted');
     filters.append(statusSelect, authorSelect, count);
     form.append(el('p', 'omp-setup-title', 'Review a pull request'), label, row, filters, list);
     root.append(form);
 
-    /** The pull requests last listed, and the directory they are of. @type {PullSummary[]} */
+    /** @type {PullSummary[]} */
     let listed = [];
     let listedDir = '';
     function drawList() {
       const status = statusFilter(ctx.params.status);
       const author = str(ctx.params.author);
       const authors = authorsOf(listed);
-      // An author chosen stays offered when none of theirs is listed, so the choice still shows.
       if (author && !authors.includes(author)) authors.push(author);
       authorSelect.replaceChildren(option('', 'Any author'), ...authors.map((a) => option(a, a)));
       statusSelect.value = status;
@@ -177,7 +151,7 @@ function createPullPane(body, ctx, daemon) {
       list.replaceChildren(
         ...shown.map((pull) => {
           const is = pullStatus(pull);
-          const item = button(`gh-pick-item is-${is}`);
+          const item = button(`list-row gh-pick-item is-${is}`);
           item.append(el('span', 'gh-number', `#${pull.number}`), el('span', 'gh-pick-title', pull.title), el('span', `gh-state is-${is}`, is), el('span', 'omp-muted', pull.author));
           item.addEventListener('click', () => ctx.setParams(pullParams({ repo: repoOfUrl(pull.url), cwd: listedDir }, pull, null)));
           return item;
@@ -218,7 +192,6 @@ function createPullPane(body, ctx, daemon) {
       e.preventDefault();
       if (input.value.trim()) listPulls(input.value.trim());
     });
-    // Start from the directory of the agent the review would go to, else the daemon's default.
     const start = cwd ?? target()?.cwd ?? null;
     if (start) {
       input.value = start;
@@ -236,15 +209,14 @@ function createPullPane(body, ctx, daemon) {
     return { destroy() {} };
   }
 
-  // ── reviewing one ──
   /** @param {{ repo: string } | { cwd: string }} at @param {number} number */
   function reviewView(at, number) {
     const node = el('div', 'gh-review-pane');
     const head = el('div', 'gh-head');
     const tabs = el('div', 'gh-tabs');
     tabs.setAttribute('role', 'tablist');
-    const conversationTab = button('gh-tab', 'Conversation');
-    const filesTab = button('gh-tab', 'Files');
+    const conversationTab = button('btn btn-quiet gh-tab', 'Conversation');
+    const filesTab = button('btn btn-quiet gh-tab', 'Files');
     for (const t of [conversationTab, filesTab]) t.setAttribute('role', 'tab');
     tabs.append(conversationTab, filesTab);
     const bugbotLine = el('div', 'gh-bugbot');
@@ -254,24 +226,21 @@ function createPullPane(body, ctx, daemon) {
     node.append(head, tabs, bugbotLine, content, tray);
     root.append(node);
 
-    const refreshBtn = button('omp-tool-btn', 'Refresh', () => load());
-    const bugbotBtn = button('omp-tool-btn', 'Bugbot', () => askBugbot());
+    const refreshBtn = button('btn btn-quiet', 'Refresh', () => load());
+    const bugbotBtn = button('btn btn-quiet', 'Bugbot', () => askBugbot());
     ctx.headActions.replaceChildren(refreshBtn, bugbotBtn);
 
     /** @type {Pull | null} */
     let pull = null;
-    /** Why the pull request could not be read, if it could not. @type {string | null} */
+    /** @type {string | null} */
     let failed = null;
-    /** Bumped by every load, so an older answer never replaces a newer one. */
     let loads = 0;
-    /** A Bugbot request on its way to the daemon, or why it failed. */
     let bugbot = { asking: false, error: /** @type {string | null} */ (null) };
 
-    // ── the review: notes on highlighted parts, and the reviewer's own note ──
     /** @type {Review} */
     let review = { notes: [], text: '' };
     const notesEl = el('div', 'gh-notes');
-    const note = el('textarea', 'omp-quote-input gh-note');
+    const note = el('textarea', 'field');
     note.rows = 2;
     note.placeholder = 'Anything else for the agent about this pull request…';
     note.setAttribute('aria-label', 'Your note to the agent');
@@ -307,7 +276,7 @@ function createPullPane(body, ctx, daemon) {
     function drawTray() {
       notesEl.replaceChildren(
         ...review.notes.map((n, i) => {
-          const card = el('div', `omp-card gh-note-card is-${n.kind}`);
+          const card = el('div', `gh-note-card is-${n.kind}`);
           const text = el('div', 'gh-note-body');
           text.append(
             el('span', 'gh-note-kind', n.kind === 'question' ? 'Question' : 'Comment'),
@@ -315,12 +284,10 @@ function createPullPane(body, ctx, daemon) {
             el('span', 'gh-note-quote', excerpt(n.quote)),
             el('span', 'gh-note-text', n.text),
           );
-          const remove = button('omp-card-remove', '', () => {
+          const remove = iconButton(crossIcon(), `Remove ${n.kind}: ${n.text}`, () => {
             review = { ...review, notes: review.notes.filter((_, at) => at !== i) };
             keep();
           });
-          remove.append(crossIcon());
-          remove.setAttribute('aria-label', `Remove ${n.kind}: ${n.text}`);
           card.append(text, remove);
           return card;
         }),
@@ -344,7 +311,6 @@ function createPullPane(body, ctx, daemon) {
       sentEl.className = 'gh-sent omp-muted';
       try {
         await daemon.deliver(to, message);
-        // Kept until it is through: anything written meanwhile stays.
         review = { notes: review.notes.filter((n) => !sent.notes.includes(n)), text: review.text === sent.text ? '' : review.text };
         note.value = review.text;
         setText(sentEl, `Sent to ${targetName(to)}`);
@@ -356,10 +322,8 @@ function createPullPane(body, ctx, daemon) {
       keep();
     }
 
-    // Other pull requests it links or refers to (`#123`: this repository's) drag out as windows of their own.
     const offDrag = attachPullDrag({ root: content, ctx, base: () => (pull ? { repo: pull.repo, cwd: null } : null), parent: target });
 
-    // Comments and questions on what is highlighted join the review.
     const popup = attachSelectionPopup({
       host: node,
       transcript: content,
@@ -368,7 +332,7 @@ function createPullPane(body, ctx, daemon) {
       cite: citeOf,
     });
 
-    /** Where a highlighted range is: a file and its lines, or the comment it is in. @param {Range} range */
+    /** @param {Range} range */
     function citeOf(range) {
       const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
       const file = /** @type {HTMLElement | null} */ (start?.closest('.gh-file') ?? null);
@@ -384,8 +348,6 @@ function createPullPane(body, ctx, daemon) {
       return /** @type {HTMLElement | null} */ (start?.closest('[data-cite]') ?? null)?.dataset.cite ?? null;
     }
 
-    // ── Bugbot ──
-    /** The watches for this pull request, newest last. */
     const watches = () => (pull ? daemon.bugbot().filter((w) => w.url === pull?.url) : []);
 
     async function askBugbot() {
@@ -422,14 +384,12 @@ function createPullPane(body, ctx, daemon) {
       setText(bugbotLine, text);
       bugbotLine.hidden = !text;
       bugbotLine.classList.toggle('is-error', Boolean(bugbot.error) || latest?.status === 'failed');
-      // A review just sent on is on the pull request too: show it there.
       const delivered = watches().filter((w) => w.status === 'delivered').length;
       if (deliveredSeen >= 0 && delivered > deliveredSeen) load();
       deliveredSeen = delivered;
     }
     const offBugbot = daemon.onBugbot(drawBugbot);
 
-    // ── drawing the pull request ──
     function drawHead() {
       head.replaceChildren();
       if (!pull) return;
@@ -447,7 +407,13 @@ function createPullPane(body, ctx, daemon) {
       head.append(link, meta);
     }
 
-    /** One comment or review, with who wrote it and when. @param {string} author @param {string} at @param {string} text @param {string} cite @param {string} [badge] */
+    /**
+     * @param {string} author
+     * @param {string} at
+     * @param {string} text
+     * @param {string} cite
+     * @param {string} [badge]
+     */
     function entry(author, at, text, cite, badge) {
       const item = el('article', 'gh-item');
       item.dataset.cite = cite;
@@ -472,14 +438,14 @@ function createPullPane(body, ctx, daemon) {
       return [entry(pull.author, pull.createdAt, pull.body, 'the description'), ...timeline.map((t) => t.node)];
     }
 
-    /** The comments on lines, threaded under the one each replies to. @param {ReviewComment[]} comments */
+    /** @param {ReviewComment[]} comments */
     function thread(comments) {
       const box = el('div', 'gh-thread');
       for (const c of comments) box.append(entry(c.author, c.createdAt, c.body, `${c.author}'s comment on ${c.path}${c.line ? `:${c.line}` : ''}`));
       return box;
     }
 
-    /** @param {DiffFile} file @param {Map<string, ReviewComment[]>} threads keyed by path and line */
+    /** @param {DiffFile} file @param {Map<string, ReviewComment[]>} threads */
     function drawFile(file, threads) {
       const section = el('section', 'gh-file');
       section.dataset.path = file.path;
@@ -509,7 +475,7 @@ function createPullPane(body, ctx, daemon) {
             const on = threads.get(`${file.path}\0${key}`);
             if (on) {
               section.append(thread(on));
-              threads.delete(`${file.path}\0${key}`); // an unchanged line answers to both sides: once
+              threads.delete(`${file.path}\0${key}`);
             }
           }
         }
@@ -526,7 +492,6 @@ function createPullPane(body, ctx, daemon) {
       const threads = new Map();
       const byId = new Map(pull.reviewComments.map((c) => [c.id, c]));
       for (const c of pull.reviewComments) {
-        // A reply sits in the thread of the comment it answers.
         let first = c;
         while (first.inReplyTo !== null && byId.has(first.inReplyTo)) first = /** @type {ReviewComment} */ (byId.get(first.inReplyTo));
         const key = `${first.path}\0${first.line === null ? 'outdated' : lineKey(first.side, first.line)}`;
@@ -538,7 +503,6 @@ function createPullPane(body, ctx, daemon) {
       return nodes;
     }
 
-    /** The tab the content shows. */
     let drawnTab = '';
     function drawContent() {
       const tab = params().tab;
@@ -594,14 +558,12 @@ function createPullPane(body, ctx, daemon) {
 
     draw();
     load();
-    // The agent the review goes to may change with the screen (the agent window used last).
     const offScreen = ctx.screen.subscribe(() => {
       drawTray();
       drawBugbot();
     });
 
     return {
-      // A tab picked here or elsewhere is drawn; the rest of the params leave the content be.
       paramsChanged() {
         if (params().tab !== drawnTab) drawContent();
       },
