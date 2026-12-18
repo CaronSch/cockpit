@@ -45,6 +45,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Agents } from './agents.js' */
 /** @import { AgentsView } from './agents-store.js' */
 /** @import { Handoff } from './handoff.js' */
+/** @import { McpServer } from './mcp.js' */
 /** @typedef {(opts: { session?: string | null, file?: string | null, question: string, quote?: string | null, from?: string | null, prior?: ReadonlyArray<{ question: string, answer: string }> }) => Promise<{ id: string, answer: string, model: string | null, status: 'complete' }>} AskBtw */
 /** @import { DaemonSettings, SettingsStore } from './settings.js' */
 /** @import { HarnessInfo, Harnesses } from './harnesses.js' */
@@ -173,6 +174,8 @@ const PHONE_ROUTES = new Set([
   '/api/sessions/:id/mode',
   '/api/sessions/:id/shell',
   '/api/btw',
+  '/api/models',
+  '/api/switch-model',
   '/api/schedule/main-chat',
   '/api/schedule/:id',
   // `@`/`#` suggestions: names only, never contents.
@@ -329,11 +332,11 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, agents?: Agents, handoff?: Handoff, askBtw?: AskBtw, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, harnesses: Harnesses, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, agents?: Agents, handoff?: Handoff, mcp?: McpServer, askBtw?: AskBtw, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, harnesses: Harnesses, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /** @param {DaemonOptions} options */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, agents, handoff, askBtw, decisions, plans, annotations, asides, recaps, modelRates, settings, harnesses, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, agents, handoff, mcp, askBtw, decisions, plans, annotations, asides, recaps, modelRates, settings, harnesses, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -1064,7 +1067,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const caps = session.meta().capabilities;
             if (behavior === 'steer' && !caps.includes('steer')) throw new Refused(400, 'this agent does not support steering');
             if (behavior === 'followUp' && !caps.includes('queue')) throw new Refused(400, 'this agent does not support queueing');
-            const result = await session.prompt(message, behavior);
+            const outgoing = handoff && behavior === null ? await handoff.applyDeferredContext(session.meta(), message) : message;
+            const result = await session.prompt(outgoing, behavior);
             if (result.ok && mirrored !== null) void mirror.prompted(session.meta(), mirrored, hub.providerOf(session.meta().id));
             tally(`rpc:${promptKind(message, behavior)}`);
             return json(result);
@@ -1129,6 +1133,29 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
                 quote: typeof body.quote === 'string' ? body.quote : null,
                 from: typeof body.from === 'string' ? body.from : null,
                 prior,
+              }),
+            );
+          },
+        }),
+        '/api/models': viewing({
+          GET: () => json(agents?.modelsCatalog() ?? { omp: [], acp: {} }),
+        }),
+        '/api/switch-model': api({
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
+            if (!handoff) throw new Refused(501, 'model switching across harnesses is not configured');
+            const body = (await readJson(req)) ?? {};
+            if (typeof body.harness !== 'string' || !body.harness.trim()) throw new Refused(400, 'expected { harness: string, cwd: string }');
+            const cwd = await existingPath(body.cwd, 'directory', 'cwd');
+            const fromFile = typeof body.fromFile === 'string' && body.fromFile.trim() ? resolvePath(body.fromFile.trim(), homedir()) : null;
+            if (fromFile && !isConversation(fromFile)) throw new Refused(400, 'unknown source conversation journal');
+            return json(
+              await handoff.switchHarness({
+                fromSession: typeof body.fromSession === 'string' && body.fromSession ? body.fromSession : null,
+                fromFile,
+                cwd,
+                harness: body.harness.trim(),
+                model: body.model ?? null,
               }),
             );
           },
@@ -1488,12 +1515,21 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     };
 
     const served = listener.remote ? Object.entries(routes).filter(([path]) => PHONE_ROUTES.has(path)) : Object.entries(routes);
+    /** @type {Record<string, Handler>} */
+    const boundRoutes = Object.fromEntries(served.map(([path, handler]) => [path, gated(evicting(counted(path, handler)))]));
+    // Cockpit's local Streamable HTTP MCP server is mounted ONLY on loopback (never on the tailnet listener).
+    if (!listener.remote && mcp) {
+      boundRoutes['/mcp'] = async (req, srv) => {
+        srv.timeout(req, 0);
+        return mcp.handleRequest(req, names(srv));
+      };
+    }
     return Bun.serve({
       hostname: listener.hostname,
       port: listener.port,
       ...(listener.tls ? { tls: listener.tls } : {}),
       maxRequestBodySize: MAX_BODY_BYTES,
-      routes: Object.fromEntries(served.map(([path, handler]) => [path, gated(evicting(counted(path, handler)))])),
+      routes: boundRoutes,
       fetch: gated(
         evicting(async (req, srv) => {
           if (!isAllowedHost(req.headers.get('host'), names(srv))) return text('unexpected Host header', 403);

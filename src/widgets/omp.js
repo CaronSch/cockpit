@@ -1180,27 +1180,118 @@ function createPane(body, ctx, daemon) {
       }));
     }
 
-    /** Models in the order the harness lists them, and the effort levels of the current one. @returns {Promise<ModelMenu>} */
+    /** Switches this window to a model on another harness (deferred handoff; stays put on failure). @param {Harness} targetHarness @param {string | null} targetModel */
+    function switchToHarnessModel(targetHarness, targetModel) {
+      void daemon
+        .switchModel({ fromSession: session, fromFile: file, cwd: cwd() || '~', harness: targetHarness, model: targetModel })
+        .then(({ session: next }) => {
+          ctx.setParams({
+            session: next.id,
+            cwd: next.cwd,
+            sessionFile: next.sessionFile,
+            name: null,
+            harness: next.harness === 'omp' ? null : next.harness,
+          });
+        })
+        .catch((err) => {
+          addNote(state, 'error', 'model', `Could not switch to ${targetHarness}: ${errorMessage(err)}`);
+          schedule();
+        });
+    }
+
+    /** Models in the order the harness lists them, plus *May lead* harnesses, and the effort levels of the current one. @returns {Promise<ModelMenu>} */
     async function modelMenu() {
-      if (harness() !== 'omp')
-        return {
-          models: optionChoices('model').map((o) => ({ provider: acpProvider(), id: o.id, name: o.label, current: o.current, pick: o.pick })),
-          efforts: has('thinking') ? optionChoices('thought_level') : [],
-        };
-      const [listed, levels] = await Promise.all([listFrom({ type: 'get_available_models' }, 'models'), listFrom({ type: 'get_available_thinking_levels' }, 'levels')]);
-      const models = listed.map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
-      learnModelNames(models);
-      return {
-        models: models.map((m) => ({
-          ...m,
-          current: m.provider === state.session.model?.provider && m.id === state.session.model?.id,
-          pick: () => void rpc({ type: 'set_model', provider: m.provider, modelId: m.id }),
-        })),
-        efforts: levels.map((level) => ({
+      const curHarness = harness();
+      const mayLead = daemon.settings()?.harnessMayLead ?? {};
+      const leadProfiles = daemon.harnesses().filter((h) => h.kind === 'acp' && h.installed && Boolean(mayLead[h.id]));
+      /** @type {{ omp: Array<{ provider: string, id: string, name: string }>, acp: Record<string, Array<{ value: string, name: string }>> }} */
+      const emptyCatalog = { omp: [], acp: {} };
+      const catalog = leadProfiles.length || curHarness !== 'omp' ? await daemon.modelsCatalog().catch(() => emptyCatalog) : emptyCatalog;
+      /** @type {import('../ui/model-picker.js').ModelChoice[]} */
+      const models = [];
+      /** @type {import('../ui/model-picker.js').EffortChoice[]} */
+      let efforts = [];
+
+      if (curHarness === 'omp') {
+        const [listed, levels] = await Promise.all([listFrom({ type: 'get_available_models' }, 'models'), listFrom({ type: 'get_available_thinking_levels' }, 'levels')]);
+        const ompModels = listed.map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
+        learnModelNames(ompModels);
+        for (const m of ompModels) {
+          models.push({
+            ...m,
+            current: m.provider === state.session.model?.provider && m.id === state.session.model?.id,
+            pick: () => void rpc({ type: 'set_model', provider: m.provider, modelId: m.id }),
+          });
+        }
+        efforts = levels.map((level) => ({
           label: effortName(String(level)),
           current: level === state.session.thinkingLevel,
           pick: () => void rpc({ type: 'set_thinking_level', level }),
-        })),
+        }));
+      } else {
+        for (const m of catalog.omp) {
+          models.push({
+            ...m,
+            subtitle: `${m.provider} via omp`,
+            current: false,
+            pick: () => switchToHarnessModel('omp', `${m.provider}/${m.id}`),
+          });
+        }
+        if (!catalog.omp.length) {
+          models.push({
+            provider: 'omp',
+            id: 'default',
+            name: 'omp',
+            subtitle: 'via omp',
+            current: false,
+            pick: () => switchToHarnessModel('omp', null),
+          });
+        }
+        for (const o of optionChoices('model')) {
+          models.push({
+            provider: acpProvider(),
+            id: o.id,
+            name: o.label,
+            subtitle: `via ${harnessLabel()}`,
+            current: o.current,
+            pick: o.pick,
+          });
+        }
+        efforts = has('thinking') ? optionChoices('thought_level') : [];
+      }
+
+      for (const profile of leadProfiles) {
+        if (profile.id === curHarness) continue;
+        const prov = profile.base === 'agy' ? 'antigravity' : profile.id;
+        const known = catalog.acp[profile.id] ?? [];
+        if (known.length) {
+          for (const m of known) {
+            models.push({
+              provider: prov,
+              id: `${profile.id}:${m.value}`,
+              name: m.name,
+              subtitle: `via ${profile.name}`,
+              current: false,
+              pick: () => switchToHarnessModel(profile.id, m.value),
+            });
+          }
+        } else {
+          models.push({
+            provider: prov,
+            id: `${profile.id}:default`,
+            name: profile.name,
+            subtitle: `via ${profile.name}`,
+            current: false,
+            pick: () => switchToHarnessModel(profile.id, null),
+          });
+        }
+      }
+
+      const crossesHarnesses = curHarness !== 'omp' || leadProfiles.length > 0;
+      return {
+        models,
+        efforts,
+        ...(crossesHarnesses ? { note: 'Switching harnesses carries a summary of recent exchanges on your next message.' } : {}),
       };
     }
     modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, harness() !== 'omp' ? null : () => openSignIn(modelBtn)));

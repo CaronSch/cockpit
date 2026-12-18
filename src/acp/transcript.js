@@ -168,6 +168,18 @@ export function applyCockpit(state, event, at) {
       );
       return;
     }
+    case 'ask': {
+      const id = typeof event.id === 'string' ? event.id : `ask:${at}`;
+      const questions = Array.isArray(event.questions) ? event.questions : [];
+      state.dialogs = [...state.dialogs.filter((d) => d.id !== id), { id, method: 'ask', questions }];
+      markTurnOutcome(state, { asked: true });
+      return;
+    }
+    case 'ask-answered': {
+      const id = typeof event.id === 'string' ? event.id : '';
+      state.dialogs = state.dialogs.filter((d) => d.id !== id);
+      return;
+    }
     case 'notice': {
       const level = event.level === 'info' || event.level === 'warning' || event.level === 'error' || event.level === 'muted' ? event.level : 'info';
       if (typeof event.text === 'string' && event.text) addNote(state, level, 'cockpit', event.text);

@@ -1,6 +1,6 @@
 /** Handoff (*Continue in…*) and parallel fan-out (*Compare in…*) across harnesses. */
 import { randomBytes } from 'node:crypto';
-import { handoffContextText } from '../src/agents/protocol.js';
+import { deferredHandoffMessage, handoffContextText } from '../src/agents/protocol.js';
 import { applyEvent, conversationName, createTranscript, seedConversation } from '../src/omp/transcript.js';
 import { conversationOf } from './conversation.js';
 import { Refused } from './refused.js';
@@ -28,8 +28,8 @@ function parseOmpModel(raw) {
   return { provider: raw.slice(0, slash), modelId: raw.slice(slash + 1) };
 }
 
-/** Extracts the last bounded completed exchanges from `transcript`. @param {Transcript} transcript */
-export function recentExchanges(transcript) {
+/** Extracts all completed exchanges from `transcript`. @param {Transcript} transcript */
+export function allExchanges(transcript) {
   /** @type {Array<{ role: 'user' | 'assistant', text: string }>} */
   const all = [];
   for (const item of transcript.items) {
@@ -43,7 +43,12 @@ export function recentExchanges(transcript) {
       if (text) all.push({ role: 'assistant', text });
     }
   }
-  const tail = all.slice(-MAX_EXCHANGES);
+  return all;
+}
+
+/** Bounds an exchange list to the latest `MAX_EXCHANGES` items and `MAX_EXCHANGE_CHARS` characters. @param {ReadonlyArray<{ role: 'user' | 'assistant', text: string }>} list */
+function boundExchanges(list) {
+  const tail = list.slice(-MAX_EXCHANGES);
   /** @type {Array<{ role: 'user' | 'assistant', text: string }>} */
   const bounded = [];
   let chars = 0;
@@ -57,6 +62,11 @@ export function recentExchanges(transcript) {
     chars += entry.text.length;
   }
   return bounded;
+}
+
+/** Extracts the last bounded completed exchanges from `transcript`. @param {Transcript} transcript */
+export function recentExchanges(transcript) {
+  return boundExchanges(allExchanges(transcript));
 }
 
 /**
@@ -92,33 +102,44 @@ export function createHandoff({ hub, store, harnesses, recaps, now = Date.now })
     });
   }
 
-  /** Starts one user-owned session on `harness` (+ optional `model`, confirmed) and returns it ready. @param {{ cwd: string, harness: string, model?: string | ModelPick | null }} opts */
-  async function startUserSession({ cwd, harness, model = null }) {
+  /** Starts or wakes one user-owned session on `harness`, confirming `model` took before returning. @param {{ cwd: string, harness: string, model?: string | ModelPick | null, resume?: string | null }} opts */
+  async function startUserSession({ cwd, harness, model = null, resume = null }) {
     const listed = harnesses.list().find((h) => h.id === harness);
     if (!listed) throw new Refused(400, `unknown harness: ${harness}`);
     if (!listed.installed) throw new Refused(400, `${listed.name} is not installed`);
     const ompModel = harness === 'omp' && model ? parseOmpModel(model) : null;
     if (harness === 'omp' && model && !ompModel) throw new Refused(400, 'omp model must be "provider/modelId"');
-    const created = hub.create({ cwd, resume: null, fork: null, harness, worker: false, model: ompModel });
-    const readyMeta = await waitReady(created.id);
+    const created = resume ? hub.wake({ cwd, resume }).session : hub.create({ cwd, resume: null, fork: null, harness, worker: false, model: ompModel });
+    const readyMeta = created.status === 'ready' ? created : await waitReady(created.id);
     if (readyMeta.status !== 'ready') throw new Refused(502, readyMeta.error ?? `${listed.name} failed to start`);
     const session = hub.get(created.id);
     if (!session) throw new Refused(500, 'session closed before ready');
-    if (harness !== 'omp' && typeof model === 'string' && model.trim() && 'setOption' in session) {
+    if (harness === 'omp' && ompModel && resume && 'command' in session) {
+      const res = await session.command({ type: 'set_model', provider: ompModel.provider, modelId: ompModel.modelId }).response;
+      if (!res.success) {
+        throw new Refused(400, res.error ?? `omp did not switch to model "${ompModel.provider}/${ompModel.modelId}"`);
+      }
+    } else if (harness !== 'omp' && typeof model === 'string' && model.trim() && 'setOption' in session) {
       const opt = await session.setOption('model', model.trim());
       if (!opt.ok || session.modelInfo().currentModel !== model.trim()) {
-        await session.close().catch(() => {});
+        if (!resume) await session.close().catch(() => {});
         throw new Refused(400, opt.ok ? `${listed.name} did not switch to model "${model}"` : opt.error);
       }
     }
     return { meta: session.meta(), session };
   }
 
-  /** Reads source conversation metadata + bounded exchanges from live session or journal file. @param {{ session?: string | null, file?: string | null }} src */
-  async function readSource({ session = null, file = null }) {
-    let transcript = session ? hub.transcriptOf(session) : null;
-    const meta = session ? hub.get(session)?.meta() ?? null : null;
-    let id = meta?.ompId ?? null;
+  /** Reads source conversation metadata + all completed exchanges from live session or journal file. @param {{ session?: string | null, file?: string | null, id?: string | null }} src */
+  async function readSource({ session = null, file = null, id: givenId = null }) {
+    let liveId = session;
+    if (!liveId && givenId) {
+      const r = store.resolveId(givenId);
+      const found = hub.list().find((m) => (m.status === 'starting' || m.status === 'ready') && m.ompId && store.resolveId(m.ompId) === r);
+      if (found) liveId = found.id;
+    }
+    let transcript = liveId ? hub.transcriptOf(liveId) : null;
+    const meta = liveId ? hub.get(liveId)?.meta() ?? null : null;
+    let id = meta?.ompId ?? givenId ?? null;
     let harness = meta?.harness ?? null;
     let title = transcript ? conversationName(transcript) : null;
     let cwd = meta?.cwd ?? null;
@@ -142,6 +163,7 @@ export function createHandoff({ hub, store, harnesses, recaps, now = Date.now })
     const resolvedId = id ? store.resolveId(id) : null;
     const r = resolvedId ? recaps.all()[resolvedId]?.recap : null;
     const recap = r ? `Goal: ${r.goal}\nApproach: ${r.approach}\nNow: ${r.now}` : null;
+    const all = transcript ? allExchanges(transcript) : [];
     return {
       id: resolvedId,
       harness: harness ?? (journalFile ? hub.harnessOf(journalFile) : 'omp'),
@@ -149,7 +171,8 @@ export function createHandoff({ hub, store, harnesses, recaps, now = Date.now })
       cwd,
       journalFile,
       recap,
-      exchanges: transcript ? recentExchanges(transcript) : [],
+      allExchanges: all,
+      exchanges: boundExchanges(all),
     };
   }
 
@@ -235,6 +258,103 @@ export function createHandoff({ hub, store, harnesses, recaps, now = Date.now })
         sessions.push(session.meta());
       }
       return { group, sessions };
+    },
+
+    /**
+     * Model-menu cross-harness switch: reuses any paired conversation for `harness` (never creating
+     * a 3rd journal on back-and-forth switches), confirms the requested `model` took, and records a
+     * deferred handoff so context rides on the user's next message rather than prompting immediately.
+     * @param {{ fromSession?: string | null, fromFile?: string | null, cwd: string, harness: string, model?: string | ModelPick | null }} opts
+     */
+    async switchHarness({ fromSession = null, fromFile = null, cwd, harness, model = null }) {
+      const source = await readSource({ session: fromSession, file: fromFile });
+      const existing = source.id ? store.findPair(source.id, harness) : null;
+      // Check whether the existing paired journal is still alive or on disk (not archived/deleted).
+      const liveExisting = existing
+        ? hub.list().find((m) => (m.status === 'starting' || m.status === 'ready') && m.ompId && store.resolveId(m.ompId) === existing.id)
+        : null;
+      const resumeFile =
+        liveExisting?.sessionFile ??
+        (existing?.file && (await Bun.file(existing.file).exists()) ? existing.file : null);
+
+      /** @type {SessionMeta} */
+      let meta;
+      if (liveExisting) {
+        const s = hub.get(liveExisting.id);
+        if (!s) throw new Refused(500, 'paired session closed');
+        if (harness === 'omp' && model) {
+          const ompModel = parseOmpModel(model);
+          if (!ompModel) throw new Refused(400, 'omp model must be "provider/modelId"');
+          if ('command' in s) {
+            const res = await s.command({ type: 'set_model', provider: ompModel.provider, modelId: ompModel.modelId }).response;
+            if (!res.success) throw new Refused(400, res.error ?? `omp did not switch to model "${ompModel.provider}/${ompModel.modelId}"`);
+          }
+        } else if (harness !== 'omp' && typeof model === 'string' && model.trim() && 'setOption' in s) {
+          const opt = await s.setOption('model', model.trim());
+          if (!opt.ok || s.modelInfo().currentModel !== model.trim()) {
+            throw new Refused(400, opt.ok ? `${harness} did not switch to model "${model}"` : opt.error);
+          }
+        }
+        meta = s.meta();
+      } else {
+        meta = (await startUserSession({ cwd: cwd || source.cwd || process.cwd(), harness, model, resume: resumeFile })).meta;
+      }
+
+      if (meta.ompId && source.id && meta.ompId !== source.id) {
+        if (!store.linkOf(meta.ompId)) {
+          await store.setLink({
+            child: meta.ompId,
+            parent: source.id,
+            group: null,
+            role: 'handoff',
+            startedBy: 'user',
+            at: now(),
+            title: source.title,
+            harness,
+            cwd: meta.cwd,
+            sessionFile: meta.sessionFile,
+            mode: null,
+            modeBy: 'default',
+          });
+        }
+        await store.setPairPending({
+          fromId: source.id,
+          fromHarness: source.harness,
+          fromFile: source.journalFile,
+          toId: meta.ompId,
+          toHarness: harness,
+          toFile: meta.sessionFile,
+        });
+      }
+      return { session: meta, reused: Boolean(liveExisting || resumeFile) };
+    },
+
+    /**
+     * Called right before delivering a user message to `meta`: if `meta.ompId` has a pending
+     * deferred context transfer from its paired harness and the partner has completed exchanges
+     * past the cursor, prepends the labelled context block and advances the cursor.
+     * @param {SessionMeta} meta @param {string} message
+     */
+    async applyDeferredContext(meta, message) {
+      if (!meta.ompId) return message;
+      const pending = store.getPendingTransfer(meta.ompId);
+      if (!pending) return message;
+      const source = await readSource({ id: pending.fromId, file: pending.fromFile });
+      const total = source.allExchanges.length;
+      if (total <= pending.cursor) {
+        await store.markTransferred(meta.ompId, pending.fromId, total);
+        return message;
+      }
+      const delta = boundExchanges(source.allExchanges.slice(pending.cursor));
+      await store.markTransferred(meta.ompId, pending.fromId, total);
+      return deferredHandoffMessage({
+        fromTitle: source.title,
+        harness: source.harness,
+        recap: source.recap,
+        journalFile: source.journalFile,
+        exchanges: delta,
+        message,
+      });
     },
   };
 }

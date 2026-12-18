@@ -154,6 +154,8 @@ export class DaemonError extends Error {
  *   btw(input: { session?: string | null, file?: string | null, question: string, quote?: string | null, from?: string | null, prior?: ReadonlyArray<{ question: string, answer: string }> }): Promise<{ id: string, answer: string, model: string | null, status: 'complete' }>,
  *   handoff(input: { fromSession?: string | null, fromFile?: string | null, cwd: string, harness: Harness, model?: string | null }): Promise<{ session: SessionMeta }>,
  *   compare(input: { cwd: string, prompt: string, parent?: string | null, targets: ReadonlyArray<{ harness: Harness, model?: string | null }> }): Promise<{ group: string, sessions: SessionMeta[] }>,
+ *   modelsCatalog(): Promise<{ omp: Array<{ provider: string, id: string, name: string }>, acp: Record<string, Array<{ value: string, name: string }>> }>,
+ *   switchModel(input: { fromSession?: string | null, fromFile?: string | null, cwd: string, harness: Harness, model?: string | null }): Promise<{ session: SessionMeta, reused: boolean }>,
  *   rpc(session: string, command: Record<string, unknown>): Promise<RpcResponse>,
  *   respondUi(session: string, response: Record<string, unknown>): Promise<void>,
  *   listFiles(dir: string): Promise<DirListing>,
@@ -1246,6 +1248,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     btw: (input) => request('/api/btw', { method: 'POST', body: JSON.stringify(input) }),
     handoff: (input) => request('/api/handoff', { method: 'POST', body: JSON.stringify(input) }),
     compare: (input) => request('/api/compare', { method: 'POST', body: JSON.stringify(input) }),
+    modelsCatalog: () => request('/api/models'),
+    switchModel: (input) => request('/api/switch-model', { method: 'POST', body: JSON.stringify(input) }),
     harnesses: () => harnesses,
     onHarnesses(fn) {
       harnessesListeners.add(fn);

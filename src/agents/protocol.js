@@ -164,3 +164,22 @@ export function handoffContextText({ fromTitle, harness, recap, journalFile, exc
   }
   return parts.join('\n\n');
 }
+
+/**
+ * Formats a deferred context block attached to the user's next message when switching harnesses
+ * via the model menu. Kept out of Sessions' `firstPrompt` preview by `stripDeferredContext`.
+ * @param {{ fromTitle: string, harness: string, recap: string | null, journalFile: string | null, exchanges: ReadonlyArray<{ role: 'user' | 'assistant', text: string }>, message: string }} opts
+ */
+export function deferredHandoffMessage({ fromTitle, harness, recap, journalFile, exchanges, message }) {
+  const block = handoffContextText({ fromTitle, harness, recap, journalFile, exchanges });
+  return `${block}\n\n[Cockpit · user message]\n${message}`;
+}
+
+const DEFERRED_MARKER = '\n\n[Cockpit · user message]\n';
+
+/** Strips a prepended deferred handoff block so Sessions' `firstPrompt` shows what the user actually wrote. @param {string} text */
+export function stripDeferredContext(text) {
+  if (!text.startsWith('[Cockpit · handoff from ')) return text;
+  const idx = text.indexOf(DEFERRED_MARKER);
+  return idx === -1 ? text : text.slice(idx + DEFERRED_MARKER.length);
+}

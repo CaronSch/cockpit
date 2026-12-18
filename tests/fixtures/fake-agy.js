@@ -39,6 +39,7 @@ let mode = 'default';
 let asks = 0;
 let lastResumeId = '';
 let appendedPrompt = '';
+let mcpConfig = /** @type {any} */ (null);
 let sessionCwd = process.cwd();
 /** The prompt under way: its request id, and what ends it. @type {{ id: number, end: (stopReason: string) => void } | null} */
 let turn = null;
@@ -80,6 +81,7 @@ async function handle(message) {
       mode = 'default';
       if (typeof params?.cwd === 'string') sessionCwd = params.cwd;
       noteAppend(params);
+      mcpConfig = Array.isArray(params?.mcpServers) ? params.mcpServers[0] ?? null : null;
       return send({ id, result: { sessionId: crypto.randomUUID(), configOptions: settings(), modes: modesState() } });
     case 'session/load':
     case 'session/resume':
@@ -88,6 +90,7 @@ async function handle(message) {
       mode = 'default';
       if (typeof params?.cwd === 'string') sessionCwd = params.cwd;
       noteAppend(params);
+      mcpConfig = Array.isArray(params?.mcpServers) ? params.mcpServers[0] ?? null : null;
       lastResumeId = String(params?.sessionId ?? '');
       return send({ id, result: { configOptions: settings(), modes: modesState() } });
     case 'session/set_config_option':
@@ -168,7 +171,9 @@ async function handle(message) {
             `${with_.length ? ` [${with_.join(', ')}]` : ''}` +
             `${resources.length ? ` (res:${resources.join('|')})` : ''}` +
             `${text.includes('resume-id') ? ` (resumed:${lastResumeId})` : ''}` +
-            `${text.includes('show-append') ? ` (append:${appendedPrompt})` : ''}`;
+            `${text.includes('show-append') ? ` (append:${appendedPrompt})` : ''}` +
+            `${text.includes('show-mcp') ? ` (mcp:${mcpConfig ? `${mcpConfig.url}|${mcpConfig.headers?.[0]?.value ?? ''}` : 'none'})` : ''}` +
+            `${text.includes('show-noproxy') ? ` (noproxy:${process.env.NO_PROXY ?? ''})` : ''}`;
           // Stream in two chunks to exercise whole-step journaling and event-log chunk spending.
           update(params.sessionId, { sessionUpdate: 'agent_message_chunk', messageId: `step-${id}`, content: { type: 'text', text: 'echo: ' } });
           update(params.sessionId, { sessionUpdate: 'agent_message_chunk', messageId: `step-${id}`, content: { type: 'text', text: `${text}${suffix}` } });
