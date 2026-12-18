@@ -149,9 +149,19 @@ function pathSuggestions(t, box, id, daemon) {
     return daemon.listFiles(`${(await cwd).replace(/\/$/, '')}/${dir}`);
   }
 
-  async function update() {
+  /** The command line left of the cursor, its wrapped rows joined; null in a full-screen app or inside a word. */
+  function typedLine() {
     const buffer = t.buffer.active;
-    const line = buffer.type === 'alternate' ? null : buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(false, 0, buffer.cursorX);
+    let row = buffer.baseY + buffer.cursorY;
+    const here = buffer.getLine(row);
+    if (buffer.type === 'alternate' || !here || here.translateToString(true, buffer.cursorX).match(/^\S/)) return null;
+    let line = here.translateToString(false, 0, buffer.cursorX);
+    while (buffer.getLine(row)?.isWrapped) line = (buffer.getLine(--row)?.translateToString(false) ?? '') + line;
+    return line;
+  }
+
+  async function update() {
+    const line = typedLine();
     const q = line == null ? null : SHELL_PATH.at(line, line.length);
     if (!line || !q) return close();
     const ask = ++asked;
@@ -208,8 +218,11 @@ function pathSuggestions(t, box, id, daemon) {
   });
   const subs = [
     t.onData((data) => {
-      if (data.includes('\r') || data.includes('\x03')) close();
-      else typed = true;
+      if (data.includes('\r') || data.includes('\x03')) return close();
+      typed = true;
+      // Until the shell echoes this, the rows show the old word: Tab then would complete that.
+      asked++;
+      list.hide();
     }),
     t.onWriteParsed(() => {
       if (typed || list.open) void update();

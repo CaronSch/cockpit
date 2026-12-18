@@ -117,7 +117,7 @@ export const SHELL_PATH = {
     while (start > 0 && !(/\s/.test(text[start - 1]) && text[start - 2] !== '\\')) start--;
     if (start === 0 && text.startsWith('!')) start = 1;
     const path = text.slice(start, caret).replace(/\\(.)/g, '$1');
-    if (!/^(\.\.?\/|~\/|\/)/.test(path) && !path.includes('/')) return null;
+    if (!path.includes('/')) return null;
     const cut = path.lastIndexOf('/') + 1;
     return { start, end: caret, quote: '', dir: path.slice(0, cut), segment: path.slice(cut) };
   },
