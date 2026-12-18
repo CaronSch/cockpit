@@ -5,9 +5,9 @@ import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
 import { addAsides, addNote, applyEvent, conversationName, createTranscript, needsLogin, seedConversation } from '../omp/transcript.js';
 import { renderItem, renderPending, renderTurn, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
-import { renderDialog } from '../omp/dialogs-view.js';
+import { renderDialog, renderQuestion } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, answerNote, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
@@ -53,7 +53,9 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { Harness, PastSession, RpcResponse, SessionMeta } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { SlashCommand } from '../omp/transcript.js' */
+/** @import { Dialog, SlashCommand } from '../omp/transcript.js' */
+/** @import { UiPayload } from '../omp/dialogs-view.js' */
+/** @import { HtmlFormData } from '../omp/html-form.js' */
 /** @import { ModelMenu } from '../ui/model-picker.js' */
 /** @import { RecapRelative } from '../ui/recap-card.js' */
 
@@ -620,6 +622,17 @@ function createPane(body, ctx, daemon) {
     const highlight = attachDragHighlight({ host: node, transcript, enabled: () => settings.get().animatedSelection });
     const offHighlight = settings.subscribe(() => highlight.refresh());
     focusOnClick(node, draft, '.omp-dialogs, .omp-quote-pop, .omp-quote-panel');
+    // While the agent asks, ⌘↵ anywhere in the window answers, not only in the box.
+    node.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.isComposing || !asked()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void submitAnswer();
+      },
+      { capture: true },
+    );
 
     const meta = () => (session ? daemon.meta(session) : null);
     const ready = () => meta()?.status === 'ready';
@@ -1203,6 +1216,7 @@ function createPane(body, ctx, daemon) {
     draft.addEventListener('input', updateSuggestions);
     draft.addEventListener('keydown', (e) => {
       if (e.isComposing || suggestions.key(e)) return;
+      if (e.key === 'Enter' && asked()) return;
       const plain = !(e.shiftKey || e.altKey || e.metaKey || e.ctrlKey);
       const offer = e.key === 'Tab' && plain && !draft.value ? offered() : null;
       if (offer) {
@@ -1256,6 +1270,11 @@ function createPane(body, ctx, daemon) {
       return parseFloat(style.paddingLeft) + measure.measureText(text).width;
     }
     sendBtn.addEventListener('click', () => void send());
+    composer.submitBtn.addEventListener('click', () => void submitAnswer());
+    composer.dismissBtn.addEventListener('click', () => {
+      const dialog = asked();
+      if (dialog && !answered.has(dialog.id)) answerDialog(dialog, { cancelled: true });
+    });
     sendBtn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
       const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
@@ -1273,6 +1292,52 @@ function createPane(body, ctx, daemon) {
 
     /** @type {Map<string, HTMLElement>} */
     const dialogNodes = new Map();
+    /** The agent's `form` questions, drawn in the conversation and answered from the message box. @type {Map<string, { node: HTMLElement, data: () => HtmlFormData }>} */
+    const questions = new Map();
+    /** Dialogs this window answered that omp has not yet closed. @type {Set<string>} */
+    const answered = new Set();
+    /** The question the message box answers. */
+    const asked = () => state.dialogs.find((d) => d.method === 'form') ?? null;
+    /** @param {Dialog} dialog */
+    function question(dialog) {
+      let drawnQuestion = questions.get(dialog.id);
+      if (!drawnQuestion) questions.set(dialog.id, (drawnQuestion = renderQuestion(dialog, { listDir: listMentioned, cwd: cwd() || null })));
+      return drawnQuestion;
+    }
+
+    /** @param {Dialog} dialog @param {UiPayload} payload */
+    function answerDialog(dialog, payload) {
+      answered.add(dialog.id);
+      daemon.respondUi(/** @type {string} */ (session), { type: 'extension_ui_response', id: dialog.id, ...payload }).catch((err) => {
+        answered.delete(dialog.id);
+        addNote(state, 'error', 'dialog', errorMessage(err));
+        schedule();
+      });
+    }
+
+    async function submitAnswer() {
+      const dialog = asked();
+      const drawnQuestion = dialog && questions.get(dialog.id);
+      if (!dialog || !drawnQuestion || !session || answered.has(dialog.id)) return;
+      answered.add(dialog.id);
+      const data = drawnQuestion.data();
+      await composer.settled();
+      if (!state.dialogs.includes(dialog)) return;
+      const outgoing = composer.compose({ withCards: true });
+      if (outgoing.message) {
+        const taken = outgoing.take();
+        hideSuggestions();
+        // Before the answer: omp holds a steer while its question waits and hands it to the agent right after the answers.
+        const res = await daemon.prompt(session, answerNote(outgoing.message), state.streaming ? 'steer' : null, false).catch((err) => ({ ok: /** @type {const} */ (false), error: errorMessage(err) }));
+        if (!res.ok) {
+          answered.delete(dialog.id);
+          taken.restore();
+          addNote(state, 'error', 'answer', `Nothing sent: the agent did not take your note (${res.error}).`);
+          return schedule();
+        }
+      }
+      answerDialog(dialog, { data });
+    }
     /** @type {ReturnType<typeof setInterval> | undefined} */
     let compactionTimer;
     let stripKey = '';
@@ -1306,9 +1371,9 @@ function createPane(body, ctx, daemon) {
       const asides = daemon.asides(ompId());
       drawnAsides = asides;
       addAsides(state, asides ?? []);
-      // omp's continue directive (`.`) is never shown.
+      // omp's continue directive (`.`) is never shown, nor a note its answer shows.
       drawnMainChat = daemon.inMainChat(file);
-      const visible = state.items.filter((i) => i.kind !== 'user' || !i.continues);
+      const visible = state.items.filter((i) => i.kind !== 'user' || !(i.continues || i.withAnswer));
       const everything = drawnMainChat ? visible : foldQuietRuns(visible, { open: openDetails, streaming: state.streaming });
       const folded = foldTurns(compactWork(everything), state.streaming);
       const last = folded.at(-1);
@@ -1362,6 +1427,11 @@ function createPane(body, ctx, daemon) {
         } else list.push({ key: item.key, rev: item.rev, render: () => renderItem(item, itemCtx) });
       });
       list.push(...(reviews.get(shown.items.length) ?? []));
+      const asking = asked();
+      if (asking) {
+        ending = `ask:${asking.id}`;
+        responses.push(ending);
+      }
       for (const { id, text } of state.waiting) {
         const which = state.compacting ? 'compacting' : 'sending';
         list.push({ key: `waiting:${id}`, rev: `${which}:${text}`, render: () => renderPending(text, which, isContinueDirective(text), null) });
@@ -1373,6 +1443,7 @@ function createPane(body, ctx, daemon) {
           list.push({ key: `pending:${which}:${i}`, rev: text, render: () => renderPending(text, which, isContinueDirective(text), actions) });
         });
       }
+      for (const dialog of state.dialogs) if (dialog.method === 'form') list.push({ key: `ask:${dialog.id}`, rev: 0, render: () => question(dialog).node });
       follow.mark({ responses, lastResponse, ending, lineKey });
       return { list, working: shown.working };
     }
@@ -1465,22 +1536,16 @@ function createPane(body, ctx, daemon) {
         n.remove();
         dialogNodes.delete(id);
       }
-      for (const dialog of state.dialogs) {
+      for (const id of questions.keys()) if (!ids.has(id)) questions.delete(id);
+      for (const id of answered) if (!ids.has(id)) answered.delete(id);
+      const cards = state.dialogs.filter((d) => d.method !== 'form');
+      for (const dialog of cards) {
         if (dialogNodes.has(dialog.id)) continue;
-        const n = renderDialog(
-          dialog,
-          (payload) => {
-            daemon.respondUi(/** @type {string} */ (session), { type: 'extension_ui_response', id: dialog.id, ...payload }).catch((err) => {
-              addNote(state, 'error', 'dialog', errorMessage(err));
-              schedule();
-            });
-          },
-          { listDir: listMentioned, cwd: cwd() || null },
-        );
+        const n = renderDialog(dialog, (payload) => answerDialog(dialog, payload), { listDir: listMentioned });
         dialogNodes.set(dialog.id, n);
         dialogs.append(n);
       }
-      dialogs.hidden = state.dialogs.length === 0;
+      dialogs.hidden = cards.length === 0;
     }
 
     function drawStrips() {
@@ -1598,7 +1663,10 @@ function createPane(body, ctx, daemon) {
         : coarse.matches
           ? 'Queue a message for when it’s done'
           : 'Queue a message for when it’s done · Esc stops';
-      draft.placeholder = state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
+      const asking = asked();
+      const seconds = typeof asking?.timeout === 'number' ? Math.round(asking.timeout / 1000) : null;
+      composer.setAnswer(asking && { waits: seconds === null ? null : `Sends the preselected answers after ${seconds} s` });
+      draft.placeholder = asking ? 'Add a note to your answer…' : state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
       composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;

@@ -1,7 +1,7 @@
 /** Transcript reducer for one agent session: folds the daemon's SessionEvents into display items plus derived session state, with no DOM. */
 import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
-import { btwAsked, isContinueDirective } from './message.js';
+import { btwAsked, isContinueDirective, readAnswerNote } from './message.js';
 import { addToTally, emptyTally } from './spend.js';
 /** @import { Tally } from './spend.js' */
 import { applyAcp } from '../agy/transcript.js';
@@ -35,7 +35,8 @@ import { applyAcp } from '../agy/transcript.js';
 
 /**
  * @typedef {{ key: string, rev: number }} ItemBase
- * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, at: number | null }} UserItem
+ * `withAnswer`: a note sent with the answer to the agent's question just before it, shown in that answer instead.
+ * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, withAnswer: boolean, at: number | null }} UserItem
  * @typedef {ItemBase & {
  *   kind: 'assistant', blocks: Block[], stopReason: string | null, errorMessage: string | null,
  *   model: string | null, ended: boolean, at: number | null,
@@ -56,7 +57,7 @@ import { applyAcp } from '../agy/transcript.js';
  * @typedef {ItemBase & Compaction} CompactionItem
  * What the user answered an agent's `ask`, kept in the conversation where the question was asked
  * (the step itself folds away with the agent's other steps).
- * @typedef {ItemBase & { kind: 'answer', answers: Array<{ question: string, picked: string[] }>, outcome: 'answered' | 'cancelled' | 'timed out' }} AnswerItem
+ * @typedef {ItemBase & { kind: 'answer', answers: Array<{ question: string, picked: string[] }>, outcome: 'answered' | 'cancelled' | 'timed out', note: string | null }} AnswerItem
  * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem | AnswerItem} Item
  */
 
@@ -571,8 +572,14 @@ function askAnswer(state, callId, details, text, isError) {
     .map((/** @type {any} */ a) => ({ question: String(a.question ?? a.name ?? ''), picked: picks(String(a.answer), raw?.[a.name]) }));
   const outcome = answers.length ? 'answered' : details?.timedOut ? 'timed out' : isError && /cancel/i.test(text) ? 'cancelled' : null;
   if (!outcome) return;
-  const item = upsert(state, `answer:${callId}`, () => ({ kind: 'answer', answers, outcome }));
+  const item = upsert(state, `answer:${callId}`, () => ({ kind: 'answer', answers, outcome, note: null }));
   if (item.kind === 'answer') touch(Object.assign(item, { answers, outcome }));
+}
+
+/** The answer a message follows with nothing said between them, if any. @param {Transcript} state @param {Item} item */
+function answerBefore(state, item) {
+  const before = state.items.slice(0, state.items.indexOf(item)).findLast((i) => i.kind === 'user' || i.kind === 'assistant' || i.kind === 'answer');
+  return before?.kind === 'answer' && before.outcome === 'answered' ? before : null;
 }
 
 /** @param {Transcript} state @param {string | null} id */
@@ -824,9 +831,13 @@ function applyMessage(state, message, key, final, at = null) {
       return touch(item);
     }
     case 'user': {
-      const item = upsert(state, key, () => ({ kind: 'user', text: '', images: 0, byAgent: false, continues: false, at: null }));
+      const item = upsert(state, key, () => ({ kind: 'user', text: '', images: 0, byAgent: false, continues: false, withAnswer: false, at: null }));
       if (item.kind !== 'user') return unrecognised(state, 'user (id clash)', message);
       item.text = contentText(message.content);
+      const note = readAnswerNote(item.text);
+      const answer = note === null ? null : answerBefore(state, item);
+      item.withAnswer = answer !== null;
+      if (answer && answer.note !== note) touch(Object.assign(answer, { note }));
       item.images = Array.isArray(message.content) ? message.content.filter((/** @type {any} */ c) => c?.type === 'image').length : 0;
       item.continues = isContinueDirective(item.text);
       item.byAgent = message.attribution === 'agent' || message.synthetic === true || item.continues;

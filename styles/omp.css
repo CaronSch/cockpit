@@ -148,25 +148,6 @@
   margin: 0;
 }
 
-/* Folders to start in read as the recent folders below them do, not as code. */
-.omp-setup .omp-suggestion {
-  gap: var(--space-3);
-  padding: 6px var(--space-2);
-  border-radius: var(--radius-m);
-  font-size: var(--text-sm);
-}
-
-.omp-setup .omp-suggest .omp-suggestion-path {
-  color: var(--color-text);
-  font-family: var(--font-ui);
-}
-
-.omp-setup .omp-suggest .omp-suggestion .stroke-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--color-text-faint);
-}
-
 .omp-harness {
   display: flex;
   gap: var(--space-3);
@@ -820,6 +801,18 @@
   overflow-wrap: anywhere;
 }
 
+.omp-answer-note {
+  margin: 0;
+  color: var(--color-text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.omp-answer-note-label {
+  margin-inline-end: 6px;
+  color: var(--color-text-faint);
+}
+
 .omp-answer-chip .stroke-icon {
   flex: none;
   width: 12px;
@@ -867,7 +860,7 @@
 }
 
 .md-table-block:is(:hover, :focus-within) > .md-table-copy,
-.md-visual-block:is(:hover, :focus-within) > .md-visual-save,
+.md-visual-block:is(:hover, :focus-within) > :is(.md-visual-save, .md-visual-expand),
 .md-code-block:is(:hover, :focus-within) > .md-code-copy {
   opacity: 1;
 }
@@ -1072,29 +1065,9 @@
   opacity: 0.2;
 }
 
-.md-unverified-label {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  white-space: nowrap;
-  transition: max-width 0.2s ease, opacity 0.2s ease, margin 0.2s ease;
-}
-
-.md-unverified:hover {
+.md-unverified:is(:hover, :focus-visible) {
+  outline: none;
   background: color-mix(in oklch, var(--color-warn) 12%, transparent);
-}
-
-.md-unverified:hover .md-unverified-label {
-  max-width: 8em;
-  margin-inline: 4px 3px;
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .md-unverified,
-  .md-unverified-label {
-    transition: none;
-  }
 }
 
 .md-inline-code {
@@ -1179,14 +1152,32 @@
   cursor: zoom-in;
 }
 
-.md-visual.is-zoomable:focus-visible {
+.md-visual:focus-visible {
   outline-offset: 4px;
   border-radius: var(--radius-s);
 }
 
 .md-visual-save {
   top: 6px;
+  right: 28px;
+}
+
+.md-visual-expand {
+  top: 6px;
   right: 6px;
+}
+
+/* On touch there is no hover to reveal it, and a tap on the chart answers the chart. */
+@media (pointer: coarse) {
+  .md-visual-block > .md-visual-expand.is-icon {
+    display: grid;
+    padding: 5px;
+    opacity: 1;
+  }
+
+  .md-visual-save {
+    right: 34px;
+  }
 }
 
 .md-visual-error,
@@ -1611,8 +1602,11 @@
   }
 }
 
-.omp-compaction-title {
-  flex: none;
+/* Wraps rather than widen a phone's transcript past its screen. */
+.omp-compaction-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: center;
 }
 
 .omp-compaction.is-running .omp-compaction-title {
@@ -1624,9 +1618,10 @@
 }
 
 .omp-compaction-facts {
-  flex: none;
+  margin-inline-start: var(--space-2);
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .omp-compaction-facts::before {
@@ -1763,10 +1758,6 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3);
-}
-
-.omp-dialog.is-form {
-  min-height: 0;
 }
 
 .omp-dialog-head {
@@ -1979,10 +1970,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-height: 0;
-  overflow: auto;
-  margin-inline: calc(-1 * var(--space-3));
-  padding-inline: var(--space-3);
 }
 
 .omp-form > * + * {
@@ -2047,17 +2034,81 @@
   font-size: var(--text-xs);
 }
 
-.omp-form-image img,
-img.omp-form-image,
-.omp-form-svg {
+.omp-form-image img {
   display: block;
-  align-self: flex-start;
   max-width: 100%;
   max-height: 20rem;
 }
 
 .omp-form-image {
   align-self: flex-start;
+}
+
+.omp-form-zoom {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  cursor: zoom-in;
+}
+
+.omp-form-zoom img {
+  border-radius: inherit;
+}
+
+.omp-form-choices.has-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+}
+
+.has-pictures > .omp-choice {
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 6px 6px var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-l);
+}
+
+.has-pictures > .omp-choice:has(input:checked) {
+  border-color: var(--color-accent);
+  background: color-mix(in oklch, var(--color-accent) 8%, transparent);
+}
+
+.has-pictures > .omp-choice.is-other {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  padding: 7px var(--space-2);
+  border-style: dashed;
+}
+
+.omp-choice-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-inline: var(--space-1);
+}
+
+/* Over the option, cropped alike so the cards line up; a click shows the whole picture. */
+.omp-choice-pictures {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.omp-choice-pictures .omp-form-image {
+  align-self: stretch;
+}
+
+.omp-choice-pictures img {
+  width: 100%;
+  max-height: none;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--color-line);
+  object-fit: cover;
+  object-position: left top;
 }
 
 .omp-form-remote {
@@ -2438,21 +2489,26 @@ img.omp-form-image,
 }
 
 .omp-suggestion-name,
-.omp-suggestion-hint,
-.omp-suggestion-path {
+.omp-suggestion-hint {
   font-family: var(--font-code);
 }
 
-.omp-suggestion-name,
-.omp-suggestion-path.is-dir,
-.omp-suggestion:has(.is-dir) .stroke-icon {
+.omp-suggestion-name {
   color: var(--color-accent);
+}
+
+/* Paths read as Setup's recent folders do, not as code. */
+.omp-suggestion:has(> .omp-suggestion-path) {
+  gap: var(--space-3);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-m);
+  font-size: var(--text-sm);
 }
 
 .omp-suggestion .stroke-icon {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   color: var(--color-text-faint);
 }
 
@@ -2705,6 +2761,29 @@ img.omp-form-image,
   stroke-linejoin: round;
 }
 
+/* While the box answers the agent's question: Dismiss under the draft's start, Submit where Send is. */
+.omp-answer-foot {
+  gap: var(--space-2);
+}
+
+.omp-answer-dismiss {
+  margin-inline-start: -8px;
+}
+
+.omp-answer-waits {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-align: end;
+}
+
+@media (pointer: coarse) {
+  .omp-answer-submit > .omp-dialog-key {
+    display: none;
+  }
+}
+
 .omp-draft {
   min-width: 0;
   resize: none;
@@ -2785,6 +2864,27 @@ img.omp-form-image,
   font-family: var(--font-ui);
 }
 
+.omp-quote-pop .omp-quote-input {
+  padding-right: 22px;
+}
+
+.omp-quote-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  min-height: 22px;
+}
+
+.omp-quote-pop > .omp-quote-close {
+  top: 8px;
+}
+
+.omp-quote-close .stroke-icon {
+  width: 10px;
+  height: 10px;
+}
+
 .omp-quote-hint {
   align-self: flex-end;
   color: var(--color-text-faint);
@@ -2804,7 +2904,34 @@ img.omp-form-image,
   text-underline-offset: 3px;
 }
 
+/* Inline code a mark covers whole (annotation-marks.js): one underline along the chip, padding and
+   all, level with the text's: that is drawn 3px below the baseline and 2px thick, the chip's bottom
+   edge is 0.325em below it (the code font's descent and the padding). The part above the edge is a
+   background, the part below a shadow; either may be empty. */
+.md-inline-code:is(.omp-annotation-comment, .omp-quote-pending, .omp-annotation-ask) {
+  --mark-line: color-mix(in oklch, var(--color-accent) 75%, transparent);
+  --mark-lift: calc(0.325em - 3px);
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  background-image: linear-gradient(var(--mark-line), var(--mark-line));
+  background-position: left 0 bottom calc(var(--mark-lift) - 2px);
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+  box-shadow: 0 calc(2px - var(--mark-lift)) var(--mark-line);
+}
+
+.md-inline-code.omp-annotation-ask {
+  --mark-line: color-mix(in oklch, var(--color-ask) 75%, transparent);
+}
+
+.md-inline-code.omp-annotation-comment::highlight(omp-annotation-comment),
+.md-inline-code.omp-quote-pending::highlight(omp-quote-pending),
+.md-inline-code.omp-annotation-ask::highlight(omp-annotation-ask) {
+  text-decoration: none;
+}
+
 .omp-quote-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -2918,6 +3045,10 @@ blockquote.omp-quote-preview {
 
 .omp-quote-dock .omp-quote-preview {
   -webkit-line-clamp: 3;
+}
+
+.omp-quote-panel > blockquote.omp-quote-preview {
+  margin-right: 22px;
 }
 
 .omp-quote-panel:has(.omp-ask-thread) .omp-quote-preview {

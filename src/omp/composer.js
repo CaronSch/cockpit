@@ -95,13 +95,23 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const hint = el('span', 'omp-compose-hint');
   const foot = el('div', 'omp-compose-foot');
   foot.append(tools, hint, sendBtn);
-  row.append(cards, editor, draft, foot, picker);
+  const dismissBtn = button('btn btn-quiet omp-answer-dismiss', 'Dismiss');
+  const waits = el('span', 'omp-answer-waits');
+  const submitBtn = button('btn btn-accent omp-answer-submit', 'Submit');
+  const submitKey = el('kbd', 'omp-dialog-key', /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘↵' : 'Ctrl+↵');
+  submitKey.setAttribute('aria-hidden', 'true');
+  submitBtn.append(submitKey);
+  const answerFoot = el('div', 'omp-compose-foot omp-answer-foot');
+  answerFoot.hidden = true;
+  answerFoot.append(dismissBtn, waits, submitBtn);
+  row.append(cards, editor, draft, foot, answerFoot, picker);
   root.append(mark, row);
   tabIndent(root);
 
   /** @type {Card[]} */
   let items = [];
   let shell = false;
+  let answering = false;
   /** @type {Set<string>} */
   const previews = new Set();
 
@@ -247,7 +257,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
 
   function drawMode() {
     const dir = shellDir();
-    const next = dir !== null && shellCommand(draft.value) !== null;
+    const next = !answering && dir !== null && shellCommand(draft.value) !== null;
     if (next === shell) return;
     shell = next;
     root.classList.toggle('is-shell', shell);
@@ -306,6 +316,24 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     tools,
     draft,
     sendBtn,
+    dismissBtn,
+    submitBtn,
+    /**
+     * Makes the box the answer to an agent's question, saying what happens if it is left (`waits`),
+     * or the message box again (null).
+     * @param {{ waits: string | null } | null} answer
+     */
+    setAnswer(answer) {
+      const was = answering;
+      answering = answer !== null;
+      const said = answer?.waits ?? '';
+      if (waits.textContent !== said) waits.textContent = said;
+      if (was === answering) return;
+      root.classList.toggle('is-answering', answering);
+      foot.hidden = answering;
+      answerFoot.hidden = !answering;
+      drawMode();
+    },
     /** What Enter does, shown while there is a draft. @param {string} text */
     setHint(text) {
       if (hint.textContent !== text) hint.textContent = text;

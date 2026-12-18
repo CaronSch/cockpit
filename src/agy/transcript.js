@@ -66,7 +66,7 @@ function applyMessage(state, { dir, message, answers }, at) {
       state.dialogs = state.dialogs.filter((d) => d.id !== String(message.id));
     } else if (message.method === 'session/prompt') {
       endReplies(state);
-      pushItem(state, { kind: 'user', text: promptText(message.params?.prompt), images: 0, byAgent: false, continues: false, at });
+      pushItem(state, { kind: 'user', text: promptText(message.params?.prompt), images: 0, byAgent: false, continues: false, withAnswer: false, at });
       state.streaming = true;
       state.lastError = null;
     }
