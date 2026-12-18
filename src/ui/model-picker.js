@@ -265,7 +265,7 @@ export function openModelPicker(anchor, load, signIn = null) {
     anchor.removeAttribute('aria-expanded');
     if (!document.activeElement || document.activeElement === document.body) anchor.focus({ preventScroll: true });
   });
-  document.body.append(root);
+  (anchor.closest('dialog[open]') ?? document.body).append(root);
   open.set(anchor, root);
   anchor.setAttribute('aria-expanded', 'true');
   root.showPopover({ source: anchor });
