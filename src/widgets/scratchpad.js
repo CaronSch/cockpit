@@ -13,7 +13,8 @@ import { onZoom } from '../ui/zoom.js';
 import { getDaemon } from '../daemon/client.js';
 import { getScratchpad } from '../scratchpad/store.js';
 import { IMAGE_TYPES, DEFAULT_PAD, PAD_ID, assetUrl, insertAsset, parseBlocks, serializeBlocks, titleOf, withGaps } from '../scratchpad/blocks.js';
-import { listEnter, markLines } from '../scratchpad/markdown.js';
+import { listEnter } from '../scratchpad/markdown.js';
+import { paintMarks } from '../ui/marks-layer.js';
 import { opensInViewer } from '../ui/image-viewer.js';
 import { relativeTime } from '../sessions/order.js';
 import { delimitedTable, tableDelimiter } from '../files/csv.js';
@@ -22,7 +23,6 @@ import { renderTable } from '../omp/markdown-dom.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { ScratchpadStore } from '../scratchpad/store.js' */
 /** @import { Block } from '../scratchpad/blocks.js' */
-/** @import { MarkedLine } from '../scratchpad/markdown.js' */
 /** @import { PickerItem } from '../ui/picker.js' */
 
 const INLINE_IMAGES = /** @type {Record<string, string>} */ (
@@ -77,38 +77,6 @@ function fileName(file) {
   const ext = INLINE_IMAGES[file.type];
   const name = file.name || (ext ? 'screenshot' : 'file');
   return ext && !name.toLowerCase().endsWith(ext) && !(ext === '.jpg' && /\.jpe?g$/i.test(name)) ? `${name}${ext}` : name;
-}
-
-/** The lines each marks layer last drew. @type {WeakMap<Element, MarkedLine[]>} */
-const drawnLines = new WeakMap();
-
-/** @param {MarkedLine} line */
-function lineNode(line) {
-  const node = el('div', line.cls ? `pad-line ${line.cls}` : 'pad-line');
-  for (const part of line.parts) node.append(part.cls ? el('span', part.cls, part.text) : part.text);
-  return node;
-}
-
-/**
- * Draws `text`'s Markdown into a block's marks layer, redrawing only the lines between the
- * unchanged ones at its start and end: a keystroke changes one line of what may be many.
- * @param {Element} layer @param {string} text
- */
-function paintMarks(layer, text) {
-  const next = markLines(text);
-  const prev = drawnLines.get(layer) ?? [];
-  /** @param {MarkedLine} a @param {MarkedLine} b */
-  const same = (a, b) => a.text === b.text && a.cls === b.cls;
-  let head = 0;
-  while (head < prev.length && head < next.length && same(prev[head], next[head])) head++;
-  let tail = 0;
-  while (tail < prev.length - head && tail < next.length - head && same(prev[prev.length - 1 - tail], next[next.length - 1 - tail])) tail++;
-  const after = layer.children[prev.length - tail] ?? null;
-  for (const node of [...layer.children].slice(head, prev.length - tail)) node.remove();
-  const fresh = document.createDocumentFragment();
-  fresh.append(...next.slice(head, next.length - tail).map(lineNode));
-  layer.insertBefore(fresh, after);
-  drawnLines.set(layer, next);
 }
 
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
@@ -176,7 +144,7 @@ function createScratchpadWindow(body, ctx, daemon) {
       area.dataset.index = String(index);
       area.setAttribute('aria-label', 'Notes text');
       if (onlyBlock) area.placeholder = 'Notes, links, commands… Paste a screenshot or drop a file to add it.';
-      const marks = el('div', 'pad-marks');
+      const marks = el('div', 'mk-layer pad-marks');
       marks.setAttribute('aria-hidden', 'true');
       paintMarks(marks, block.text);
       const box = el('div', 'pad-block');

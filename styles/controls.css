@@ -699,3 +699,131 @@ button.chip:hover:enabled {
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
   pointer-events: none;
 }
+
+/* Markdown drawn styled under a textarea whose own text is transparent (ui/marks-layer.js): Notes and
+   the agent's message box. Its owner lays it out exactly as its textarea, and no mark may change a
+   character's width: weights keep every advance only in a monospace face, so a proportional owner
+   overrides them. */
+.mk-layer {
+  position: absolute;
+  inset: 0;
+  color: var(--color-text);
+  pointer-events: none;
+  user-select: none;
+}
+
+.mk-line {
+  min-height: 1lh;
+}
+
+/* The Markdown's own markers stay, faint, so what is typed is what the file holds. */
+.mk-layer .mk-marker {
+  color: var(--color-text-faint);
+}
+
+.mk-layer .mk-heading {
+  font-weight: 600;
+}
+
+.mk-layer .mk-heading.mk-marker {
+  color: var(--color-accent);
+}
+
+.mk-layer .mk-strong {
+  font-weight: 600;
+}
+
+.mk-layer .mk-em {
+  font-style: italic;
+}
+
+.mk-layer .mk-strike:not(.mk-marker),
+.mk-layer .mk-done {
+  text-decoration: line-through;
+}
+
+.mk-layer .mk-done {
+  color: var(--color-text-faint);
+}
+
+.mk-layer .mk-link:not(.mk-marker) {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* `code`, a blue chip: its backticks, faint, are the chip's padding. */
+.mk-layer .mk-code {
+  background: color-mix(in oklch, var(--color-accent) 20%, transparent);
+  color: var(--color-code);
+}
+
+.mk-layer .mk-code.mk-marker {
+  color: color-mix(in oklch, var(--color-code) 40%, transparent);
+}
+
+.mk-layer .mk-code.mk-start {
+  border-radius: 4px 0 0 4px;
+}
+
+.mk-layer .mk-code.mk-end {
+  border-radius: 0 4px 4px 0;
+}
+
+/* A list's dash, star or plus is drawn as a bullet over the hidden marker, a hollow one when nested. */
+.mk-layer .mk-bullet {
+  position: relative;
+  color: transparent;
+}
+
+.mk-layer .mk-bullet::before {
+  position: absolute;
+  inset: 0;
+  color: var(--color-accent);
+  text-align: center;
+  content: '•';
+}
+
+.mk-layer .mk-bullet.is-nested::before {
+  content: '◦';
+}
+
+.mk-layer :is(.mk-number, .mk-task) {
+  color: var(--color-accent);
+}
+
+.mk-layer .mk-task.is-done {
+  color: var(--color-text-faint);
+}
+
+.mk-layer .mk-quote {
+  color: var(--color-text-dim);
+  font-style: italic;
+}
+
+.mk-line.mk-quoted {
+  position: relative;
+}
+
+.mk-line.mk-quoted::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--space-2));
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  content: '';
+}
+
+/* Fenced code: a band the width of the text, past the text on each side; opaque, each line overlapping the next by a pixel, so no seams. */
+.mk-line.mk-fence {
+  --fence: var(--color-surface-raised);
+
+  background: var(--fence);
+  box-shadow:
+    calc(-1 * var(--space-2)) 0 0 var(--fence),
+    var(--space-2) 0 0 var(--fence),
+    0 1px 0 var(--fence);
+  color: var(--color-code);
+}
