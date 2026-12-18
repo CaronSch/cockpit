@@ -156,11 +156,42 @@ input[type='radio'],
   gap: var(--space-2);
 }
 
+/* Lifted a pixel: the name has no descenders, so its letters sit above the line's middle. */
 .brand-mark {
+  position: relative;
+  overflow: hidden;
   width: 12px;
   height: 12px;
   border-radius: 4px;
   background: linear-gradient(135deg, var(--color-accent), var(--color-accent-fill));
+  translate: 0 -1px;
+}
+
+/* Every ten seconds a light glints across the mark. */
+.brand-mark::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: linear-gradient(115deg, transparent 30%, oklch(100% 0 0 / 0.6) 50%, transparent 70%);
+  translate: -130% 0;
+  animation: brand-glint 10s ease-in-out 2s infinite;
+}
+
+@keyframes brand-glint {
+  0%,
+  92% {
+    translate: -130% 0;
+  }
+
+  100% {
+    translate: 130% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark::after {
+    animation: none;
+  }
 }
 
 .brand-name {
