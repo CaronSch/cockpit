@@ -157,7 +157,8 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
         return chip;
       });
       const f = file();
-      if (!tasks.length && !runs) {
+      // With nothing scheduled and nothing new, past runs are in the chat and in + Window's Scheduled runs.
+      if (!tasks.length && !unseen) {
         scheduled.replaceChildren();
         return sync();
       }
@@ -176,7 +177,7 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
       }
       const next = shown.find((s) => !s.missed)?.when;
       const tone = shown.some((s) => s.failed) ? ' is-failed' : shown.some((s) => s.missed) || unseen ? ' is-missed' : '';
-      const text = tasks.length ? `${tasks.length} scheduled` : unseen ? `${unseen} new run${unseen === 1 ? '' : 's'}` : 'Runs';
+      const text = tasks.length ? `${tasks.length} scheduled` : `${unseen} new run${unseen === 1 ? '' : 's'}`;
       const face = [smallClockIcon(), el('span', 'omp-chip-text', text), ...(tasks.length && next ? [el('span', 'omp-chip-kind', `next ${next}`)] : [])];
       scheduled.replaceChildren(...summary({ className: `omp-scheduled-sum${tone}`, face, label: `${text}. Lists them`, head: 'Scheduled', rows: chips }));
       sync();
