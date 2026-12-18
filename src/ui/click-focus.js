@@ -32,6 +32,9 @@ export function focusOnClick(surface, field, ignore) {
     if (field.disabled || (e instanceof PointerEvent && e.pointerType === 'touch')) return;
     if (pressedOnControl || onControl(e)) return;
     if (!(document.getSelection()?.isCollapsed ?? true)) return;
+    // A field the click itself opened (a selection's comment box) keeps the focus it took.
+    const focused = document.activeElement;
+    if (focused !== field && focused instanceof HTMLElement && surface.contains(focused) && focused.matches('input, textarea, [contenteditable]:not([contenteditable="false"])')) return;
     field.focus({ preventScroll: true });
     const end = field.value.length;
     field.setSelectionRange(end, end);

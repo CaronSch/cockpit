@@ -145,8 +145,8 @@ function caretAt(x, y) {
  * `onComment`) and questions, and edits them; without `onComment`, only Ask is offered; `dock`,
  * if given, is where the box goes instead of into the transcript; `canAsk`, if given, says
  * whether Ask is offered now (an agent without side questions has none).
- * A selection gets a box at once, unfocused so the selection still copies: typing fills it, Enter
- * comments, ⌥↵ asks. Given `tapDock` (a touch screen), a selection is left to the system's own
+ * A selection gets a box at once, focused, where ⌘C still copies the selection: Enter comments,
+ * ⌥↵ asks. Given `tapDock` (a touch screen), a selection is left to the system's own
  * menu instead: tapping a sentence of a reply quotes it, tapping its neighbours grows or shrinks
  * the quote, and the box, focused, sits in `tapDock`.
  * Call `refresh()` whenever the session's state changes, so a shown thread keeps up.
@@ -158,7 +158,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   pop.hidden = true;
   host.append(pop);
   const panel = el('div', 'omp-quote-panel');
-  /** `offer`: the box floats by a selection, unfocused, so the selection can still be copied; `typing`: it has focus; `tapped`: it sits in `tapDock`. */
+  /** `offer`: the box floats by a selection; `typing`: it has focus; `tapped`: it sits in `tapDock`. */
   /** @type {'closed' | 'offer' | 'typing' | 'tapped' | 'editing' | 'thread'} */
   let mode = 'closed';
   /** The tapped quote: sentences `lo` to `hi` of `reply`. @type {{ reply: Element, lo: number, hi: number } | null} */
@@ -325,10 +325,17 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       const end = quoteEnd();
       if (end) place(end);
     });
+    // The focused box holds the page's selection now, so a copy with nothing selected in it copies the passage.
+    box.addEventListener('copy', (e) => {
+      if (box.selectionStart !== box.selectionEnd || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', quote);
+    });
     const hint = onComment ? (asks ? `↵ Comment · ${ASK_KEY} Ask` : '↵ Comment') : '↵ Ask';
     pop.replaceChildren(withMentions(box, listDir), el('span', 'omp-quote-hint', hint));
     mode = 'offer';
     place(found.end);
+    box.focus({ preventScroll: true });
   }
 
   /**
@@ -632,25 +639,6 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     e.stopPropagation();
     close();
   };
-  /**
-   * Typing with a selection shown writes into its box; ⌘C and the rest stay the page's, so the
-   * selection copies as ever. Space scrolls, as before.
-   * @param {KeyboardEvent} e
-   */
-  const onTypeIn = (e) => {
-    if (mode !== 'offer' || pop.hidden || e.defaultPrevented || e.isComposing) return;
-    const target = /** @type {HTMLElement} */ (e.target);
-    if (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-    if (e.key === 'Escape') return close();
-    if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1 || e.key === ' ' || !selection()) return;
-    const box = pop.querySelector('textarea');
-    if (!box) return;
-    e.preventDefault();
-    e.stopPropagation();
-    box.focus({ preventScroll: true });
-    box.setRangeText(e.key, box.selectionStart, box.selectionEnd, 'end');
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-  };
   /** @param {Event} e */
   const onOutside = (e) => {
     const target = /** @type {Node} */ (e.target);
@@ -687,7 +675,6 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   pop.addEventListener('keydown', onKeyDown);
   panel.addEventListener('keydown', onKeyDown);
   const offSelection = onSelectionIn(transcript, onSelectionChange);
-  document.addEventListener('keydown', onTypeIn);
   if (tapDock) {
     document.addEventListener('click', onTap);
     transcript.addEventListener('mousedown', onTapDown);
@@ -731,7 +718,6 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       document.removeEventListener('pointercancel', onPointerCancel, true);
       transcript.removeEventListener('scroll', onScroll);
       offSelection();
-      document.removeEventListener('keydown', onTypeIn);
       document.removeEventListener('pointerdown', onOutside, true);
       document.removeEventListener('click', onTap);
       transcript.removeEventListener('mousedown', onTapDown);
