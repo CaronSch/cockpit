@@ -265,6 +265,15 @@ body {
   display: none;
 }
 
+.phone .omp-quote-dock .omp-quote-preview {
+  -webkit-line-clamp: 1;
+}
+
+.phone .omp-quote-actions > .btn {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+}
+
 .phone .omp-plan-chip,
 .phone .omp-chip-open {
   pointer-events: none;

@@ -16,12 +16,83 @@ const EDGE_PX = 8;
 const INPUT_MAX_PX = 200;
 const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
 const ASK_KEY = MAC ? '⌥↵' : 'Alt+↵';
+/** Where a tap picks a sentence: an agent's reply, not a control in it. */
+const REPLY = '.omp-assistant > .omp-md';
+const CONTROL = 'a[href], button, input, textarea, select, summary, label, [tabindex], [role="button"], .omp-quote-panel';
+/** What a sentence keeps to: it never runs on into the next paragraph, item or cell. */
+const SENTENCE_BLOCK = 'p, li, td, th, h1, h2, h3, h4, h5, h6, pre, dt, dd';
+const TAP_PX = 10;
+const LONG_PRESS_MS = 450;
+const SENTENCES = new Intl.Segmenter(undefined, { granularity: 'sentence' });
 /** What an open box is about: the box takes the selection, so the passage is marked instead. One for every window. */
 let pending = /** @type {Highlight | null} */ (null);
 /** @param {Range} range */
 function markPending(range) {
   if (!pending) CSS.highlights.set('omp-quote-pending', (pending = new Highlight()));
   pending.add(range);
+}
+
+/** @typedef {{ range: Range, text: string, run: number }} Sentence */
+
+/**
+ * A reply's sentences in order, each within one run of its block's text.
+ * @param {Element} reply
+ * @returns {Sentence[]}
+ */
+function sentencesOf(reply) {
+  /** @type {Sentence[]} */
+  const out = [];
+  /** @type {Text[]} */
+  let nodes = [];
+  /** @type {Element | null} */
+  let block = null;
+  let run = 0;
+  const flush = () => {
+    const text = nodes.map((n) => n.data).join('');
+    /** @param {number} at @returns {[Text, number]} */
+    const point = (at) => {
+      for (const node of nodes) {
+        if (at <= node.length) return [node, at];
+        at -= node.length;
+      }
+      const last = nodes[nodes.length - 1];
+      return [last, last.length];
+    };
+    for (const { segment, index } of SENTENCES.segment(text)) {
+      const start = index + (segment.length - segment.trimStart().length);
+      const end = index + segment.trimEnd().length;
+      if (end <= start) continue;
+      const range = document.createRange();
+      range.setStart(...point(start));
+      range.setEnd(...point(end));
+      out.push({ range, text: text.slice(start, end), run });
+    }
+    nodes = [];
+    run++;
+  };
+  const skip = { acceptNode: (/** @type {Node} */ n) => (n.parentElement?.closest('.omp-quote-panel') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) };
+  for (const md of reply.querySelectorAll(':scope > .omp-md')) {
+    const walker = document.createTreeWalker(md, NodeFilter.SHOW_TEXT, skip);
+    for (let n = /** @type {Text | null} */ (walker.nextNode()); n; n = /** @type {Text | null} */ (walker.nextNode())) {
+      const own = n.parentElement?.closest(SENTENCE_BLOCK) ?? md;
+      if (own !== block && nodes.length) flush();
+      block = own;
+      nodes.push(n);
+    }
+    if (nodes.length) flush();
+    block = null;
+  }
+  return out;
+}
+
+/** @param {number} x @param {number} y @returns {{ node: Node, offset: number } | null} */
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) {
+    const at = document.caretPositionFromPoint(x, y);
+    return at && { node: at.offsetNode, offset: at.offset };
+  }
+  const at = document.caretRangeFromPoint(x, y);
+  return at && { node: at.startContainer, offset: at.startOffset };
 }
 
 /**
@@ -56,6 +127,7 @@ function markPending(range) {
  *   listDir?: ListDir,
  *   annotations?: AnnotationStore,
  *   dock?: HTMLElement,
+ *   tapDock?: HTMLElement,
  *   canAsk?: () => boolean,
  * }} options `host`: the positioned element the box floats in; `transcript`: where selections
  * count, and where the box goes; `cite` says where a selection is, for the comment or question
@@ -65,18 +137,23 @@ function markPending(range) {
  * if given, is where the box goes instead of into the transcript; `canAsk`, if given, says
  * whether Ask is offered now (an agent without side questions has none).
  * A selection gets a box at once, unfocused so the selection still copies: typing fills it, Enter
- * comments, ⌥↵ asks. Call `refresh()` whenever the session's state changes, so a shown thread keeps up.
+ * comments, ⌥↵ asks. Given `tapDock` (a touch screen), a selection is left to the system's own
+ * menu instead: tapping a sentence of a reply quotes it, tapping its neighbours grows or shrinks
+ * the quote, and the box, focused, sits in `tapDock`.
+ * Call `refresh()` whenever the session's state changes, so a shown thread keeps up.
  */
-export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations, dock, canAsk = () => true }) {
+export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations, dock, tapDock, canAsk = () => true }) {
   const queued = 'queue' in ask ? ask : null;
   const side = 'queue' in ask ? null : ask;
   const pop = el('div', 'omp-quote-pop');
   pop.hidden = true;
   host.append(pop);
   const panel = el('div', 'omp-quote-panel');
-  /** `offer`: the box floats by a selection, unfocused, so the selection can still be copied; `typing`: it has focus. */
-  /** @type {'closed' | 'offer' | 'typing' | 'editing' | 'thread'} */
+  /** `offer`: the box floats by a selection, unfocused, so the selection can still be copied; `typing`: it has focus; `tapped`: it sits in `tapDock`. */
+  /** @type {'closed' | 'offer' | 'typing' | 'tapped' | 'editing' | 'thread'} */
   let mode = 'closed';
+  /** The tapped quote: sentences `lo` to `hi` of `reply`. @type {{ reply: Element, lo: number, hi: number } | null} */
+  let tapped = null;
   let quote = '';
   /** @type {string | null} */
   let preview = null;
@@ -157,6 +234,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     if (quoteRange) pending?.delete(quoteRange);
     quoteRange = null;
     quoteAt = null;
+    tapped = null;
     mode = 'closed';
     pop.hidden = true;
     pop.replaceChildren();
@@ -211,7 +289,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
 
   /** Enter comments, the ask key asks; with only one of them, Enter does it. */
   function offerBox() {
-    if ((mode === 'editing' || mode === 'typing') && drafted()) return;
+    if (tapDock || ((mode === 'editing' || mode === 'typing') && drafted())) return;
     const found = selection();
     if (mode === 'thread' && (!found || running() || drafted())) return;
     if (!found) {
@@ -242,6 +320,75 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     pop.replaceChildren(withMentions(box, listDir), el('span', 'omp-quote-hint', hint));
     mode = 'offer';
     place(found.end);
+  }
+
+  /**
+   * A tap on a reply's sentence: it starts a quote, or, beside the quote, grows it; on its first
+   * or last sentence, shrinks it.
+   * @param {Element} md the reply text tapped @param {number} x @param {number} y
+   */
+  function tapSentence(md, x, y) {
+    const caret = caretAt(x, y);
+    const reply = md.parentElement;
+    if (!caret || !reply || !md.contains(caret.node)) return;
+    const list = sentencesOf(reply);
+    const i = list.findIndex((s) => s.range.comparePoint(caret.node, caret.offset) <= 0);
+    if (i === -1) return;
+    let lo = i;
+    let hi = i;
+    if (mode === 'tapped' && tapped?.reply === reply && i >= tapped.lo - 1 && i <= tapped.hi + 1) {
+      ({ lo, hi } = tapped);
+      if (i === lo - 1) lo = i;
+      else if (i === hi + 1) hi = i;
+      else if (lo === hi) {
+        if (!drafted()) close();
+        return;
+      } else if (i === lo) lo++;
+      else if (i === hi) hi--;
+      else return;
+    } else {
+      if (drafted() || running()) return;
+      if (!onComment && !canAsk()) return;
+      close();
+      tapBox();
+    }
+    tapped = { reply, lo, hi };
+    const range = document.createRange();
+    range.setStart(list[lo].range.startContainer, list[lo].range.startOffset);
+    range.setEnd(list[hi].range.endContainer, list[hi].range.endOffset);
+    quote = list
+      .slice(lo, hi + 1)
+      .map((s, k, all) => (k === 0 ? '' : s.run === all[k - 1].run ? ' ' : '\n') + s.text)
+      .join('');
+    if (quoteRange) pending?.delete(quoteRange);
+    quoteRange = range;
+    markPending(range);
+    quoteCite = cite(range);
+    quoteAnchor = annotations?.anchor(range, quote) ?? null;
+    quoteAt = spot(range.endContainer);
+    const shown = panel.querySelector('.omp-quote-preview');
+    if (shown) shown.textContent = quote;
+  }
+
+  /** The tapped quote's box: its passage, a field, and a button for each thing it can do. Enter does the first. */
+  function tapBox() {
+    if (!tapDock) return;
+    mode = 'tapped';
+    const asks = canAsk();
+    const first = onComment ? 'comment' : 'ask';
+    const box = field(onComment ? 'Comment…' : queued ? 'Your question…' : 'Ask about this…', () => submitOffer(box, first));
+    const buttons = [button('btn btn-accent', onComment ? 'Comment' : 'Ask', () => submitOffer(box, first))];
+    if (onComment && asks) buttons.unshift(button('btn btn-quiet', 'Ask', () => submitOffer(box, 'ask')));
+    const sync = () => {
+      for (const b of buttons) b.disabled = !box.value.trim();
+    };
+    box.addEventListener('input', sync);
+    sync();
+    const actions = el('div', 'omp-quote-actions');
+    actions.append(...buttons);
+    panel.replaceChildren(el('blockquote', 'omp-quote-preview'), withMentions(box, listDir), actions);
+    tapDock.append(panel);
+    box.focus({ preventScroll: true });
   }
 
   /** @param {HTMLTextAreaElement} box @param {'comment' | 'ask'} action */
@@ -437,12 +584,17 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   }
 
   let pressed = false;
-  const onPointerDown = () => {
+  /** Where and when the last press began, and whether it was on a selection (a tap there only clears it). */
+  let press = { x: 0, y: 0, at: 0, selected: false };
+  /** @param {PointerEvent} e */
+  const onPointerDown = (e) => {
     pressed = true;
+    press = { x: e.clientX, y: e.clientY, at: e.timeStamp, selected: !(document.getSelection()?.isCollapsed ?? true) };
   };
   /** @param {PointerEvent} e */
   const onPointerUp = (e) => {
     pressed = false;
+    if (tapDock) return;
     const target = /** @type {Node} */ (e.target);
     if (pop.contains(target) || panel.contains(target)) return;
     const sel = document.getSelection();
@@ -490,12 +642,34 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     box.setRangeText(e.key, box.selectionStart, box.selectionEnd, 'end');
     box.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  /** @param {PointerEvent} e */
+  /** @param {Event} e */
   const onOutside = (e) => {
     const target = /** @type {Node} */ (e.target);
     if (pop.contains(target) || panel.contains(target)) return;
     if (drafted()) return;
-    if ((mode === 'typing' || mode === 'editing' || mode === 'thread') && !running()) close();
+    if ((mode === 'typing' || mode === 'tapped' || mode === 'editing' || mode === 'thread') && !running()) close();
+  };
+  /** @param {Event} e @returns {Element | null} the reply text a press is on, if not on a control in it */
+  const replyText = (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const md = target?.closest(REPLY);
+    return md && transcript.contains(md) && !target?.closest(CONTROL) ? md : null;
+  };
+  /**
+   * On a touch screen a click follows only a tap, never a scroll; one that ends a long press or
+   * clears a selection is no tap either. A click a mark took (prevented) opens its annotation.
+   * @param {MouseEvent} e
+   */
+  const onTap = (e) => {
+    if (e.defaultPrevented) return;
+    const md = replyText(e);
+    if (!md) return onOutside(e);
+    const still = Math.hypot(e.clientX - press.x, e.clientY - press.y) <= TAP_PX && e.timeStamp - press.at < LONG_PRESS_MS;
+    if (still && !press.selected) tapSentence(md, e.clientX, e.clientY);
+  };
+  /** Keeps the keyboard up while taps on the reply grow the quote being commented on. @param {MouseEvent} e */
+  const onTapDown = (e) => {
+    if (mode === 'tapped' && replyText(e)) e.preventDefault();
   };
   document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('pointerup', onPointerUp, true);
@@ -505,7 +679,10 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   panel.addEventListener('keydown', onKeyDown);
   const offSelection = onSelectionIn(transcript, onSelectionChange);
   document.addEventListener('keydown', onTypeIn);
-  document.addEventListener('pointerdown', onOutside, true);
+  if (tapDock) {
+    document.addEventListener('click', onTap);
+    transcript.addEventListener('mousedown', onTapDown);
+  } else document.addEventListener('pointerdown', onOutside, true);
 
   return {
     /** @param {Annotation} annotation @param {Range} range */
@@ -547,6 +724,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       offSelection();
       document.removeEventListener('keydown', onTypeIn);
       document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('click', onTap);
+      transcript.removeEventListener('mousedown', onTapDown);
       pop.remove();
     },
   };
