@@ -3,8 +3,9 @@
  * window. Each new Notes window starts its own pad, named by its first line; its head finds any pad by title or words, starts another or deletes this one.
  */
 import { button, carriesFiles, el, iconButton } from '../ui/dom.js';
+import { openPicker } from '../ui/picker.js';
 import { crossIcon, fileIcon } from '../ui/icons.js';
-import { openContextMenu } from '../ui/context-menu.js';
+import { binIcon, notesIcon, plusIcon } from '../ui/icons.js';
 import { askConfirm } from '../ui/dialog.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
