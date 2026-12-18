@@ -14,6 +14,13 @@ const GAP_PX = 6;
 const EDGE_PX = 8;
 const INPUT_MAX_PX = 200;
 const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
+/** What an open box is about: the box takes the selection, so the passage is marked instead. One for every window. */
+let pending = /** @type {Highlight | null} */ (null);
+/** @param {Range} range */
+function markPending(range) {
+  if (!pending) CSS.highlights.set('omp-quote-pending', (pending = new Highlight()));
+  pending.add(range);
+}
 
 /**
  * @typedef {{
@@ -75,6 +82,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   let quoteCite = null;
   /** @type {Anchor | null} */
   let quoteAnchor = null;
+  /** @type {Range | null} */
+  let quoteRange = null;
   /** @type {Promise<string | null> | null} */
   let threadNote = null;
   /** @type {string | null} */
@@ -141,6 +150,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     prefilled = '';
     preview = null;
     drawThread = null;
+    if (quoteRange) pending?.delete(quoteRange);
+    quoteRange = null;
     mode = 'closed';
     keyed = {};
     pop.hidden = true;
@@ -211,6 +222,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     quote = found.text;
     quoteCite = cite(found.range);
     quoteAnchor = annotations?.anchor(found.range, found.text) ?? null;
+    quoteRange = found.range.cloneRange();
     pop.replaceChildren(
       ...(onComment ? [actionButton('Comment', 'c', () => openBox(found.at, 'comment'))] : []),
       ...(canAsk() ? [actionButton('Ask', 'a', () => openBox(found.at, 'ask'))] : []),
@@ -221,6 +233,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
 
   /** @param {{ below: Element } | { inside: Element }} at */
   function insertPanel(at) {
+    if (quoteRange) markPending(quoteRange);
     if ('below' in at) at.below.after(panel);
     else at.inside.append(panel);
     panel.scrollIntoView({ block: 'nearest' });
@@ -284,7 +297,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     box.addEventListener('input', sync);
     sync();
     const actions = el('div', 'omp-quote-actions');
-    actions.append(button('btn', 'Cancel', close), go);
+    actions.append(button('btn btn-quiet', 'Cancel', close), go);
     panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), withMentions(box, listDir), actions);
     insertPanel(at);
     autosize(box, { max: INPUT_MAX_PX });
@@ -297,7 +310,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     const thread = el('div', 'omp-ask-thread');
     thread.setAttribute('aria-live', 'polite');
     const askBtn = button('btn btn-accent', 'Ask');
-    const closeBtn = button('btn', 'Close', close);
+    const closeBtn = button('btn btn-quiet', 'Close', close);
     const send = () => {
       const text = box.value.trim();
       if (!text || running()) return;
@@ -315,11 +328,11 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     askBtn.disabled = true;
     const actions = el('div', 'omp-quote-actions');
     if (reopened) {
-      const removeBtn = button('btn omp-quote-remove', 'Remove', () => {
+      const removeBtn = button('btn btn-quiet omp-quote-remove', 'Remove', () => {
         void annotations?.remove(reopened);
         close();
       });
-      actions.append(closeBtn, removeBtn, askBtn);
+      actions.append(removeBtn, closeBtn, askBtn);
     } else actions.append(closeBtn, askBtn);
     panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), thread, withMentions(box, listDir), actions);
     closeBtn.focus({ preventScroll: true });

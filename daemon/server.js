@@ -87,6 +87,9 @@ const BASE_HEADERS = {
   // Other sites may not load anything, even as an image: they could detect Cockpit.
   'cross-origin-resource-policy': 'same-origin',
 };
+/** UI files are checked on every load, so a new version is never stale, and unchanged ones answer 304. */
+const UI_CACHE = { 'cache-control': 'private, no-cache', vary: 'accept-encoding' };
+const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.webmanifest']);
 /** Uploads are served from the workbench's origin, so they must never run: sandboxed, no sniffing. */
 const ASSET_HEADERS = {
   ...BASE_HEADERS,
@@ -329,6 +332,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   const phoneWorker = resolve(rootDir, `.${PHONE_WORKER}`);
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
   const uiVersion = createUiVersion(rootDir);
+  /** Compressed once per file version; all of the UI fits in memory. @type {Map<string, { etag: string, bytes: Uint8Array<ArrayBuffer> }>} */
+  const packed = new Map();
 
   /** @type {Map<string, { write: (chunk: string) => void, watches: Map<string, () => void> }>} */
   const streams = new Map();
@@ -465,8 +470,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     });
   }
 
-  /** @param {string} pathname @param {boolean} remote */
-  async function serveStatic(pathname, remote) {
+  /** @param {Request} req @param {string} pathname @param {boolean} remote */
+  async function serveStatic(req, pathname, remote) {
     let decoded;
     try {
       decoded = decodeURIComponent(pathname === '/' ? '/index.html' : pathname === '/phone' ? '/phone.html' : pathname);
@@ -487,7 +492,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     }
     // The phone worker serves the phone page outside its folder and may replace an impostor's origin-wide worker.
     const scope = /** @type {Record<string, string>} */ (path === phoneWorker ? { 'service-worker-allowed': '/' } : {});
-    return new Response(file, { headers: { ...BASE_HEADERS, 'content-type': type, ...scope } });
+    const { size, mtimeMs } = await file.stat();
+    const etag = `W/"${size.toString(36)}-${Math.trunc(mtimeMs).toString(36)}"`;
+    const headers = { ...BASE_HEADERS, ...UI_CACHE, etag, 'content-type': type, ...scope };
+    if (req.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+    if (!COMPRESSIBLE.has(extname(path)) || !/\bgzip\b/.test(req.headers.get('accept-encoding') ?? '')) return new Response(file, { headers });
+    let entry = packed.get(path);
+    if (entry?.etag !== etag) packed.set(path, (entry = { etag, bytes: Bun.gzipSync(await file.bytes()) }));
+    return new Response(entry.bytes, { headers: { ...headers, 'content-encoding': 'gzip' } });
   }
 
   /** @param {Listener} listener @returns {Server<undefined>} */
@@ -1378,7 +1390,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           const url = new URL(req.url);
           if (url.searchParams.has('token')) return bootstrap(url, listener.tls !== null);
           if (listener.remote && url.pathname === '/') return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
-          return serveStatic(url.pathname, listener.remote);
+          return serveStatic(req, url.pathname, listener.remote);
         }),
       ),
       error: errorResponse,
