@@ -662,22 +662,25 @@ function createPane(body, ctx, daemon) {
         if (id !== null) await daemon.deleteAnnotation(id, note).catch((err) => noteFailed('delete', err));
       },
     };
+    const quoteDock = el('div', 'omp-quote-dock');
     const selectionPopup = attachSelectionPopup({
       host: node,
       transcript,
       listDir: listMentioned,
       annotations: notes,
+      tapDock: coarse.matches ? quoteDock : undefined,
       onComment: async (quote, comment, _cite, anchor) => {
+        // Before the wait, so a phone's keyboard moves to the message box instead of closing.
+        draft.focus();
         const id = anchor ? await notes.add({ kind: 'comment', ...anchor, quote, comment, thread: [] }) : null;
         composer.addComment(quote, comment, id);
-        draft.focus();
       },
       // omp's `btw`: answered from the session's context, never added to it. Antigravity has none.
       ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
       canAsk: () => !agy(),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
-    node.append(info.root, strip, loginStrip, banner, follow.topWrap, transcript, follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, composer.root);
+    node.append(info.root, strip, loginStrip, banner, follow.topWrap, transcript, follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, quoteDock, composer.root);
     const highlight = attachDragHighlight({ host: node, transcript, enabled: () => settings.get().animatedSelection });
     const offHighlight = settings.subscribe(() => highlight.refresh());
     focusOnClick(node, draft, '.omp-dialogs, .omp-quote-pop, .omp-quote-panel');
