@@ -2042,17 +2042,81 @@
   font-size: var(--text-xs);
 }
 
-.omp-form-image img,
-img.omp-form-image,
-.omp-form-svg {
+.omp-form-image img {
   display: block;
-  align-self: flex-start;
   max-width: 100%;
   max-height: 20rem;
 }
 
 .omp-form-image {
   align-self: flex-start;
+}
+
+.omp-form-zoom {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  cursor: zoom-in;
+}
+
+.omp-form-zoom img {
+  border-radius: inherit;
+}
+
+.omp-form-choices.has-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+}
+
+.has-pictures > .omp-choice {
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 6px 6px var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-l);
+}
+
+.has-pictures > .omp-choice:has(input:checked) {
+  border-color: var(--color-accent);
+  background: color-mix(in oklch, var(--color-accent) 8%, transparent);
+}
+
+.has-pictures > .omp-choice.is-other {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  padding: 7px var(--space-2);
+  border-style: dashed;
+}
+
+.omp-choice-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-inline: var(--space-1);
+}
+
+/* Over the option, cropped alike so the cards line up; a click shows the whole picture. */
+.omp-choice-pictures {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.omp-choice-pictures .omp-form-image {
+  align-self: stretch;
+}
+
+.omp-choice-pictures img {
+  width: 100%;
+  max-height: none;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--color-line);
+  object-fit: cover;
+  object-position: left top;
 }
 
 .omp-form-remote {
