@@ -34,10 +34,10 @@ export const folderIcon = () => icon('M2 4.5v8h12V6H7.5L6 4.5z', 16);
 
 export const fileIcon = () => icon('M4 2h5.5L12.5 5v9H4zM9.5 2v3h3', 16);
 
-/** A question mark in a dashed circle: something not checked. */
+/** A question mark on a faint disc: something not checked. */
 export const guessIcon = () => {
   const node = svg('svg', { class: 'stroke-icon guess-icon', viewBox: '0 0 16 16', 'aria-hidden': 'true' });
-  node.append(svg('path', { class: 'guess-ring', d: 'M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z' }), svg('path', { d: 'M6.1 6.3a1.95 1.95 0 1 1 2.75 1.8c-.55.25-.85.65-.85 1.2v.45M8 11.6h0' }));
+  node.append(svg('circle', { class: 'guess-disc', cx: '8', cy: '8', r: '7' }), svg('path', { d: 'M6.1 6.3a1.95 1.95 0 1 1 2.75 1.8c-.55.25-.85.65-.85 1.2v.45M8 11.6h0' }));
   return node;
 };
 

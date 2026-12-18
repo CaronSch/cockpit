@@ -976,7 +976,7 @@
   position: relative;
 }
 
-/* An assumption the agent did not check (omp's [INFERENCE] tag): a dashed question mark, its word sliding out on hover. */
+/* An assumption the agent did not check (omp's [INFERENCE] tag): a question mark on a faint disc, its word sliding out on hover. */
 .md-unverified {
   display: inline-flex;
   align-items: center;
@@ -995,8 +995,10 @@
   height: 1.15em;
 }
 
-.md-unverified .guess-ring {
-  stroke-dasharray: 1.6 1.8;
+.md-unverified .guess-disc {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.2;
 }
 
 .md-unverified-label {
@@ -1012,7 +1014,7 @@
 }
 
 .md-unverified:hover .md-unverified-label {
-  max-width: 6em;
+  max-width: 8em;
   margin-inline: 4px 3px;
   opacity: 1;
 }
