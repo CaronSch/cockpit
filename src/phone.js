@@ -3,7 +3,7 @@ import { getDaemon, useScopedDaemon } from './daemon/client.js';
 import { unlockPhone } from './phone-lock.js';
 import { el } from './ui/dom.js';
 import { openContextMenu } from './ui/context-menu.js';
-import { bellIcon } from './ui/icons.js';
+import { arrowDownIcon, arrowUpIcon, bellIcon, recapIcon } from './ui/icons.js';
 import { createPhoneNotify, pushSupported, tappedConversation } from './sessions/phone-notify.js';
 import { showConversation } from './sessions/running.js';
 import { WIDGETS } from './widgets/registry.js';
@@ -50,6 +50,8 @@ const STATUS_TEXT = {
 let listParams = { grouped: true };
 
 const IN_MENU = '.omp-nav-btn';
+/** @type {Record<string, () => SVGElement>} */
+const MENU_ICONS = { 'Previous response': arrowUpIcon, 'Next response': arrowDownIcon };
 
 /** The shown conversation's recap: a sheet from the ⋯ menu, as the phone has no hover. */
 const recapCard = el('div', 'recap-card');
@@ -155,11 +157,15 @@ function render() {
 function openMore() {
   const own = /** @type {HTMLButtonElement[]} */ ([...actionsEl.querySelectorAll(IN_MENU)]).filter((b) => !b.hidden && !b.disabled);
   /** @type {MenuItem[]} */
-  const items = own.map((b) => ({ label: b.getAttribute('aria-label') ?? b.textContent ?? '', run: () => b.click() }));
+  const items = own.map((b) => {
+    const label = b.getAttribute('aria-label') ?? b.textContent ?? '';
+    return { label, icon: MENU_ICONS[label], run: () => b.click() };
+  });
   const fill = fillRecap;
   if (fill)
     items.push({
       label: 'Recap',
+      icon: recapIcon,
       run: () => {
         fill(recapCard);
         recapCard.showPopover();

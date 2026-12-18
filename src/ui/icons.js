@@ -34,7 +34,19 @@ export const folderIcon = () => icon('M2 4.5v8h12V6H7.5L6 4.5z', 16);
 
 export const fileIcon = () => icon('M4 2h5.5L12.5 5v9H4zM9.5 2v3h3', 16);
 
+/** A question mark on a faint disc: something not checked. */
+export const guessIcon = () => {
+  const node = svg('svg', { class: 'stroke-icon guess-icon', viewBox: '0 0 16 16', 'aria-hidden': 'true' });
+  node.append(svg('circle', { class: 'guess-disc', cx: '8', cy: '8', r: '7' }), svg('path', { d: 'M6.1 6.3a1.95 1.95 0 1 1 2.75 1.8c-.55.25-.85.65-.85 1.2v.45M8 11.6h0' }));
+  return node;
+};
+
+export const pullIcon = () =>
+  icon('M4.5 5.5v5M4.5 2.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3zM4.5 10.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3zM11.5 10.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3zM11.5 10.5V6.5a2 2 0 0 0-2-2H7.5M9 3L7.5 4.5 9 6', 16);
+
 export const statsIcon = () => icon('M3 13.5V9M6.5 13.5V3.5M10 13.5V7M13.5 13.5V5', 16);
+
+export const personIcon = () => icon('M8 2.5a2.75 2.75 0 1 1 0 5.5a2.75 2.75 0 1 1 0-5.5zM2.75 13.5a5.25 5.25 0 0 1 10.5 0', 16);
 
 export const plugIcon = () => icon('M6 2v3M10 2v3M4 5h8v2.5a4 4 0 0 1-8 0zM8 11.5V14', 16);
 
@@ -48,3 +60,46 @@ export const gearIcon = () =>
 export const searchIcon = () => icon('M7 2.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5zM10.25 10.25l3.25 3.25', 16);
 
 export const filterIcon = () => icon('M2.5 3.5h11L9.25 8.5v4L6.75 13.5v-5z', 16);
+
+/** A slash in a rounded box: the commands a message can start with. */
+export const commandIcon = () => icon('M4 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM9.5 5.25l-3 5.5', 16);
+
+export const sortIcon = () => icon('M5 3v10M2.75 10.75L5 13l2.25-2.25M11 13V3M8.75 5.25L11 3l2.25 2.25', 16);
+
+export const sparkleIcon = () => icon('M8 2c.4 3.2 2.8 5.6 6 6-3.2.4-5.6 2.8-6 6-.4-3.2-2.8-5.6-6-6 3.2-.4 5.6-2.8 6-6z', 16);
+
+export const listIcon = () => icon('M2.75 4h0M2.75 8h0M2.75 12h0M5.75 4h7.5M5.75 8h7.5M5.75 12h7.5', 16);
+
+export const checklistIcon = () => icon('M2.25 4.25l1.25 1.25L5.75 3M2.25 11.25l1.25 1.25 2.25-2.5M8 4.5h5.5M8 11.5h5.5', 16);
+
+export const noteIcon = () => icon('M7.5 2.5h-4v11h9V8.5M11.25 2.25l2.5 2.5L9 9.5H6.5V7z', 16);
+
+export const historyIcon = () => icon('M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.75M2.5 2.75v3h3M8 5v3l2 1.5', 16);
+
+export const checkCircleIcon = () => icon('M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11zM5.75 8.25l1.5 1.5 3-3.25', 16);
+
+export const promptIcon = () => icon('M3 4.5L6.5 8 3 11.5M8.5 11.5h4.5', 16);
+
+export const subagentIcon = () => icon('M4 2.5v5.5a2.5 2.5 0 0 0 2.5 2.5h6.5M10.25 7.75L13 10.5l-2.75 2.75', 16);
+
+export const terminalIcon = () => icon('M2 3h12v10H2zM4.75 6.25L6.5 8l-1.75 1.75M8 10h3', 16);
+
+export const timelineIcon = () =>
+  icon('M3 6.75a1.25 1.25 0 1 1 0 2.5a1.25 1.25 0 1 1 0-2.5zM8 6.75a1.25 1.25 0 1 1 0 2.5a1.25 1.25 0 1 1 0-2.5zM13 6.75a1.25 1.25 0 1 1 0 2.5a1.25 1.25 0 1 1 0-2.5zM4.25 8h2.5M9.25 8h2.5', 16);
+
+export const backupIcon = () => icon('M2.5 3h11v3h-11zM3.5 6v7h9V6M6 12V8.5M5 9.5l1-1 1 1M10 8.5V12M9 11l1 1 1-1', 16);
+
+export const copyIcon = () =>
+  icon('M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2M6.5 6.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1z', 16);
+
+export const checkIcon = () => icon('M3 8.5l3.25 3.25L13 5', 16);
+
+export const openIcon = () => icon('M9.5 2.5h4v4M13.5 2.5L8 8M11.5 9.5v4h-9v-9h4', 16);
+
+export const starIcon = () => icon('M8 2.7L9.59 6.42L13.61 6.78L10.57 9.43L11.47 13.37L8 11.3L4.53 13.37L5.43 9.43L2.39 6.78L6.41 6.42z', 16);
+
+export const arrowUpIcon = () => icon('M8 13.5V2.5M3.75 6.75L8 2.5l4.25 4.25', 16);
+
+export const arrowDownIcon = () => icon('M8 2.5v11M3.75 9.25L8 13.5l4.25-4.25', 16);
+
+export const notesIcon = () => icon('M4 2.5h9v11H4zM2.5 5h3M2.5 8h3M2.5 11h3M8 5.5h3M8 8h3', 16);

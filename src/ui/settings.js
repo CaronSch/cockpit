@@ -4,13 +4,13 @@ import { gearIcon, crossIcon } from './icons.js';
 import { openPhoneSetup, remoteText } from './phone-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
-import { openAccounts } from './accounts.js';
 import { zoomControl } from './zoom.js';
 import { readPref, writePref } from './prefs.js';
+import { errorMessage } from './format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Notifier } from '../sessions/notify.js' */
 /** @import { BrowserChoice } from '../../daemon/browser.js' */
-/** @import { DaemonSettings, MemoryStore } from '../../daemon/settings.js' */
+/** @import { DaemonSettings, MemoryStore, PullHost } from '../../daemon/settings.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 
 const SETTINGS_KEY = 'cockpit.settings';
@@ -98,6 +98,34 @@ function actionRow(name, detail, ...controls) {
   text.append(el('span', 'config-name', name), detailEl);
   row.append(text, ...controls);
   return { row, detail: detailEl };
+}
+
+const HOSTS_ABOUT = 'Git hosts other than GitHub, one per line: a name, then a pull request’s link with {n} for its number. Agents’ links to them show as pull requests.';
+
+/** @param {DaemonClient} daemon @param {readonly PullHost[]} hosts */
+function pullHostsRow(daemon, hosts) {
+  const root = el('div', 'settings-row settings-hosts');
+  const text = el('div', 'settings-row-text');
+  const detail = el('span', 'config-detail', HOSTS_ABOUT);
+  text.append(el('span', 'config-name', 'Other Git hosts'), detail);
+  const field = el('textarea', 'field');
+  field.rows = 2;
+  field.spellcheck = false;
+  field.placeholder = 'Forge https://git.example.com/pulls/{n}';
+  field.value = hosts.map((h) => `${h.name} ${h.pattern}`).join('\n');
+  field.addEventListener('change', () => {
+    const lines = field.value.split('\n').map((line) => line.trim()).filter(Boolean);
+    const parsed = lines.map((line) => /^(.+?)\s+(https:\/\/\S+)$/.exec(line));
+    const bad = lines.find((_, i) => parsed[i]?.[2].split('{n}').length !== 2);
+    if (bad !== undefined) return void (detail.textContent = `Not saved: “${bad}” needs a name, then an https link with {n} in it once.`);
+    const pullHosts = parsed.map((m) => ({ name: m?.[1] ?? '', pattern: m?.[2] ?? '' }));
+    daemon.changeSettings({ pullHosts }).then(
+      () => (detail.textContent = HOSTS_ABOUT),
+      (err) => (detail.textContent = `Not saved: ${errorMessage(err)}`),
+    );
+  });
+  root.append(text, field);
+  return root;
 }
 
 /** @param {DaemonClient} daemon @param {() => void} [setUp] */
@@ -311,7 +339,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     };
     body.replaceChildren(
       section('This browser', zoom, ...browserRows),
-      section('Agents & daemon', ...switches, actionRow('Accounts', 'Model providers, their accounts, and their order', button('btn', 'Manage', leave(() => openAccounts(daemon)))).row),
+      section('Agents & daemon', ...switches, pullHostsRow(daemon, atDaemon.pullHosts)),
       ...(mirror ? [mirror.root] : []),
       section('Agents’ browser', live.browser.root),
       section('Memory', live.memory.root),

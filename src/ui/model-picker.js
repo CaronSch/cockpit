@@ -17,8 +17,13 @@ const MARKS = {
   deepseek: { d: 'M2 8.5c2.5-4.5 8.5-5 12-1.5-2 3.5-6.5 5.5-10 3.5M11 7h0', color: '#6b84ff' },
   mistral: { d: 'M2.5 13.5v-11h2.5L8 6l3-3.5h2.5v11M8 6v3', color: '#ff8a3d' },
   openrouter: { d: 'M1.5 8h4l3.5-4.5h4M5.5 8L9 12.5h4M11.25 1.75L13 3.5l-1.75 1.75M11.25 10.75L13 12.5l-1.75 1.75', color: '#a5b0ff' },
+  copilot: { d: 'M2.5 12V8.5a5.5 5 0 0 1 11 0V12c-1.5 1.25-3.5 1.75-5.5 1.75S4 13.25 2.5 12zM6 9v1.5M10 9v1.5', color: '#e8e8e8' },
+  ollama: { d: 'M5.5 5.5V2M10.5 5.5V2M3.5 14V9.5a4.5 4.5 0 0 1 9 0V14M6.5 9.5h0M9.5 9.5h0', color: '#e8e8e8' },
+  kimi: { d: 'M11 2.25A6 6 0 1 0 13.75 11 5 5 0 0 1 11 2.25z', color: '#7ea6ff', fill: true },
+  zai: { d: 'M3.5 3.5h9l-9 9h9', color: '#e8e8e8' },
+  amazon: { d: 'M2 9c3.5 2.75 8.5 2.75 12 0M11.25 8.25L14 9l-.75 2.75', color: '#ff9900' },
 };
-/** Which mark a provider id wears: the first key it contains. */
+/** Which mark a provider id or omp's name for it wears: the first key it contains. */
 const ALIASES = [
   ['anthropic', 'anthropic'],
   ['claude', 'anthropic'],
@@ -33,6 +38,17 @@ const ALIASES = [
   ['deepseek', 'deepseek'],
   ['mistral', 'mistral'],
   ['openrouter', 'openrouter'],
+  ['chatgpt', 'openai'],
+  ['copilot', 'copilot'],
+  ['ollama', 'ollama'],
+  ['kimi', 'kimi'],
+  ['moonshot', 'kimi'],
+  ['zai', 'zai'],
+  ['z.ai', 'zai'],
+  ['zhipu', 'zai'],
+  ['bedrock', 'amazon'],
+  ['amazon', 'amazon'],
+  ['aws', 'amazon'],
 ];
 
 /** A provider's mark, or its initial on a tile when Cockpit has none. @param {string} provider */
@@ -45,11 +61,24 @@ export function providerIcon(provider) {
   return node;
 }
 
-/** A provider as people write it. @param {string} provider */
+/** omp's ids written as people write them; any other id is title-cased (`amazon-bedrock` → `Amazon Bedrock`). */
+const NAMES = /** @type {Record<string, string>} */ ({ openai: 'OpenAI', 'openai-codex': 'OpenAI Codex', xai: 'xAI', deepseek: 'DeepSeek', openrouter: 'OpenRouter', zai: 'Z.AI', 'github-copilot': 'GitHub Copilot' });
+/** @param {string} provider */
 export function providerName(provider) {
-  const key = ALIASES.find(([part]) => provider.toLowerCase().includes(part))?.[1];
-  const known = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI', deepseek: 'DeepSeek', mistral: 'Mistral', openrouter: 'OpenRouter' };
-  return key === 'openai' && provider.includes('codex') ? 'OpenAI Codex' : key && provider.toLowerCase() === key ? known[/** @type {keyof typeof known} */ (key)] : provider;
+  return NAMES[provider] ?? provider.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** The model makers, in the order pickers list them. */
+const MAKERS = ['anthropic', 'openai', 'google', 'xai', 'deepseek', 'mistral'];
+/** Where a provider's maker stands in `MAKERS`, or -1 for a cloud hosting others' models or any other provider. @param {string} provider */
+export function makerRank(provider) {
+  const key = provider.toLowerCase();
+  return /bedrock|vertex|azure/.test(key) ? -1 : MAKERS.indexOf(ALIASES.find(([part]) => key.includes(part))?.[1] ?? '');
+}
+/** The makers first, then clouds that host others' models, then the rest as omp lists them. @param {string} provider */
+function rank(provider) {
+  const maker = makerRank(provider);
+  return maker !== -1 ? maker : /bedrock|vertex|azure|openrouter/.test(provider) ? MAKERS.length : MAKERS.length + 1;
 }
 
 /** A model's name without what its icon already says (`Claude Opus 5.5` → `Opus 5.5`) or a bracketed suffix. @param {string} name */
@@ -89,8 +118,9 @@ const open = new WeakMap();
  * Opens the model popover above `anchor`, or closes the one it has open.
  * @param {HTMLElement} anchor
  * @param {() => Promise<ModelMenu>} load
+ * @param {(() => void) | null} [signIn] offers the providers omp has no login for
  */
-export function openModelPicker(anchor, load) {
+export function openModelPicker(anchor, load, signIn = null) {
   const shown = open.get(anchor);
   if (shown) return shown.hidePopover();
   const root = el('div', 'model-picker');
@@ -153,8 +183,16 @@ export function openModelPicker(anchor, load) {
   }
   function draw() {
     const providers = [...new Set(menu.models.map((m) => m.provider))];
-    rail.hidden = providers.length < 2 && !stars.size;
+    rail.hidden = providers.length < 2 && !stars.size && !signIn;
     rail.replaceChildren(railButton('*', starIcon(), 'Favorites'), railButton('', allIcon(), 'All models'), ...providers.map((p) => railButton(p, providerIcon(p), providerName(p))));
+    if (signIn) {
+      const more = button('model-rail-item model-rail-more', '+', () => {
+        close();
+        signIn();
+      });
+      more.setAttribute('aria-label', 'Sign in to more providers');
+      rail.append(more);
+    }
     const q = field.value.trim().toLowerCase();
     const shownModels = menu.models.filter(
       (m) => (view === '*' ? stars.has(keyOf(m)) : !view || m.provider === view) && (!q || `${m.name} ${m.id} ${m.provider}`.toLowerCase().includes(q)),
@@ -241,7 +279,7 @@ export function openModelPicker(anchor, load) {
   load().then(
     (loaded) => {
       if (!still()) return;
-      menu = loaded;
+      menu = { ...loaded, models: loaded.models.toSorted((a, b) => rank(a.provider) - rank(b.provider)) };
       view = menu.models.some((m) => stars.has(keyOf(m))) ? '*' : '';
       draw();
       drawEffort();

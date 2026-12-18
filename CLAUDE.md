@@ -21,8 +21,8 @@ omp in cmux, then telemetry.
 - Nothing remote is fetched for a reply, form or chart. A journal is held by at most one omp. omp
   fixes prompt, env and tools at start: a setting reaches a running conversation by sleeping it
   once idle.
-- Owner's choices: Stats, Connectors, Settings, Phone and Telegram setup are dialogs; no `title`
-  tooltips; phone pushes only after five idle minutes on the Mac.
+- Owner's choices: Stats, Connectors, Accounts, Settings, Phone, Telegram setup are dialogs; no
+  `title` tooltips; phone pushes only after five idle minutes on the Mac.
 
 ## Invariants
 

@@ -119,14 +119,17 @@ export function createFileSuggest({ draft, syntax, foldersOnly = false, enter = 
 /**
  * @param {HTMLInputElement | HTMLTextAreaElement} field
  * @param {ListDir | undefined} listDir
+ * @param {{ syntax?: PathSyntax, enter?: true | 'moved' }} [options] how paths are written in
+ * `field`, `@` mentions unless told; `enter` as for `createFileSuggest`.
  * @returns {HTMLElement}
  */
-export function withMentions(field, listDir) {
+export function withMentions(field, listDir, { syntax = MENTIONS, enter = true } = {}) {
   if (!listDir) return field;
   const list = createSuggestions();
   const files = createFileSuggest({
     draft: field,
-    syntax: MENTIONS,
+    syntax,
+    enter,
     list,
     listDir,
     replace(start, end, text) {

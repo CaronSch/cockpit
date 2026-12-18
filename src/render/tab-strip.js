@@ -4,7 +4,7 @@ import { button, el } from '../ui/dom.js';
 import { crossIcon } from '../ui/icons.js';
 /** @import { Stack, Tree } from '../layout/grid-model.js' */
 /** @import { WindowActivity } from '../widgets/registry.js' */
-/** @typedef {{ glyph: string, name: string, unread: boolean, activity: WindowActivity }} TabFace */
+/** @typedef {{ icon: () => SVGElement, name: string, unread: boolean, activity: WindowActivity }} TabFace */
 
 /** @param {string} id */
 export const tabId = (id) => `tab-${id}`;
@@ -36,20 +36,20 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
     tab.dataset.id = id;
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-controls', panelId(id));
-    const glyph = el('span', 'widget-tab-glyph');
+    const icon = el('span', 'widget-tab-icon');
+    icon.append(describe(id).icon());
     const dot = el('span', 'widget-tab-dot');
     const close = el('span', 'widget-tab-close');
     close.append(crossIcon());
-    for (const part of [glyph, dot, close]) part.setAttribute('aria-hidden', 'true');
-    tab.append(glyph, el('span', 'widget-tab-name'), dot, close);
+    for (const part of [dot, close]) part.setAttribute('aria-hidden', 'true');
+    tab.append(icon, el('span', 'widget-tab-name'), dot, close);
     return tab;
   }
 
   /** @param {HTMLElement} tab @param {string} id @param {boolean} active */
   function paint(tab, id, active) {
     const face = describe(id);
-    const [glyph, name] = /** @type {HTMLElement[]} */ ([...tab.children]);
-    if (glyph.textContent !== face.glyph) glyph.textContent = face.glyph;
+    const name = /** @type {HTMLElement} */ (tab.children[1]);
     if (name.textContent !== face.name) name.textContent = face.name;
     if (tab.dataset.unread !== String(face.unread)) tab.dataset.unread = String(face.unread);
     writeAttr(tab, 'data-activity', face.activity);

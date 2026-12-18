@@ -1,7 +1,7 @@
 /** Copy control for a rendered Markdown table. */
 import { button, el } from '../ui/dom.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { errorMessage } from '../ui/format.js';
+import { checkIcon, copyIcon } from '../ui/icons.js';
 import { inlineText, tableCsv } from './table-text.js';
 /** @import { Align, TableBlock } from './markdown.js' */
 
@@ -10,13 +10,13 @@ const MAX_COLUMN = 420;
 
 /** @param {TableBlock} block @param {HTMLTableElement} table */
 export function tableCopy(block, table) {
-  const copy = button('md-table-copy', 'Copy');
-  const report = copyReport(copy);
+  const copy = button('md-table-copy');
+  const report = copyReport(copy, 'Copy', copyIcon);
   /** @param {() => Promise<void>} write */
   const run = (write) => () =>
     write().then(
-      () => report('Copied'),
-      (err) => report('Copy failed', errorMessage(err)),
+      () => report('Copied', true),
+      () => report('Copy failed'),
     );
   copy.addEventListener('click', () =>
     openContextMenu(copy, [
@@ -29,19 +29,27 @@ export function tableCopy(block, table) {
 }
 
 /**
+ * Shows on `copy` for a moment how an action went, then its resting word, or with `icon` that icon named `rest`.
  * @param {HTMLButtonElement} copy
  * @param {string} [rest]
- * @returns {(label: string, title?: string) => void}
+ * @param {() => SVGElement} [icon]
+ * @returns {(label: string, ok?: boolean) => void}
  */
-export function copyReport(copy, rest = 'Copy') {
+export function copyReport(copy, rest = 'Copy', icon) {
+  /** @param {string} label @param {SVGElement} [mark] */
+  const show = (label, mark) => {
+    if (!icon) return void (copy.textContent = label);
+    copy.setAttribute('aria-label', label);
+    copy.classList.toggle('is-icon', !!mark);
+    copy.replaceChildren(mark ?? label);
+  };
+  show(rest, icon?.());
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let reset;
-  return (label, title = '') => {
-    copy.textContent = label;
+  return (label, ok = false) => {
+    show(label, ok && icon ? checkIcon() : undefined);
     clearTimeout(reset);
-    reset = setTimeout(() => {
-      copy.textContent = rest;
-    }, REPORT_MS);
+    reset = setTimeout(() => show(rest, icon?.()), REPORT_MS);
   };
 }
 

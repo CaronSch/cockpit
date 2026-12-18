@@ -124,7 +124,8 @@
 /** @typedef {{ kind: 'improvements' } & ImprovementsView} ImprovementsEvent */
 
 /** @typedef {{ text: string, rev: string }} Scratchpad */
-/** @typedef {{ id: string, title: string, modifiedAt: number, size: number }} ScratchpadSummary */
+/** `text`: the pad's words without its asset links, cut short, for the Notes picker to match. @typedef {{ id: string, title: string, modifiedAt: number, size: number, text: string }} ScratchpadSummary */
+/** @typedef {{ id: string, title: string, modifiedAt: number, match: { snippet: string, terms: string[] } }} FoundNote */
 /** @typedef {{ kind: 'scratchpad', id: string } & Scratchpad} ScratchpadEvent */
 
 /** @typedef {{ kind: 'history' }} HistoryEvent */

@@ -25,7 +25,7 @@ import { applyAcp } from '../agy/transcript.js';
  * @typedef {{
  *   id: string, name: string, args: unknown, intent: string | null,
  *   status: 'pending' | 'running' | 'ok' | 'error',
- *   output: string, result: string | null, startedAt: number | null, handoff: Handoff | null,
+ *   output: string, result: string | null, startedAt: number | null, endedAt: number | null, handoff: Handoff | null,
  * }} ToolRun
  */
 
@@ -334,6 +334,7 @@ function applyFrame(state, frame, at) {
       if (!run) return unrecognised(state, type, frame);
       run.result = contentText(frame.result?.content);
       run.status = frame.isError ? 'error' : 'ok';
+      run.endedAt = at;
       return touchTool(state, run.id);
     }
     case 'auto_compaction_start':
@@ -930,7 +931,7 @@ function ensureTool(state, id, name) {
   if (typeof id !== 'string' || !id) return null;
   let run = state.tools.get(id);
   if (!run) {
-    run = { id, name: typeof name === 'string' ? name : '', args: null, intent: null, status: 'pending', output: '', result: null, startedAt: null, handoff: null };
+    run = { id, name: typeof name === 'string' ? name : '', args: null, intent: null, status: 'pending', output: '', result: null, startedAt: null, endedAt: null, handoff: null };
     state.tools.set(id, run);
   } else if (!run.name && typeof name === 'string') {
     run.name = name;
@@ -1035,7 +1036,7 @@ function registerToolCalls(state, item) {
     if (block.kind !== 'toolCall' || !block.id) continue;
     let run = state.tools.get(block.id);
     if (!run) {
-      run = { id: block.id, name: block.name, args: block.args, intent: block.intent, status: 'pending', output: '', result: null, startedAt: null, handoff: null };
+      run = { id: block.id, name: block.name, args: block.args, intent: block.intent, status: 'pending', output: '', result: null, startedAt: null, endedAt: null, handoff: null };
       state.tools.set(block.id, run);
     } else {
       if (block.name) run.name = block.name;

@@ -7,7 +7,7 @@ import { taskNames } from './transcript.js';
  */
 
 /** @type {Readonly<Record<string, string>>} */
-const KINDS = Object.freeze({ bash: 'shell', eval: 'shell', task: 'subagent' });
+export const KINDS = Object.freeze({ bash: 'shell', eval: 'shell', task: 'subagent' });
 
 /** @param {Transcript} state @returns {Work[]} */
 export function runningWork(state) {

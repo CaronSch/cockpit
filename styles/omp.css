@@ -287,6 +287,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+.omp-ring {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke-width: 2;
+}
+
+.omp-ring-track {
+  stroke: var(--color-line-strong);
+}
+
+.omp-ring-fill {
+  stroke: currentcolor;
+}
+
 .omp-meter:not([hidden], :empty) ~ .omp-meter:not([hidden], :empty)::before {
   content: '·';
   margin-inline-end: var(--space-2);
@@ -811,6 +827,16 @@
   opacity: 1;
 }
 
+:is(.md-table-copy, .md-code-copy).is-icon {
+  display: grid;
+  padding: 3px;
+}
+
+:is(.md-table-copy, .md-code-copy) > .stroke-icon {
+  width: 12px;
+  height: 12px;
+}
+
 :is(.omp-rewind-btn, .md-table-copy, .md-code-copy):hover {
   background: color-mix(in oklch, var(--color-surface-raised), white 6%);
   color: var(--color-text);
@@ -974,6 +1000,56 @@
 
 .md-code-block {
   position: relative;
+}
+
+/* An assumption the agent did not check (omp's [INFERENCE] tag): a question mark on a faint disc, its word sliding out on hover. */
+.md-unverified {
+  display: inline-flex;
+  align-items: center;
+  margin-inline: -1px 0;
+  padding: 1px 3px;
+  border-radius: 999px;
+  color: color-mix(in oklch, var(--color-warn) 70%, var(--color-text-faint));
+  font: var(--weight-regular) var(--text-xs) / 1.2 var(--font-ui);
+  vertical-align: -0.1em;
+  cursor: default;
+  transition: background var(--duration-fast);
+}
+
+.md-unverified .guess-icon {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.md-unverified .guess-disc {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.2;
+}
+
+.md-unverified-label {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  transition: max-width 0.2s ease, opacity 0.2s ease, margin 0.2s ease;
+}
+
+.md-unverified:hover {
+  background: color-mix(in oklch, var(--color-warn) 12%, transparent);
+}
+
+.md-unverified:hover .md-unverified-label {
+  max-width: 8em;
+  margin-inline: 4px 3px;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-unverified,
+  .md-unverified-label {
+    transition: none;
+  }
 }
 
 .md-inline-code {
@@ -1230,12 +1306,89 @@
   color: var(--color-text-faint);
 }
 
-.omp-tool-name {
-  color: var(--color-text);
-  font-weight: 500;
+/* A step: one quiet row whose fill reaches the edges of what holds it, its output under it. */
+.omp-work > .omp-fold-body {
+  gap: 2px;
+  max-width: 88ch;
+  margin-left: 0;
+  padding-inline: var(--space-2);
+  border-left: 0;
 }
 
-.omp-tool.is-error .omp-tool-name,
+.omp-tool {
+  margin-inline: calc(-1 * var(--space-2));
+  border-radius: var(--radius-s);
+}
+
+.omp-tool.is-open {
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  background: var(--color-field);
+}
+
+.omp-tool > .omp-fold-head {
+  width: 100%;
+  min-height: 24px;
+  padding: 2px var(--space-2);
+  border-radius: inherit;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+
+.omp-tool > .omp-fold-head:hover {
+  background: var(--color-hover);
+}
+
+.omp-tool > .omp-fold-body {
+  margin-left: 0;
+  padding-inline: var(--space-2);
+  border-left: 0;
+}
+
+.omp-tool-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  color: var(--color-text-faint);
+  font: 500 var(--text-xs) / 1 var(--font-code);
+}
+
+.omp-tool-mark .stroke-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.omp-tool.is-running .omp-tool-mark {
+  color: var(--color-accent);
+}
+
+.omp-tool-name {
+  color: var(--color-text-dim);
+}
+
+.omp-tool > .omp-fold-head:hover .omp-tool-name,
+.omp-tool.is-open .omp-tool-name {
+  color: var(--color-text);
+}
+
+.omp-tool-summary.is-argument {
+  font: inherit;
+  font-family: var(--font-code);
+  font-size: 0.92em;
+}
+
+.omp-tool-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  padding-left: var(--space-2);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.omp-tool.is-error :is(.omp-tool-mark, .omp-tool-name, .omp-tool-end),
 .omp-bash.is-error .omp-bash-cmd {
   color: var(--color-danger);
 }
@@ -1821,8 +1974,10 @@ img.omp-form-image,
 }
 
 .omp-pending-btn {
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 22px;
   padding: 0 8px;
   border: 0;
@@ -1838,14 +1993,27 @@ img.omp-form-image,
   color: var(--color-text);
 }
 
+.omp-pending-key {
+  color: var(--color-text-faint);
+  font: inherit;
+  font-weight: var(--weight-regular);
+}
+
+@media (pointer: coarse) {
+  .omp-pending-key {
+    display: none;
+  }
+}
+
 .omp-pending-remove {
   width: 22px;
   padding: 0;
 }
 
+/* Even, so the × sits on whole pixels inside its 22px box. */
 .omp-pending-remove .stroke-icon {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
 }
 
 /* The lines at the foot of an agent window (foot-lines.js): what runs now, what is scheduled, the
@@ -1933,17 +2101,71 @@ img.omp-form-image,
   padding-right: 4px;
 }
 
-.omp-line :is(.omp-scheduled-chip.is-missed, .chip.is-unseen) {
+.omp-foot-group {
+  display: contents;
+}
+
+/* A summary chip's list, over the chip: the chips of today's lines, one per row. */
+.omp-foot-list:popover-open {
+  position-area: top span-right;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  min-width: 16rem;
+  max-width: min(36rem, calc(100vw - 16px));
+  max-height: min(50vh, 360px);
+  margin: 6px 0;
+  padding: 6px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--color-text);
+}
+
+.omp-foot-head {
+  padding: 4px 8px 2px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.omp-line .omp-foot-list .chip {
+  max-width: none;
+  min-height: 30px;
+  padding-inline: 8px;
+  border-radius: var(--radius-m);
+  background: transparent;
+}
+
+.omp-foot-list .context-menu-item {
+  min-height: 30px;
+  padding-inline: 8px;
+  font-size: var(--text-sm);
+}
+
+.omp-foot-list .omp-chip-time {
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-3);
+}
+
+.omp-line .omp-foot-list :is(button.chip:hover, .omp-scheduled-chip:has(.omp-chip-open:is(:hover, :focus-visible))) {
+  background: var(--color-hover);
+}
+
+.omp-line :is(.omp-scheduled-chip.is-missed, .omp-scheduled-sum.is-missed) {
   background: var(--color-accent-glow);
   color: var(--color-accent);
 }
 
-.omp-line .omp-scheduled-chip.is-failed {
+.omp-line :is(.omp-scheduled-chip, .omp-scheduled-sum).is-failed {
   background: color-mix(in oklch, var(--color-danger) 14%, transparent);
   color: var(--color-danger);
 }
 
-.omp-line :is(.is-missed, .is-unseen, .is-failed) .omp-chip-kind {
+.omp-line :is(.is-missed, .is-failed) .omp-chip-kind {
   color: inherit;
 }
 
@@ -1996,16 +2218,6 @@ img.omp-form-image,
   flex: none;
   width: 11px;
   height: 11px;
-}
-
-.omp-runs-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  cursor: pointer;
 }
 
 .omp-suggest {
@@ -2086,6 +2298,65 @@ img.omp-form-image,
   color: var(--color-text-faint);
 }
 
+/* Commands are one line each, in columns: the name, what it takes, then what it does, in full
+   only where highlighted. */
+.omp-suggest:has(> .omp-suggestion > .omp-command) {
+  display: grid;
+  grid-template-columns: fit-content(14em) fit-content(9em) minmax(0, 1fr);
+  align-content: start;
+}
+
+.omp-suggest:has(> .omp-suggestion > .omp-command) > .omp-suggest-note {
+  grid-column: 1 / -1;
+}
+
+.omp-suggestion:has(> .omp-command) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 6px 10px;
+}
+
+.omp-command,
+.omp-command-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.omp-command {
+  color: var(--color-text);
+  font: 500 var(--text-sm) / 1.4 var(--font-ui);
+}
+
+.omp-command-faint {
+  color: var(--color-text-faint);
+  font-weight: var(--weight-regular);
+}
+
+.omp-command-hint {
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-code);
+}
+
+.omp-command-desc {
+  min-width: 0;
+  overflow: hidden;
+  margin-inline-start: var(--space-2);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.omp-suggestion.is-selected .omp-command-desc {
+  color: var(--color-text-dim);
+  white-space: normal;
+}
+
 .omp-composer {
   flex: none;
   display: flex;
@@ -2143,10 +2414,16 @@ img.omp-form-image,
   height: 12px;
 }
 
-.omp-compose-tools > .btn.omp-commands {
-  min-width: 28px;
-  padding: 0;
-  font: 500 var(--text-sm) / 1 var(--font-mono);
+/* A keyboard types `/` itself; a phone's is a page away, so only a touch screen gets the button. */
+@media (pointer: fine) {
+  .omp-compose-tools > .omp-commands {
+    display: none;
+  }
+}
+
+.omp-compose-tools > .omp-commands .stroke-icon {
+  width: 16px;
+  height: 16px;
 }
 
 /* Commands only start a message, so it fades once there is one, keeping its place so nothing
@@ -2396,7 +2673,7 @@ img.omp-form-image,
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: min(340px, calc(100% - 16px));
+  width: min(440px, calc(100% - 16px));
   padding: 6px 10px 5px;
   border: 0;
   border-radius: 10px;
@@ -2452,12 +2729,12 @@ img.omp-form-image,
 .omp-quote-input {
   width: 100%;
   resize: none;
-  padding: 2px 0;
+  padding: 4px 0;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--color-text);
-  font: var(--weight-regular) var(--text-sm) / 1.45 var(--font-ui);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-ui);
 }
 
 .omp-quote-actions {

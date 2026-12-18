@@ -10,15 +10,23 @@ const VERSION = 1;
 const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
 /**
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null }} DaemonSettings
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[] }} DaemonSettings
  */
+
+/** A Git host other than GitHub whose pull request links show as such: `pattern` is a link with `{n}` for the number. @typedef {{ name: string, pattern: string }} PullHost */
+
+/** @param {unknown} h @returns {h is PullHost} */
+const isPullHost = (h) =>
+  typeof h === 'object' && h !== null &&
+  'name' in h && typeof h.name === 'string' && h.name.trim().length > 0 && h.name.length <= 40 &&
+  'pattern' in h && typeof h.pattern === 'string' && h.pattern.length <= 300 && /^https:\/\/[^\s/]+\S*$/.test(h.pattern) && h.pattern.split('{n}').length === 2;
 
 /** @typedef {{ provider: string, modelId: string }} ModelPick */
 
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [] });
 
 const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
 
@@ -41,6 +49,7 @@ const VALID = Object.freeze({
     'provider' in value && typeof value.provider === 'string' && value.provider.length > 0 &&
     'modelId' in value && typeof value.modelId === 'string' && value.modelId.length > 0
   ),
+  pullHosts: (value) => Array.isArray(value) && value.length <= 20 && value.every(isPullHost),
 });
 
 /** @param {any} value @returns {value is Partial<DaemonSettings>} */

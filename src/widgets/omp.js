@@ -7,12 +7,12 @@ import { addAsides, addNote, applyEvent, conversationName, createTranscript, nee
 import { renderItem, renderPending, renderTurn, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { chevronIcon } from '../ui/icons.js';
+import { chevronIcon, copyIcon, historyIcon, sparkleIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -26,7 +26,7 @@ import { attachAnnotationMarks } from '../omp/annotation-marks.js';
 import { attachDragHighlight } from '../omp/drag-highlight.js';
 import { createSuggestions } from '../omp/suggestions.js';
 import { createFileSuggest } from '../omp/file-suggest.js';
-import { MENTIONS } from '../omp/file-mention.js';
+import { MENTIONS, SHELL_PATH, resolveDir } from '../omp/file-mention.js';
 import { createPullSuggest } from '../omp/pr-suggest.js';
 import { attachPullDrag } from '../github/pull-window.js';
 import { attachFileRefs } from '../files/file-window.js';
@@ -77,7 +77,7 @@ addEventListener('pageshow', () => (leaving = false));
 export default {
   type: 'omp',
   title: 'Agent',
-  glyph: '✦',
+  icon: sparkleIcon,
   description: 'Chat with a coding agent',
   /** @param {LeafParams} params */
   newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: params.harness === 'agy' ? 'agy' : null }),
@@ -841,8 +841,8 @@ function createPane(body, ctx, daemon) {
           schedule();
         });
       /** @type {import('../ui/context-menu.js').MenuItem[]} */
-      const items = [{ label: 'Copy', run: () => void copy() }];
-      if (!state.streaming && !agy() && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', run: () => startRewind(key) });
+      const items = [{ label: 'Copy', icon: copyIcon, run: () => void copy() }];
+      if (!state.streaming && !agy() && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', icon: historyIcon, run: () => startRewind(key) });
       openContextMenu(card, items);
     }
 
@@ -937,7 +937,7 @@ function createPane(body, ctx, daemon) {
       const waiting = queued();
       if (waiting === null) return message;
       const res = await rpc({ type: 'remove_queued_message', message: waiting, queue: 'followUp' });
-      return res?.success && res.data?.removed ? `${waiting}\n\n${message}` : message;
+      return res?.success && res.data?.removed ? joinMessages(waiting, message) : message;
     }
 
     /** A queued message back into the box, to edit. @param {string} text */
@@ -1128,7 +1128,7 @@ function createPane(body, ctx, daemon) {
         })),
       };
     }
-    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu));
+    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, agy() ? null : () => openSignIn(modelBtn)));
     mirrorBtn.addEventListener('click', () => {
       if (mirrorSaving) return;
       const m = daemon.mirror();
@@ -1161,9 +1161,10 @@ function createPane(body, ctx, daemon) {
         },
       ]);
     });
-    info.signIn.addEventListener('click', () =>
+    /** omp's providers to sign in to, the ones it is signed in to marked. @param {HTMLElement} anchor */
+    const openSignIn = (anchor) =>
       openPicker(
-        info.signIn,
+        anchor,
         async () =>
           (await listFrom({ type: 'get_login_providers' }, 'providers'))
             .filter((p) => p?.available !== false)
@@ -1174,8 +1175,8 @@ function createPane(body, ctx, daemon) {
               pick: () => void rpc({ type: 'login', providerId: p?.id }),
             })),
         { placeholder: 'Search providers' },
-      ),
-    );
+      );
+    info.signIn.addEventListener('click', () => openSignIn(info.signIn));
 
     const asTarget = () => ({ sessionFile: file, session, cwd: cwd() });
     const offPullDrag = attachPullDrag({ root: transcript, ctx, base: () => (cwd() ? { repo: githubRepo, cwd: cwd() } : null), parent: asTarget });
@@ -1206,6 +1207,7 @@ function createPane(body, ctx, daemon) {
     });
 
     const files = createFileSuggest({ draft, syntax: MENTIONS, list: suggestions, listDir: listMentioned, replace: (a, b, text) => composer.replace(a, b, text) });
+    const shellFiles = createFileSuggest({ draft, syntax: SHELL_PATH, list: suggestions, listDir: listMentioned, replace: (a, b, text) => composer.replace(a, b, text) });
     const noDir = { connected: /** @type {const} */ (false), reason: 'the conversation has no directory yet' };
     const pulls = createPullSuggest({
       draft,
@@ -1217,17 +1219,23 @@ function createPane(body, ctx, daemon) {
 
     /** @param {string} dir */
     function listMentioned(dir) {
-      return daemon.listFiles(/^[~/]/.test(dir) || !cwd() ? dir : `${cwd().replace(/\/$/, '')}/${dir}`);
+      return daemon.listFiles(resolveDir(cwd(), dir));
     }
 
     function hideSuggestions() {
       files.close();
+      shellFiles.close();
       pulls.close();
       suggestions.hide();
     }
 
     function updateSuggestions() {
       const match = /^\/(\S*)$/.exec(draft.value);
+      if (!match && !agy() && shellCommand(draft.value) !== null) {
+        if (!shellFiles.update()) suggestions.hide();
+        return;
+      }
+      shellFiles.close();
       if (!match) {
         if (!files.update() && !pulls.update()) suggestions.hide();
         return;
@@ -1239,12 +1247,15 @@ function createPane(body, ctx, daemon) {
       const all = commandsFor(agy(), state.commands);
       const starts = all.filter((c) => names(c).some((n) => n.startsWith(q)));
       const commands = [...starts, ...all.filter((c) => !starts.includes(c) && names(c).some((n) => n.includes(q)))].slice(0, MAX_SUGGESTIONS);
+      // Enter completes the highlighted command, as in Claude Code, unless what is typed is one already.
+      const typedOne = all.some((c) => names(c).includes(q));
       suggestions.show(
         commands.map((c) => {
-          const cells = [el('span', 'omp-suggestion-name', `/${c.name}`)];
-          if (c.aliases.length) cells.push(el('span', 'omp-muted', c.aliases.map((a) => `/${a}`).join(' ')));
-          if (c.hint) cells.push(el('span', 'omp-suggestion-hint', c.hint));
-          if (c.description) cells.push(el('span', 'omp-suggestion-desc', c.description));
+          const [, prefix, rest] = /^(skill:)?(.*)$/.exec(c.name) ?? [];
+          const name = el('span', 'omp-command');
+          name.append(el('span', 'omp-command-faint', `/${prefix ?? ''}`), rest);
+          const takes = [...c.aliases.map((a) => `/${a}`), c.hint].filter(Boolean).join(' ');
+          const cells = [name, el('span', 'omp-command-hint', takes), el('span', 'omp-command-desc', c.description)];
           return {
             cells,
             pick: () => {
@@ -1254,6 +1265,7 @@ function createPane(body, ctx, daemon) {
             },
           };
         }),
+        { enter: typedOne ? 'moved' : true },
       );
     }
 
@@ -1688,9 +1700,7 @@ function createPane(body, ctx, daemon) {
         ? `Antigravity is working…${coarse.matches ? '' : ' (Esc stops)'}`
         : coarse.matches
           ? 'Queue a message for when it’s done'
-          : queued() !== null
-            ? `↑ edits the queued message · ${steerKey} sends it now`
-            : `Queue a message for when it’s done · ${steerKey} sends now · Esc stops`;
+          : 'Queue a message for when it’s done · Esc stops';
       draft.placeholder = state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
       composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
       if (state.editorText && state.editorText.seq > editorSeen) {

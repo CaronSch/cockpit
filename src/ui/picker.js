@@ -2,10 +2,21 @@
 import { el } from './dom.js';
 import { errorMessage } from './format.js';
 
-/** @typedef {{ label: string, detail?: string, group?: string, current?: boolean, pick: () => void }} PickerItem */
+/** `match`: text searched in place of `detail`, unshown but for the line a hit lands in. @typedef {{ label: string, detail?: string, group?: string, match?: string, current?: boolean, pick: () => void }} PickerItem */
 
 /** Lists shorter than this need no search field. */
 const SEARCH_FROM = 8;
+/** How much of a hit's line shows before it. */
+const LEAD_CHARS = 24;
+
+/** The line of `text` that `q` (lower case) is found in, from just before the hit. @param {string} text @param {string} q */
+function hitLine(text, q) {
+  const at = text.toLowerCase().indexOf(q);
+  const start = text.lastIndexOf('\n', at) + 1;
+  const end = text.indexOf('\n', at);
+  const from = Math.max(start, at - LEAD_CHARS);
+  return `${from > start ? '…' : ''}${text.slice(from, end < 0 ? undefined : end).trim()}`;
+}
 
 /** @type {WeakMap<HTMLElement, HTMLElement>} */
 const open = new WeakMap();
@@ -14,12 +25,12 @@ const open = new WeakMap();
  * Opens a picker under `anchor`, or closes the one it has open.
  * @param {HTMLElement} anchor
  * @param {PickerItem[] | (() => Promise<PickerItem[]>)} items
- * @param {{ placeholder?: string, empty?: string, search?: boolean }} [options]
+ * @param {{ placeholder?: string, empty?: string, search?: boolean, className?: string }} [options]
  */
-export function openPicker(anchor, items, { placeholder = 'Search', empty = 'Nothing to choose', search } = {}) {
+export function openPicker(anchor, items, { placeholder = 'Search', empty = 'Nothing to choose', search, className } = {}) {
   const shown = open.get(anchor);
   if (shown) return shown.hidePopover();
-  const root = el('div', 'picker');
+  const root = el('div', className ? `picker ${className}` : 'picker');
   root.popover = 'auto';
   const field = el('input', 'picker-search');
   field.type = 'text';
@@ -45,7 +56,9 @@ export function openPicker(anchor, items, { placeholder = 'Search', empty = 'Not
   }
   function fill() {
     const q = field.value.trim().toLowerCase();
-    const found = all.filter((i) => !q || `${i.label} ${i.detail ?? ''} ${i.group ?? ''}`.toLowerCase().includes(q));
+    /** @param {PickerItem} i */
+    const named = (i) => `${i.label} ${i.match === undefined ? (i.detail ?? '') : ''} ${i.group ?? ''}`.toLowerCase().includes(q);
+    const found = all.filter((i) => !q || named(i) || i.match?.toLowerCase().includes(q));
     /** @type {HTMLElement[]} */
     const nodes = [];
     rows = [];
@@ -59,7 +72,8 @@ export function openPicker(anchor, items, { placeholder = 'Search', empty = 'Not
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(Boolean(item.current)));
       row.append(el('span', 'picker-label', item.label));
-      if (item.detail) row.append(el('span', 'picker-detail', item.detail));
+      const detail = q && item.match && !named(item) ? hitLine(item.match, q) : item.detail;
+      if (detail) row.append(el('span', 'picker-detail', detail));
       row.addEventListener('click', () => {
         close();
         item.pick();

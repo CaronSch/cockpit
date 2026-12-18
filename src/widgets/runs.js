@@ -1,6 +1,6 @@
 /** The scheduled runs of a conversation, or of every conversation. */
 import { button, el } from '../ui/dom.js';
-import { bellIcon } from '../ui/icons.js';
+import { bellIcon, historyIcon } from '../ui/icons.js';
 import { tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { renderMarkdown } from '../omp/markdown-dom.js';
@@ -19,7 +19,7 @@ const CLIP_CHARS = 480;
 export default {
   type: 'runs',
   title: 'Scheduled runs',
-  glyph: '◷',
+  icon: historyIcon,
   description: 'What scheduled prompts answered',
   newParams: () => ({ sessionFile: null, name: null }),
 

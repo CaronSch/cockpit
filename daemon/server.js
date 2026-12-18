@@ -910,7 +910,12 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        '/api/scratchpads': api({ GET: async () => json({ pads: await scratchpads.list() }) }),
+        '/api/scratchpads': api({
+          GET: async (req) => {
+            const query = new URL(req.url).searchParams.get('q');
+            return json({ pads: query ? await scratchpads.find(query) : await scratchpads.list() });
+          },
+        }),
         '/api/scratchpads/:id': api({
           GET: async (req) => json(await scratchpads.read(padOf(req))),
           DELETE: async (req) => {
@@ -1307,6 +1312,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await terminals.end(req.params.id);
             return noContent();
           },
+        }),
+        '/api/terminals/:id/cwd': api({
+          GET: async (req) => json({ cwd: await terminals.cwd(req.params.id) }),
         }),
         '/api/terminals/:id/input': api({
           POST: async (req) => {
