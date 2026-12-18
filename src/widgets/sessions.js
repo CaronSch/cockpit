@@ -1,6 +1,6 @@
 /** omp conversations, one list, sortable and narrowed to a directory. */
 import { button, el } from '../ui/dom.js';
-import { archiveIcon, chevronIcon, filterIcon, mailIcon, mailOpenIcon, recapIcon, unarchiveIcon } from '../ui/icons.js';
+import { archiveIcon, chevronIcon, filterIcon, mailIcon, mailOpenIcon, recapIcon, sortIcon, unarchiveIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relativeTime, sortSessions } from '../sessions/order.js';
@@ -64,7 +64,9 @@ function createSessionsWindow(body, ctx, daemon) {
   filter.setAttribute('aria-haspopup', 'listbox');
   filter.setAttribute('aria-label', 'Filter');
   filter.append(filterIcon());
-  const view = button('btn btn-quiet sessions-view', 'View');
+  const view = button('btn btn-icon sessions-view', '');
+  view.append(sortIcon());
+  view.setAttribute('aria-label', 'Sort and show');
   view.setAttribute('aria-haspopup', 'menu');
   ctx.headActions.replaceChildren(workspaces, directories, filter, view);
   let narrow = false;
@@ -405,6 +407,7 @@ function createSessionsWindow(body, ctx, daemon) {
     filter.classList.toggle('is-set', chosenWorkspace !== null || chosenDirectory !== null);
     const chosen = [chosenWorkspace?.name, chosenDirectory && shortDir(chosenDirectory)].filter(Boolean).join(', ');
     filter.setAttribute('aria-label', chosen ? `Filter: ${chosen}` : 'Filter');
+    view.classList.toggle('is-set', sortKey() !== 'active' || sortDir() !== naturalDir(sortKey()) || grouped() || showArchived());
   }
 
   /** @param {LeafParams} params */

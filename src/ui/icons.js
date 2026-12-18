@@ -60,3 +60,5 @@ export const gearIcon = () =>
 export const searchIcon = () => icon('M7 2.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5zM10.25 10.25l3.25 3.25', 16);
 
 export const filterIcon = () => icon('M2.5 3.5h11L9.25 8.5v4L6.75 13.5v-5z', 16);
+
+export const sortIcon = () => icon('M5 3v10M2.75 10.75L5 13l2.25-2.25M11 13V3M8.75 5.25L11 3l2.25 2.25', 16);
