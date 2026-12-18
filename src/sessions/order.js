@@ -55,6 +55,8 @@ export function directoryCounts(sessions, selected) {
   return [...counts].map(([cwd, count]) => ({ cwd, count })).sort((a, b) => collator.compare(a.cwd, b.cwd));
 }
 
+const olderDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
 /** @param {number} then @param {number} now */
 export function relativeTime(then, now) {
   const s = Math.max(0, Math.round((now - then) / 1000));
@@ -62,5 +64,5 @@ export function relativeTime(then, now) {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
-  return new Date(then).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return olderDate.format(then);
 }
