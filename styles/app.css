@@ -1130,18 +1130,18 @@ input[type='radio']:checked {
   position: absolute;
   inset: 0;
   margin: auto;
-  border-radius: 2px;
-  background: var(--color-accent);
+  border-radius: 1px;
+  background: var(--color-hover-strong);
   opacity: 0;
   transition: opacity var(--duration-fast);
 }
 
 .sash-row::before {
-  width: 2px;
+  width: 1px;
 }
 
 .sash-col::before {
-  height: 2px;
+  height: 1px;
 }
 
 .sash::after {
@@ -1155,11 +1155,6 @@ input[type='radio']:checked {
 
 .sash-col::after {
   inset: -4px 0;
-}
-
-.sash:hover::before {
-  opacity: 0.6;
-  transition-delay: 250ms;
 }
 
 .sash.is-active::before,
