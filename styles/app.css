@@ -801,8 +801,12 @@ input[type='radio']:checked {
   opacity: 0.35;
 }
 
+/* Behind the tab shown in its place, its contents skipped. No `visibility` or `inert`: both are
+   inherited, so flipping them restyles every element of a long transcript on each switch. */
 .widget.is-tab-hidden {
-  visibility: hidden;
+  z-index: -1;
+  border-color: transparent;
+  background: none;
   content-visibility: hidden;
 }
 
