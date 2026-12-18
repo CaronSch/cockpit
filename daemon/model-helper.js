@@ -9,7 +9,7 @@ const ASK_GUARD = join(import.meta.dir, 'ask-guard.js');
 /** A name no MCP source defines: `--only-mcp` with it loads no server. */
 const NO_MCP_SERVER = 'cockpit-no-mcp-server';
 
-export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask', 'model-rates', 'improvements']);
+export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask', 'model-rates', 'improvements', 'btw']);
 /** @typedef {typeof HELPER_FEATURES[number]} HelperFeature */
 /** @typedef {Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cost' | 'requests', number>} UsageTotals */
 /** @typedef {Record<string, Partial<Record<HelperFeature, Record<string, UsageTotals>>>>} HelperDays */
@@ -29,9 +29,9 @@ export function createModelHelper(ompPath, record, overlay = () => null) {
   /**
    * Usage is recorded per message_end; `turn_end`/`agent_end` repeat messages.
    * @param {HelperFeature} feature @param {string} input
-   * @param {{ systemPrompt: string, timeoutMs: number, subject?: string, cwd?: string, readRoots?: readonly string[], onTool?: (name: string, args: unknown) => void, signal?: AbortSignal }} options
+   * @param {{ systemPrompt: string, timeoutMs: number, subject?: string, cwd?: string, readRoots?: readonly string[], onTool?: (name: string, args: unknown) => void, onModel?: (model: string) => void, signal?: AbortSignal }} options
    */
-  return async function runHelper(feature, input, { systemPrompt, timeoutMs, subject = 'model', cwd = tmpdir(), readRoots = [], onTool, signal }) {
+  return async function runHelper(feature, input, { systemPrompt, timeoutMs, subject = 'model', cwd = tmpdir(), readRoots = [], onTool, onModel, signal }) {
     const ask = feature === 'spotlight-ask';
     const web = feature === 'model-rates';
     const config = overlay();
@@ -57,8 +57,10 @@ export function createModelHelper(ompPath, record, overlay = () => null) {
         if (result.frame.type !== 'message_end') continue;
         const { message } = result.frame;
         if (message?.role !== 'assistant') continue;
-        if (message.usage && typeof message.provider === 'string' && typeof message.model === 'string') {
-          record(feature, Number.isFinite(message.timestamp) ? message.timestamp : Date.now(), modelName(message.provider, message.model), tokensOf(message.usage));
+        if (typeof message.provider === 'string' && typeof message.model === 'string') {
+          const name = modelName(message.provider, message.model);
+          onModel?.(name);
+          if (message.usage) record(feature, Number.isFinite(message.timestamp) ? message.timestamp : Date.now(), name, tokensOf(message.usage));
         }
         answer = '';
         for (const part of Array.isArray(message.content) ? message.content : []) {

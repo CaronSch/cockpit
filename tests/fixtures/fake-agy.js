@@ -69,8 +69,9 @@ async function handle(message) {
           agentCapabilities: {
             loadSession: true,
             ...(loadOnly ? {} : { sessionCapabilities: { resume: {} } }),
+            promptCapabilities: { image: true, embeddedContext: true },
             ...(noTodo ? { plan: false } : {}),
-            _meta: { antigravity: { systemPrompt: { append: true } } },
+            _meta: { antigravity: { systemPrompt: { append: true }, turnUsage: true } },
           },
         },
       });
@@ -160,8 +161,12 @@ async function handle(message) {
           update(params.sessionId, { sessionUpdate: 'agent_message_chunk', messageId: `step-${id}`, content: { type: 'text', text: replyMatch[1] } });
         } else {
           const with_ = params.prompt.filter((/** @type {any} */ b) => b.type !== 'text').map((/** @type {any} */ b) => b.type);
+          const resources = params.prompt
+            .filter((/** @type {any} */ b) => b.type === 'resource' && typeof b.resource?.text === 'string')
+            .map((/** @type {any} */ b) => b.resource.text);
           const suffix =
             `${with_.length ? ` [${with_.join(', ')}]` : ''}` +
+            `${resources.length ? ` (res:${resources.join('|')})` : ''}` +
             `${text.includes('resume-id') ? ` (resumed:${lastResumeId})` : ''}` +
             `${text.includes('show-append') ? ` (append:${appendedPrompt})` : ''}`;
           // Stream in two chunks to exercise whole-step journaling and event-log chunk spending.
@@ -172,7 +177,13 @@ async function handle(message) {
       }
       const stopReason = await promise;
       turn = null;
-      return send({ id, result: { stopReason } });
+      return send({
+        id,
+        result: {
+          stopReason,
+          usage: { inputTokens: 1200, outputTokens: 45, cachedReadTokens: 800, cachedWriteTokens: 0, totalTokens: 2045 },
+        },
+      });
     }
     default:
       return send({ id, error: { code: -32601, message: `fake agy: no ${method}` } });

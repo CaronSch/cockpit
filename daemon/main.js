@@ -28,6 +28,8 @@ import { APPEND_SYSTEM_PROMPT, MEMORY, NO_HOST_TOOLS, allHostTools } from './omp
 import { WORKER_INSTRUCTIONS } from '../src/agents/protocol.js';
 import { loadAgentsStore } from './agents-store.js';
 import { createAgents } from './agents.js';
+import { askAcpBtw } from './btw.js';
+import { createHandoff } from './handoff.js';
 import { IDLE_COMPACT_AFTER_MS, IDLE_COMPACT_MIN_TOKENS, IDLE_COMPACT_TOKENS_FLOOR } from './idle-compaction.js';
 import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
@@ -114,7 +116,7 @@ const agyPlace = { root: join(roots.state, 'agy', 'sessions'), archive: join(roo
 const acpPlace = { root: join(roots.state, 'acp', 'sessions'), archive: join(roots.state, 'archive', 'acp') };
 const harnesses = await loadHarnesses({ file: join(stateDir, 'harnesses.json'), agyPath, agyRoot: agyPlace.root, acpRoot: acpPlace.root }).catch(unreadable);
 const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace, acpPlace] });
-const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
+const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions, agyPlace.root, agyPlace.archive, acpPlace.root, acpPlace.archive], stateDir }).catch(unreadable);
 const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);
 const runHelper = createModelHelper(ompPath, stats.recordHelperUsage, () => accountsOverlay()?.file ?? null);
 const modelRates = await loadModelRates({ file: join(stateDir, 'model-rates.json'), runHelper }).catch(unreadable);
@@ -273,6 +275,7 @@ const forker = createForker({
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
 agents = createAgents({ store: agentsStore, hub: () => hub, delivery: () => delivery, harnesses, settings, history, unread });
 agents.attachHub();
+const handoff = createHandoff({ hub, store: agentsStore, harnesses, recaps });
 const telegram = await loadTelegram({
   file: join(stateDir, 'telegram.json'),
   dir: join(stateDir, 'telegram'),
@@ -365,6 +368,8 @@ const daemon = createDaemon({
   forks,
   forker,
   agents,
+  handoff,
+  askBtw: (opts) => askAcpBtw({ ...opts, hub, asides, runHelper }),
   decisions,
   plans,
   annotations,

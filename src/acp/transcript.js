@@ -136,6 +136,38 @@ export function applyCockpit(state, event, at) {
       if (typeof event.line === 'string' && event.line) stripLastAssistantLine(state, event.line);
       return;
     }
+    case 'shell': {
+      const id = typeof event.id === 'string' && event.id ? event.id : `shell:${at}`;
+      const key = `acp-shell:${id}`;
+      const existing = state.index.get(key);
+      const status = event.status === 'running' || event.status === 'ok' || event.status === 'error' || event.status === 'cancelled' ? event.status : 'ok';
+      const command = `${event.exclude ? '!' : ''}${String(event.command ?? '')}`;
+      if (existing?.kind === 'bash') {
+        existing.status = status;
+        existing.output = typeof event.output === 'string' ? event.output : existing.output;
+        existing.exitCode = typeof event.exitCode === 'number' || event.exitCode === null ? event.exitCode : existing.exitCode;
+        existing.truncated = Boolean(event.truncated);
+        existing.error = typeof event.error === 'string' ? event.error : null;
+        return touchItem(existing);
+      }
+      pushItem(
+        state,
+        {
+          kind: 'bash',
+          language: 'bash',
+          command,
+          requestId: id,
+          status,
+          output: typeof event.output === 'string' ? event.output : '',
+          exitCode: typeof event.exitCode === 'number' ? event.exitCode : null,
+          truncated: Boolean(event.truncated),
+          error: typeof event.error === 'string' ? event.error : null,
+          fromMessage: true,
+        },
+        key,
+      );
+      return;
+    }
     case 'notice': {
       const level = event.level === 'info' || event.level === 'warning' || event.level === 'error' || event.level === 'muted' ? event.level : 'info';
       if (typeof event.text === 'string' && event.text) addNote(state, level, 'cockpit', event.text);

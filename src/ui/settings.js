@@ -203,7 +203,8 @@ function choiceGroup(daemon, key, legend, about, options, choice) {
 }
 
 /** @param {DaemonClient} daemon @param {BrowserChoice} choice */
-export const browserChoice = (daemon, choice) => choiceGroup(daemon, 'browser', 'Agents’ browser', 'Where agents open web pages', BROWSER_OPTIONS, choice);
+export const browserChoice = (daemon, choice) =>
+  choiceGroup(daemon, 'browser', 'Agents’ browser (omp only)', 'Where omp agents open web pages; other harnesses use their own', BROWSER_OPTIONS, choice);
 
 /** @param {DaemonClient} daemon @param {MemoryStore} choice @param {(request: string) => void} openAgent */
 export function memoryChoice(daemon, choice, openAgent) {

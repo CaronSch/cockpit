@@ -224,7 +224,7 @@ test('capabilities are narrowed by initialize and configOptions, and unsupported
   try {
     const { session } = await start(root, null, { command: [FAKE_AGY, '--no-models', '--no-todo'] });
     assert.equal(session.meta().status, 'ready');
-    assert.deepEqual([...session.meta().capabilities], ['queue', 'thinking']);
+    assert.deepEqual([...session.meta().capabilities], ['queue', 'shell', 'btw', 'thinking']);
     await session.close();
 
     const future = join(root, 'future.jsonl');

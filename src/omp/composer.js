@@ -5,7 +5,7 @@ import { errorMessage } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
 import { tabIndent } from '../ui/indent.js';
 import { onZoom } from '../ui/zoom.js';
-import { composeMessage, shellCommand } from './message.js';
+import { composeMessage, shellParsed } from './message.js';
 /** @import { QuoteComment } from './message.js' */
 
 /**
@@ -58,7 +58,8 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   mark.id = `omp-shell-${Math.random().toString(36).slice(2)}`;
   mark.hidden = true;
   const markDir = el('span', 'omp-shell-dir');
-  mark.append(el('span', 'omp-shell-label', '$ shell'), markDir, el('span', 'omp-shell-hint', 'Enter runs it as a command, not a prompt'));
+  const markHint = el('span', 'omp-shell-hint', 'Enter runs it as a command, not a prompt');
+  mark.append(el('span', 'omp-shell-label', '$ shell'), markDir, markHint);
   const row = el('div', 'omp-compose-row');
   const draft = el('textarea', 'omp-draft');
   draft.rows = 1;
@@ -247,7 +248,11 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
 
   function drawMode() {
     const dir = shellDir();
-    const next = dir !== null && shellCommand(draft.value) !== null;
+    const parsed = dir !== null ? shellParsed(draft.value) : null;
+    const next = parsed !== null;
+    if (next && parsed) {
+      markHint.textContent = parsed.exclude ? 'Enter runs it without sending output to the agent' : 'Enter runs it as a command, not a prompt';
+    }
     if (next === shell) return;
     shell = next;
     root.classList.toggle('is-shell', shell);

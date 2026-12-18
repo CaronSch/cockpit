@@ -150,14 +150,16 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
   Sign: hour-long timeouts with a review on GitHub. *Response:* read a fresh review; update the
   parser or `BUGBOT_COMMAND`.
 
-## When agy is upgraded past 1.5.32
+## When agy is upgraded past 1.6.0
 
-- **Antigravity leans on agy 1.5.32's ACP dialect** (tool `name`/`args`, `messageId`, modes
+- **Antigravity leans on agy 1.6.0's ACP dialect** (tool `name`/`args`, `messageId`, modes
   `default`/`accept-edits`/`plan` resetting to `default` on resume, `auto` unavailable without
   sandbox, mid-turn `session/set_mode`, resolved `locations`, `_meta.antigravity.systemPrompt.append`,
-  non-replaying `session/resume`; `default` defers to local settings so no agy mode is treated as
-  verified asking-only). Sign: unrecognised entries, a woken conversation that forgot. *Response:*
-  record a fresh exchange (never committed); update `daemon/acp-session.js` and `src/acp/`.
+  non-replaying `session/resume`, non-mutating `session/fork`, `session/prompt` `usage` vs
+  `usage_update` context size, HTTP `mcpServers` with bearer headers, `/browser` independent of
+  `PI_BROWSER_*`; `default` defers to local settings so no agy mode is treated as verified
+  asking-only). Sign: unrecognised entries, a woken conversation that forgot. *Response:* record a
+  fresh exchange (never committed); update `daemon/acp-session.js` and `src/acp/`.
 
 ## When Claude Code changes its memory format
 
@@ -194,10 +196,7 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 - **Raw harness events stay on the wire.** omp frames and ACP messages go on the stream raw,
   folded by `src/omp/transcript.js` and `src/acp/transcript.js` into shared `Transcript` items,
   with `SessionMeta.capabilities` and harness-neutral routes (`/prompt`, `/stop`, `/option`,
-  `/mode`). *Response:* keep the shared `Transcript` items and capability flags.
-- **Stats reads omp's journals only.** Backups carry `<state>/agy/`, `<state>/acp/`, their archives
-  and `harnesses.json`, and helpers read ACP conversations via the shared reducer (on omp's
-  provider); Stats skips ACP journals. *Response:* add an ACP reader in `daemon/stats-journals.js`.
+  `/mode`, `/shell`). *Response:* keep the shared `Transcript` items and capability flags.
 
 ## When a user ACP profile is added
 

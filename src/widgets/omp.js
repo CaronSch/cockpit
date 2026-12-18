@@ -8,12 +8,13 @@ import { addAsides, addNote, applyEvent, conversationName, createTranscript, nee
 import { renderItem, renderPending, renderTurn, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand, shellParsed } from '../omp/message.js';
 import { commandsFor, unsupportedCommand } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { copyIcon, historyIcon, mirrorIcon, sparkleIcon } from '../ui/icons.js';
+import { dialogFrame } from '../ui/dialog.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -568,7 +569,12 @@ function createPane(body, ctx, daemon) {
     const mirrorBtn = button('btn btn-quiet omp-mirror');
     mirrorBtn.append(mirrorIcon(), el('span', '', 'Mirror'));
     mirrorBtn.hidden = true;
-    composer.tools.append(modelBtn, modeBtn, mirrorBtn);
+    const moreBtn = button('btn btn-quiet omp-more', '⋯');
+    moreBtn.setAttribute('aria-label', 'Continue or compare in another harness');
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    moreBtn.hidden = true;
+    composer.tools.append(modelBtn, modeBtn, moreBtn, mirrorBtn);
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
     let mirrorClick = null;
 
@@ -621,8 +627,16 @@ function createPane(body, ctx, daemon) {
         const id = anchor ? await notes.add({ kind: 'comment', ...anchor, quote, comment, thread: [] }) : null;
         composer.addComment(quote, comment, id);
       },
-      // omp's `btw`: answered from the session's context, never added to it. Antigravity has none.
-      ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
+      ask: btwQuestions({
+        daemon,
+        wake,
+        session: () => session,
+        answers: (id) => state.sideAnswers.get(id),
+        harness: () => harness(),
+        file: () => file,
+        sideAnswers: () => state.sideAnswers,
+        onChange: () => selectionPopup.refresh(),
+      }),
       canAsk: () => has('btw'),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
@@ -953,13 +967,21 @@ function createPane(body, ctx, daemon) {
       const taken = outgoing.take();
       hideSuggestions();
       if (rewindTo && !(await applyRewind(rewindTo))) return taken.restore();
-      const shell = shellCommand(text);
+      const shell = shellParsed(text);
       const message = has('steer') ? outgoingPrompt(text) : text;
       const queue = state.streaming && !now && !command && has('queue');
       const behavior = queue ? 'followUp' : state.streaming && has('steer') ? 'steer' : null;
       const taking =
         shell !== null
-          ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
+          ? harness() === 'omp'
+            ? rpc({ type: 'bash', command: shell.command }).then((res) => res?.success === true)
+            : viaDaemon('shell', (s) => daemon.runShell(s, shell.command, shell.exclude)).then((res) => {
+                if (res && !res.ok) {
+                  addNote(state, 'warning', 'shell', res.error);
+                  schedule();
+                }
+                return res?.ok === true;
+              })
           : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, behavior, mirrorOn() && message)).then((res) => {
               if (res && !res.ok && harness() !== 'omp') {
                 addNote(state, 'warning', 'send', res.error);
@@ -989,6 +1011,20 @@ function createPane(body, ctx, daemon) {
       if (!question) return refuse('btw', 'Ask what? Type the question after it, as in /btw what does this function return?');
       hideSuggestions();
       const taken = composer.compose({ withCards: false }).take();
+      if (harness() !== 'omp') {
+        try {
+          const res = await daemon.btw({ session, file, question });
+          if (!ompId()) {
+            addAsides(state, [{ id: res.id, question, answer: res.answer, status: 'complete', error: null, createdAt: Date.now() }]);
+            schedule();
+          }
+          return;
+        } catch (err) {
+          addNote(state, 'error', 'btw', `The helper did not answer: ${errorMessage(err)}`);
+          if (!leaving) taken.restore();
+          return schedule();
+        }
+      }
       try {
         const res = await daemon.rpc(await wake(), { type: 'btw', question: composeSideQuestion(question) });
         if (res.success) return;
@@ -998,6 +1034,97 @@ function createPane(body, ctx, daemon) {
       }
       if (!leaving) taken.restore();
       schedule();
+    }
+
+    /** Opens the quiet multi-harness actions menu (*Continue in…* and *Compare in…*). @param {HTMLElement} anchor @param {{ x: number, y: number }} [at] */
+    function openHarnessMenu(anchor, at) {
+      const installed = daemon.harnesses().filter((h) => h.installed);
+      if (installed.length < 2) return;
+      /** @type {import('../ui/context-menu.js').MenuItem[]} */
+      const items = [];
+      if (saved()) {
+        for (const h of installed.filter((p) => p.id !== harness())) {
+          items.push({
+            label: `Continue in ${h.name}`,
+            run: () => {
+              void daemon
+                .handoff({ fromSession: session, fromFile: file, cwd: cwd() || '~', harness: h.id })
+                .then(({ session: next }) => {
+                  ctx.openTab('omp', {
+                    session: next.id,
+                    cwd: next.cwd,
+                    sessionFile: next.sessionFile,
+                    name: null,
+                    harness: next.harness === 'omp' ? null : next.harness,
+                  });
+                })
+                .catch((err) => {
+                  addNote(state, 'error', 'handoff', `Could not continue in ${h.name}: ${errorMessage(err)}`);
+                  schedule();
+                });
+            },
+          });
+        }
+        items.push('separator');
+      }
+      items.push({ label: 'Compare in…', run: openCompareIn });
+      openContextMenu(anchor, items, at);
+    }
+
+    /** Opens a dialog to send the current draft to several harnesses side-by-side. */
+    function openCompareIn() {
+      const installed = daemon.harnesses().filter((h) => h.installed);
+      if (installed.length < 2) return;
+      const { dialog, body: modalBody, status } = dialogFrame('Compare in…', {
+        className: 'compare-dialog',
+        detail: 'Send the same prompt to several harnesses side-by-side',
+      });
+      const promptBox = el('textarea', 'field');
+      promptBox.rows = 3;
+      promptBox.placeholder = 'Prompt to send to each chosen harness';
+      promptBox.value = composer.compose({ withCards: true }).message;
+      const list = el('div', 'compare-targets');
+      const boxes = installed.map((h) => {
+        const row = el('label', 'config-setting');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.checked = true;
+        row.append(box, el('span', 'config-name', h.name), el('span', 'config-detail', h.kind === 'acp' ? (h.base ?? 'acp') : 'omp'));
+        list.append(row);
+        return { harness: h.id, box };
+      });
+      const goBtn = button('btn btn-accent', 'Compare', async () => {
+        const prompt = promptBox.value.trim();
+        const targets = boxes.filter((b) => b.box.checked).map((b) => ({ harness: b.harness }));
+        if (!prompt) return (status.textContent = 'Write a prompt first.');
+        if (!targets.length) return (status.textContent = 'Pick at least one harness.');
+        goBtn.disabled = true;
+        status.textContent = 'Starting conversations…';
+        try {
+          const { sessions } = await daemon.compare({ cwd: cwd() || '~', prompt, parent: ompId(), targets });
+          if (composer.text.trim() === prompt) composer.setText('');
+          dialog.close();
+          for (const next of sessions) {
+            ctx.addWidget('omp', {
+              session: next.id,
+              cwd: next.cwd,
+              sessionFile: next.sessionFile,
+              name: null,
+              harness: next.harness === 'omp' ? null : next.harness,
+            });
+          }
+        } catch (err) {
+          goBtn.disabled = false;
+          status.textContent = errorMessage(err);
+        }
+      });
+      const actions = el('div', 'omp-row');
+      actions.append(goBtn, button('btn', 'Cancel', () => dialog.close()));
+      modalBody.append(promptBox, list, actions);
+      dialog.addEventListener('close', () => dialog.remove());
+      document.body.append(dialog);
+      dialog.showModal();
+      promptBox.focus();
     }
 
     /** @param {{ archive: boolean, rest: string }} command */
@@ -1088,6 +1215,12 @@ function createPane(body, ctx, daemon) {
         })),
       ),
     );
+    moreBtn.addEventListener('click', () => openHarnessMenu(moreBtn));
+    sendBtn.addEventListener('contextmenu', (e) => {
+      if (daemon.harnesses().filter((p) => p.installed).length < 2) return;
+      e.preventDefault();
+      openHarnessMenu(sendBtn, { x: e.clientX, y: e.clientY });
+    });
     // Each prompt carries the toggle as shown, so a click counts at once; keeping it is only for other windows and later.
     mirrorBtn.addEventListener('click', () => {
       const on = !mirrorOn();
@@ -1633,6 +1766,8 @@ function createPane(body, ctx, daemon) {
         const currentMode = modes.availableModes.find((mode) => mode.id === modes.currentModeId);
         setText(modeBtn, `Mode: ${currentMode?.name ?? modes.currentModeId}`);
       }
+      const installedHarnesses = daemon.harnesses().filter((p) => p.installed);
+      moreBtn.hidden = installedHarnesses.length < 2;
       // A saved conversation whose id is not known yet (still loading, or waking) keeps what Mirror showed, rather than flicker.
       const target = daemon.settings()?.mirrorModel;
       if (ompId() !== null || (file === null && !saved())) {

@@ -83,7 +83,7 @@
  * One event emitted by the daemon itself in a conversation: an assembled reply step (`step`),
  * live queue state (`queue`), a mode change (`mode`), a permission answer (`permission`), an
  * escalated approval (`escalation`), a worker's recorded disposition (`disposition`), a lead
- * unfolding a folded turn (`show`), or a daemon notice (`notice`).
+ * unfolding a folded turn (`show`), a local shell line (`shell`), or a daemon notice (`notice`).
  * @typedef {(
  *   | { event: 'step', step: string, messageId: string | null, blocks: StepBlock[] }
  *   | { event: 'queue', queue: Array<{ id: string, from: string, text: string }> }
@@ -92,6 +92,7 @@
  *   | { event: 'escalation', requestId: string, question: string, reason: string }
  *   | { event: 'disposition', envelopeId: string, you: 'notify' | 'quiet', lead: 'shown' | 'folded', line: string | null }
  *   | { event: 'show', line: string }
+ *   | { event: 'shell', id: string, command: string, exclude: boolean, status: 'running' | 'ok' | 'error' | 'cancelled', output?: string, exitCode?: number | null, truncated?: boolean, error?: string | null }
  *   | { event: 'notice', level: 'info' | 'warning' | 'error' | 'muted', text: string }
  * )} CockpitEventBody
  */

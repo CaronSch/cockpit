@@ -7,6 +7,7 @@ import { amount, money } from './derive.js';
 
 const FEATURES = {
   sessions: 'Session turns',
+  agents: 'Delegated agents',
   scheduled: 'Scheduled runs',
   btw: 'Side questions & shell progress',
   recaps: 'Recaps',

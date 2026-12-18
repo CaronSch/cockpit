@@ -3046,3 +3046,10 @@ blockquote.omp-quote-preview {
   border-radius: var(--radius-m);
   background: var(--color-hover);
 }
+
+.compare-dialog .dialog-body,
+.compare-targets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
