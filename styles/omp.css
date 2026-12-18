@@ -1436,6 +1436,36 @@
   border-left: 0;
 }
 
+/* A group of steps sums up as a soft chip per kind: its mark and how many ran. */
+.omp-step-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.omp-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px 0 6px;
+  border-radius: 999px;
+  background: var(--color-hover);
+  color: var(--color-text-dim);
+  font-size: var(--text-xs);
+}
+
+.omp-step-chip-count {
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.omp-fold-head:hover .omp-step-chip {
+  background: var(--color-hover-strong);
+}
+
 .omp-tool-mark {
   flex: none;
   display: grid;
