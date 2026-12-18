@@ -1,7 +1,7 @@
 /** Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML). */
 import temml from 'temml';
 import { el } from '../ui/dom.js';
-import { fileIcon, guessIcon, pullIcon } from '../ui/icons.js';
+import { fileIcon, folderIcon, guessIcon, pullIcon } from '../ui/icons.js';
 import { parseMarkdown } from './markdown.js';
 import { renderCode } from './code-copy.js';
 import { tableCopy } from './table-copy.js';
@@ -12,7 +12,7 @@ import { opensInViewer } from '../ui/image-viewer.js';
 /** @import { Block, Inline, TableBlock } from './markdown.js' */
 
 /**
- * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null } }} RenderOptions
+ * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null }, inLink?: boolean }} RenderOptions
  */
 
 /** @param {string} source @param {RenderOptions} [options] @returns {DocumentFragment} */
@@ -102,7 +102,7 @@ function renderInline(node, options) {
     case 'code': {
       if (node.text === UNVERIFIED_TAG) return unverified();
       const code = el('code', 'md-inline-code', node.text);
-      const file = options.files ? fileRefOf(node.text) : null;
+      const file = options.files && !options.inLink ? fileRefOf(node.text) : null;
       if (file) fileRef(code, file);
       return code;
     }
@@ -113,7 +113,8 @@ function renderInline(node, options) {
     case 'break':
       return el('br');
     case 'link': {
-      const a = withInline(el('a'), node.children, options);
+      // A link's own words stay as written: the link itself is what may be a pull request.
+      const a = withInline(el('a'), node.children, { ...options, inLink: true });
       a.href = node.href;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
@@ -159,7 +160,7 @@ function renderText(text, options) {
   const fragment = document.createDocumentFragment();
   text.split(UNVERIFIED_TAG).forEach((piece, i) => {
     if (i) fragment.append(unverified());
-    if (piece) fragment.append(renderRefs(piece, options));
+    if (piece) fragment.append(options.inLink ? piece : renderRefs(piece, options));
   });
   return fragment;
 }
@@ -244,13 +245,15 @@ function withIcon(node, icon) {
 }
 
 /**
- * A file named in text, marked with its icon.
+ * A file or folder named in text, marked with its icon.
  * @template {HTMLElement} E
  * @param {E} node
- * @param {{ path: string, line: number | null }} file
+ * @param {{ path: string, line: number | null, folder?: true }} file
  */
 function fileRef(node, file) {
-  withIcon(markFile(node, file), fileIcon());
+  markFile(node, file);
+  if (file.folder) node.classList.add('md-folder-ref');
+  withIcon(node, file.folder ? folderIcon() : fileIcon());
   return node;
 }
 

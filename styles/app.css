@@ -36,6 +36,7 @@ button {
 
 input[type='radio'],
 .omp-working::before,
+.omp-waiting > i,
 .timeline-dot,
 .widget-tab-dot {
   corner-shape: round;
@@ -54,6 +55,11 @@ input[type='radio'],
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.stroke-icon.fill-icon {
+  fill: currentcolor;
+  stroke: none;
 }
 
 .orbit {

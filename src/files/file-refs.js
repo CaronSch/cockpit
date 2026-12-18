@@ -1,4 +1,4 @@
-/** Text files named in text the workbench shows (an agent's reply). */
+/** Text files and folders named in text the workbench shows (an agent's reply). */
 
 const TEXT_EXTENSIONS = new Set(
   (
@@ -22,30 +22,51 @@ const PRODUCT_NAME = /^[A-Z][a-z]+\.js$/;
 /** @param {string} path */
 const isRef = (path) => isTextPath(path) && (path.includes('/') || !PRODUCT_NAME.test(path));
 
-/** @typedef {{ text: string } | { text: string, path: string, line: number | null }} FileRun */
+/**
+ * A folder is only taken where prose rarely puts a slash: from home, `./` or `../`, under a root
+ * a machine's files live in (so `/api/files` stays a route), or as a relative path ending in `/`
+ * whose first name is longer than a letter (so `w/` stays shorthand; `and/or`, `1/2`, dates and
+ * `owner/repo` never end in one). A URL never starts at a boundary, so none is taken.
+ */
+const FOLDER_REF =
+  /(^|[\s([{"'`])((?:~|\.{1,2})(?:\/[\w@+.-]+)*\/?|\/(?:Users|home|tmp|var|opt|etc|private|usr|Volumes|mnt|srv)(?:\/[\w@+.-]+)*\/?|[\w@+.-][\w@+.-]+\/(?:[\w@+.-]+\/)*)(?=$|[\s)\]}"'`,;!?]|[.:](?:\s|$))/g;
 
-/** @param {string} text @returns {FileRun[]} */
-export function splitFileRefs(text) {
+/** @param {string} path */
+const isFolder = (path) => path.includes('/') && (path.endsWith('/') || !(path.lastIndexOf('.') > path.lastIndexOf('/') + 1));
+
+/** @typedef {{ text: string } | { text: string, path: string, line: number | null, folder?: true }} FileRun */
+
+/** @param {string} text @param {RegExp} pattern @param {(match: RegExpMatchArray) => FileRun | null} take @returns {FileRun[]} */
+function split(text, pattern, take) {
   /** @type {FileRun[]} */
   const parts = [];
   let at = 0;
-  for (const match of text.matchAll(FILE_REF)) {
-    const path = match[2];
-    if (!isRef(path)) continue;
-    const start = match.index + match[1].length;
-    const ref = match[0].slice(match[1].length);
+  for (const match of text.matchAll(pattern)) {
+    const run = take(match);
+    if (!run) continue;
+    const start = /** @type {number} */ (match.index) + match[1].length;
     if (start > at) parts.push({ text: text.slice(at, start) });
-    parts.push({ text: ref, path, line: match[3] ? Number(match[3]) : null });
-    at = start + ref.length;
+    parts.push(run);
+    at = start + run.text.length;
   }
   if (at < text.length || !parts.length) parts.push({ text: text.slice(at) });
   return parts;
 }
 
-/** @param {string} code @returns {{ path: string, line: number | null } | null} */
+/** @param {string} text @returns {FileRun[]} */
+export function splitFileRefs(text) {
+  const files = split(text, FILE_REF, (match) =>
+    isRef(match[2]) ? { text: match[0].slice(match[1].length), path: match[2], line: match[3] ? Number(match[3]) : null } : null,
+  );
+  return files.flatMap((run) =>
+    'path' in run ? [run] : split(run.text, FOLDER_REF, (match) => (isFolder(match[2]) ? { text: match[2], path: match[2], line: null, folder: true } : null)),
+  );
+}
+
+/** @param {string} code @returns {{ path: string, line: number | null, folder?: true } | null} */
 export function fileRefOf(code) {
   const parts = splitFileRefs(code.trim());
-  return parts.length === 1 && 'path' in parts[0] ? { path: parts[0].path, line: parts[0].line } : null;
+  return parts.length === 1 && 'path' in parts[0] ? parts[0] : null;
 }
 
 /** @param {string} path @param {string | null} cwd */

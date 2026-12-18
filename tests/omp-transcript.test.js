@@ -184,3 +184,27 @@ describe('the event log a window replays', () => {
     assert.equal(shown(run(log)), shown(run(events)));
   });
 });
+
+describe('omp’s idle compaction marker', () => {
+  /** @param {Record<string, number | string>} details @param {string} id */
+  const marker = (details, id) => frame({ type: 'message_end', message: { role: 'custom', customType: 'idle-compaction-marker', content: '', display: true, details }, messageId: id });
+
+  test('completes the compaction line its events left without a result, never adding a second', () => {
+    const state = run([
+      frame({ type: 'auto_compaction_start', reason: 'idle' }),
+      frame({ type: 'auto_compaction_end', result: null }),
+      marker({ method: 'summary', trigger: 'idle-timer', tokensBefore: 400_000, tokensFreed: 340_000 }, 'k1'),
+    ]);
+    const lines = state.items.filter((i) => i.kind === 'compaction');
+    assert.equal(lines.length, 1);
+    assert.deepEqual([lines[0].kind === 'compaction' && lines[0].status, lines[0].kind === 'compaction' && lines[0].cause], ['done', 'omp-idle']);
+    assert.deepEqual(lines[0].kind === 'compaction' && [lines[0].tokensBefore, lines[0].tokensAfter], [400_000, 60_000]);
+    assert.equal(state.items.some((i) => i.kind === 'note'), false);
+  });
+
+  test('stands as its own line after anything else', () => {
+    const state = run([marker({ method: 'summary', trigger: 'idle-timer', tokensBefore: 300_000, tokensAfter: 50_000 }, 'k2')]);
+    const line = state.items.at(-1);
+    assert.deepEqual(line?.kind === 'compaction' && [line.cause, line.status, line.tokensBefore, line.tokensAfter], ['omp-idle', 'done', 300_000, 50_000]);
+  });
+});

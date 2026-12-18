@@ -55,7 +55,7 @@ export function renderItem(item, ctx) {
       if (item.at !== null) node.dataset.at = String(item.at);
       node.dataset.key = item.key;
       item.blocks.forEach((block, i) => node.append(renderBlock(block, `${item.key}:${i}`, ctx)));
-      if (!item.ended && item.blocks.length === 0) node.append(statusLine('muted', '…'));
+      if (!item.ended && item.blocks.length === 0) node.append(waitingDots());
       if (item.stopReason === 'aborted') node.append(statusLine('muted', 'Stopped'));
       else if (item.errorMessage) node.append(statusLine('error', item.errorMessage));
       else if (item.stopReason === 'length') node.append(statusLine('muted', 'Stopped: the reply reached its length limit'));
@@ -118,6 +118,7 @@ const COMPACTION_SAYS = {
   incomplete: ['Reply cut short · compacting…', 'Context compacted'],
   asked: ['Compacting context…', 'Context compacted'],
   idle: [IDLE_COMPACTING, IDLE_COMPACTED],
+  'omp-idle': ['Compacting while idle…', 'Compacted while idle'],
 };
 
 /** @param {number} ms */
@@ -275,14 +276,13 @@ export function renderWork(work, ctx, live = false) {
     else acc.push({ name: c.name, n: 1 });
     return acc;
   }, []);
+  const thought = onlyNotes || calls.length ? null : firstThought(work.parts);
   const label = onlyNotes
     ? `From omp · ${notes.map(noteName).join(', ')}`
     : calls.length
       ? `${going ? 'Working' : 'Worked'} · ${calls.length} step${calls.length === 1 ? '' : 's'} · ${names.map((n) => (n.n > 1 ? `${n.name} ×${n.n}` : n.name)).join(', ')}`
-      : going
-        ? 'Thinking'
-        : 'Thought';
-  const head = [...spinnerIf(going ? 'running' : ''), el('span', 'omp-work-summary', label)];
+      : (thought ?? 'Thinking');
+  const head = [...spinnerIf(going ? 'running' : ''), el('span', thought ? 'omp-work-summary omp-thought-line' : 'omp-work-summary', label)];
   if (failed) head.push(el('span', 'omp-work-failed', `${failed} failed`));
   /** @param {WorkItem['parts'][number]} part @returns {HTMLElement[]} */
   const show = (part) =>
@@ -290,6 +290,32 @@ export function renderWork(work, ctx, live = false) {
       ? part.blocks.flatMap((b) => (b.kind === 'thinking' ? [el('div', 'omp-thinking-text', b.redacted ? 'Thinking (redacted)' : b.text)] : []))
       : [renderItem(part, ctx)];
   return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
+}
+
+/**
+ * A step that is only thinking reads as its thinking's first line, without Markdown marks.
+ * @param {WorkItem['parts']} parts @returns {string | null}
+ */
+function firstThought(parts) {
+  for (const part of parts) {
+    if (part.kind !== 'assistant') continue;
+    for (const block of part.blocks) {
+      if (block.kind !== 'thinking') continue;
+      if (block.redacted) return 'Thinking (redacted)';
+      const line = block.text.split('\n').find((l) => l.trim());
+      if (line) return line.replace(/^\s*(?:#+\s*|[-*]\s+|>\s*)/, '').replace(/\*\*|__|`/g, '').trim();
+    }
+  }
+  return null;
+}
+
+/** Three dots in turn, while a reply has begun but shows nothing yet. */
+function waitingDots() {
+  const dots = el('div', 'omp-waiting');
+  dots.setAttribute('role', 'status');
+  dots.setAttribute('aria-label', 'Working');
+  dots.append(el('i'), el('i'), el('i'));
+  return dots;
 }
 
 /** @param {TurnItem} turn @param {ItemContext} ctx */
