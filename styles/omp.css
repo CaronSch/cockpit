@@ -2023,17 +2023,71 @@ img.omp-form-image,
   padding-right: 4px;
 }
 
-.omp-line :is(.omp-scheduled-chip.is-missed, .chip.is-unseen) {
+.omp-foot-group {
+  display: contents;
+}
+
+/* A summary chip's list, over the chip: the chips of today's lines, one per row. */
+.omp-foot-list:popover-open {
+  position-area: top span-right;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  min-width: 16rem;
+  max-width: min(36rem, calc(100vw - 16px));
+  max-height: min(50vh, 360px);
+  margin: 6px 0;
+  padding: 6px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--color-text);
+}
+
+.omp-foot-head {
+  padding: 4px 8px 2px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.omp-line .omp-foot-list .chip {
+  max-width: none;
+  min-height: 30px;
+  padding-inline: 8px;
+  border-radius: var(--radius-m);
+  background: transparent;
+}
+
+.omp-foot-list .context-menu-item {
+  min-height: 30px;
+  padding-inline: 8px;
+  font-size: var(--text-sm);
+}
+
+.omp-foot-list .omp-chip-time {
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-3);
+}
+
+.omp-line .omp-foot-list :is(button.chip:hover, .omp-scheduled-chip:has(.omp-chip-open:is(:hover, :focus-visible))) {
+  background: var(--color-hover);
+}
+
+.omp-line :is(.omp-scheduled-chip.is-missed, .omp-scheduled-sum.is-missed) {
   background: var(--color-accent-glow);
   color: var(--color-accent);
 }
 
-.omp-line .omp-scheduled-chip.is-failed {
+.omp-line :is(.omp-scheduled-chip, .omp-scheduled-sum).is-failed {
   background: color-mix(in oklch, var(--color-danger) 14%, transparent);
   color: var(--color-danger);
 }
 
-.omp-line :is(.is-missed, .is-unseen, .is-failed) .omp-chip-kind {
+.omp-line :is(.is-missed, .is-failed) .omp-chip-kind {
   color: inherit;
 }
 
@@ -2086,13 +2140,6 @@ img.omp-form-image,
   flex: none;
   width: 11px;
   height: 11px;
-}
-
-.omp-scheduled-more {
-  min-height: 22px;
-  padding: 0 6px;
-  color: var(--color-text-faint);
-  font-size: var(--text-sm);
 }
 
 .omp-suggest {
