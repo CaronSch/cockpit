@@ -874,8 +874,11 @@ input[type='radio']:checked {
   transition: opacity var(--duration-fast), border-color var(--duration-fast);
 }
 
+/* The focused window's edge, lit in the accent from above and fading down its sides. */
 .widget:focus-within {
-  border-color: var(--color-line-strong);
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    linear-gradient(color-mix(in oklch, var(--color-accent) 70%, transparent), color-mix(in oklch, var(--color-accent) 12%, transparent) 60%, transparent) border-box;
 }
 
 .widget.is-drag-source {
