@@ -4,19 +4,21 @@ const CLOSE_DELAY_MS = 250;
 
 /**
  * @param {{ toggle: HTMLElement, menu: HTMLElement, areas?: HTMLElement[] }} options
- * @returns {{ hovered(): boolean }}
+ * @returns {{ hovered(): boolean, enter(): void }}
  */
 export function openOnHover({ toggle, menu, areas = [toggle, menu] }) {
   let hovering = false;
   let closing = 0;
   const open = () => menu.matches(':popover-open');
+  const enter = () => {
+    clearTimeout(closing);
+    if (open()) return;
+    hovering = true;
+    menu.showPopover({ source: toggle });
+  };
   for (const area of areas) {
     area.addEventListener('pointerenter', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      clearTimeout(closing);
-      if (open()) return;
-      hovering = true;
-      menu.showPopover({ source: toggle });
+      if (e.pointerType === 'mouse') enter();
     });
     area.addEventListener('pointerleave', (e) => {
       if (e.pointerType !== 'mouse' || !hovering) return;
@@ -35,5 +37,5 @@ export function openOnHover({ toggle, menu, areas = [toggle, menu] }) {
   menu.addEventListener('toggle', (event) => {
     if (/** @type {ToggleEvent} */ (event).newState !== 'open') hovering = false;
   });
-  return { hovered: () => hovering };
+  return { hovered: () => hovering, enter };
 }

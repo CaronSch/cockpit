@@ -1457,7 +1457,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.omp-fold-head:hover .omp-step-chip {
+.omp-step-chip:hover {
   background: var(--color-hover-strong);
 }
 
@@ -1466,9 +1466,30 @@
   color: var(--color-danger);
 }
 
-.omp-step-chip.is-failed,
-.omp-fold-head:hover .omp-step-chip.is-failed {
+.omp-step-chip.is-failed {
   background: color-mix(in oklch, var(--color-danger) 14%, transparent);
+}
+
+.omp-step-chip.is-failed:hover {
+  background: color-mix(in oklch, var(--color-danger) 24%, transparent);
+}
+
+/* A step chip's list holds each step as the line its row shows. */
+.omp-step-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding-inline: 8px;
+  font-size: var(--text-sm);
+}
+
+.omp-step-row.is-error :is(.omp-tool-mark, .omp-tool-name, .omp-tool-end) {
+  color: var(--color-danger);
+}
+
+.omp-step-row.is-running .omp-tool-mark {
+  color: var(--color-accent);
 }
 
 .omp-tool-mark {
@@ -2237,8 +2258,9 @@ img.omp-form-image,
   display: contents;
 }
 
-/* A summary chip's list, over the chip: the chips of today's lines, one per row. */
-.omp-foot-list:popover-open {
+/* A summary chip's list, over the chip: the chips of today's lines, one per row; a step chip's, under it. */
+.omp-foot-list:popover-open,
+.omp-step-list:popover-open {
   position-area: top span-right;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   display: flex;
@@ -2256,6 +2278,10 @@ img.omp-form-image,
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-float);
   color: var(--color-text);
+}
+
+.omp-step-list:popover-open {
+  position-area: bottom span-right;
 }
 
 .omp-foot-head {
