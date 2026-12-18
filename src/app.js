@@ -39,15 +39,6 @@ import { WIDGETS, newWidgetLeaf } from './widgets/registry.js';
 const LAYOUT_OPTIONS = Object.freeze({ gap: 6, minWidth: 180, minHeight: 120 });
 const STACK_BREAKPOINT = 640;
 const STACK_ROW_HEIGHT = 260;
-const FAMILY_COLOURS = 6;
-
-/** @param {string} name */
-function familyHash(name) {
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + /** @type {number} */ (char.codePointAt(0))) >>> 0;
-  return hash;
-}
-
 /** @template {Element} [T=HTMLElement] @param {ParentNode} root @param {string} selector @returns {T} */
 function query(root, selector) {
   const node = /** @type {T | null} */ (root.querySelector(selector));
@@ -231,12 +222,6 @@ export async function createApp(root) {
         outlines.set(leaf.id, ids);
         drawOutlines();
       },
-      setFamily(/** @type {string | null} */ family) {
-        if ((families.get(leaf.id) ?? null) === family) return;
-        if (family) families.set(leaf.id, family);
-        else families.delete(leaf.id);
-        drawFamilies();
-      },
       get workspace() {
         return opened.ok ? opened.shown.id() : null;
       },
@@ -276,8 +261,6 @@ export async function createApp(root) {
         faces.delete(leaf.id);
         outlines.delete(leaf.id);
         drawOutlines();
-        families.delete(leaf.id);
-        drawFamilies();
       },
     };
   }
@@ -294,29 +277,6 @@ export async function createApp(root) {
     const ids = new Set([...outlines.values()].flat());
     for (const [id, frameEl] of renderer.frameElements()) frameEl.classList.toggle('is-outlined', ids.has(id));
     for (const [id, tab] of strips.tabs()) tab.classList.toggle('is-outlined', ids.has(id));
-  }
-
-  /** @type {Map<string, string>} */
-  const families = new Map();
-  // One colour per family shown in two or more windows; two families on screen never share one.
-  function drawFamilies() {
-    /** @type {Map<string, number>} */
-    const count = new Map();
-    for (const family of families.values()) count.set(family, (count.get(family) ?? 0) + 1);
-    /** @type {Map<string, number>} */
-    const colourOf = new Map();
-    for (const family of [...count.keys()].filter((f) => /** @type {number} */ (count.get(f)) > 1).sort()) {
-      let colour = familyHash(family) % FAMILY_COLOURS;
-      for (let tries = 0; tries < FAMILY_COLOURS && [...colourOf.values()].includes(colour); tries++) colour = (colour + 1) % FAMILY_COLOURS;
-      colourOf.set(family, colour);
-    }
-    for (const [id, frameEl] of renderer.frameElements()) {
-      const colour = colourOf.get(families.get(id) ?? '');
-      const family = colour === undefined ? undefined : String(colour + 1);
-      if (frameEl.dataset.family === family) continue;
-      if (family === undefined) delete frameEl.dataset.family;
-      else frameEl.dataset.family = family;
-    }
   }
 
   const renderer = createGridRenderer(gridEl, { mountWidget, prefersReducedMotion: () => reducedMotion.matches });
@@ -366,7 +326,6 @@ export async function createApp(root) {
     shownTree = shown;
     drawTabs();
     focusDrawnTab();
-    drawFamilies();
     emptyEl.hidden = Boolean(tree);
   }
 
