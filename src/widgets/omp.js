@@ -12,6 +12,7 @@ import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { chevronIcon } from '../ui/icons.js';
+import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
 import { createFootLines } from '../omp/foot-lines.js';
@@ -820,6 +821,25 @@ function createPane(body, ctx, daemon) {
       const key = /** @type {HTMLElement | null} */ (target?.closest('.omp-user'))?.dataset.key;
       if (key) startRewind(key);
     });
+    // The phone has no hover to show the Rewind button: a long-press on the user's card offers it, with Copy.
+    if (body.closest('.phone')) onLongPress(transcript, '.omp-user[data-key]', openUserMenu);
+
+    /** @param {HTMLElement} card */
+    function openUserMenu(card) {
+      const key = card.dataset.key ?? '';
+      const item = state.items.find((i) => i.key === key);
+      if (item?.kind !== 'user') return;
+      const text = (item.byAgent ? null : readScheduled(item.text)?.prompt) ?? item.text;
+      const copy = () =>
+        navigator.clipboard.writeText(text).catch((err) => {
+          addNote(state, 'error', 'copy', `Not copied: ${errorMessage(err)}`);
+          schedule();
+        });
+      /** @type {import('../ui/context-menu.js').MenuItem[]} */
+      const items = [{ label: 'Copy', run: () => void copy() }];
+      if (!state.streaming && !agy() && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', run: () => startRewind(key) });
+      openContextMenu(card, items);
+    }
 
     /** @param {string} key */
     function startRewind(key) {
