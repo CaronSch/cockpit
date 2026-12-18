@@ -10,6 +10,7 @@ import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
+import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { chevronIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
@@ -53,7 +54,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { Harness, PastSession, RpcResponse, SessionMeta } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { SlashCommand } from '../omp/transcript.js' */
-/** @import { PickerItem } from '../ui/picker.js' */
+/** @import { ModelMenu } from '../ui/model-picker.js' */
 /** @import { RecapRelative } from '../ui/recap-card.js' */
 
 /**
@@ -545,7 +546,8 @@ function createPane(body, ctx, daemon) {
     });
     const { draft, sendBtn } = composer;
     const modelBtn = button('btn btn-quiet omp-model');
-    const thinkingBtn = button('btn btn-quiet omp-thinking');
+    modelBtn.setAttribute('aria-haspopup', 'dialog');
+    let modelChipKey = '';
     const mirrorGroup = el('div', 'omp-mirror-group');
     mirrorGroup.hidden = true;
     const mirrorBtn = button('btn btn-quiet omp-mirror');
@@ -559,7 +561,7 @@ function createPane(body, ctx, daemon) {
     mirrorMenuBtn.setAttribute('aria-haspopup', 'menu');
     mirrorMenuBtn.setAttribute('aria-expanded', 'false');
     mirrorGroup.append(mirrorBtn, mirrorMenuBtn);
-    composer.tools.append(modelBtn, thinkingBtn, mirrorGroup);
+    composer.tools.append(modelBtn, mirrorGroup);
     /** Local override before this conversation has a persisted id (or when an unsent session sleeps). @type {boolean | null} */
     let draftMirror = null;
     /** Stops `drawToolbar()` from auto-retrying a failed `draftMirror` save in a tight loop. */
@@ -1092,51 +1094,41 @@ function createPane(body, ctx, daemon) {
       return Array.isArray(list) ? list : [];
     }
 
-    /** @param {string} category @returns {PickerItem[]} */
+    /** @param {string} category */
     function optionChoices(category) {
       const option = state.options.find((o) => o.category === category);
       return (option?.options ?? []).map((v) => ({
+        id: v.value,
         label: v.name,
         current: v.value === option?.currentValue,
         pick: () => void viaDaemon('option', (s) => daemon.setOption(s, option?.id ?? '', v.value)),
       }));
     }
 
-    /** Models grouped by provider, in the order omp lists them. */
-    async function modelChoices() {
-      if (agy()) return optionChoices('model');
-      /** @type {Map<string, PickerItem[]>} */
-      const byProvider = new Map();
-      const models = (await listFrom({ type: 'get_available_models' }, 'models')).map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
+    /** Models in the order omp lists them, and the effort levels of the current one. @returns {Promise<ModelMenu>} */
+    async function modelMenu() {
+      if (agy())
+        return {
+          models: optionChoices('model').map((o) => ({ provider: 'antigravity', id: o.id, name: o.label, current: o.current, pick: o.pick })),
+          efforts: optionChoices('thought_level'),
+        };
+      const [listed, levels] = await Promise.all([listFrom({ type: 'get_available_models' }, 'models'), listFrom({ type: 'get_available_thinking_levels' }, 'levels')]);
+      const models = listed.map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
       learnModelNames(models);
-      for (const m of models) {
-        const list = byProvider.get(m.provider) ?? [];
-        list.push({
-          label: m.name,
-          detail: m.id !== m.name ? m.id : undefined,
-          group: m.provider,
+      return {
+        models: models.map((m) => ({
+          ...m,
           current: m.provider === state.session.model?.provider && m.id === state.session.model?.id,
           pick: () => void rpc({ type: 'set_model', provider: m.provider, modelId: m.id }),
-        });
-        byProvider.set(m.provider, list);
-      }
-      return [...byProvider.values()].flat();
+        })),
+        efforts: levels.map((level) => ({
+          label: effortName(String(level)),
+          current: level === state.session.thinkingLevel,
+          pick: () => void rpc({ type: 'set_thinking_level', level }),
+        })),
+      };
     }
-    modelBtn.addEventListener('click', () => openPicker(modelBtn, modelChoices, { placeholder: 'Search models', empty: 'No models: sign in to a provider' }));
-    thinkingBtn.addEventListener('click', () =>
-      openPicker(
-        thinkingBtn,
-        async () =>
-          agy()
-            ? optionChoices('thought_level')
-            : (await listFrom({ type: 'get_available_thinking_levels' }, 'levels')).map((level) => ({
-                label: effortName(String(level)),
-                current: level === state.session.thinkingLevel,
-                pick: () => void rpc({ type: 'set_thinking_level', level }),
-              })),
-        { search: false },
-      ),
-    );
+    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu));
     mirrorBtn.addEventListener('click', () => {
       if (mirrorSaving) return;
       const m = daemon.mirror();
@@ -1651,9 +1643,21 @@ function createPane(body, ctx, daemon) {
         signIn: live && !agy() && needsLogin(state),
       });
       if (s.model) learnModelNames([s.model]);
-      setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? modelName(s.model) : 'Model'}`);
-      setText(thinkingBtn, !s.thinkingLevel ? 'Effort' : s.thinkingLevel === 'off' ? 'Effort off' : effortName(s.thinkingLevel));
-      thinkingBtn.setAttribute('aria-label', `Effort: ${s.thinkingLevel ? effortName(s.thinkingLevel) : 'not set'}`);
+      const chipProvider = agy() ? 'antigravity' : (s.model?.provider ?? '');
+      const chipName = s.model ? shortModelName(modelName(s.model)).short : 'Model';
+      const chipEffort = agy()
+        ? (optionChoices('thought_level').find((o) => o.current)?.label ?? '')
+        : !s.thinkingLevel
+          ? ''
+          : s.thinkingLevel === 'off'
+            ? 'Effort off'
+            : effortName(s.thinkingLevel);
+      const chipKey = `${chipProvider}\n${chipName}\n${chipEffort}`;
+      if (chipKey !== modelChipKey) {
+        modelChipKey = chipKey;
+        modelBtn.replaceChildren(...(chipProvider ? [providerIcon(chipProvider)] : []), el('span', 'omp-model-name', chipName), ...(chipEffort ? [el('span', 'omp-model-effort', chipEffort)] : []));
+        modelBtn.setAttribute('aria-label', `Model: ${chipName}${chipEffort ? `, effort ${chipEffort}` : ''}`);
+      }
       const m = daemon.mirror();
       const provider = s.model?.provider ?? resumingMirror.provider;
       const sameProvider = Boolean(m && provider && provider.toLowerCase() === m.provider.toLowerCase());

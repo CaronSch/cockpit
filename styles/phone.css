@@ -417,6 +417,7 @@ body:has(.phone.is-edge-dragging) {
 .context-menu:popover-open,
 .context-menu.is-at-point:popover-open,
 .picker:popover-open,
+.model-picker:popover-open,
 .recap-card:popover-open {
   position: fixed;
   position-area: none;
@@ -435,6 +436,7 @@ body:has(.phone.is-edge-dragging) {
   @starting-style {
     .context-menu:popover-open,
     .picker:popover-open,
+    .model-picker:popover-open,
     .recap-card:popover-open {
       translate: 0 110%;
     }
@@ -443,11 +445,12 @@ body:has(.phone.is-edge-dragging) {
 
 .context-menu::backdrop,
 .picker::backdrop,
+.model-picker::backdrop,
 .recap-card::backdrop {
   background: oklch(0% 0 0 / 0.45);
 }
 
-:root:has(:is(.context-menu, .picker, .recap-card):popover-open) .phone {
+:root:has(:is(.context-menu, .picker, .model-picker, .recap-card):popover-open) .phone {
   pointer-events: none;
 }
 
@@ -466,6 +469,90 @@ body:has(.phone.is-edge-dragging) {
 .picker-search {
   height: 50px;
   font-size: max(16px, var(--text-base));
+}
+
+/* The model sheet stacks: providers as a row on top, the list, then effort as a segmented row under the thumb. */
+.model-picker:popover-open {
+  flex-direction: column;
+  height: 70dvh;
+  overflow: hidden;
+}
+
+.model-rail {
+  flex-direction: row;
+  padding: 6px;
+  overflow-x: auto;
+  border-right: 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.model-rail-item {
+  width: 44px;
+  height: 40px;
+}
+
+.model-rail-item.is-current::before {
+  inset: auto 10px -6px;
+  width: auto;
+  height: 2px;
+}
+
+.model-main {
+  min-height: 0;
+}
+
+.model-search {
+  height: 50px;
+}
+
+.model-search-field {
+  font-size: max(16px, var(--text-base));
+}
+
+.model-row {
+  min-height: 48px;
+  font-size: var(--text-base);
+}
+
+.model-star {
+  width: 40px;
+  height: 40px;
+  opacity: 1;
+}
+
+.model-effort {
+  width: auto;
+  border-top: 1px solid var(--color-line);
+  border-left: 0;
+}
+
+.model-effort-head {
+  height: 32px;
+  border-bottom: 0;
+}
+
+.model-effort-list {
+  flex-direction: row;
+  gap: 4px;
+  padding: 0 8px 8px;
+  overflow-x: auto;
+}
+
+.model-effort-item {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 40px;
+  align-items: center;
+  background: var(--color-hover);
+}
+
+.model-effort-item.is-current {
+  background: var(--color-accent-fill);
+  color: var(--color-accent-ink);
+}
+
+.model-effort-item.is-current::after {
+  content: none;
 }
 
 :is(.context-menu-item, .picker-item):active {

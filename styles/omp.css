@@ -2287,12 +2287,25 @@ img.omp-form-image,
 }
 
 .omp-model {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
-  max-width: 22ch;
+  max-width: 30ch;
   overflow: hidden;
   line-height: 28px;
+  white-space: nowrap;
+}
+
+.omp-model-name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.omp-model-effort {
+  flex: none;
+  color: var(--color-text-faint);
 }
 
 .omp-send,
