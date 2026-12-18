@@ -593,6 +593,16 @@ input[type='radio'],
   padding: 7px 0;
 }
 
+.settings-hosts {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.settings-hosts .field {
+  font-family: var(--font-code);
+  font-size: var(--text-xs);
+}
+
 .settings-row-text {
   display: flex;
   flex: 1;

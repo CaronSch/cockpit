@@ -1,6 +1,7 @@
 /** Browser side of the daemon connection: one event stream per page, shared by every widget. */
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
+import { setPullHosts } from '../github/pr-refs.js';
 /** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorView } from '../../daemon/mirror.js' */
@@ -352,6 +353,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   /** @param {DaemonSettings} next */
   const setSettings = (next) => {
     settings = next;
+    setPullHosts(next.pullHosts ?? []);
     for (const fn of settingsListeners) fn();
   };
   /** @type {readonly BugbotWatch[]} */

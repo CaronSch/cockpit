@@ -10,6 +10,28 @@ export function pullOfUrl(href) {
   return match ? { repo: match[1], number: Number(match[2]) } : null;
 }
 
+/** @import { PullHost } from '../../daemon/settings.js' */
+
+/** The user's other Git hosts (Settings), as matchers. @type {{ name: string, match: RegExp }[]} */
+let elsewhere = [];
+
+/** @param {readonly PullHost[]} hosts */
+export function setPullHosts(hosts) {
+  elsewhere = hosts.map(({ name, pattern }) => ({
+    name,
+    match: new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\\{n\\}', '(\\d+)')}(?:[&/?#].*)?$`),
+  }));
+}
+
+/** A pull request on one of the user's other hosts. @param {string} href @returns {{ host: string, number: number } | null} */
+export function elsewherePull(href) {
+  for (const { name, match } of elsewhere) {
+    const found = match.exec(href);
+    if (found) return { host: name, number: Number(found[1]) };
+  }
+  return null;
+}
+
 /** @typedef {{ text: string } | { text: string, number: number, repo: string | null }} TextRun */
 
 /** @param {string} text @returns {TextRun[]} */
