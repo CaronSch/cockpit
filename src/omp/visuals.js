@@ -1,12 +1,15 @@
 /** Diagrams and charts in agent replies. */
 import { getDaemon } from '../daemon/client.js';
 import { button, el } from '../ui/dom.js';
-import { showDrawing } from '../ui/image-viewer.js';
+import { expandIcon } from '../ui/icons.js';
+import { fillViewer, panZoom, showLive } from '../ui/image-viewer.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { renderCode } from './code-copy.js';
 import { safeSpec } from './chart-spec.js';
 import { copyReport } from './table-copy.js';
+import { interact, liveSheet, liveSpec, traceDiagram } from './visual-live.js';
 /** @import { VisualLang } from './markdown.js' */
+/** @import { Live } from './visual-live.js' */
 
 /** Each library's build, as the daemon serves it (ui-files.js), and the global it sets. */
 const SCRIPTS = { mermaid: '/vendor/mermaid.min.js', vega: '/vendor/vega.min.js', vegaLite: '/vendor/vega-lite.min.js' };
@@ -268,6 +271,14 @@ function ownPaintRenderer(vega) {
       const unpainted = item && (outward(item.fill) || outward(item.stroke));
       super.style(el, unpainted ? Object.create(item, { fill: { value: outward(item.fill) ? null : item.fill }, stroke: { value: outward(item.stroke) ? null : item.stroke } }) : item);
     }
+
+    // A redraw can replace the elements the pointer's marks were put on (visual-live.js), so it says when it is done.
+    /** @param {any} scene @param {any} markTypes */
+    render(scene, markTypes) {
+      super.render(scene, markTypes);
+      this.element()?.dispatchEvent(new Event('drawn'));
+      return this;
+    }
   };
 }
 
@@ -305,12 +316,15 @@ const vegaConfig = () => ({
 /**
  * @param {string} source
  * @param {boolean} dataFiles
- * @returns {Promise<{ view: any, errors: unknown[], reads: string[] }>}
+ * @param {{ large: boolean }} [live] the pointer's interactions, added for a live view
+ * @returns {Promise<{ view: any, errors: unknown[], reads: string[], added: Live | null }>}
  */
-async function vegaView(source, dataFiles) {
+async function vegaView(source, dataFiles, live) {
   const spec = unstackLogScales(JSON.parse(source));
+  const added = live ? liveSpec(spec, live.large) : null;
   const { vega, vegaLite } = await vegaLibs();
-  const compiled = safeSpec(vegaLite.compile(spec, { config: vegaConfig() }).spec);
+  const config = vegaConfig();
+  const compiled = safeSpec(vegaLite.compile(spec, { config: live ? { ...config, mark: { tooltip: true } } : config }).spec);
   const loader = vega.loader();
   /** @type {string[]} */
   const reads = [];
@@ -329,7 +343,7 @@ async function vegaView(source, dataFiles) {
   /** @param {unknown[]} args */
   const failed = (...args) => void errors.push(args.find((a) => a instanceof Error) ?? args.join(' '));
   const logger = { level: () => logger, error: failed, warn: (/** @type {unknown[]} */ ...args) => args.some((a) => a instanceof Error) && failed(...args), info() {}, debug() {} };
-  return { view: new vega.View(vega.parse(compiled), { loader, logger, renderer: LIVE_RENDERER, hover: true }), errors, reads };
+  return { view: new vega.View(vega.parse(compiled), { loader, logger, renderer: LIVE_RENDERER, hover: true }), errors, reads, added };
 }
 
 /** @param {any} spec @returns {any} */
@@ -470,24 +484,35 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   /** @param {string} svg */
   const show = (svg) => {
     const view = box.attachShadow({ mode: 'open' });
-    view.adoptedStyleSheets = [drawingStyle()];
+    view.adoptedStyleSheets = [drawingStyle(), liveSheet()];
     view.innerHTML = svg; // Mermaid's sanitised output, or Vega's own: never the agent's markup
     fit(view);
-    card.append(saveControl(svg, kind));
-    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void goLive(view, source, dataFiles), { once: true });
+    const larger = () => showLarger(lang, svg, source, dataFiles, name);
+    const expand = button('md-table-copy md-visual-expand is-icon', undefined, larger);
+    expand.setAttribute('aria-label', `Show this ${kind} larger`);
+    expand.append(expandIcon());
+    card.append(saveControl(svg, kind), expand);
+    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void mountChart(view, source, dataFiles, false), { once: true });
+    else {
+      const drawing = view.querySelector('svg');
+      if (drawing) traceDiagram(drawing);
+      box.classList.add('is-zoomable');
+    }
+    let tapped = false;
+    box.addEventListener('pointerdown', (e) => (tapped = e.pointerType === 'touch'));
+    // A live chart answers its own clicks, and a tap on a diagram lights a node: the expand button opens those. A click no pointer made (detail 0) is assistive technology's.
+    box.addEventListener('click', (e) => {
+      if (e.detail !== 0 && (lang === 'vega-lite' || tapped || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
+      if (!(document.getSelection()?.isCollapsed ?? true)) return;
+      larger();
+    });
     box.setAttribute('role', 'button');
     box.setAttribute('aria-label', `${name}: show it larger`);
     box.tabIndex = 0;
-    box.classList.add('is-zoomable');
-    box.addEventListener('click', (e) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      if (!(document.getSelection()?.isCollapsed ?? true)) return;
-      showDrawing(svg, name);
-    });
     box.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      showDrawing(svg, name);
+      larger();
     });
     card.dispatchEvent(new Event('load'));
   };
@@ -573,10 +598,59 @@ function fit(view) {
   svg.style.minWidth = `${Math.round(width * MIN_SCALE)}px`;
 }
 
-/** @param {ShadowRoot} view @param {string} source @param {boolean} dataFiles */
-async function goLive(view, source, dataFiles) {
-  const { view: chart } = await vegaView(source, dataFiles);
-  const live = el('div');
-  await chart.initialize(live).runAsync();
-  view.replaceChildren(live);
+/**
+ * Replaces a chart's still drawing with a live one.
+ * @param {ShadowRoot} root
+ * @param {string} source
+ * @param {boolean} dataFiles
+ * @param {boolean} large
+ * @returns {Promise<any>} the Vega view, for its owner to finalize
+ */
+async function mountChart(root, source, dataFiles, large) {
+  const { view, added } = await vegaView(source, dataFiles, { large });
+  const chart = el('div', 'chart');
+  const drawn = el('div');
+  chart.append(drawn);
+  // Before the first run: setting a tooltip handler later resets the renderer, blank until something redraws.
+  interact(view, chart, drawn, /** @type {Live} */ (added));
+  await view.initialize(drawn).runAsync();
+  root.replaceChildren(chart);
+  if (!large) fit(root);
+  return view;
+}
+
+/**
+ * Shows a chart or diagram live in the image viewer: a chart redrawn to fill it, a diagram zoomed and panned by the pointer.
+ * @param {VisualLang} lang
+ * @param {string} svg
+ * @param {string} source
+ * @param {boolean} dataFiles
+ * @param {string} name
+ */
+function showLarger(lang, svg, source, dataFiles, name) {
+  const host = el('div', 'image-viewer-drawing');
+  host.setAttribute('role', 'img');
+  host.setAttribute('aria-label', name);
+  const root = host.attachShadow({ mode: 'open' });
+  root.adoptedStyleSheets = [drawingStyle(), liveSheet()];
+  root.innerHTML = svg;
+  const drawing = root.querySelector('svg');
+  if (drawing) fillViewer(drawing);
+  /** @type {any} */
+  let chart = null;
+  let closed = false;
+  showLive(host, name, () => {
+    closed = true;
+    chart?.finalize();
+  });
+  if (lang === 'mermaid') {
+    if (!drawing) return;
+    traceDiagram(drawing);
+    panZoom(drawing);
+    return;
+  }
+  void mountChart(root, source, dataFiles, true).then((view) => {
+    if (closed) view.finalize();
+    else chart = view;
+  });
 }

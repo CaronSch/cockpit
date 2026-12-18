@@ -115,6 +115,7 @@ export const copyIcon = () =>
 export const checkIcon = () => icon('M3 8.5l3.25 3.25L13 5', 16);
 
 export const openIcon = () => icon('M9.5 2.5h4v4M13.5 2.5L8 8M11.5 9.5v4h-9v-9h4', 16);
+export const expandIcon = () => icon('M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9.25 6.75M2.5 13.5l4.25-4.25', 16);
 
 export const starIcon = () => icon('M8 2.7L9.59 6.42L13.61 6.78L10.57 9.43L11.47 13.37L8 11.3L4.53 13.37L5.43 9.43L2.39 6.78L6.41 6.42z', 16);
 
