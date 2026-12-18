@@ -8,7 +8,7 @@ import { linkSubagent } from './subagents.js';
 /** @import { Work } from './running-work.js' */
 
 /** Each kind as the glyph of the window it opens in (widgets/shell.js, widgets/subagent.js). @type {Readonly<Record<string, string>>} */
-const GLYPHS = { shell: '$', subagent: '↳' };
+export const GLYPHS = { shell: '$', subagent: '↳' };
 
 /**
  * @typedef {{ sessionFile: string | null, session: string | null, subagent: string | null, call: string, name: string | null }} ShellParams
