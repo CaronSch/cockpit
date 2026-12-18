@@ -275,6 +275,34 @@
   height: 14px;
 }
 
+.pad-file:has(> .pad-table) {
+  flex-wrap: wrap;
+  align-self: stretch;
+}
+
+.pad-table {
+  flex-basis: 100%;
+  max-height: 360px;
+  overflow: auto;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.pad-table .md-table-wrap {
+  overflow: visible;
+}
+
+.pad-table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+}
+
+.pad-table-more {
+  margin-top: var(--space-1);
+  color: var(--color-text-faint);
+}
+
 .pad-remove {
   opacity: 0;
 }
