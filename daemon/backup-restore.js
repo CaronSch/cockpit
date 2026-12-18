@@ -66,6 +66,15 @@ function merge(current, incoming) {
   return result;
 }
 
+/** Maps an active journal backup path to its archived counterpart (and back), for omp and ACP. @param {string} path */
+function otherPlace(path) {
+  const active = /^state\/(agy|acp)\/sessions\//.exec(path);
+  if (active) return `state/archive/${active[1]}/${path.slice(active[0].length)}`;
+  const archived = /^state\/archive\/(agy|acp)\//.exec(path);
+  if (archived) return `state/${archived[1]}/sessions/${path.slice(archived[0].length)}`;
+  return path.startsWith('sessions/') ? `state/archive/${path}` : path.replace(/^state\/archive\//, '');
+}
+
 // One conflict choice per owner and its assets/subagents/spills, never a mix.
 /** @param {Map<string,Item>} items */
 function groupFiles(items) {
@@ -80,7 +89,7 @@ function groupFiles(items) {
   }
   for (const [path, item] of items) {
     if (item.change.kind !== 'new' || !path.endsWith('.jsonl')) continue;
-    const other = path.startsWith('sessions/') ? `state/archive/${path}` : path.replace(/^state\/archive\//, '');
+    const other = otherPlace(path);
     const kept = items.get(other);
     if (kept?.change.kind !== 'remove') continue;
     item.change.kind = 'conflict';

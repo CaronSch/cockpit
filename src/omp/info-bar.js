@@ -3,7 +3,7 @@ import { button, el, setText, svg } from '../ui/dom.js';
 import { agoPrecise } from '../timeline/time.js';
 
 /**
- * @typedef {{ cwd: string, progress: { done: number, total: number } | null,
+ * @typedef {{ cwd: string, harness?: string | null, progress: { done: number, total: number } | null,
  *   context: number | null, cost: number, lastAt: number | null, error: boolean, signIn: boolean }} Info
  */
 
@@ -11,6 +11,8 @@ import { agoPrecise } from '../timeline/time.js';
 export function createInfoBar(shown) {
   const root = el('div', 'omp-info');
   const cwd = el('span', 'chip omp-cwd');
+  const harness = el('span', 'chip omp-harness-tag');
+  harness.hidden = true;
   const progress = el('span', 'chip omp-progress');
   const bar = el('progress');
   bar.setAttribute('aria-label', 'Tasks done');
@@ -26,7 +28,7 @@ export function createInfoBar(shown) {
   const last = el('span', 'chip omp-meter');
   const error = el('span', 'chip omp-badge-error', 'error');
   const signIn = button('btn btn-quiet omp-sign-in', 'Sign in');
-  root.append(cwd, progress, context, cost, last, error, signIn);
+  root.append(cwd, harness, progress, context, cost, last, error, signIn);
 
   /** @type {number | null} */
   let lastAt = null;
@@ -43,6 +45,8 @@ export function createInfoBar(shown) {
     draw(info) {
       setText(cwd, info.cwd);
       cwd.hidden = !info.cwd;
+      setText(harness, info.harness ?? '');
+      harness.hidden = !info.harness;
       progress.hidden = !info.progress;
       if (info.progress) {
         bar.max = info.progress.total;

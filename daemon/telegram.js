@@ -478,7 +478,7 @@ export async function loadTelegram({ file, dir, delivery, transports, nameOf = (
     const link = store.get().links.find((l) => l.id === id);
     if (!link || !allowed(link, m)) return;
     try {
-      const session = await delivery.deliver(link.target, prompt(link, m, store.get().account?.readOnly ?? false));
+      const session = await delivery.deliver(link.target, prompt(link, m, store.get().account?.readOnly ?? false), 'telegram');
       if (session !== link.target.session) {
         await save({ links: store.get().links.map((l) => (l.id === id ? { ...l, target: { ...l.target, session } } : l)) });
       }

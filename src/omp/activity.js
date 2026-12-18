@@ -1,6 +1,6 @@
 /** What an agent's events mean for its user (`signalOf`). */
 import { handsTurnBack } from './transcript.js';
-import { permissionQuestion } from '../agy/transcript.js';
+import { permissionQuestion } from '../acp/transcript.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
 
 export const ASKING = new Set(['select', 'confirm', 'input', 'editor', 'ask', 'form']);
@@ -20,7 +20,8 @@ export function signalOf(event) {
   if (event.kind === 'acp') {
     const { dir, message } = event;
     if (dir === 'out' && message.method === 'session/prompt') return TURN_START;
-    if (dir === 'in' && event.answers === 'session/prompt') return { kind: 'turnEnd', handsBack: true, resumes: false };
+    // ACP's turn is its prompt's: answered, the turn is the user's unless another queued prompt follows.
+    if (dir === 'in' && event.answers === 'session/prompt') return { kind: 'turnEnd', handsBack: event.more !== true, resumes: false };
     if (dir === 'in' && message.method === 'session/request_permission') return { kind: 'asks', question: permissionQuestion(message.params), form: null };
     return null;
   }

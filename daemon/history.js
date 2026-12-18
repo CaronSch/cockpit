@@ -3,7 +3,7 @@ import { Refused } from './refused.js';
 import { mkdirSync, watch } from 'node:fs';
 import { link, lstat, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { conversationOf } from './conversation.js';
+import { conversationOf, unreadableAcpJournal } from './conversation.js';
 import { indexText, rank } from './search.js';
 import { isContinueDirective } from '../src/omp/message.js';
 /** @import { Conversation, PastSession } from './wire.js' */
@@ -44,9 +44,10 @@ const oneLine = (text) => {
 
 /** @param {Read} read @param {Uint8Array} line */
 function readLine(read, line) {
+  if (read.header && unreadableAcpJournal(read.header)) return;
   const head = decoder.decode(line.subarray(0, HEAD_BYTES));
   const type = LINE_TYPE.exec(head)?.[1];
-  if (type === 'message' ? !ROLE.test(head) : type !== 'title' && type !== 'session' && type !== 'acp') return;
+  if (type === 'message' ? !ROLE.test(head) : type !== 'title' && type !== 'session' && type !== 'acp' && type !== 'cockpit') return;
   /** @type {any} */
   let entry;
   try {
@@ -56,13 +57,29 @@ function readLine(read, line) {
   }
   // omp's auto-titles start with a nerd-font icon (a private-use character); browsers show a box.
   if (type === 'title') read.title = typeof entry.title === 'string' ? entry.title.replace(/\p{Co}/gu, '').trim() || null : read.title;
-  else if (type === 'session') read.header ??= entry;
-  else if (type === 'message') {
+  else if (type === 'session') {
+    if (!read.header) {
+      read.header = entry;
+      if (unreadableAcpJournal(entry)) {
+        read.title = `Unsupported journal version ${entry.version}`;
+        read.prompts.push(read.title);
+      }
+    }
+  } else if (type === 'message') {
     const { message } = entry;
     const text = textOf(message?.content).trim();
     if (message?.role === 'assistant') {
       if (text) read.replies.push(text);
     } else if (message?.role === 'user' && message.attribution !== 'agent' && text && !isContinueDirective(text)) read.prompts.push(text);
+  } else if (type === 'cockpit') {
+    if (entry.event === 'step' && Array.isArray(entry.blocks)) {
+      const text = entry.blocks
+        .map((/** @type {any} */ b) => (b?.kind === 'text' && typeof b.text === 'string' ? b.text : ''))
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+      if (text) read.replies.push(text);
+    }
   } else {
     const { message } = entry;
     const update = message?.params?.update;

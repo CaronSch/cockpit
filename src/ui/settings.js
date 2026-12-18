@@ -4,6 +4,7 @@ import { gearIcon, crossIcon } from './icons.js';
 import { openPhoneSetup, remoteText } from './phone-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
+import { harnessesSummary, openHarnesses } from './harnesses.js';
 import { zoomControl } from './zoom.js';
 import { readPref, writePref } from './prefs.js';
 import { errorMessage } from './format.js';
@@ -267,6 +268,7 @@ function section(title, ...rows) {
   return root;
 }
 
+
 /**
  * @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null, show: (params: LeafParams) => void, openAgent: (params: LeafParams) => void }} options
  */
@@ -294,9 +296,17 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
 
   /** @type {Map<DaemonSwitch, HTMLInputElement>} */
   const daemonBoxes = new Map();
-  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void, mirror: ReturnType<typeof mirrorChoice> } | null} */
+  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void, harnesses: () => void, mirror: ReturnType<typeof mirrorChoice> } | null} */
   let live = null;
 
+  function harnessesRow() {
+    const { row, detail } = actionRow('Harnesses', '', button('btn', 'Manage', leave(() => openHarnesses(daemon))));
+    const draw = () => {
+      detail.textContent = harnessesSummary(daemon.harnesses());
+    };
+    draw();
+    return { row, draw };
+  }
   function telegramRow() {
     const manage = button('btn', '', leave(() => openTelegramSetup(daemon, show)));
     const { row, detail } = actionRow('Telegram', '', manage);
@@ -309,7 +319,6 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     draw();
     return { row, draw };
   }
-
   function render() {
     const now = settings.get();
     const atDaemon = daemon.settings();
@@ -328,6 +337,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       return row;
     });
     const telegram = telegramRow();
+    const harnesses = harnessesRow();
     live = {
       browser: browserChoice(daemon, atDaemon.browser),
       memory: memoryChoice(daemon, atDaemon.memory, (prompt) => {
@@ -336,12 +346,18 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       }),
       phone: phoneAccess(daemon, leave(() => openPhoneSetup(daemon))),
       telegram: telegram.draw,
+      harnesses: harnesses.draw,
       mirror: mirrorChoice(daemon),
     };
     live.mirror.show(atDaemon);
     body.replaceChildren(
       section('This browser', zoom, ...browserRows),
-      section('Agents & daemon', ...switches, pullHostsRow(daemon, atDaemon.pullHosts)),
+      section(
+        'Agents & daemon',
+        ...switches,
+        harnesses.row,
+        pullHostsRow(daemon, atDaemon.pullHosts),
+      ),
       section('Prompt mirroring', ...live.mirror.rows),
       section('Agents’ browser', live.browser.root),
       section('Memory', live.memory.root),
@@ -361,6 +377,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     live.phone.show();
   });
   daemon.onTelegram(() => dialog.open && live?.telegram());
+  daemon.onHarnesses(() => dialog.open && live?.harnesses());
   daemon.onRemote(() => dialog.open && live?.phone.show());
   return { root };
 }

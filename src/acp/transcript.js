@@ -1,17 +1,24 @@
-/** Transcript reducer for an Antigravity conversation (daemon/agy-session.js). */
+/** Transcript reducer for an ACP conversation: folds `acp` and `cockpit` events into shared items. */
 import { mention } from '../omp/message.js';
-import { addNote, addUnrecognised, ensureTool, pushItem, touchItem, touchTool, upsertNote } from '../omp/transcript.js';
-/** @import { AcpEntry, SessionEvent } from '../../daemon/wire.js' */
+import { addNote, addUnrecognised, emptyOutcome, ensureTool, markTurnOutcome, pushItem, touchItem, touchTool } from '../omp/transcript.js';
+import { quirksFor } from './profile.js';
+/** @import { AcpEntry, AcpJournalEntry, CockpitEntry, SessionEvent } from '../../daemon/wire.js' */
 /** @import { AssistantItem, Transcript, ToolRun } from '../omp/transcript.js' */
 
 /**
  * @typedef {{ id: string, category: string | null, currentValue: string, options: Array<{ value: string, name: string }> }} ConfigOption
  */
 
-const QUIET_REQUESTS = new Set(['initialize', 'session/new', 'session/resume', 'session/set_config_option']);
+/** @typedef {{ id: string, name: string, description: string | null }} AgentMode */
+/** @typedef {{ currentModeId: string, availableModes: AgentMode[], userSet: boolean }} ModeState */
+
+const QUIET_REQUESTS = new Set(['initialize', 'session/new', 'session/resume', 'session/load', 'session/set_config_option', 'session/set_mode']);
 
 /** @type {Record<string, ToolRun['status']>} */
 const STATUS = { pending: 'pending', in_progress: 'running', completed: 'ok', failed: 'error' };
+
+/** Matches `ask` bare or under any MCP prefix. @param {unknown} name */
+export const isAskTool = (name) => typeof name === 'string' && /(?:^|[:/._-])ask$/i.test(name);
 
 /** @param {Record<string, any> | undefined} params */
 export function permissionQuestion(params) {
@@ -22,6 +29,15 @@ export function permissionQuestion(params) {
 
 /** @param {unknown} blocks */
 const textOf = (blocks) => (Array.isArray(blocks) ? blocks.map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '');
+
+/** @param {Array<import('../omp/transcript.js').Block>} blocks @param {Record<string, any>} update */
+export function appendChunk(blocks, update) {
+  const kind = update.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking';
+  const text = textOf([update.content]);
+  const last = blocks.at(-1);
+  if (last?.kind === kind) last.text += text;
+  else blocks.push(kind === 'text' ? { kind, text } : { kind, text, redacted: false });
+}
 
 /** @param {unknown} blocks */
 function promptText(blocks) {
@@ -45,83 +61,131 @@ function contentText(content) {
     .join('\n\n');
 }
 
+/** @param {Transcript} state */
+const quirksOf = (state) => quirksFor(state.acp?.base ?? 'agy');
+
 /** @param {Transcript} state @param {Extract<SessionEvent, { kind: 'acp' | 'acp-history' }>} event */
 export function applyAcp(state, event) {
   if (event.kind === 'acp') return applyMessage(state, event, event.at);
-  for (const entry of event.entries) applyMessage(state, entry, entry.at);
+  for (const entry of event.entries) applyHistoryEntry(state, entry);
   state.streaming = false;
   state.dialogs = [];
+  state.queue = { steering: [], followUp: [] };
   endReplies(state);
 }
 
-/**
- * @param {Transcript} state
- * @param {Pick<AcpEntry, 'dir' | 'message' | 'answers'>} entry
- * @param {number} at
- */
-function applyMessage(state, { dir, message, answers }, at) {
+/** @param {Transcript} state @param {AcpJournalEntry} entry */
+function applyHistoryEntry(state, entry) {
+  const at = typeof entry?.at === 'number' ? entry.at : 0;
+  if (entry?.type === 'acp') return applyMessage(state, /** @type {AcpEntry} */ (entry), at);
+  if (entry?.type === 'cockpit') return applyCockpit(state, /** @type {CockpitEntry} */ (entry), at);
+  addUnrecognised(state, `journal ${String(entry?.type ?? '?')}`, entry);
+}
+
+/** @param {Transcript} state @param {Record<string, any>} event @param {number} at */
+export function applyCockpit(state, event, at) {
+  switch (event.event) {
+    case 'step': {
+      const item = replyItem(state, typeof event.step === 'string' ? event.step : null, event.messageId, at);
+      /** @type {AssistantItem['blocks']} */
+      const blocks = [];
+      if (Array.isArray(event.blocks)) {
+        for (const b of event.blocks) {
+          if (b?.kind === 'text' && typeof b.text === 'string') blocks.push({ kind: 'text', text: b.text });
+          else if (b?.kind === 'thinking' && typeof b.text === 'string') blocks.push({ kind: 'thinking', text: b.text, redacted: Boolean(b.redacted) });
+        }
+      }
+      item.blocks = blocks;
+      return touchItem(item);
+    }
+    case 'queue': {
+      const items = Array.isArray(event.queue) ? event.queue : [];
+      state.queue = { steering: [], followUp: items.map((/** @type {any} */ e) => String(e?.text ?? '')) };
+      return;
+    }
+    case 'mode': {
+      if (typeof event.modeId !== 'string') return;
+      if (state.modes) {
+        state.modes = { ...state.modes, currentModeId: event.modeId, userSet: Boolean(event.userSet) };
+      } else {
+        state.modes = { currentModeId: event.modeId, availableModes: [], userSet: Boolean(event.userSet) };
+      }
+      return;
+    }
+    default:
+      addUnrecognised(state, `cockpit ${String(event.event ?? '?')}`, event);
+  }
+}
+
+/** @param {Transcript} state @param {Pick<AcpEntry, 'dir' | 'message' | 'answers' | 'more' | 'step'>} entry @param {number} at */
+function applyMessage(state, { dir, message, answers, more, step }, at) {
   const reply = message.method === undefined;
   if (dir === 'out') {
     if (reply) {
       state.dialogs = state.dialogs.filter((d) => d.id !== String(message.id));
     } else if (message.method === 'session/prompt') {
       endReplies(state);
-      pushItem(state, { kind: 'user', text: promptText(message.params?.prompt), images: 0, byAgent: false, continues: false, at });
+      pushItem(state, { kind: 'user', text: promptText(message.params?.prompt), images: 0, byAgent: false, continues: false, at, outcome: emptyOutcome() });
       state.streaming = true;
       state.lastError = null;
+      if (state.todo) state.todo.updatedInTurn = false;
     }
     return;
   }
-  if (reply) return applyAnswer(state, message, answers ?? null);
-  if (message.method === 'session/update') return applyUpdate(state, message.params?.update ?? {}, at);
+  if (reply) return applyAnswer(state, message, answers ?? null, more === true);
+  if (message.method === 'session/update') return applyUpdate(state, message.params?.update ?? {}, at, step ?? null);
   if (message.method === 'session/request_permission') {
     const params = message.params ?? {};
     const options = Array.isArray(params.options) ? params.options : [];
     const detail = contentText(params.toolCall?.content);
     state.dialogs.push({ id: String(message.id), method: 'select', approval: true, title: permissionQuestion(params), detail, options: options.map((/** @type {any} */ o) => String(o.name ?? o.optionId)) });
+    markTurnOutcome(state, { asked: true });
     if (params.toolCall) applyToolCall(state, params.toolCall, at);
     return;
   }
   addUnrecognised(state, `acp ${message.method}`, message);
 }
 
-/** @param {Transcript} state @param {Record<string, any>} message @param {string | null} answers */
-function applyAnswer(state, message, answers) {
+/** @param {Transcript} state @param {Record<string, any>} message @param {string | null} answers @param {boolean} more */
+function applyAnswer(state, message, answers, more) {
   if (answers === 'session/prompt') {
-    state.streaming = false;
+    state.streaming = more;
     state.dialogs = [];
     endReplies(state);
     const stopReason = message.result?.stopReason;
     if (message.error) {
       const error = String(message.error.message ?? 'the turn failed');
       state.lastError = error;
+      markTurnOutcome(state, { failed: true });
       addNote(state, 'error', 'prompt', error);
     } else if (stopReason === 'cancelled') {
+      markTurnOutcome(state, { stopped: true });
       addNote(state, 'muted', 'stopped', '');
     } else if (stopReason !== 'end_turn') {
-      addNote(state, 'warning', 'prompt', `Antigravity ended the turn: ${stopReason ?? 'no reason given'}`);
+      markTurnOutcome(state, { failed: true });
+      addNote(state, 'warning', 'prompt', `Ended the turn: ${stopReason ?? 'no reason given'}`);
     }
     return;
   }
   if (answers && QUIET_REQUESTS.has(answers)) {
     if (message.error) addNote(state, 'error', answers, message.error.message ?? 'refused');
-    else if (Array.isArray(message.result?.configOptions)) setOptions(state, message.result.configOptions);
+    else {
+      if (Array.isArray(message.result?.configOptions)) setOptions(state, message.result.configOptions);
+      if (message.result?.modes) setModes(state, message.result.modes);
+    }
     return;
   }
   addUnrecognised(state, `acp answer${answers ? ` to ${answers}` : ''}`, message);
 }
 
-/** @param {Transcript} state @param {Record<string, any>} update @param {number} at */
-function applyUpdate(state, update, at) {
+/** @param {Transcript} state @param {Record<string, any>} update @param {number} at @param {string | null} step */
+function applyUpdate(state, update, at, step) {
   switch (update.sessionUpdate) {
     case 'agent_message_chunk':
     case 'agent_thought_chunk': {
-      const item = replyItem(state, update.messageId, at);
-      const kind = update.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking';
-      const text = textOf([update.content]);
-      const last = item.blocks.at(-1);
-      if (last?.kind === kind) last.text += text;
-      else item.blocks.push(kind === 'text' ? { kind, text } : { kind, text, redacted: false });
+      const messageId = quirksOf(state).messageId ? update.messageId : null;
+      const item = replyItem(state, step, messageId, at);
+      appendChunk(item.blocks, update);
       return touchItem(item);
     }
     case 'tool_call':
@@ -131,8 +195,10 @@ function applyUpdate(state, update, at) {
       return applyToolCall(state, update, at);
     case 'plan': {
       const entries = Array.isArray(update.entries) ? update.entries : [];
-      const turn = state.items.findLast((i) => i.kind === 'user');
-      upsertNote(state, `acp-plan:${turn?.key ?? ''}`, 'plan', entries.map((/** @type {any} */ e) => `- [${e.status ?? ''}] ${e.content ?? ''}`).join('\n'), null, false);
+      const tasks = entries
+        .filter((/** @type {any} */ e) => typeof e?.content === 'string')
+        .map((/** @type {any} */ e) => ({ content: e.content, status: typeof e.status === 'string' ? e.status : 'pending' }));
+      state.todo = tasks.length ? { phases: [{ name: 'Plan', tasks }], updatedInTurn: true } : null;
       return;
     }
     case 'usage_update':
@@ -154,15 +220,20 @@ function applyUpdate(state, update, at) {
       if (Array.isArray(update.configOptions)) setOptions(state, update.configOptions);
       return;
     case 'current_mode_update':
+      if (typeof update.currentModeId === 'string') {
+        state.modes = state.modes
+          ? { ...state.modes, currentModeId: update.currentModeId }
+          : { currentModeId: update.currentModeId, availableModes: [], userSet: false };
+      }
       return;
     default:
       addUnrecognised(state, `acp update ${update.sessionUpdate}`, update);
   }
 }
 
-/** @param {Transcript} state @param {unknown} messageId @param {number} at @returns {AssistantItem} */
-function replyItem(state, messageId, at) {
-  const key = typeof messageId === 'string' ? `acp:${messageId}` : null;
+/** @param {Transcript} state @param {string | null} step @param {unknown} messageId @param {number} at @returns {AssistantItem} */
+function replyItem(state, step, messageId, at) {
+  const key = step ? `acp-step:${step}` : typeof messageId === 'string' ? `acp:${messageId}` : null;
   const found = key ? state.index.get(key) : state.items.findLast((i) => i.kind === 'assistant' && !i.ended);
   if (found?.kind === 'assistant') return found;
   endReplies(state);
@@ -184,11 +255,15 @@ function endReplies(state, toolUse = false) {
 
 /** @param {Transcript} state @param {Record<string, any>} call @param {number} at */
 function applyToolCall(state, call, at) {
-  const run = ensureTool(state, call.toolCallId, call.name);
+  const quirks = quirksOf(state);
+  const rawName = quirks.toolNameField && typeof call.name === 'string' ? call.name : undefined;
+  const run = ensureTool(state, call.toolCallId, rawName);
   if (!run) return addUnrecognised(state, 'acp tool call without an id', call);
   if (!run.name && typeof call.kind === 'string') run.name = call.kind;
   if (typeof call.title === 'string' && call.title) run.intent = call.title;
   if (call.rawInput !== undefined) run.args = call.rawInput;
+  else if (quirks.toolArgsField && call.args !== undefined) run.args = call.args;
+  if (isAskTool(run.name) || isAskTool(call.name) || isAskTool(call.title)) markTurnOutcome(state, { asked: true });
   const status = STATUS[call.status];
   if (status) run.status = status;
   if (status === 'running' && run.startedAt === null) run.startedAt = at;
@@ -213,6 +288,21 @@ function setOptions(state, options) {
   const named = (/** @type {string} */ category) => state.options.find((o) => o.category === category);
   const model = named('model');
   const choice = model?.options.find((v) => v.value === model.currentValue);
-  state.session.model = model ? { provider: 'google', id: model.currentValue, name: choice?.name ?? model.currentValue } : null;
+  const provider = state.acp?.provider ?? '';
+  state.session.model = model ? { provider, id: model.currentValue, name: choice?.name ?? model.currentValue } : null;
   state.session.thinkingLevel = named('thought_level')?.currentValue ?? null;
+}
+
+/** The agent's modes (`session/new`, `session/resume`). @param {Transcript} state @param {Record<string, any>} modes */
+function setModes(state, modes) {
+  const availableModes = Array.isArray(modes.availableModes)
+    ? modes.availableModes.flatMap((/** @type {any} */ m) =>
+        typeof m?.id === 'string'
+          ? [{ id: m.id, name: typeof m.name === 'string' && m.name ? m.name : m.id, description: typeof m.description === 'string' && m.description ? m.description : null }]
+          : [],
+      )
+    : (state.modes?.availableModes ?? []);
+  const currentModeId = typeof modes.currentModeId === 'string' ? modes.currentModeId : (state.modes?.currentModeId ?? availableModes[0]?.id ?? '');
+  if (!currentModeId && !availableModes.length) return;
+  state.modes = { currentModeId, availableModes, userSet: state.modes?.userSet ?? false };
 }

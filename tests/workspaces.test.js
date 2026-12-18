@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadWorkspaces } from '../daemon/workspace.js';
+import { OMP_CAPABILITIES } from '../src/acp/profile.js';
 import { loadOrigins } from '../daemon/origins.js';
 import { leaf } from '../src/layout/grid-model.js';
 /** @import { SessionMeta } from '../daemon/wire.js' */
@@ -50,7 +51,7 @@ describe('workspaces on disk', () => {
     /** @param {string | null} ompId @returns {any} */
     const event = (ompId) => {
       /** @type {SessionMeta} */
-      const meta = { id: 's1', cwd: '/', resume: null, fork: null, sessionFile: null, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 0, ompId, harness: 'omp' };
+      const meta = { id: 's1', cwd: '/', resume: null, fork: null, sessionFile: null, status: 'ready', pid: 1, exitCode: null, error: null, startedAt: 0, ompId, harness: 'omp', capabilities: OMP_CAPABILITIES };
       return { kind: 'session', meta, seq: 1, at: 0, session: 's1' };
     };
     const A = '01a1cacf-44ec-7483-a118-e5d911a16e50';

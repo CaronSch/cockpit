@@ -65,12 +65,11 @@ const textOf = (item) =>
 
 /** @param {readonly Item[]} items */
 export function runFailed(items) {
-  const last = items.findLast((i) => i.kind === 'assistant' && i.ended);
-  return last?.kind === 'assistant' && (last.errorMessage !== null || last.stopReason === 'aborted' || last.stopReason === 'error');
+  return items.some((i) => startsRun(i) && (i.outcome?.failed === true || i.outcome?.stopped === true));
 }
 
 /** @param {readonly Item[]} items */
-const runAsked = (items) => items.some((i) => i.kind === 'assistant' && i.blocks.some((b) => b.kind === 'toolCall' && b.name === 'ask'));
+const runAsked = (items) => items.some((i) => startsRun(i) && i.outcome?.asked === true);
 
 /** @param {readonly Item[]} items @returns {Array<{ id: string | null, items: Item[] }>} */
 export function scheduledRuns(items) {

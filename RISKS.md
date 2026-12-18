@@ -154,7 +154,7 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 
 - **Antigravity leans on agy's ACP dialect** (tool `name`/`args`, `messageId`, a `session/resume`
   that replays nothing). Sign: unrecognised entries, a woken conversation that forgot. *Response:*
-  record a fresh exchange (never committed); update `daemon/agy-session.js` and `src/agy/`.
+  record a fresh exchange (never committed); update `daemon/acp-session.js` and `src/acp/`.
 
 ## When Claude Code changes its memory format
 
@@ -188,12 +188,22 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 
 ## When a third harness is added, or Antigravity is used for real work
 
-- **The adapter is shaped around omp.** *Response:* the daemon's own event vocabulary, one adapter
-  per harness, abstracting only what the new one needs.
-- **Antigravity conversations are not everywhere:** backups and Stats leave them out; helpers send
-  their text to omp's provider. *Response:* add `<state>/agy/` to `daemon/backup-files.js` first.
-- **Every Antigravity reply chunk is kept**, so long conversations replay slowly. *Response:*
-  journal each step whole and drop its chunks in `event-log.js`.
+- **Raw harness events stay on the wire.** omp frames and ACP messages go on the stream raw,
+  folded by `src/omp/transcript.js` and `src/acp/transcript.js` into shared `Transcript` items,
+  with `SessionMeta.capabilities` and harness-neutral routes (`/prompt`, `/stop`, `/option`,
+  `/mode`). *Response:* keep the shared `Transcript` items and capability flags.
+- **Stats reads omp's journals only.** Backups carry `<state>/agy/`, `<state>/acp/`, their archives
+  and `harnesses.json`, and helpers read ACP conversations via the shared reducer (on omp's
+  provider); Stats skips ACP journals. *Response:* add an ACP reader in `daemon/stats-journals.js`.
+
+## When a user ACP profile is added
+
+- **A user profile runs its command as the user.** Profiles in `<state>/harnesses.json` are edited
+  only in Settings (never by a model), backed up in Agent setup with its code-execution warning.
+  *Response:* keep secrets inside wrapper scripts, not profile arguments.
+- **Unknown ACP events and journal versions.** Custom ACP agents or newer Cockpit builds may emit
+  unrecognised updates or journal versions. *Response:* surface unknown entries as unrecognised and
+  flag unknown journal `version`s rather than misreading them.
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 

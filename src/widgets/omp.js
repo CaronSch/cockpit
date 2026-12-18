@@ -1,14 +1,15 @@
 /** The agent pane. */
-import { button, el } from '../ui/dom.js';
+import { button, el, setText } from '../ui/dom.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
+import { ACP_BASE_CAPABILITIES, OMP_CAPABILITIES } from '../acp/profile.js';
 import { addAsides, addNote, applyEvent, conversationName, createTranscript, needsLogin, seedConversation } from '../omp/transcript.js';
 import { renderItem, renderPending, renderTurn, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
-import { agyRefusal, commandsFor } from '../omp/commands.js';
+import { commandsFor, unsupportedCommand } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
@@ -52,15 +53,16 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { Harness, PastSession, RpcResponse, SessionMeta } from '../../daemon/wire.js' */
+/** @import { Capability } from '../acp/profile.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { SlashCommand } from '../omp/transcript.js' */
 /** @import { ModelMenu } from '../ui/model-picker.js' */
 /** @import { RecapRelative } from '../ui/recap-card.js' */
 
 /**
- * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
+ * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: Harness | null }} OmpParams
  */
-/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror'} News */
+/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'harnesses'} News */
 /** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
 const SEEN_EVERY_MS = 60_000;
@@ -80,7 +82,7 @@ export default {
   icon: sparkleIcon,
   description: 'Chat with a coding agent',
   /** @param {LeafParams} params */
-  newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: params.harness === 'agy' ? 'agy' : null }),
+  newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: typeof params.harness === 'string' && params.harness && params.harness !== 'omp' ? params.harness : null }),
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
   mount: (body, ctx) => createPane(body, ctx, getDaemon()),
 };
@@ -137,7 +139,7 @@ function createPane(body, ctx, daemon) {
     name: str(ctx.params.name),
     fork: str(ctx.params.fork),
     prompt: str(ctx.params.prompt),
-    harness: ctx.params.harness === 'agy' ? 'agy' : null,
+    harness: str(ctx.params.harness),
   });
 
   /** @type {string | null} */
@@ -191,8 +193,15 @@ function createPane(body, ctx, daemon) {
     daemon.onPlans(() => heard('plan')),
     daemon.onAnnotations(() => heard('annotations')),
     daemon.onMirror(() => heard('mirror')),
+    daemon.onHarnesses(() => {
+      refreshHarnesses?.();
+      heard('harnesses');
+    }),
     daemon.onSettings(() => heard('mirror')),
   ];
+
+  /** Refreshes an open start screen when harness profiles change. @type {(() => void) | null} */
+  let refreshHarnesses = null;
 
   /** @param {News} news */
   function heard(news) {
@@ -268,6 +277,7 @@ function createPane(body, ctx, daemon) {
   /** @param {string} next @param {() => HTMLElement} build */
   function show(next, build) {
     if (mode === next) return;
+    if (next !== 'setup') refreshHarnesses = null;
     mode = next;
     root.replaceChildren(build());
   }
@@ -304,6 +314,7 @@ function createPane(body, ctx, daemon) {
           cwd: p.cwd,
           harness: p.harness,
           waiting: Boolean(p.prompt),
+          onRefresh: (fn) => (refreshHarnesses = fn),
           started: () => {
             focusNext = true;
             schedule();
@@ -451,7 +462,7 @@ function createPane(body, ctx, daemon) {
     /** @type {string | null} */
     let session = null;
     let file = started.sessionFile;
-    /** @type {{ id: string, cwd: string | null, archived: boolean, harness: Harness } | null} */
+    /** @type {{ id: string, cwd: string | null, archived: boolean, harness: Harness, capabilities: readonly Capability[] } | null} */
     let asleep = null;
     /** @type {Promise<void>} */
     let loading = Promise.resolve();
@@ -537,7 +548,7 @@ function createPane(body, ctx, daemon) {
         addNote(state, 'error', 'attach', text);
         schedule();
       },
-      shellDir: () => (agy() ? null : { label: tildeHome(cwd(), home), path: cwd() }),
+      shellDir: () => (has('shell') ? { label: tildeHome(cwd(), home), path: cwd() } : null),
       preview: (card) => {
         if (card.preview) showImage(card.preview, card.name);
         else if (card.path) ctx.openTab('file', { path: card.path, line: null });
@@ -549,16 +560,19 @@ function createPane(body, ctx, daemon) {
     const modelBtn = button('btn btn-quiet omp-model');
     modelBtn.setAttribute('aria-haspopup', 'dialog');
     let modelChipKey = '';
+    const modeBtn = button('btn btn-quiet omp-mode');
+    modeBtn.setAttribute('aria-haspopup', 'listbox');
+    modeBtn.hidden = true;
     const mirrorBtn = button('btn btn-quiet omp-mirror');
     mirrorBtn.append(mirrorIcon(), el('span', '', 'Mirror'));
     mirrorBtn.hidden = true;
-    composer.tools.append(modelBtn, mirrorBtn);
+    composer.tools.append(modelBtn, modeBtn, mirrorBtn);
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
     let mirrorClick = null;
 
     /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from, else the latest choice in any conversation. */
     function mirrorOn() {
-      if (!daemon.settings()?.mirrorModel || agy()) return false;
+      if (!daemon.settings()?.mirrorModel || harness() !== 'omp') return false;
       if (mirrorClick !== null) return mirrorClick;
       const id = ompId();
       return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? Object.values(daemon.mirror()).at(-1) ?? false;
@@ -607,7 +621,7 @@ function createPane(body, ctx, daemon) {
       },
       // omp's `btw`: answered from the session's context, never added to it. Antigravity has none.
       ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
-      canAsk: () => !agy(),
+      canAsk: () => has('btw'),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
     node.append(info.root, strip, loginStrip, banner, follow.topWrap, transcript, follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, quoteDock, composer.root);
@@ -617,11 +631,21 @@ function createPane(body, ctx, daemon) {
 
     const meta = () => (session ? daemon.meta(session) : null);
     const ready = () => meta()?.status === 'ready';
-    const agy = () => (meta()?.harness ?? asleep?.harness ?? params().harness) === 'agy';
+    const harness = () => meta()?.harness ?? asleep?.harness ?? params().harness ?? 'omp';
+    const harnessInfo = () => daemon.harnesses().find((h) => h.id === harness()) ?? null;
+    const harnessLabel = () => harnessInfo()?.name ?? harness();
+    const acpProvider = () => (harnessInfo()?.base === 'agy' || harness() === 'agy' ? 'antigravity' : harness());
+    const capabilities = () =>
+      meta()?.capabilities ??
+      asleep?.capabilities ??
+      harnessInfo()?.capabilities ??
+      (harness() === 'omp' ? OMP_CAPABILITIES : ACP_BASE_CAPABILITIES);
+    /** @param {Capability} cap */
+    const has = (cap) => capabilities().includes(cap);
     const cwd = () => params().cwd ?? meta()?.cwd ?? asleep?.cwd ?? '';
     const saved = () =>
-      asleep !== null || Boolean(meta()?.resume || meta()?.fork) || state.items.some((i) => (i.kind === 'assistant' && i.ended) || (i.kind === 'user' && agy()));
-    const forkable = () => Boolean(file) && saved() && !agy();
+      asleep !== null || Boolean(meta()?.resume || meta()?.fork) || state.items.some((i) => (i.kind === 'assistant' && i.ended) || (i.kind === 'user' && harness() !== 'omp'));
+    const forkable = () => Boolean(file) && saved() && has('fork');
     const fresh = () =>
       session !== null &&
       !meta()?.resume &&
@@ -671,7 +695,9 @@ function createPane(body, ctx, daemon) {
         .conversation(want)
         .then((conversation) => {
           if (closed || session !== null || file !== want) return;
-          asleep = { id: conversation.id, cwd: conversation.cwd, archived: conversation.archived === true, harness: conversation.harness ?? 'omp' };
+          const h = conversation.harness ?? 'omp';
+          const caps = conversation.capabilities ?? daemon.harnesses().find((p) => p.id === h)?.capabilities ?? (h === 'omp' ? OMP_CAPABILITIES : ACP_BASE_CAPABILITIES);
+          asleep = { id: conversation.id, cwd: conversation.cwd, archived: conversation.archived === true, harness: h, capabilities: caps };
           seedConversation(state, conversation);
           schedule();
         })
@@ -693,7 +719,7 @@ function createPane(body, ctx, daemon) {
         await loading;
         const own = meta();
         const running = own && isRunning(own) ? own.id : holding(file);
-        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp' })).id;
+        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: harness() })).id;
         if (id !== session) followSession(id);
         await untilReady(daemon, id);
         return id;
@@ -763,13 +789,13 @@ function createPane(body, ctx, daemon) {
         });
       /** @type {import('../ui/context-menu.js').MenuItem[]} */
       const items = [{ label: 'Copy', icon: copyIcon, run: () => void copy() }];
-      if (!state.streaming && !agy() && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', icon: historyIcon, run: () => startRewind(key) });
+      if (!state.streaming && has('rewind') && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', icon: historyIcon, run: () => startRewind(key) });
       openContextMenu(card, items);
     }
 
     /** @param {string} key */
     function startRewind(key) {
-      if (state.streaming || agy()) return;
+      if (state.streaming || !has('rewind')) return;
       const point = rewindPoint(state.items, key);
       if (!point) return;
       rewind = { key, point, draft: rewind?.draft ?? draft.value };
@@ -851,7 +877,7 @@ function createPane(body, ctx, daemon) {
     }
 
     /** The message queued for when the turn ends that the user can still edit: the last one. */
-    const queued = () => (agy() ? null : (state.queue.followUp.findLast((t) => !isContinueDirective(t)) ?? null));
+    const queued = () => (has('queue') ? (state.queue.followUp.findLast((t) => !isContinueDirective(t)) ?? null) : null);
 
     /** A message typed while another waits joins it, so one message goes once the turn ends. @param {string} message */
     async function joinQueued(message) {
@@ -875,7 +901,7 @@ function createPane(body, ctx, daemon) {
 
     /** @param {boolean} [now] while the agent works, give it this now (a steer) rather than once the turn ends */
     async function send(now = false) {
-      const refused = agy() && !afreshCommand(draft.value) ? agyRefusal(draft.value, state.streaming, state.dialogs.length > 0) : null;
+      const refused = !afreshCommand(draft.value) ? unsupportedCommand(draft.value, has, harness(), harnessLabel(), state.streaming, state.dialogs.length > 0) : null;
       if (refused) {
         hideSuggestions();
         follow.followEnd();
@@ -922,13 +948,14 @@ function createPane(body, ctx, daemon) {
       hideSuggestions();
       if (rewindTo && !(await applyRewind(rewindTo))) return taken.restore();
       const shell = shellCommand(text);
-      const message = agy() ? text : outgoingPrompt(text);
-      const queue = state.streaming && !now && !command && !agy();
+      const message = has('steer') ? outgoingPrompt(text) : text;
+      const queue = state.streaming && !now && !command && has('queue');
+      const behavior = queue ? 'followUp' : state.streaming && has('steer') ? 'steer' : null;
       const taking =
         shell !== null
           ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
-          : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, queue ? 'followUp' : state.streaming ? 'steer' : null, mirrorOn() && message)).then((res) => {
-              if (res && !res.ok && agy()) {
+          : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, behavior, mirrorOn() && message)).then((res) => {
+              if (res && !res.ok && harness() !== 'omp') {
                 addNote(state, 'warning', 'send', res.error);
                 schedule();
               }
@@ -977,9 +1004,9 @@ function createPane(body, ctx, daemon) {
       try {
         if (archive && file && saved()) await daemon.archivePastSession(file);
         else if (session && !saved()) await daemon.end(session);
-        const made = await daemon.createSession({ cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp' });
+        const made = await daemon.createSession({ cwd: cwd() || '~', workspace: ctx.workspace, harness: harness() });
         focusNext = true;
-        ctx.setParams({ session: made.id, cwd: made.cwd, sessionFile: null, name: null, harness: made.harness === 'agy' ? 'agy' : null });
+        ctx.setParams({ session: made.id, cwd: made.cwd, sessionFile: null, name: null, harness: made.harness === 'omp' ? null : made.harness });
       } catch (err) {
         taken.restore();
         addNote(state, 'error', source, `${archive ? 'Not archived' : 'No new conversation'}: ${errorMessage(err)}`);
@@ -1020,12 +1047,12 @@ function createPane(body, ctx, daemon) {
       }));
     }
 
-    /** Models in the order omp lists them, and the effort levels of the current one. @returns {Promise<ModelMenu>} */
+    /** Models in the order the harness lists them, and the effort levels of the current one. @returns {Promise<ModelMenu>} */
     async function modelMenu() {
-      if (agy())
+      if (harness() !== 'omp')
         return {
-          models: optionChoices('model').map((o) => ({ provider: 'antigravity', id: o.id, name: o.label, current: o.current, pick: o.pick })),
-          efforts: optionChoices('thought_level'),
+          models: optionChoices('model').map((o) => ({ provider: acpProvider(), id: o.id, name: o.label, current: o.current, pick: o.pick })),
+          efforts: has('thinking') ? optionChoices('thought_level') : [],
         };
       const [listed, levels] = await Promise.all([listFrom({ type: 'get_available_models' }, 'models'), listFrom({ type: 'get_available_thinking_levels' }, 'levels')]);
       const models = listed.map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
@@ -1043,7 +1070,18 @@ function createPane(body, ctx, daemon) {
         })),
       };
     }
-    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, agy() ? null : () => openSignIn(modelBtn)));
+    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, harness() !== 'omp' ? null : () => openSignIn(modelBtn)));
+    modeBtn.addEventListener('click', () =>
+      openPicker(
+        modeBtn,
+        (state.modes?.availableModes ?? []).map((m) => ({
+          label: m.name,
+          detail: m.description ?? undefined,
+          current: m.id === state.modes?.currentModeId,
+          pick: () => void viaDaemon('mode', (s) => daemon.setMode(s, m.id)),
+        })),
+      ),
+    );
     // Each prompt carries the toggle as shown, so a click counts at once; keeping it is only for other windows and later.
     mirrorBtn.addEventListener('click', () => {
       const on = !mirrorOn();
@@ -1076,7 +1114,6 @@ function createPane(body, ctx, daemon) {
         { placeholder: 'Search providers' },
       );
     info.signIn.addEventListener('click', () => openSignIn(info.signIn));
-
     const asTarget = () => ({ sessionFile: file, session, cwd: cwd() });
     const offPullDrag = attachPullDrag({ root: transcript, ctx, base: () => (cwd() ? { repo: githubRepo, cwd: cwd() } : null), parent: asTarget });
     const offFileRefs = attachFileRefs({
@@ -1130,7 +1167,7 @@ function createPane(body, ctx, daemon) {
 
     function updateSuggestions() {
       const match = /^\/(\S*)$/.exec(draft.value);
-      if (!match && !agy() && shellCommand(draft.value) !== null) {
+      if (!match && has('shell') && shellCommand(draft.value) !== null) {
         if (!shellFiles.update()) suggestions.hide();
         return;
       }
@@ -1143,7 +1180,7 @@ function createPane(body, ctx, daemon) {
       pulls.close();
       const q = match[1].toLowerCase();
       const names = (/** @type {SlashCommand} */ c) => [c.name, ...c.aliases].map((n) => n.toLowerCase());
-      const all = commandsFor(agy(), state.commands);
+      const all = commandsFor(has, harness(), state.commands);
       const starts = all.filter((c) => names(c).some((n) => n.startsWith(q)));
       const commands = [...starts, ...all.filter((c) => !starts.includes(c) && names(c).some((n) => n.includes(q)))].slice(0, MAX_SUGGESTIONS);
       // Enter completes the highlighted command, as in Claude Code, unless what is typed is one already.
@@ -1363,7 +1400,12 @@ function createPane(body, ctx, daemon) {
       for (const which of /** @type {const} */ (['steering', 'followUp'])) {
         state.queue[which].forEach((text, i) => {
           const cancel = () => void rpc({ type: 'remove_queued_message', message: text, queue: which });
-          const actions = which === 'followUp' && !isContinueDirective(text) ? { sendNow: () => sendQueuedNow(text), edit: () => takeBack(text), cancel } : { cancel };
+          const actions =
+            harness() === 'omp'
+              ? which === 'followUp' && !isContinueDirective(text)
+                ? { sendNow: () => sendQueuedNow(text), edit: () => takeBack(text), cancel }
+                : { cancel }
+              : null;
           list.push({ key: `pending:${which}:${i}`, rev: text, render: () => renderPending(text, which, isContinueDirective(text), actions) });
         });
       }
@@ -1373,7 +1415,8 @@ function createPane(body, ctx, daemon) {
 
     /** @returns {Entry} */
     function welcome() {
-      const hint = agy() ? null : (daemon.improvements().hints[0] ?? null);
+      const isOmp = harness() === 'omp';
+      const hint = isOmp ? (daemon.improvements().hints[0] ?? null) : null;
       const answer = (/** @type {string} */ id, /** @type {'later' | 'never'} */ action) =>
         void daemon.answerImprovement(id, action).catch((err) => {
           addNote(state, 'error', 'improve', `Not saved: ${errorMessage(err)}`);
@@ -1381,9 +1424,9 @@ function createPane(body, ctx, daemon) {
         });
       return {
         key: 'welcome',
-        rev: `${version ?? ''}:${agy()}:${hint ? `${hint.id}:${hint.why}` : ''}`,
+        rev: `${version ?? ''}:${harness()}:${hint ? `${hint.id}:${hint.why}` : ''}`,
         render: () =>
-          renderWelcome(pickTip(tipRoll, !agy()), version, hint && {
+          renderWelcome(pickTip(tipRoll, isOmp), version, hint && {
             ...hint,
             setUp: async () => {
               const before = composer.text;
@@ -1541,59 +1584,83 @@ function createPane(body, ctx, daemon) {
 
     function drawToolbar() {
       const s = state.session;
+      const h = harness();
       const live = ready();
+      const hasModels = has('models');
       const lastAt = state.items.findLast((i) => (i.kind === 'user' || i.kind === 'assistant') && i.at !== null);
       info.draw({
         cwd: shortCwd(cwd()),
-        progress: turnProgress(state),
+        harness: h !== 'omp' && !hasModels ? harnessLabel() : null,
+        progress: has('todo') ? turnProgress(state) : null,
         context: s.contextPercent,
-        cost: tallyCost(state.cost),
+        cost: has('cost') ? tallyCost(state.cost) : 0,
         lastAt: lastAt && (lastAt.kind === 'user' || lastAt.kind === 'assistant') ? lastAt.at : null,
         error: Boolean(state.lastError),
-        signIn: live && !agy() && needsLogin(state),
+        signIn: live && h === 'omp' && needsLogin(state),
       });
       if (s.model) learnModelNames([s.model]);
-      const chipProvider = agy() ? 'antigravity' : (s.model?.provider ?? '');
-      const chipName = s.model ? shortModelName(modelName(s.model)) : 'Model';
-      const chipEffort = agy()
-        ? (optionChoices('thought_level').find((o) => o.current)?.label ?? '')
-        : !s.thinkingLevel
-          ? ''
-          : s.thinkingLevel === 'off'
-            ? 'Effort off'
-            : effortName(s.thinkingLevel);
-      const chipKey = `${chipProvider}\n${chipName}\n${chipEffort}`;
-      if (chipKey !== modelChipKey) {
-        modelChipKey = chipKey;
-        modelBtn.replaceChildren(...(chipProvider ? [providerIcon(chipProvider)] : []), el('span', 'omp-model-name', chipName), ...(chipEffort ? [el('span', 'omp-model-effort', chipEffort)] : []));
-        modelBtn.setAttribute('aria-label', `Model: ${chipName}${chipEffort ? `, effort ${chipEffort}` : ''}`);
+      modelBtn.hidden = !hasModels;
+      if (hasModels) {
+        const chipProvider = h !== 'omp' ? acpProvider() : (s.model?.provider ?? '');
+        const chipName = `${h !== 'omp' ? `${harnessLabel()} · ` : ''}${s.model ? shortModelName(modelName(s.model)) : 'Model'}`;
+        const chipEffort =
+          h !== 'omp'
+            ? has('thinking')
+              ? (optionChoices('thought_level').find((o) => o.current)?.label ?? '')
+              : ''
+            : !s.thinkingLevel
+              ? ''
+              : s.thinkingLevel === 'off'
+                ? 'Effort off'
+                : effortName(s.thinkingLevel);
+        const chipKey = `${chipProvider}\n${chipName}\n${chipEffort}`;
+        if (chipKey !== modelChipKey) {
+          modelChipKey = chipKey;
+          modelBtn.replaceChildren(...(chipProvider ? [providerIcon(chipProvider)] : []), el('span', 'omp-model-name', chipName), ...(chipEffort ? [el('span', 'omp-model-effort', chipEffort)] : []));
+          modelBtn.setAttribute('aria-label', `Model: ${chipName}${chipEffort ? `, effort ${chipEffort}` : ''}`);
+        }
+      }
+      const modes = state.modes;
+      const hasModes = Boolean(modes && modes.availableModes.length > 0);
+      modeBtn.hidden = !hasModes;
+      if (modes && hasModes) {
+        const currentMode = modes.availableModes.find((mode) => mode.id === modes.currentModeId);
+        setText(modeBtn, `Mode: ${currentMode?.name ?? modes.currentModeId}`);
       }
       // A saved conversation whose id is not known yet (still loading, or waking) keeps what Mirror showed, rather than flicker.
       const target = daemon.settings()?.mirrorModel;
       if (ompId() !== null || (file === null && !saved())) {
-        mirrorBtn.hidden = !target || agy() || s.model?.provider === target.provider;
+        mirrorBtn.hidden = !target || harness() !== 'omp' || s.model?.provider === target.provider;
         if (target && !mirrorBtn.hidden) {
           mirrorBtn.setAttribute('aria-label', `Mirror to ${shortModelName(target.name)}`);
           mirrorBtn.setAttribute('aria-pressed', String(mirrorOn()));
         }
       }
-      node.classList.toggle('is-agy', agy());
+      node.classList.toggle('no-rewind', !has('rewind'));
       const known = meta()?.harness ?? asleep?.harness;
-      if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
+      const paramHarness = known && known !== 'omp' ? known : null;
+      if (known && paramHarness !== params().harness) ctx.setParams({ harness: paramHarness });
       stopBtn.disabled = !live || !state.streaming;
     }
 
     function drawComposer() {
       composer.root.classList.toggle('is-waking', waking !== null);
-      const hints = coarse.matches ? '' : agy() ? '. @ files, # pull requests, / commands' : '. @ files, # pull requests, / commands, ! shell';
+      const hints = coarse.matches ? '' : has('shell') ? '. @ files, # pull requests, / commands, ! shell' : '. @ files, # pull requests, / commands';
       const steerKey = MAC ? '⌘↵' : 'Ctrl+↵';
-      const busy = agy()
-        ? `Antigravity is working…${coarse.matches ? '' : ' (Esc stops)'}`
-        : coarse.matches
-          ? 'Queue a message for when it’s done'
-          : 'Queue a message for when it’s done · Esc stops';
+      const canQueue = has('queue');
+      const canSteer = has('steer');
+      const busy =
+        !canQueue && !canSteer
+          ? `${harnessLabel()} is working…${coarse.matches ? '' : ' (Esc stops)'}`
+          : coarse.matches
+            ? 'Queue a message for when it’s done'
+            : queued() !== null
+              ? `↑ edits the queued message${canSteer ? ` · ${steerKey} sends it now` : ''}`
+              : canQueue
+                ? `Queue a message for when it’s done${canSteer ? ` · ${steerKey} sends now` : ''} · Esc stops`
+                : 'Steer the agent… (Esc stops)';
       draft.placeholder = state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
-      composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
+      composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : canQueue ? `↵ queue${canSteer ? ` · ${steerKey} send now` : ''}` : canSteer ? '↵ steer' : '');
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
@@ -1612,7 +1679,7 @@ function createPane(body, ctx, daemon) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let coldTimer;
     function drawCold() {
-      const at = coldAfterMs === null || agy() ? null : coldAt(state, coldAfterMs);
+      const at = coldAfterMs === null || !has('compaction') ? null : coldAt(state, coldAfterMs);
       const wait = at === null ? null : at - Date.now();
       node.classList.toggle('is-cold', wait !== null && wait <= 0);
       clearTimeout(coldTimer);
@@ -1643,6 +1710,8 @@ function createPane(body, ctx, daemon) {
           return null;
         case 'rates':
           return state.cost.unpriced.size ? 'toolbar' : null;
+        case 'harnesses':
+          return 'toolbar';
         case 'schedule':
           if (daemon.inMainChat(file) !== drawnMainChat) return 'all';
           return lines.scheduledChanged() ? 'scheduled' : null;

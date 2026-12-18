@@ -1,6 +1,17 @@
-/** A conversation read from its journal, for a window to show while no omp process holds it. */
+/** A conversation read from its journal, for a window to show while no agent process holds it. */
+import { ACP_BASE_CAPABILITIES, acpHint } from '../src/acp/profile.js';
 import { slimMessage } from '../src/omp/event-log.js';
-/** @import { AcpEntry, Conversation } from './wire.js' */
+/** @import { AcpJournalEntry, Conversation } from './wire.js' */
+
+/** The ACP journal format Cockpit writes (acp-session.js). A journal without a version is Phase 1's, the same format. */
+export const ACP_JOURNAL_VERSION = 1;
+
+/**
+ * Whether a journal header is an ACP journal's in a format this Cockpit does not read: every
+ * reader (listing, showing, waking) flags it alike, and none misreads it. omp's own journals are omp's.
+ * @param {Record<string, any>} header
+ */
+export const unreadableAcpJournal = (header) => typeof header.harness === 'string' && header.harness !== 'omp' && header.version !== undefined && header.version !== ACP_JOURNAL_VERSION;
 
 /** @param {unknown} timestamp @returns {number} */
 const epoch = (timestamp) => {
@@ -58,9 +69,22 @@ export const conversationOf = (file, text) => conversationOfEntries(file, journa
 export function conversationOfEntries(file, entries) {
   const header = entries.find((e) => e.type === 'session');
   if (typeof header?.id !== 'string') return null;
-  if (header.harness === 'agy') {
-    const acp = /** @type {AcpEntry[]} */ (entries.filter((e) => e.type === 'acp'));
-    return { file, id: header.id, cwd: typeof header.cwd === 'string' ? header.cwd : null, title: null, model: null, thinkingLevel: null, messages: [], harness: 'agy', entries: acp };
+  if (typeof header.harness === 'string' && header.harness !== 'omp') {
+    const unsupported = unreadableAcpJournal(header);
+    return {
+      file,
+      id: header.id,
+      cwd: typeof header.cwd === 'string' ? header.cwd : null,
+      title: null,
+      model: null,
+      thinkingLevel: null,
+      messages: [],
+      harness: header.harness,
+      capabilities: ACP_BASE_CAPABILITIES,
+      acp: acpHint(header.harness, header.base),
+      entries: unsupported ? [] : /** @type {AcpJournalEntry[]} */ (entries.filter((e) => e.type !== 'session')),
+      ...(unsupported ? { unsupportedVersion: Number(header.version) } : {}),
+    };
   }
   const title = entries.find((e) => e.type === 'title' && typeof e.title === 'string')?.title;
   const path = currentPath(entries.filter((e) => e.type !== 'title' && e.type !== 'session'));

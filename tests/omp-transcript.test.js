@@ -146,6 +146,7 @@ describe('frames the pane does not know', () => {
   });
 });
 
+
 describe('the event log a window replays', () => {
     /** @param {SessionEvent[]} events */
   function kept(events) {

@@ -13,6 +13,7 @@ async function until(done) {
   }
 }
 
+
 test('a schedule file from before quiet runs loads with its prompts as they ran then; a repeat keeps its time of day', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cockpit-schedule-'));
   try {

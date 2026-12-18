@@ -14,11 +14,13 @@
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
 /** @import { TelegramView } from './telegram.js' */
+/** @import { AcpProfileHint, Capability } from '../src/acp/profile.js' */
+/** @import { HarnessInfo } from './harnesses.js' */
 /** @import { MirrorChoices } from './mirror.js' */
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
-/** @typedef {'omp' | 'agy'} Harness */
+/** The harness profile running a conversation (`omp`, `agy`, or a user ACP profile id). @typedef {string} Harness */
 
 /**
  * @typedef {{
@@ -34,6 +36,8 @@
  *   startedAt: number,
  *   ompId: string | null,
  *   harness: Harness,
+ *   capabilities: readonly Capability[],
+ *   acp?: AcpProfileHint,
  * }} SessionMeta
  */
 
@@ -52,7 +56,7 @@
  */
 
 /**
- * agy conversations carry `entries` and empty `messages`.
+ * ACP conversations carry `entries` and empty `messages`; `unsupportedVersion` flags unknown formats.
  * @typedef {{
  *   file: string,
  *   id: string,
@@ -63,11 +67,30 @@
  *   messages: Record<string, any>[],
  *   archived?: boolean,
  *   harness?: Harness,
- *   entries?: AcpEntry[],
+ *   capabilities?: readonly Capability[],
+ *   acp?: AcpProfileHint,
+ *   entries?: AcpJournalEntry[],
+ *   unsupportedVersion?: number,
  * }} Conversation
  */
 
-/** @typedef {{ type: 'acp', at: number, dir: 'in' | 'out', message: Record<string, any>, answers?: string }} AcpEntry */
+/** @typedef {{ type: 'acp', at: number, dir: 'in' | 'out', message: Record<string, any>, answers?: string, more?: true, step?: string }} AcpEntry */
+
+/** One block of a reply step as the daemon journals it whole: its text, or its thinking. @typedef {{ kind: 'text', text: string } | { kind: 'thinking', text: string, redacted: boolean }} StepBlock */
+
+/**
+ * One event emitted by the daemon itself in a conversation: an assembled reply step (`step`),
+ * live queue state (`queue`), or a mode change (`mode`).
+ * @typedef {(
+ *   | { event: 'step', step: string, messageId: string | null, blocks: StepBlock[] }
+ *   | { event: 'queue', queue: Array<{ id: string, from: string, text: string }> }
+ *   | { event: 'mode', modeId: string, userSet: boolean }
+ * )} CockpitEventBody
+ */
+
+/** A `cockpit` event as an ACP journal keeps it in order with `acp` entries. @typedef {({ type: 'cockpit', at: number } & CockpitEventBody)} CockpitEntry */
+
+/** One entry in an ACP journal (known `acp` / `cockpit`, or an unknown record shown as unrecognised). @typedef {AcpEntry | CockpitEntry | ({ type: string, at?: number } & Record<string, any>)} AcpJournalEntry */
 
 /**
  * @typedef {{
@@ -91,13 +114,14 @@
  *   | { kind: 'sent', command: Record<string, any> }
  *   | { kind: 'stderr', line: string }
  *   | { kind: 'garbled', line: string, error: string }
- *   | { kind: 'acp', dir: 'in' | 'out', message: Record<string, any>, answers?: string }
- *   | { kind: 'acp-history', entries: AcpEntry[] }
+ *   | { kind: 'acp', dir: 'in' | 'out', message: Record<string, any>, answers?: string, more?: true, step?: string }
+ *   | { kind: 'acp-history', entries: AcpJournalEntry[] }
+ *   | ({ kind: 'cockpit' } & CockpitEventBody)
  * ) & { seq: number, at: number, session: string }} SessionEvent
  */
 
 /**
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorChoices, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, harnesses: HarnessInfo[], bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorChoices, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
  */
 
 /** @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity */
@@ -149,6 +173,7 @@
 /** @typedef {{ kind: 'annotations', ompId: string, annotations: Annotation[] }} AnnotationsEvent */
 
 /** @typedef {{ kind: 'settings', settings: DaemonSettings }} SettingsEvent */
+/** @typedef {{ kind: 'harnesses', harnesses: HarnessInfo[] }} HarnessesEvent */
 
 /** @typedef {{ kind: 'bugbot', watches: BugbotWatch[] }} BugbotEvent */
 
@@ -171,10 +196,10 @@
 /** @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** Too large for the stream; read via GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | HarnessesEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
- * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string, agy: boolean }} DaemonConfig
+ * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string }} DaemonConfig
  */
 
 /**

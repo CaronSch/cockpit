@@ -4,6 +4,7 @@ import { errorMessage } from '../ui/format.js';
 import { directoryForm } from '../ui/directory-form.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
+/** @import { Harness } from '../../daemon/wire.js' */
 
 export const REFUSED = 'The daemon refused this page.';
 
@@ -21,28 +22,39 @@ export function statusScreen(status) {
 }
 
 /**
- * @param {{ daemon: DaemonClient, ctx: WidgetContext, cwd: string | null, harness: 'agy' | null, waiting: boolean, started: () => void }} o
+ * @param {{ daemon: DaemonClient, ctx: WidgetContext, cwd: string | null, harness: Harness | null, waiting: boolean, started: () => void, onRefresh?: (fn: () => void) => void }} o
  *   `waiting`: a message waits for the conversation (a fork that failed); `started` follows a start
  */
-export function setupScreen({ daemon, ctx, cwd, harness, waiting, started }) {
+export function setupScreen({ daemon, ctx, cwd, harness, waiting, started, onRefresh }) {
   const choice = el('div', 'omp-harness');
   choice.setAttribute('role', 'radiogroup');
   choice.setAttribute('aria-label', 'Agent');
   choice.hidden = true;
-  for (const [value, text] of [['omp', 'omp'], ['agy', 'Antigravity']]) {
-    const label = el('label', 'omp-harness-option');
-    const input = el('input');
-    input.type = 'radio';
-    input.name = 'harness';
-    input.value = value;
-    input.checked = value === (harness ?? 'omp');
-    label.append(input, text);
-    choice.append(label);
-  }
-  daemon
-    .config()
-    .then((c) => (choice.hidden = !c.agy))
-    .catch(() => {});
+  const radioName = `harness-${Math.random().toString(36).slice(2)}`;
+  const fill = () => {
+    const checked = /** @type {HTMLInputElement | null} */ (choice.querySelector('input:checked'))?.value ?? harness ?? 'omp';
+    const installed = daemon.harnesses().filter((h) => h.installed);
+    choice.hidden = installed.length <= 1;
+    if (installed.length <= 1) {
+      choice.replaceChildren();
+      return;
+    }
+    const picked = installed.some((h) => h.id === checked) ? checked : 'omp';
+    choice.replaceChildren(
+      ...installed.map((h) => {
+        const label = el('label', 'omp-harness-option');
+        const input = el('input');
+        input.type = 'radio';
+        input.name = radioName;
+        input.value = h.id;
+        input.checked = h.id === picked;
+        label.append(input, h.name);
+        return label;
+      }),
+    );
+  };
+  fill();
+  onRefresh?.(fill);
   return directoryForm({
     daemon,
     title: 'Where should the agent work?',
@@ -51,9 +63,9 @@ export function setupScreen({ daemon, ctx, cwd, harness, waiting, started }) {
     note: waiting ? 'A message waits for this conversation: it goes in the message box once the agent starts, for you to read and send.' : null,
     choice,
     start: async (dir) => {
-      const agy = /** @type {HTMLInputElement | null} */ (choice.querySelector('input:checked'))?.value === 'agy';
-      const meta = await daemon.createSession({ cwd: dir, workspace: ctx.workspace, harness: agy ? 'agy' : 'omp' });
-      ctx.setParams({ session: meta.id, cwd: meta.cwd, sessionFile: null, harness: agy ? 'agy' : null });
+      const picked = /** @type {HTMLInputElement | null} */ (choice.querySelector('input:checked'))?.value ?? 'omp';
+      const meta = await daemon.createSession({ cwd: dir, workspace: ctx.workspace, harness: picked });
+      ctx.setParams({ session: meta.id, cwd: meta.cwd, sessionFile: null, harness: meta.harness === 'omp' ? null : meta.harness });
       started();
     },
   });

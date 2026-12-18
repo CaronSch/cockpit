@@ -267,6 +267,11 @@
   display: none;
 }
 
+.omp-info > .omp-harness-tag {
+  color: var(--color-text-dim);
+  white-space: nowrap;
+}
+
 /* Readings, not controls: one line of plain faint text. */
 .omp-info > .chip:not(.omp-badge-error) {
   padding: 0;
@@ -882,7 +887,8 @@
   color: var(--color-text);
 }
 
-.omp-session.is-agy .omp-rewind-btn,
+/* A conversation without the `rewind` capability hides rewind controls. */
+.omp-session.no-rewind .omp-rewind-btn,
 .is-set-aside .omp-rewind-btn {
   display: none;
 }

@@ -29,28 +29,29 @@ export function createDelivery({ hub, isArchived }) {
       check();
     });
 
-  /** @param {ConversationTarget} target @returns {Promise<string>} */
+  /** Atomic check-and-create via `hub.wake` so concurrent deliveries never start two sessions on one journal. @param {ConversationTarget} target @returns {Promise<string>} */
   async function holder(target) {
     const own = target.session ? hub.get(target.session)?.meta() : null;
     // Unless it moved onto another journal.
     if (own && awake(own) && (!target.sessionFile || own.sessionFile === target.sessionFile)) return own.id;
     const file = target.sessionFile;
-    const writing = file ? hub.writing(file) : null;
+    if (!file) throw new DeliveryRefused(404, 'the conversation is gone: nothing was said in it, or its journal was moved');
+    const writing = hub.writing(file);
     if (writing) return writing.id;
-    if (!file || !(await Bun.file(file).exists())) throw new DeliveryRefused(404, 'the conversation is gone: nothing was said in it, or its journal was moved');
+    if (!(await Bun.file(file).exists())) throw new DeliveryRefused(404, 'the conversation is gone: nothing was said in it, or its journal was moved');
     if (isArchived(file)) throw new DeliveryRefused(409, 'the conversation is archived: restore it to carry it on');
     const dir = await Bun.file(target.cwd).stat().catch(() => null);
-    return hub.create({ cwd: dir?.isDirectory() ? target.cwd : homedir(), resume: file, fork: null }).id;
+    return hub.wake({ cwd: dir?.isDirectory() ? target.cwd : homedir(), resume: file }).session.id;
   }
 
   return {
-    /** @param {ConversationTarget} target @param {string} message @returns {Promise<string>} */
-    async deliver(target, message) {
+    /** @param {ConversationTarget} target @param {string} message @param {string} [from] @returns {Promise<string>} */
+    async deliver(target, message, from = 'delivery') {
       const id = await holder(target);
       await untilReady(id);
       const session = hub.get(id);
       if (!session) throw new DeliveryRefused(409, 'the agent exited before it took the message');
-      const res = await session.prompt(message, 'followUp');
+      const res = await session.prompt(message, 'followUp', { from });
       if (!res.ok) throw new DeliveryRefused(409, `the agent did not take the message: ${res.error}`);
       return id;
     },
