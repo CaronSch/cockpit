@@ -23,8 +23,8 @@ const WIDE_TABLE_REPLY = [
 
 /** omp's own provider names; `key` signs in with an API key, `accounts` are those already signed in. */
 const PROVIDERS = [
-  { id: 'anthropic', name: 'Anthropic (Claude Pro/Max)', accounts: [{ credentialId: 1, label: 'ben@gattaca.com' }, { credentialId: 2, label: 'ops@gattaca.com' }] },
-  { id: 'openai-codex', name: 'ChatGPT Plus/Pro (Codex Subscription)', accounts: [{ credentialId: 3, label: 'ben@gattaca.com' }] },
+  { id: 'anthropic', name: 'Anthropic (Claude Pro/Max)', accounts: [{ credentialId: 1, label: 'ada@example.com' }, { credentialId: 2, label: 'ops@example.com' }] },
+  { id: 'openai-codex', name: 'ChatGPT Plus/Pro (Codex Subscription)', accounts: [{ credentialId: 3, label: 'ada@example.com' }] },
   { id: 'google-gemini-cli', name: 'Sign in with Google (AI Ultra)' },
   { id: 'gemini', name: 'Gemini API key', key: true },
   { id: 'zai', name: 'Z.AI (GLM Coding Plan · API key)', key: true },
@@ -51,9 +51,9 @@ if (args[0] === 'usage' && args.includes('--json')) {
   console.log(
     JSON.stringify({
       reports: [
-        report('anthropic', { credentialId: 1, email: 'ben@gattaca.com', orgName: 'Gattaca', subscriptionPlan: 'Max 20x' }, [limit('5-hour', '5h', 0.42, hours(2.3)), limit('Weekly', '7d', 0.68, hours(70))]),
-        report('anthropic', { credentialId: 2, email: 'ops@gattaca.com', orgName: 'Gattaca', subscriptionPlan: 'Max 5x' }, [limit('5-hour', '5h', 0.93, hours(0.8)), limit('Weekly', '7d', 0.37, hours(110))]),
-        report('openai-codex', { credentialId: 3, email: 'ben@gattaca.com', planType: 'pro' }, [limit('5-hour', '5h', 0.12, hours(4.1)), limit('Weekly', '7d', 0.4, hours(96))]),
+        report('anthropic', { credentialId: 1, email: 'ada@example.com', orgName: 'Example', subscriptionPlan: 'Max 20x' }, [limit('5-hour', '5h', 0.42, hours(2.3)), limit('Weekly', '7d', 0.68, hours(70))]),
+        report('anthropic', { credentialId: 2, email: 'ops@example.com', orgName: 'Example', subscriptionPlan: 'Max 5x' }, [limit('5-hour', '5h', 0.93, hours(0.8)), limit('Weekly', '7d', 0.37, hours(110))]),
+        report('openai-codex', { credentialId: 3, email: 'ada@example.com', planType: 'pro' }, [limit('5-hour', '5h', 0.12, hours(4.1)), limit('Weekly', '7d', 0.4, hours(96))]),
       ],
       accountsWithoutUsage: [],
     }),
