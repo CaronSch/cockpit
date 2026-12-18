@@ -1,5 +1,6 @@
 /** Setup. */
 import { button, el, setText } from '../ui/dom.js';
+import { checkCircleIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { createLogin } from '../ui/login.js';
 import { BROWSER_OPTIONS, MEMORY_OPTIONS, browserChoice, memoryChoice, phoneAccess } from '../ui/settings.js';
@@ -66,7 +67,7 @@ function choice(title, control) {
 export default {
   type: 'setup',
   title: 'Setup',
-  glyph: '✓',
+  icon: checkCircleIcon,
   description: 'What Cockpit needs here',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

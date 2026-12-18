@@ -11,7 +11,7 @@ import { conversationMatch, conversationOf, listConversations, listedName, runni
 import { sessionLinks } from '../sessions/links.js';
 import { ago, dayLabel, dueLabel, duration, toLocalInput } from '../timeline/time.js';
 import { elapsed } from '../omp/running-work.js';
-import { bellIcon } from '../ui/icons.js';
+import { bellIcon, timelineIcon } from '../ui/icons.js';
 /** @import { WidgetContext } from './registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { PastSession, ProblemReport, ScheduledTask } from '../../daemon/wire.js' */
@@ -26,7 +26,7 @@ const UNREAD_SHOWN_MS = 7 * 24 * 60 * MINUTE_MS;
 export default {
   type: 'timeline',
   title: 'Timeline',
-  glyph: '⇥',
+  icon: timelineIcon,
   description: 'News, agents at work, problems',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

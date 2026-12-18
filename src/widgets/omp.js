@@ -12,7 +12,7 @@ import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { chevronIcon } from '../ui/icons.js';
+import { chevronIcon, copyIcon, historyIcon, sparkleIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -77,7 +77,7 @@ addEventListener('pageshow', () => (leaving = false));
 export default {
   type: 'omp',
   title: 'Agent',
-  glyph: '✦',
+  icon: sparkleIcon,
   description: 'Chat with a coding agent',
   /** @param {LeafParams} params */
   newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: params.harness === 'agy' ? 'agy' : null }),
@@ -841,8 +841,8 @@ function createPane(body, ctx, daemon) {
           schedule();
         });
       /** @type {import('../ui/context-menu.js').MenuItem[]} */
-      const items = [{ label: 'Copy', run: () => void copy() }];
-      if (!state.streaming && !agy() && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', run: () => startRewind(key) });
+      const items = [{ label: 'Copy', icon: copyIcon, run: () => void copy() }];
+      if (!state.streaming && !agy() && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', icon: historyIcon, run: () => startRewind(key) });
       openContextMenu(card, items);
     }
 

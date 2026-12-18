@@ -1,5 +1,6 @@
 /** A subagent at work, followed live from its journal (omp/subagent-follow.js), read only. */
 import { el, setText } from '../ui/dom.js';
+import { subagentIcon } from '../ui/icons.js';
 import { shortCount } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { renderItem, renderWork } from '../omp/items-view.js';
@@ -26,7 +27,7 @@ const STATUS = { running: 'Running', done: 'Done', stopped: 'Stopped · its sess
 export default {
   type: 'subagent',
   title: 'Subagent',
-  glyph: '↳',
+  icon: subagentIcon,
   newParams: () => ({ file: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

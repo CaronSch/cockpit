@@ -1,6 +1,6 @@
 /** A prompt an agent scheduled for its conversation (daemon/schedule.js), to read whole and edit before it runs. */
 import { button, el, setText } from '../ui/dom.js';
-import { bellIcon } from '../ui/icons.js';
+import { bellIcon, clockIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { tabIndent } from '../ui/indent.js';
 import { getDaemon } from '../daemon/client.js';
@@ -16,7 +16,7 @@ const TICK_MS = 30_000;
 export default {
   type: 'scheduled',
   title: 'Scheduled prompt',
-  glyph: '◷',
+  icon: clockIcon,
   newParams: () => ({ id: null, name: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

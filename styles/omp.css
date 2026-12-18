@@ -287,6 +287,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+.omp-ring {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke-width: 2;
+}
+
+.omp-ring-track {
+  stroke: var(--color-line-strong);
+}
+
+.omp-ring-fill {
+  stroke: currentcolor;
+}
+
 .omp-meter:not([hidden], :empty) ~ .omp-meter:not([hidden], :empty)::before {
   content: '·';
   margin-inline-end: var(--space-2);
@@ -809,6 +825,16 @@
 .md-visual-block:is(:hover, :focus-within) > .md-visual-save,
 .md-code-block:is(:hover, :focus-within) > .md-code-copy {
   opacity: 1;
+}
+
+:is(.md-table-copy, .md-code-copy).is-icon {
+  display: grid;
+  padding: 3px;
+}
+
+:is(.md-table-copy, .md-code-copy) > .stroke-icon {
+  width: 12px;
+  height: 12px;
 }
 
 :is(.omp-rewind-btn, .md-table-copy, .md-code-copy):hover {

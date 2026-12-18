@@ -23,7 +23,7 @@ import { createConnectors } from './ui/connectors.js';
 import { createAccounts } from './ui/accounts.js';
 import { conversationMatch } from './sessions/running.js';
 import { button, el, iconButton } from './ui/dom.js';
-import { crossIcon, gripIcon, plusIcon } from './ui/icons.js';
+import { crossIcon, gripIcon, guessIcon, plusIcon } from './ui/icons.js';
 import { errorMessage } from './ui/format.js';
 import { getDaemon } from './daemon/client.js';
 import { openWorkspace } from './workspace/shown.js';
@@ -129,8 +129,8 @@ export async function createApp(root) {
     const grip = button('widget-grip');
     grip.append(gripIcon());
     grip.setAttribute('aria-label', `Move ${title}: drag, or Alt+Shift+Arrow keys`);
-    const glyph = el('span', 'widget-glyph', def?.glyph ?? '?');
-    glyph.setAttribute('aria-hidden', 'true');
+    const icon = el('span', 'widget-icon');
+    icon.append((def?.icon ?? guessIcon)());
     const heading = el('h2', 'widget-title');
     heading.id = `title-${leaf.id}`;
     const type = el('span', 'widget-type', title);
@@ -159,13 +159,13 @@ export async function createApp(root) {
     const actions = el('div', 'widget-actions');
     const close = iconButton(crossIcon(), `Close ${title}`);
     close.classList.add('widget-close');
-    head.append(grip, glyph, heading, tabs, ...plus, actions, close);
+    head.append(grip, icon, heading, tabs, ...plus, actions, close);
 
     const body = el('div', 'widget-body');
     body.id = panelId(leaf.id);
     frameEl.append(head, body);
     /** @type {TabFace} */
-    const face = { glyph: def?.glyph ?? '?', name: title, unread: false, activity: null };
+    const face = { icon: def?.icon ?? guessIcon, name: title, unread: false, activity: null };
     faces.set(leaf.id, face);
 
     /** @type {WidgetContext} */
@@ -199,8 +199,8 @@ export async function createApp(root) {
       setActivity(/** @type {WindowActivity} */ activity) {
         if (face.activity === activity) return;
         face.activity = activity;
-        if (activity) glyph.dataset.activity = activity;
-        else delete glyph.dataset.activity;
+        if (activity) icon.dataset.activity = activity;
+        else delete icon.dataset.activity;
         redrawTabs();
       },
       setLabel(/** @type {string | null} */ text) {
@@ -284,7 +284,7 @@ export async function createApp(root) {
   const strips = createTabStrips({
     frameElement: (id) => renderer.frameElement(id),
     frameElements: () => renderer.frameElements(),
-    describe: (id) => faces.get(id) ?? { glyph: '?', name: id, unread: false, activity: null },
+    describe: (id) => faces.get(id) ?? { icon: guessIcon, name: id, unread: false, activity: null },
   });
   /** @type {Tree} */
   let shownTree = null;
@@ -593,9 +593,9 @@ export async function createApp(root) {
   const starts = el('div', 'grid-empty-actions');
   for (const [type, label] of [['omp', 'New agent'], ['sessions', 'Sessions'], ['scratchpad', 'Notes']]) {
     const start = button('btn', '', () => addWidget(type));
-    const glyph = el('span', 'grid-empty-glyph', WIDGETS[type]?.glyph ?? '');
-    glyph.setAttribute('aria-hidden', 'true');
-    start.append(glyph, label);
+    const icon = el('span', 'grid-empty-icon');
+    icon.append(WIDGETS[type].icon());
+    start.append(icon, label);
     starts.append(start);
   }
   emptyEl.replaceChildren(starts, el('p', 'grid-empty-hint', 'Or drag any window in from + Window'));

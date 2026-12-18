@@ -1,7 +1,6 @@
 /** Diagrams and charts in agent replies. */
 import { getDaemon } from '../daemon/client.js';
 import { button, el } from '../ui/dom.js';
-import { errorMessage } from '../ui/format.js';
 import { showDrawing } from '../ui/image-viewer.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { renderCode } from './code-copy.js';
@@ -510,7 +509,7 @@ function saveControl(svg, kind) {
   const save = button('md-table-copy md-visual-save', 'Save');
   const report = copyReport(save, 'Save');
   /** @param {() => Promise<unknown>} act */
-  const run = (act) => () => void act().catch((err) => report('Save failed', errorMessage(err)));
+  const run = (act) => () => void act().catch(() => report('Save failed'));
   save.addEventListener('click', () =>
     openContextMenu(save, [
       { label: 'SVG file', run: run(async () => download(new Blob([svg], { type: 'image/svg+xml' }), `${kind}.svg`)) },

@@ -4,7 +4,7 @@ import { errorMessage, tildeHome } from '../ui/format.js';
 import { onZoom } from '../ui/zoom.js';
 import { directoryForm } from '../ui/directory-form.js';
 import { getDaemon } from '../daemon/client.js';
-import { fileIcon, folderIcon } from '../ui/icons.js';
+import { fileIcon, folderIcon, terminalIcon } from '../ui/icons.js';
 import { SHELL_PATH, matchEntries } from '../omp/file-mention.js';
 import { createSuggestions } from '../omp/suggestions.js';
 /** @import { DirListing } from '../../daemon/wire.js' */
@@ -19,7 +19,7 @@ import { createSuggestions } from '../omp/suggestions.js';
 export default {
   type: 'terminal',
   title: 'Terminal',
-  glyph: '❯',
+  icon: terminalIcon,
   description: 'A shell in a directory',
   /** @param {LeafParams} params */
   newTab: (params) => ({ startIn: typeof params.cwd === 'string' ? params.cwd : null }),

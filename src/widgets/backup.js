@@ -2,6 +2,7 @@
 import { categories, exportSummary, review, row, size, warnings } from '../backup/contents.js';
 import { getDaemon } from '../daemon/client.js';
 import { button, carriesFiles, el } from '../ui/dom.js';
+import { backupIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { askConfirm } from '../ui/dialog.js';
 import { readPref, writePref } from '../ui/prefs.js';
@@ -103,7 +104,7 @@ function passphrase(creating) {
 export default {
   type: 'backup',
   title: 'Backup & Restore',
-  glyph: '⇅',
+  icon: backupIcon,
   description: 'Encrypted backup, and restore',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

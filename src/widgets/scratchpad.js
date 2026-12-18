@@ -4,8 +4,7 @@
  */
 import { button, carriesFiles, el, iconButton } from '../ui/dom.js';
 import { openPicker } from '../ui/picker.js';
-import { crossIcon, fileIcon } from '../ui/icons.js';
-import { binIcon, notesIcon, plusIcon } from '../ui/icons.js';
+import { binIcon, crossIcon, fileIcon, noteIcon, notesIcon, plusIcon } from '../ui/icons.js';
 import { askConfirm } from '../ui/dialog.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
@@ -35,7 +34,7 @@ const newPadId = () => crypto.randomUUID().slice(0, 8);
 export default {
   type: 'scratchpad',
   title: 'Notes',
-  glyph: '✎',
+  icon: noteIcon,
   description: 'A page for screenshots and files',
   newParams: () => ({ pad: newPadId() }),
   newTab: () => ({ pad: newPadId() }),

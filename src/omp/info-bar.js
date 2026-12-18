@@ -1,5 +1,5 @@
 /** The row of quiet chips under an agent window's head. */
-import { button, el, setText } from '../ui/dom.js';
+import { button, el, setText, svg } from '../ui/dom.js';
 import { agoPrecise } from '../timeline/time.js';
 
 /**
@@ -17,6 +17,11 @@ export function createInfoBar(shown) {
   const count = el('span');
   progress.append(bar, count);
   const context = el('span', 'chip omp-meter');
+  const ring = svg('svg', { class: 'omp-ring', viewBox: '0 0 12 12', 'aria-hidden': 'true' });
+  const filled = svg('circle', { class: 'omp-ring-fill', cx: '6', cy: '6', r: '4.5', pathLength: '100', transform: 'rotate(-90 6 6)' });
+  ring.append(svg('circle', { class: 'omp-ring-track', cx: '6', cy: '6', r: '4.5' }), filled);
+  const contextText = el('span');
+  context.append(ring, contextText);
   const cost = el('span', 'chip omp-meter');
   const last = el('span', 'chip omp-meter');
   const error = el('span', 'chip omp-badge-error', 'error');
@@ -44,7 +49,11 @@ export function createInfoBar(shown) {
         bar.value = info.progress.done;
         setText(count, `${info.progress.done}/${info.progress.total}`);
       }
-      setText(context, info.context !== null ? `${info.context.toFixed(1)}% context` : '');
+      context.hidden = info.context === null;
+      if (info.context !== null) {
+        filled.setAttribute('stroke-dasharray', `${Math.min(info.context, 100)} 100`);
+        setText(contextText, `${info.context.toFixed(1)}% context`);
+      }
       setText(cost, info.cost > 0 ? `$${info.cost < 1 ? info.cost.toFixed(3) : info.cost.toFixed(2)}` : '');
       lastAt = info.lastAt;
       tick();

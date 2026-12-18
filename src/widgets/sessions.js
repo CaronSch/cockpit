@@ -1,6 +1,6 @@
 /** omp conversations, one list, sortable and narrowed to a directory. */
 import { button, el } from '../ui/dom.js';
-import { archiveIcon, chevronIcon, filterIcon, mailIcon, mailOpenIcon, recapIcon, sortIcon, unarchiveIcon } from '../ui/icons.js';
+import { archiveIcon, chevronIcon, filterIcon, listIcon, mailIcon, mailOpenIcon, openIcon, recapIcon, sortIcon, starIcon, unarchiveIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relativeTime, sortSessions } from '../sessions/order.js';
@@ -22,7 +22,7 @@ import { drawRecap } from '../ui/recap-card.js';
 export default {
   type: 'sessions',
   title: 'Sessions',
-  glyph: '☰',
+  icon: listIcon,
   description: 'Every agent conversation',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
@@ -248,19 +248,19 @@ function createSessionsWindow(body, ctx, daemon) {
     /** @type {import('../ui/context-menu.js').MenuItem[]} */
     const items = [];
     const c = conversationAt(row);
-    if (paramsFor(row)) items.push({ label: 'Show', run: () => show(row) });
+    if (paramsFor(row)) items.push({ label: 'Show', icon: openIcon, run: () => show(row) });
     const id = ompIdOf(row);
     if (id !== null) {
       const unread = daemon.unreadSince(id) !== null;
-      items.push({ label: unread ? 'Mark as read' : 'Mark as unread', run: () => mark(row, !unread) });
+      items.push({ label: unread ? 'Mark as read' : 'Mark as unread', icon: unread ? mailOpenIcon : mailIcon, run: () => mark(row, !unread) });
       const pinned = daemon.isPinned(id);
-      items.push({ label: pinned ? 'Unpin' : 'Pin to top', run: () => pin(row, !pinned) });
-      if (c && journalOf(c)) items.push({ label: 'Recap', run: () => recapRow(row) });
+      items.push({ label: pinned ? 'Unpin' : 'Pin to top', icon: starIcon, run: () => pin(row, !pinned) });
+      if (c && journalOf(c)) items.push({ label: 'Recap', icon: recapIcon, run: () => recapRow(row) });
     }
     /** @param {string} kind */
     const control = (kind) => /** @type {HTMLButtonElement} */ (row.querySelector(`.sessions-${kind}`));
-    if (c?.file && showArchived()) items.push({ label: 'Restore', run: () => void move(c, control('restore')) });
-    else if (c && archivable(c)) items.push({ label: 'Archive', run: () => void move(c, control('archive')) });
+    if (c?.file && showArchived()) items.push({ label: 'Restore', icon: unarchiveIcon, run: () => void move(c, control('restore')) });
+    else if (c && archivable(c)) items.push({ label: 'Archive', icon: archiveIcon, run: () => void move(c, control('archive')) });
     openContextMenu(anchor, items, at);
   }
 

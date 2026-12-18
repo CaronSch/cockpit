@@ -19,7 +19,7 @@ import runs from './runs.js';
 /** @import { Leaf, LeafParams } from '../layout/grid-model.js' */
 /** @import { DragEndResult } from '../interaction/drag-controller.js' */
 /** @import { Atom } from '../state/atom.js' */
-/** What a window's agent is doing: its glyph turns while `working`, goes amber while `asking`. @typedef {'working' | 'asking' | null} WindowActivity */
+/** What a window's agent is doing: its icon turns while `working`, goes amber while `asking`. @typedef {'working' | 'asking' | null} WindowActivity */
 /**
  * This screen's windows: `windows` in screen order, `used` the window of each type used last
  * (`showWidget`'s), `pointed` the one under the pointer, else the focused one.
@@ -33,7 +33,7 @@ import runs from './runs.js';
  *   one that shows them (`same`), else fills a `blank` one, else opens a tab beside it.
  * - `dragWidget` lets the user drop a new window as from the palette; `into` shows it in a window
  *   of `type` dropped on.
- * - `setUnread` lights the border and tab dot; `setActivity` the glyph; `setLabel` names what it
+ * - `setUnread` lights the border and tab dot; `setActivity` the icon; `setLabel` names what it
  *   shows; `setCrumb` puts a quiet prefix before it in the head (the project), in the type's place.
  * - `headActions` holds the window's own controls in its head (they never drag it).
  * - `setHoverCard(fill)` gives the window a card that opens under its title (or tab) while the
@@ -67,7 +67,7 @@ import runs from './runs.js';
  * on their own have one, not those opened from an agent's chips. `newParams` gives a new window its
  * starting settings; `newTab` puts a + in its head that opens another of its type as a tab beside
  * it, with settings drawn from this one's.
- * @typedef {{ type: string, title: string, glyph: string, description?: string,
+ * @typedef {{ type: string, title: string, icon: () => SVGElement, description?: string,
  *   newParams?: () => LeafParams,
  *   newTab?: (params: LeafParams) => LeafParams,
  *   mount(body: HTMLElement, ctx: WidgetContext): WidgetInstance }} WidgetDef

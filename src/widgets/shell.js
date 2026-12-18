@@ -1,5 +1,6 @@
 /** A shell command an agent runs, read only. */
 import { button, el, setText } from '../ui/dom.js';
+import { promptIcon } from '../ui/icons.js';
 import { json } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { elapsed } from '../omp/running-work.js';
@@ -24,7 +25,7 @@ const PROGRESS_QUESTION =
 export default {
   type: 'shell',
   title: 'Shell command',
-  glyph: '$',
+  icon: promptIcon,
   newParams: () => ({ sessionFile: null, session: null, subagent: null, call: null, name: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

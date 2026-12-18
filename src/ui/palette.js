@@ -12,9 +12,9 @@ function createItem(def, description) {
   const li = el('li');
   const item = button('palette-item');
   item.dataset.type = def.type;
-  const glyph = el('span', 'palette-glyph', def.glyph);
-  glyph.setAttribute('aria-hidden', 'true');
-  item.append(glyph, el('span', 'palette-name', def.title), el('span', 'palette-desc', description));
+  const icon = el('span', 'palette-icon');
+  icon.append(def.icon());
+  item.append(icon, el('span', 'palette-name', def.title), el('span', 'palette-desc', description));
   li.append(item);
   return li;
 }

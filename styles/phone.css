@@ -466,6 +466,16 @@ body:has(.phone.is-edge-dragging) {
   align-items: center;
 }
 
+.context-menu.has-icons .context-menu-item {
+  gap: var(--space-3);
+}
+
+.context-menu-item > .stroke-icon,
+.context-menu-icon {
+  width: 18px;
+  height: 18px;
+}
+
 .picker-search {
   height: 50px;
   font-size: max(16px, var(--text-base));

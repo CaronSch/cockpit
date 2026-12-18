@@ -1,5 +1,6 @@
 /** A text file to read, and edit, beside the agents. */
 import { button, el, setText } from '../ui/dom.js';
+import { fileIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
 import { onZoom } from '../ui/zoom.js';
@@ -17,7 +18,7 @@ import { PLAIN_PATH } from '../omp/file-mention.js';
 export default {
   type: 'file',
   title: 'File',
-  glyph: '¶',
+  icon: fileIcon,
   description: 'Read and edit a text file',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */
