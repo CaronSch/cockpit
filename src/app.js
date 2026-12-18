@@ -37,7 +37,7 @@ import { WIDGETS, newWidgetLeaf } from './widgets/registry.js';
 /** @import { GridApi } from './interaction/drag-controller.js' */
 /** @import { TabFace } from './render/tab-strip.js' */
 
-const LAYOUT_OPTIONS = Object.freeze({ gap: 6, minWidth: 180, minHeight: 120 });
+const LAYOUT_OPTIONS = Object.freeze({ gap: 8, minWidth: 180, minHeight: 120 });
 const STACK_BREAKPOINT = 640;
 const STACK_ROW_HEIGHT = 260;
 /** @template {Element} [T=HTMLElement] @param {ParentNode} root @param {string} selector @returns {T} */

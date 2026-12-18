@@ -805,7 +805,7 @@ input[type='radio']:checked {
 
 .deck {
   min-height: 0;
-  padding: 0 6px 6px;
+  padding: 0 8px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   background-color: var(--color-deck);
@@ -865,7 +865,8 @@ input[type='radio']:checked {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--color-line);
+  /* A card on the deck, outlined only while focused: outlines side by side doubled up at the gaps. */
+  border: 1px solid transparent;
   border-radius: var(--radius-l);
   background: var(--color-surface);
   contain: strict;
