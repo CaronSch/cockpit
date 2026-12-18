@@ -2078,14 +2078,13 @@ img.omp-form-image,
   opacity: 0.6;
 }
 
-/* One line: the draft, then model, effort and Send beside it. The draft grows upward as it
-   wraps, the controls staying on its last line; in a narrow window they drop below it. */
+/* Two rows that never move: the draft across the full width, model and effort under its start,
+   Send under its end. */
 .omp-compose-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-1);
-  padding: 5px 5px 5px var(--space-3);
+  gap: 2px var(--space-1);
+  padding: 8px 6px 6px var(--space-3);
   transition: border-color var(--duration-fast);
 }
 
@@ -2093,29 +2092,66 @@ img.omp-form-image,
   border-color: var(--color-line-strong);
 }
 
-.omp-compose-row > :is(.omp-cards, .omp-card-editor) {
-  flex-basis: 100%;
-}
-
-.omp-compose-row.is-wide > .omp-draft {
+.omp-compose-row > :is(.omp-cards, .omp-card-editor, .omp-draft) {
   flex-basis: 100%;
 }
 
 .omp-compose-foot {
-  flex: none;
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 2px;
   min-width: 0;
-  max-width: 100%;
-  margin-inline-start: auto;
 }
 
+/* Its first button's icon lines up with the draft's text. */
 .omp-compose-tools {
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 2px;
+  margin: 0 auto 0 -9px;
+}
+
+.omp-compose-tools > .btn.btn-icon {
+  width: 28px;
+  padding: 0;
+}
+
+.omp-compose-tools .stroke-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.omp-compose-tools > .btn.omp-commands {
+  min-width: 28px;
+  padding: 0;
+  font: 500 var(--text-sm) / 1 var(--font-mono);
+}
+
+/* Commands only start a message, so it fades once there is one, keeping its place so nothing
+   shifts under the pointer; the hint only says what Enter does with one. */
+.omp-compose-row:has(> .omp-draft:not(:placeholder-shown)) .omp-commands {
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.omp-compose-row:has(> .omp-draft:placeholder-shown) .omp-compose-hint,
+.omp-composer.is-shell .omp-compose-hint {
+  display: none;
+}
+
+.omp-compose-hint {
+  margin-inline-end: var(--space-2);
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-2xs) / 1 var(--font-ui);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .omp-compose-hint {
+    display: none;
+  }
 }
 
 .omp-compose-tools > .btn,
@@ -2257,7 +2293,6 @@ img.omp-form-image,
 }
 
 .omp-draft {
-  flex: 1 1 8em;
   min-width: 0;
   resize: none;
   padding: 5px 0;

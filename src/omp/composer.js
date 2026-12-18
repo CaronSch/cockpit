@@ -1,6 +1,6 @@
 /** The agent pane's message box. */
-import { button, carriesFiles, el, svg } from '../ui/dom.js';
-import { crossIcon, fileIcon } from '../ui/icons.js';
+import { button, carriesFiles, el, iconButton, svg } from '../ui/dom.js';
+import { crossIcon, fileIcon, plusIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
 import { tabIndent } from '../ui/indent.js';
@@ -73,10 +73,29 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     sendBtn.setAttribute('aria-label', isShell ? 'Run' : 'Send');
   };
   sendFace(false);
+  const picker = el('input');
+  picker.type = 'file';
+  picker.multiple = true;
+  picker.hidden = true;
+  picker.addEventListener('change', () => {
+    attachFiles([...(picker.files ?? [])]);
+    picker.value = '';
+  });
+  const commandsBtn = button('btn omp-commands', '/', () => {
+    draft.value = '/';
+    draft.focus();
+    draft.dispatchEvent(new Event('input'));
+  });
+  commandsBtn.setAttribute('aria-label', 'Commands');
   const tools = el('div', 'omp-compose-tools');
+  tools.append(
+    iconButton(plusIcon(), 'Attach files', () => picker.click()),
+    commandsBtn,
+  );
+  const hint = el('span', 'omp-compose-hint');
   const foot = el('div', 'omp-compose-foot');
-  foot.append(tools, sendBtn);
-  row.append(cards, editor, draft, foot);
+  foot.append(tools, hint, sendBtn);
+  row.append(cards, editor, draft, foot, picker);
   root.append(mark, row);
   tabIndent(root);
 
@@ -87,16 +106,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const previews = new Set();
 
   const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE);
-  // The controls sit beside a one-line draft; once its text would wrap there, they move below it.
-  const fit = () => {
-    row.classList.remove('is-wide');
-    autosize(draft, { max: maxHeight() });
-    const style = getComputedStyle(draft);
-    const oneLine = parseFloat(style.lineHeight) * 1.5 + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    if (draft.scrollHeight <= oneLine) return;
-    row.classList.add('is-wide');
-    autosize(draft, { max: maxHeight() });
-  };
+  const fit = () => autosize(draft, { max: maxHeight() });
   const changed = () => {
     fit();
     drawMode();
@@ -296,6 +306,10 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     tools,
     draft,
     sendBtn,
+    /** What Enter does, shown while there is a draft. @param {string} text */
+    setHint(text) {
+      if (hint.textContent !== text) hint.textContent = text;
+    },
     get text() {
       return draft.value;
     },

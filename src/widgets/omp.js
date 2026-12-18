@@ -1665,6 +1665,7 @@ function createPane(body, ctx, daemon) {
             ? `↑ edits the queued message · ${steerKey} sends it now`
             : `Queue a message for when it’s done · ${steerKey} sends now · Esc stops`;
       draft.placeholder = state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
+      composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
