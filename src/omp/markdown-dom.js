@@ -114,7 +114,7 @@ function renderInline(node, options) {
     case 'break':
       return el('br');
     case 'link': {
-      // A link's own words stay as written: the link itself is what may be a pull request.
+      // A link's own words stay as written unless they name the pull request it links to by number.
       const a = withInline(el('a'), node.children, { ...options, inLink: true });
       a.href = node.href;
       a.target = '_blank';
@@ -122,8 +122,10 @@ function renderInline(node, options) {
       const pull = pullOfUrl(node.href);
       const other = pull ? null : elsewherePull(node.href);
       if (pull || other) {
-        // A bare URL reads as the pull request it names.
-        if (a.textContent === node.href) a.textContent = pull ? `${pull.repo}#${pull.number}` : `${other?.host} #${other?.number}`;
+        const words = a.textContent ?? '';
+        if (words === node.href || new RegExp(`(?<!\\w)${pull?.number ?? other?.number}(?!\\w)`).test(words)) {
+          a.textContent = pull ? `${pull.repo}#${pull.number}` : `${other?.host} #${other?.number}`;
+        }
         a.classList.add('md-pr-link');
         withIcon(a, pullIcon());
       }

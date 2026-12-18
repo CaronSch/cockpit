@@ -148,25 +148,6 @@
   margin: 0;
 }
 
-/* Folders to start in read as the recent folders below them do, not as code. */
-.omp-setup .omp-suggestion {
-  gap: var(--space-3);
-  padding: 6px var(--space-2);
-  border-radius: var(--radius-m);
-  font-size: var(--text-sm);
-}
-
-.omp-setup .omp-suggest .omp-suggestion-path {
-  color: var(--color-text);
-  font-family: var(--font-ui);
-}
-
-.omp-setup .omp-suggest .omp-suggestion .stroke-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--color-text-faint);
-}
-
 .omp-harness {
   display: flex;
   gap: var(--space-3);
@@ -2417,21 +2398,26 @@ img.omp-form-image,
 }
 
 .omp-suggestion-name,
-.omp-suggestion-hint,
-.omp-suggestion-path {
+.omp-suggestion-hint {
   font-family: var(--font-code);
 }
 
-.omp-suggestion-name,
-.omp-suggestion-path.is-dir,
-.omp-suggestion:has(.is-dir) .stroke-icon {
+.omp-suggestion-name {
   color: var(--color-accent);
+}
+
+/* Paths read as Setup's recent folders do, not as code. */
+.omp-suggestion:has(> .omp-suggestion-path) {
+  gap: var(--space-3);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-m);
+  font-size: var(--text-sm);
 }
 
 .omp-suggestion .stroke-icon {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   color: var(--color-text-faint);
 }
 
@@ -2764,6 +2750,27 @@ img.omp-form-image,
   font-family: var(--font-ui);
 }
 
+.omp-quote-pop .omp-quote-input {
+  padding-right: 22px;
+}
+
+.omp-quote-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  min-height: 22px;
+}
+
+.omp-quote-pop > .omp-quote-close {
+  top: 8px;
+}
+
+.omp-quote-close .stroke-icon {
+  width: 10px;
+  height: 10px;
+}
+
 .omp-quote-hint {
   align-self: flex-end;
   color: var(--color-text-faint);
@@ -2783,7 +2790,34 @@ img.omp-form-image,
   text-underline-offset: 3px;
 }
 
+/* Inline code a mark covers whole (annotation-marks.js): one underline along the chip, padding and
+   all, level with the text's: that is drawn 3px below the baseline and 2px thick, the chip's bottom
+   edge is 0.325em below it (the code font's descent and the padding). The part above the edge is a
+   background, the part below a shadow; either may be empty. */
+.md-inline-code:is(.omp-annotation-comment, .omp-quote-pending, .omp-annotation-ask) {
+  --mark-line: color-mix(in oklch, var(--color-accent) 75%, transparent);
+  --mark-lift: calc(0.325em - 3px);
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  background-image: linear-gradient(var(--mark-line), var(--mark-line));
+  background-position: left 0 bottom calc(var(--mark-lift) - 2px);
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+  box-shadow: 0 calc(2px - var(--mark-lift)) var(--mark-line);
+}
+
+.md-inline-code.omp-annotation-ask {
+  --mark-line: color-mix(in oklch, var(--color-ask) 75%, transparent);
+}
+
+.md-inline-code.omp-annotation-comment::highlight(omp-annotation-comment),
+.md-inline-code.omp-quote-pending::highlight(omp-quote-pending),
+.md-inline-code.omp-annotation-ask::highlight(omp-annotation-ask) {
+  text-decoration: none;
+}
+
 .omp-quote-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -2897,6 +2931,10 @@ blockquote.omp-quote-preview {
 
 .omp-quote-dock .omp-quote-preview {
   -webkit-line-clamp: 3;
+}
+
+.omp-quote-panel > blockquote.omp-quote-preview {
+  margin-right: 22px;
 }
 
 .omp-quote-panel:has(.omp-ask-thread) .omp-quote-preview {
