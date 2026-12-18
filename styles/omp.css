@@ -2355,6 +2355,11 @@ img.omp-form-image,
   height: 14px;
 }
 
+/* A line a pixel wide on pixel centres, so it stays sharp at 1×. */
+.omp-line .chip .small-clock {
+  stroke-width: 1.1;
+}
+
 .omp-suggest {
   flex: none;
   max-height: 16em;

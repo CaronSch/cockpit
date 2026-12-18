@@ -55,6 +55,13 @@ export const plugIcon = () => icon('M6 2v3M10 2v3M4 5h8v2.5a4 4 0 0 1-8 0zM8 11.
 
 export const clockIcon = () => icon('M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11zM8 5v3h2.5', 16);
 
+/** The clock for a 14px box with its hands on pixel centres, so a 1× screen shows it sharp. */
+export const smallClockIcon = () => {
+  const node = icon('M6.5 1.25a5.25 5.25 0 1 1 0 10.5a5.25 5.25 0 1 1 0-10.5zM6.5 3.5v3H9', 14);
+  node.classList.add('small-clock');
+  return node;
+};
+
 export const bellIcon = () => icon('M8 2v1.5M3 12.5h10M4.5 12.5V7a3.5 3.5 0 0 1 7 0v5.5M6.75 14.5h2.5', 16);
 
 export const gearIcon = () =>

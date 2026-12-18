@@ -1,6 +1,6 @@
 /** The line at the foot of an agent window: a chip per kind of work (shells, subagents, scheduled prompts) listing its items on hover or tap, and the plan. */
 import { button, el } from '../ui/dom.js';
-import { bellIcon, clockIcon, crossIcon } from '../ui/icons.js';
+import { bellIcon, crossIcon, smallClockIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { linkWindow } from '../ui/window-link.js';
 import { openOnHover } from '../ui/hover-menu.js';
@@ -177,7 +177,7 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
       const next = shown.find((s) => !s.missed)?.when;
       const tone = shown.some((s) => s.failed) ? ' is-failed' : shown.some((s) => s.missed) || unseen ? ' is-missed' : '';
       const text = tasks.length ? `${tasks.length} scheduled` : unseen ? `${unseen} new run${unseen === 1 ? '' : 's'}` : 'Runs';
-      const face = [clockIcon(), el('span', 'omp-chip-text', text), ...(tasks.length && next ? [el('span', 'omp-chip-kind', `next ${next}`)] : [])];
+      const face = [smallClockIcon(), el('span', 'omp-chip-text', text), ...(tasks.length && next ? [el('span', 'omp-chip-kind', `next ${next}`)] : [])];
       scheduled.replaceChildren(...summary({ className: `omp-scheduled-sum${tone}`, face, label: `${text}. Lists them`, head: 'Scheduled', rows: chips }));
       sync();
     },
