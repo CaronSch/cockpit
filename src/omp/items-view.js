@@ -89,6 +89,21 @@ export function renderItem(item, ctx) {
     }
     case 'unrecognised':
       return collapsible(ctx, item.key, 'omp-unrecognised', [`unrecognised: ${item.label}`], () => [el('pre', 'omp-pre', item.raw)]);
+    case 'answer': {
+      const node = el('div', 'omp-msg omp-answer');
+      if (item.outcome !== 'answered') {
+        node.append(el('div', 'omp-answer-label', item.outcome === 'cancelled' ? 'You dismissed the question' : 'The question timed out unanswered'));
+        return node;
+      }
+      node.append(el('div', 'omp-answer-label', 'You answered'));
+      for (const { question, answer } of item.answers) {
+        const row = el('div', 'omp-answer-row');
+        if (question) row.append(el('div', 'omp-answer-question', question));
+        row.append(el('div', 'omp-answer-text', answer));
+        node.append(row);
+      }
+      return node;
+    }
     case 'side': {
       const node = el('div', `omp-side is-${item.status}`);
       const head = el('div', 'omp-side-head');

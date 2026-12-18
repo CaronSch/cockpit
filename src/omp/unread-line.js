@@ -16,7 +16,7 @@ export function unreadLineAt(items, from) {
     const item = items[i];
     if (item.kind === 'runs') continue;
     if ((item.kind === 'user' || item.kind === 'assistant') && (item.at === null || item.at >= from)) break;
-    if (item.kind === 'user' && !item.byAgent) {
+    if ((item.kind === 'user' && !item.byAgent) || item.kind === 'answer') {
       at = i;
       response = false;
     } else if (at === -1) continue;

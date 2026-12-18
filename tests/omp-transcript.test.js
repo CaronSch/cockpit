@@ -208,3 +208,25 @@ describe('omp’s idle compaction marker', () => {
     assert.deepEqual(line?.kind === 'compaction' && [line.cause, line.status, line.tokensBefore, line.tokensAfter], ['cold', 'done', 300_000, 50_000]);
   });
 });
+
+describe('an answer to the agent’s question', () => {
+  /** @param {string} id @param {Record<string, any>} result @param {boolean} [isError] */
+  const askResult = (id, result, isError = false) => [
+    frame({ type: 'message_end', message: assistant([{ type: 'toolCall', id, name: 'ask', arguments: { html: '<form></form>' } }], { stopReason: 'toolUse' }), messageId: `a-${id}` }),
+    frame({ type: 'message_end', message: { role: 'toolResult', toolCallId: id, toolName: 'ask', content: [{ type: 'text', text: result.text }], details: result.details, isError, timestamp: 2 }, messageId: `r-${id}` }),
+  ];
+  const answers = (/** @type {Transcript} */ state) => state.items.flatMap((i) => (i.kind === 'answer' ? [[i.outcome, i.answers.map((a) => `${a.question} = ${a.answer}`)]] : []));
+
+  test('keeps each question and the answer in words', () => {
+    const state = run(askResult('c1', { text: 'User answers: {}', details: { answers: [{ name: 'db', question: 'Which database?', answer: 'Postgres: relational' }] } }));
+    assert.deepEqual(answers(state), [['answered', ['Which database? = Postgres: relational']]]);
+  });
+
+  test('says a dismissed question was dismissed, and an error that is not one stays a failed step', () => {
+    const state = run([
+      ...askResult('c2', { text: 'Ask tool was cancelled by the user', details: {} }, true),
+      ...askResult('c3', { text: 'Form field "database" must carry one string', details: {} }, true),
+    ]);
+    assert.deepEqual(answers(state), [['cancelled', []]]);
+  });
+});

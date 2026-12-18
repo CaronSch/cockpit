@@ -54,7 +54,10 @@ import { applyAcp } from '../agy/transcript.js';
  * A compaction: a line across the conversation, after which the agent works from a summary of
  * what came before (`summary`), all of which stays in the transcript above it. See `Compaction`.
  * @typedef {ItemBase & Compaction} CompactionItem
- * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem} Item
+ * What the user answered an agent's `ask`, kept in the conversation where the question was asked
+ * (the step itself folds away with the agent's other steps).
+ * @typedef {ItemBase & { kind: 'answer', answers: Array<{ question: string, answer: string }>, outcome: 'answered' | 'cancelled' | 'timed out' }} AnswerItem
+ * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem | AnswerItem} Item
  */
 
 /**
@@ -528,6 +531,21 @@ function idleMarker(state, info, at) {
   touch(item);
 }
 
+/**
+ * omp's `ask` results carry `details.answers` as `{ question, answer }` in words; a cancel is an error
+ * saying so, a timeout `details.timedOut`.
+ * @param {Transcript} state @param {string} callId @param {any} details @param {string | null} error
+ */
+function askAnswer(state, callId, details, error) {
+  const answers = (Array.isArray(details?.answers) ? details.answers : [])
+    .filter((/** @type {any} */ a) => typeof a?.answer === 'string' && a.answer)
+    .map((/** @type {any} */ a) => ({ question: String(a.question ?? a.name ?? ''), answer: String(a.answer) }));
+  const outcome = answers.length ? 'answered' : details?.timedOut ? 'timed out' : error && /cancel/i.test(error) ? 'cancelled' : null;
+  if (!outcome) return;
+  const item = upsert(state, `answer:${callId}`, () => ({ kind: 'answer', answers, outcome }));
+  if (item.kind === 'answer') touch(Object.assign(item, { answers, outcome }));
+}
+
 /** @param {Transcript} state @param {string | null} id */
 function dropWaiting(state, id) {
   if (id !== null && state.waiting.some((w) => w.id === id)) state.waiting = state.waiting.filter((w) => w.id !== id);
@@ -797,6 +815,7 @@ function applyMessage(state, message, key, final, at = null) {
       const phases = message.toolName === 'todo' && !message.isError && message.details?.op !== 'view' ? todoPhases(message.details?.phases) : null;
       if (final && phases) state.todo = { phases, updatedInTurn: true };
       if (final) noteJobs(state, run, message.details, at);
+      if (final && message.toolName === 'ask') askAnswer(state, run.id, message.details, message.isError ? run.result : null);
       return touchTool(state, run.id);
     }
     case 'bashExecution':

@@ -782,6 +782,29 @@
   margin-top: 0.4lh;
 }
 
+/* An answer to the agent's question: the user's own words, so shaped like their messages. */
+.omp-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: fit-content;
+  max-width: 85%;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--color-hover-strong);
+}
+
+.omp-answer-label,
+.omp-answer-question {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.omp-answer-text {
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
 .omp-user.is-agent {
   padding-inline: 0;
   background: transparent;
