@@ -3,6 +3,7 @@ import { button, el } from '../ui/dom.js';
 import { bellIcon, clockIcon, crossIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { linkWindow } from '../ui/window-link.js';
+import { openContextMenu } from '../ui/context-menu.js';
 import { duration, whenLabel } from '../timeline/time.js';
 import { linkRuns, linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 import { runningWork } from './running-work.js';
@@ -113,29 +114,32 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
         return chip;
       });
       const f = file();
+      /** @type {HTMLButtonElement | null} */
+      let runsChip = null;
       if (runs) {
-        const chip = button(`chip${unseen ? ' is-unseen' : ''}`);
-        if (unseen) chip.append(clockIcon(), el('span', 'omp-chip-kind', String(unseen)));
-        else chip.append('Runs');
-        chip.setAttribute('aria-label', unseen ? `${unseen} quiet scheduled run${unseen === 1 ? '' : 's'} you have not seen. Opens them` : 'Scheduled runs. Opens them');
-        linkRuns(chip, ctx, () => (f ? { sessionFile: f, name: name() } : null));
-        chips.push(chip);
+        runsChip = button(`chip${unseen ? ' is-unseen' : ''}`);
+        if (unseen) runsChip.append(clockIcon(), el('span', 'omp-chip-kind', String(unseen)));
+        else runsChip.append('Runs');
+        runsChip.setAttribute('aria-label', unseen ? `${unseen} quiet scheduled run${unseen === 1 ? '' : 's'} you have not seen. Opens them` : 'Scheduled runs. Opens them');
+        linkRuns(runsChip, ctx, () => (f ? { sessionFile: f, name: name() } : null));
+        chips.push(runsChip);
       }
       if (f) {
-        const toggle = el('label', 'omp-runs-switch');
-        const box = el('input', 'switch');
-        box.type = 'checkbox';
-        box.checked = mainChat;
-        box.addEventListener('change', () => {
-          box.disabled = true;
-          daemon.setMainChat(f, box.checked).catch((err) => {
-            box.disabled = false;
-            box.checked = mainChat;
-            onError(`Could not change where scheduled runs show: ${errorMessage(err)}`);
-          });
-        });
-        toggle.append(box, 'Runs in chat');
-        chips.push(toggle);
+        const more = button('btn btn-quiet omp-scheduled-more', '⋯');
+        more.setAttribute('aria-label', 'Scheduled prompt options');
+        more.setAttribute('aria-haspopup', 'menu');
+        more.addEventListener('click', () =>
+          openContextMenu(more, [
+            {
+              label: 'Show scheduled runs in this chat',
+              checked: mainChat,
+              run: () =>
+                void daemon.setMainChat(f, !mainChat).catch((err) => onError(`Could not change where scheduled runs show: ${errorMessage(err)}`)),
+            },
+            ...(runsChip ? [{ label: 'Open scheduled runs', run: () => runsChip?.click() }] : []),
+          ]),
+        );
+        chips.push(more);
       }
       scheduled.replaceChildren(el('span', 'omp-label', 'Scheduled'), ...chips);
       scheduled.hidden = tasks.length === 0 && runs === 0;

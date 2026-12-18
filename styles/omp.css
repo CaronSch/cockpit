@@ -2011,14 +2011,11 @@ img.omp-form-image,
   height: 11px;
 }
 
-.omp-runs-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
+.omp-scheduled-more {
+  min-height: 22px;
+  padding: 0 6px;
   color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  cursor: pointer;
+  font-size: var(--text-sm);
 }
 
 .omp-suggest {
