@@ -185,6 +185,79 @@ function showTapped({ file, cwd }) {
   if (conversationParams()?.sessionFile !== file) show('omp', showConversation({ file, meta: null, cwd, name: null }));
 }
 
+/** The edge swipe's slide out, under way while its history.back() lands. @type {Promise<void> | null} */
+let edgeLeaving = null;
+/** @type {Navigator & { standalone?: boolean }} */
+const iosNavigator = navigator;
+// A home-screen app has no system edge swipe to go back, so the page draws its own; Safari has one.
+if (iosNavigator.standalone === true || matchMedia('(display-mode: standalone)').matches) edgeSwipeBack();
+
+/** A finger dragged in from the screen's left edge takes the conversation back to the list, as iOS's own swipe does. */
+function edgeSwipeBack() {
+  const EDGE_PX = 20;
+  const FLICK_PX_PER_MS = 0.3;
+  // A finger that stopped this long before lifting did not flick.
+  const FLICK_REST_MS = 100;
+  const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+  /** @type {{ id: number, x: number, y: number, dx: number, at: number, speed: number, dragging: boolean } | null} */
+  let edge = null;
+  /** @param {TouchEvent} event */
+  const touchOf = (event) => (edge ? [...event.changedTouches].find((t) => t.identifier === edge?.id) : undefined);
+  /** @param {number} to @returns {Promise<void>} */
+  const settle = (to) => {
+    const from = phoneEl.style.transform;
+    phoneEl.style.transform = `translateX(${to}px)`;
+    return phoneEl.animate([{ transform: from }, { transform: phoneEl.style.transform }], { duration: 250, easing: EASE }).finished.then(noop, noop);
+  };
+  phoneEl.addEventListener('touchstart', (event) => {
+    const touch = event.touches.length === 1 ? event.touches[0] : null;
+    if (!touch || touch.clientX > EDGE_PX || phoneEl.dataset.view !== 'omp' || sliding || edgeLeaving || document.querySelector(':popover-open')) return;
+    edge = { id: touch.identifier, x: touch.clientX, y: touch.clientY, dx: 0, at: event.timeStamp, speed: 0, dragging: false };
+  });
+  phoneEl.addEventListener(
+    'touchmove',
+    (event) => {
+      const touch = touchOf(event);
+      if (!edge || !touch) return;
+      const dx = Math.max(0, touch.clientX - edge.x);
+      // The first move decides: once iOS has begun scrolling, preventDefault no longer stops it.
+      if (!edge.dragging) {
+        if (Math.abs(touch.clientY - edge.y) >= dx) {
+          edge = null;
+          return;
+        }
+        edge.dragging = true;
+        phoneEl.classList.add('is-edge-dragging');
+      }
+      event.preventDefault();
+      edge.speed = (edge.speed + (dx - edge.dx) / Math.max(1, event.timeStamp - edge.at)) / 2;
+      edge.dx = dx;
+      edge.at = event.timeStamp;
+      phoneEl.style.transform = `translateX(${dx}px)`;
+    },
+    { passive: false },
+  );
+  /** @param {TouchEvent} event */
+  const release = (event) => {
+    if (!touchOf(event) || !edge) return;
+    const { dx, speed, at, dragging } = edge;
+    edge = null;
+    if (!dragging) return;
+    const flicked = speed > FLICK_PX_PER_MS && event.timeStamp - at < FLICK_REST_MS;
+    if (event.type === 'touchend' && (dx > phoneEl.clientWidth / 3 || flicked)) {
+      edgeLeaving = settle(phoneEl.clientWidth);
+      history.back();
+    } else void settle(0).then(edgeDropped);
+  };
+  phoneEl.addEventListener('touchend', release);
+  phoneEl.addEventListener('touchcancel', release);
+}
+
+function edgeDropped() {
+  phoneEl.classList.remove('is-edge-dragging');
+  phoneEl.style.transform = '';
+}
+
 backBtn.addEventListener('click', () => history.back());
 newBtn.addEventListener('click', () => show('omp', {}));
 moreBtn.addEventListener('click', openMore);
@@ -194,7 +267,17 @@ notifyBtn.addEventListener('click', async () => {
   await notify.set(!notify.on());
   notifyBtn.disabled = false;
 });
-window.addEventListener('popstate', (event) => slide('back', event.hasUAVisualTransition));
+window.addEventListener('popstate', (event) => {
+  const leaving = edgeLeaving;
+  if (!leaving) return slide('back', event.hasUAVisualTransition);
+  // The drag already slid the conversation away: the list replaces it once it is gone, with no slide of its own.
+  edgeLeaving = null;
+  sliding = true;
+  void leaving.then(() => {
+    render();
+    edgeDropped();
+  });
+});
 const viewport = window.visualViewport;
 if (viewport) {
   // iOS pans the page to keep the caret in view; the app follows the pan, as undoing it made the

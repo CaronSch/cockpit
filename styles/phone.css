@@ -40,6 +40,16 @@ body {
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
+/* Dragged in from the left edge (phone.js), the conversation slides over a darker backdrop. */
+body:has(.phone.is-edge-dragging) {
+  background: oklch(0% 0 0);
+}
+
+.phone.is-edge-dragging {
+  background: var(--color-bg);
+  box-shadow: -1px 0 0 var(--color-line), -16px 0 40px oklch(0% 0 0 / 0.8);
+}
+
 .phone-bar {
   display: flex;
   flex-wrap: wrap;
