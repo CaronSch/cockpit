@@ -2633,6 +2633,11 @@ img.omp-form-image,
   color: var(--color-text);
 }
 
+.omp-compose-tools > .omp-mirror .stroke-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .omp-compose-tools > .omp-mirror[aria-pressed='true'] .stroke-icon {
   color: var(--color-accent);
 }

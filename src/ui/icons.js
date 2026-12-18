@@ -90,7 +90,7 @@ export const promptIcon = () => icon('M3 4.5L6.5 8 3 11.5M8.5 11.5h4.5', 16);
 
 export const subagentIcon = () => icon('M4 2.5v5.5a2.5 2.5 0 0 0 2.5 2.5h6.5M10.25 7.75L13 10.5l-2.75 2.75', 16);
 
-export const mirrorIcon = () => icon('M2.5 8h3.5l2.5-3.5h4.5M6 8l2.5 3.5h4.5M11 2.5l2 2-2 2M11 9.5l2 2-2 2', 16);
+export const mirrorIcon = () => icon('M8 2v12M5.75 4.5L2.5 11.5h3.25zM10.25 4.5l3.25 7h-3.25z', 16);
 
 export const terminalIcon = () => icon('M2 3h12v10H2zM4.75 6.25L6.5 8l-1.75 1.75M8 10h3', 16);
 

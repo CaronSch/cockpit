@@ -556,12 +556,12 @@ function createPane(body, ctx, daemon) {
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
     let mirrorClick = null;
 
-    /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from, else the default for a new one. */
+    /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from; a new one starts off. */
     function mirrorOn() {
       if (!daemon.settings()?.mirrorModel || agy()) return false;
       if (mirrorClick !== null) return mirrorClick;
       const id = ompId();
-      return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? (!saved() && daemon.settings()?.mirrorNewConversations === true);
+      return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? false;
     }
     /** @param {string} what @param {unknown} err */
     const noteFailed = (what, err) => {
