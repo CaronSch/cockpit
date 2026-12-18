@@ -1,13 +1,13 @@
 /** The line at the foot of an agent window: a chip per kind of work (shells, subagents, scheduled prompts) listing its items on hover or tap, and the plan. */
 import { button, el } from '../ui/dom.js';
-import { bellIcon, clockIcon, crossIcon } from '../ui/icons.js';
+import { bellIcon, crossIcon, smallClockIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { linkWindow } from '../ui/window-link.js';
 import { openOnHover } from '../ui/hover-menu.js';
 import { duration, whenLabel } from '../timeline/time.js';
 import { linkRuns, linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 import { runningWork } from './running-work.js';
-import { GLYPHS, runningChips, tickChips } from './running-chips.js';
+import { kindMark, runningChips, tickChips } from './running-chips.js';
 import { subagentJournal } from './subagents.js';
 import { todoProgress } from './todos.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
@@ -119,8 +119,8 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
           const oldest = /** @type {import('./running-work.js').Work} */ (work.find((w) => w.kind === kind));
           const time = el('span', 'omp-chip-time');
           if (oldest.startedAt !== null) time.dataset.since = String(oldest.startedAt);
-          const glyph = GLYPHS[kind];
-          const face = [...(glyph ? [el('span', 'omp-chip-glyph', glyph)] : []), el('span', 'omp-chip-text', counted(rows.length, kind)), time];
+          const mark = kindMark(kind);
+          const face = [...(mark ? [mark] : []), el('span', 'omp-chip-text', counted(rows.length, kind)), time];
           const only = rows.length === 1 && rows[0] instanceof HTMLButtonElement ? rows[0] : null;
           return summary({ className: 'is-running', face, label: `${counted(rows.length, kind)} running. ${only ? 'Opens it' : 'Lists them'}`, head: `Running ${counted(rows.length, kind)}`, rows, direct: only });
         }),
@@ -177,7 +177,7 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
       const next = shown.find((s) => !s.missed)?.when;
       const tone = shown.some((s) => s.failed) ? ' is-failed' : shown.some((s) => s.missed) || unseen ? ' is-missed' : '';
       const text = tasks.length ? `${tasks.length} scheduled` : unseen ? `${unseen} new run${unseen === 1 ? '' : 's'}` : 'Runs';
-      const face = [clockIcon(), el('span', 'omp-chip-text', text), ...(tasks.length && next ? [el('span', 'omp-chip-kind', `next ${next}`)] : [])];
+      const face = [smallClockIcon(), el('span', 'omp-chip-text', text), ...(tasks.length && next ? [el('span', 'omp-chip-kind', `next ${next}`)] : [])];
       scheduled.replaceChildren(...summary({ className: `omp-scheduled-sum${tone}`, face, label: `${text}. Lists them`, head: 'Scheduled', rows: chips }));
       sync();
     },

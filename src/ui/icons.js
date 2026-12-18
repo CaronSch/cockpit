@@ -24,6 +24,9 @@ export const mailOpenIcon = () => icon('M2.5 7L8 3l5.5 4v6h-11zM2.75 7.25L8 10.7
 
 export const recapIcon = () => icon('M3.5 2.5h9v11h-9zM5.75 5.5h4.5M5.75 8h4.5M5.75 10.5h2.5', 16);
 
+/** Angle brackets: code run in a kernel (omp's eval). */
+export const codeIcon = () => icon('M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5', 16);
+
 /** A speech bubble with a question mark: the agent asking the user. */
 export const askIcon = () => icon('M3 3.5h10v7H8l-3 2.5v-2.5H3zM6.6 6a1.4 1.4 0 1 1 2 1.3c-.4.2-.6.45-.6.85M8 9.4h0', 16);
 
@@ -54,6 +57,13 @@ export const personIcon = () => icon('M8 2.5a2.75 2.75 0 1 1 0 5.5a2.75 2.75 0 1
 export const plugIcon = () => icon('M6 2v3M10 2v3M4 5h8v2.5a4 4 0 0 1-8 0zM8 11.5V14', 16);
 
 export const clockIcon = () => icon('M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11zM8 5v3h2.5', 16);
+
+/** The clock for a 14px box with its hands on pixel centres, so a 1× screen shows it sharp. */
+export const smallClockIcon = () => {
+  const node = icon('M6.5 1.25a5.25 5.25 0 1 1 0 10.5a5.25 5.25 0 1 1 0-10.5zM6.5 3.5v3H9', 14);
+  node.classList.add('small-clock');
+  return node;
+};
 
 export const bellIcon = () => icon('M8 2v1.5M3 12.5h10M4.5 12.5V7a3.5 3.5 0 0 1 7 0v5.5M6.75 14.5h2.5', 16);
 

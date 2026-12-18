@@ -1,6 +1,7 @@
 /** DOM for one transcript item of the agent pane, built from text nodes only. */
 import { button, el } from '../ui/dom.js';
-import { askIcon, checkIcon, clockIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
+import { askIcon, checkIcon, clockIcon, codeIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
+import { openOnHover } from '../ui/hover-menu.js';
 import { json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
@@ -9,7 +10,7 @@ import { readScheduled } from './scheduled-runs.js';
 import { isNarration } from './visibility.js';
 import { timeOfDay } from '../timeline/time.js';
 import { KINDS, elapsed } from './running-work.js';
-import { GLYPHS } from './running-chips.js';
+import { KIND_ICONS } from './running-chips.js';
 import { MAC } from './follow.js';
 /** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
@@ -265,9 +266,12 @@ export function renderPending(text, which, continues, actions) {
 /** @param {{ quiet: boolean, title: string }} scheduled */
 const scheduledLine = ({ quiet, title }) => [clockIcon(), el('span', 'omp-scheduled-kind', quiet ? 'Scheduled · quiet' : 'Scheduled'), el('span', 'omp-scheduled-title', title)];
 
+/** The step chip the pointer rests on and where, so a group drawn again under it opens that chip's list again. @type {{ id: string, x: number, y: number } | null} */
+let pointed = null;
+
 /** @param {WorkItem} work @param {ItemContext} ctx @param {boolean} [live] @returns {HTMLElement} */
 export function renderWork(work, ctx, live = false) {
-  /** @type {Array<{ name: string, status: ToolRun['status'] }>} */
+  /** @type {Step[]} */
   const calls = [];
   /** @type {string[]} */
   const notes = [];
@@ -277,43 +281,81 @@ export function renderWork(work, ctx, live = false) {
       continue;
     }
     if (part.kind === 'tool') {
-      const run = ctx.tools.get(part.toolCallId);
-      calls.push({ name: run?.name || 'tool', status: run?.status ?? 'running' });
+      calls.push(stepOf(null, ctx.tools.get(part.toolCallId)));
       continue;
     }
-    for (const block of part.blocks) {
-      if (block.kind !== 'toolCall') continue;
-      const run = block.id ? ctx.tools.get(block.id) : undefined;
-      calls.push({ name: run?.name || block.name || 'tool', status: run?.status ?? (block.id ? 'pending' : 'running') });
-    }
+    for (const block of part.blocks) if (block.kind === 'toolCall') calls.push(stepOf(block, block.id ? ctx.tools.get(block.id) : undefined));
   }
   const onlyNotes = notes.length > 0 && work.parts.every((p) => p.kind === 'note');
-  const failed = calls.filter((c) => c.status === 'error').length;
   const going = !onlyNotes && (live || calls.some((c) => c.status === 'running') || work.parts.some((p) => p.kind === 'assistant' && !p.ended));
-  /** How many steps of each kind, in the order each kind first ran. @type {Map<string, number>} */
-  const kinds = new Map();
-  for (const c of calls) kinds.set(c.name, (kinds.get(c.name) ?? 0) + 1);
+  /** The steps under each mark their chip shows, in the order each mark first ran, its failed steps apart. @type {Map<unknown, { ok: Step[], failed: Step[] }>} */
+  const marks = new Map();
+  for (const step of calls) {
+    const key = stepIcon(step.name) ?? step.name;
+    const group = marks.get(key) ?? { ok: [], failed: [] };
+    (step.status === 'error' ? group.failed : group.ok).push(step);
+    marks.set(key, group);
+  }
+  /** @type {HTMLElement[]} */
+  const lists = [];
   const thought = onlyNotes || calls.length ? null : firstThought(work.parts);
   const label = onlyNotes ? `From omp · ${notes.map(noteName).join(', ')}` : calls.length ? (going ? 'Working' : 'Worked') : (thought ?? 'Thinking');
   const head = [...spinnerIf(going ? 'running' : ''), el('span', thought ? 'omp-work-summary omp-thought-line' : 'omp-work-summary', label)];
   if (calls.length) {
     const chips = el('span', 'omp-step-chips');
-    chips.setAttribute('aria-label', `${calls.length} step${calls.length === 1 ? '' : 's'}: ${[...kinds].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ')}`);
-    for (const [name, n] of kinds) {
-      const chip = el('span', 'omp-step-chip');
-      chip.setAttribute('aria-hidden', 'true');
-      chip.append(STEP_ICONS[name] || GLYPHS[KINDS[name]] ? stepMark(name) : el('span', 'omp-step-chip-name', name), el('span', 'omp-step-chip-count', String(n)));
-      chips.append(chip);
-    }
+    const said = [...marks.values()].map(({ ok, failed }) => {
+      const steps = [...ok, ...failed];
+      const names = [...new Set(steps.map((s) => s.name))].join('/');
+      return `${steps.length > 1 ? `${names} ×${steps.length}` : names}${failed.length ? `, ${failed.length} failed` : ''}`;
+    });
+    chips.setAttribute('aria-label', `${calls.length} step${calls.length === 1 ? '' : 's'}: ${said.join('; ')}`);
+    /** A chip for steps under one mark, listing them while the pointer rests on it. @param {Step[]} steps @param {boolean} failed @param {string} id */
+    const chip = (steps, failed, id) => {
+      const { name } = steps[0];
+      const node = el('span', failed ? 'omp-step-chip is-failed' : 'omp-step-chip');
+      node.setAttribute('aria-hidden', 'true');
+      node.append(stepIcon(name) ? stepMark(name) : el('span', 'omp-step-chip-name', name), el('span', 'omp-step-chip-count', String(steps.length)));
+      const list = el('div', 'omp-step-list');
+      list.popover = 'auto';
+      list.addEventListener('beforetoggle', () => {
+        if (list.childElementCount) return;
+        for (const step of steps) {
+          const row = el('div', `omp-step-row is-${step.status}`);
+          row.append(...stepLine(step));
+          list.append(row);
+        }
+      });
+      const hover = openOnHover({ toggle: node, menu: list });
+      node.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'mouse') pointed = { id, x: e.clientX, y: e.clientY };
+      });
+      node.addEventListener('pointerleave', () => {
+        if (pointed?.id === id) pointed = null;
+      });
+      // A step ending draws its group again under a still pointer, which fires no pointerenter.
+      if (pointed?.id === id) {
+        const { x, y } = pointed;
+        requestAnimationFrame(() => node.isConnected && node.contains(document.elementFromPoint(x, y)) && hover.enter());
+      }
+      lists.push(list);
+      return node;
+    };
+    // A mark's failed steps split into a red chip of their own, so a lone failure is just its chip in red.
+    [...marks.values()].forEach(({ ok, failed }, i) => {
+      if (ok.length) chips.append(chip(ok, false, `${work.key}|${i}`));
+      if (failed.length) chips.append(chip(failed, true, `${work.key}|${i}|failed`));
+    });
     head.push(chips);
   }
-  if (failed) head.push(el('span', 'omp-work-failed', `${failed} failed`));
   /** @param {WorkItem['parts'][number]} part @returns {HTMLElement[]} */
   const show = (part) =>
     calls.length === 0 && part.kind === 'assistant'
       ? part.blocks.flatMap((b) => (b.kind === 'thinking' ? [el('div', 'omp-thinking-text', b.redacted ? 'Thinking (redacted)' : b.text)] : []))
       : [renderItem(part, ctx)];
-  return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
+  const fold = collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
+  // Beside the head, not in it: a click in a list must not fold the steps.
+  fold.append(...lists);
+  return fold;
 }
 
 /**
@@ -417,19 +459,9 @@ function renderBlock(block, id, ctx) {
  * @param {ItemContext} ctx
  */
 function toolCard(id, block, run, ctx) {
-  const status = run?.status ?? (block?.id ? 'pending' : 'running');
-  const name = run?.name || block?.name || 'tool';
+  const step = stepOf(block, run);
   const args = run?.args ?? block?.args ?? null;
-  const intent = run?.intent ?? block?.intent ?? (name === 'ask' ? askSummary(args) : null);
-  const argument = intent ? null : argsSummary(args) ?? (block?.argsText ? clip(block.argsText) : null);
-  const head = [stepMark(name), el('span', 'omp-tool-name', name)];
-  if (intent) head.push(el('span', 'omp-tool-summary', intent));
-  else if (argument) head.push(el('code', 'omp-tool-summary is-argument', argument));
-  const time = run?.startedAt && run.endedAt ? stepTime(run.endedAt - run.startedAt) : '';
-  const end = el('span', 'omp-tool-end', [status === 'error' ? 'failed' : '', time].filter(Boolean).join(' · '));
-  end.append(...spinnerIf(status));
-  head.push(end);
-  return collapsible(ctx, `tool:${run?.id ?? id}`, `omp-tool is-${status}`, head, () => {
+  return collapsible(ctx, `tool:${run?.id ?? id}`, `omp-tool is-${step.status}`, stepLine(step), () => {
     /** @type {HTMLElement[]} */
     const parts = [];
     const argsText = args !== null ? json(args) : block?.argsText ?? '';
@@ -438,14 +470,37 @@ function toolCard(id, block, run, ctx) {
       parts.push(el('div', 'omp-label', run.status === 'error' ? 'error' : 'result'), el('pre', 'omp-pre', run.result || '(empty)'));
     } else if (run?.output) {
       parts.push(el('div', 'omp-label', 'output'), el('pre', 'omp-pre', run.output));
-    } else if (status === 'pending') {
+    } else if (step.status === 'pending') {
       parts.push(statusLine('muted', 'no result'));
     }
     return parts;
   });
 }
 
-/** Marks for the tools a running chip does not show; those keep its glyph (running-chips.js). @type {Readonly<Partial<Record<string, () => SVGElement>>>} */
+/** @typedef {{ name: string, status: ToolRun['status'], intent: string | null, argument: string | null, ms: number | null }} Step */
+
+/** What one tool call is, from its call and its run, either of which may not have arrived yet. @param {Extract<Block, { kind: 'toolCall' }> | null} block @param {ToolRun | undefined} run @returns {Step} */
+function stepOf(block, run) {
+  const name = run?.name || block?.name || 'tool';
+  const args = run?.args ?? block?.args ?? null;
+  const intent = run?.intent ?? block?.intent ?? (name === 'ask' ? askSummary(args) : null);
+  const argument = intent ? null : argsSummary(args) ?? (block?.argsText ? clip(block.argsText) : null);
+  const ms = run?.startedAt && run.endedAt ? run.endedAt - run.startedAt : null;
+  return { name, status: run?.status ?? (block?.id ? 'pending' : 'running'), intent, argument, ms };
+}
+
+/** A step's line: its mark, its name, what it does, and how it ended. @param {Step} step @returns {HTMLElement[]} */
+function stepLine({ name, status, intent, argument, ms }) {
+  const line = [stepMark(name), el('span', 'omp-tool-name', name)];
+  if (intent) line.push(el('span', 'omp-tool-summary', intent));
+  else if (argument) line.push(el('code', 'omp-tool-summary is-argument', argument));
+  const end = el('span', 'omp-tool-end', [status === 'error' ? 'failed' : '', ms === null ? '' : stepTime(ms)].filter(Boolean).join(' · '));
+  end.append(...spinnerIf(status));
+  line.push(end);
+  return line;
+}
+
+/** Marks for single tools, before the mark of the window their kind opens in (running-chips.js). @type {Readonly<Partial<Record<string, () => SVGElement>>>} */
 const STEP_ICONS = {
   read: fileIcon,
   write: pencilIcon,
@@ -459,12 +514,16 @@ const STEP_ICONS = {
   wait: clockIcon,
   todo: recapIcon,
   ask: askIcon,
+  eval: codeIcon,
 };
+
+/** @param {string} name @returns {(() => SVGElement) | undefined} */
+const stepIcon = (name) => STEP_ICONS[name] ?? KIND_ICONS[KINDS[name]];
 
 /** @param {string} name */
 function stepMark(name) {
-  const icon = STEP_ICONS[name];
-  const mark = el('span', 'omp-tool-mark', icon ? undefined : GLYPHS[KINDS[name]] ?? '•');
+  const icon = stepIcon(name);
+  const mark = el('span', 'omp-tool-mark', icon ? undefined : '•');
   if (icon) mark.append(icon());
   mark.setAttribute('aria-hidden', 'true');
   return mark;
