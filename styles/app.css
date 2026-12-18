@@ -34,9 +34,21 @@ button {
   color: inherit;
 }
 
+/* Dots and rings: at a few pixels a squircle reads as a square. */
 input[type='radio'],
+.accounts-dot,
+.login-pick-signed::before,
+.topbar-search:is(.is-asking, .is-ready)::after,
+.omp-status::before,
+.omp-jump.is-working::before,
+.omp-dialog-kicker::before,
+.omp-mirror-dot,
 .omp-working::before,
 .omp-waiting > i,
+.runs-dot,
+.sessions-state::before,
+.sessions-item.is-unread .sessions-title::before,
+.stats-swatch,
 .timeline-dot,
 .widget-tab-dot {
   corner-shape: round;
