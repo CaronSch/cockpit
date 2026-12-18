@@ -28,6 +28,13 @@ body {
   -webkit-touch-callout: default;
 }
 
+/* A long-press on the user's own card opens its menu (omp.js), not iOS's text selection. */
+.phone .omp-user[data-key] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .phone .phone-view :is(input, textarea) {
   font-size: max(16px, var(--text-base));
 }
@@ -38,6 +45,16 @@ body {
   grid-template-rows: auto auto minmax(0, 1fr);
   height: 100dvh;
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+/* Dragged in from the left edge (phone.js), the conversation slides over a darker backdrop. */
+body:has(.phone.is-edge-dragging) {
+  background: oklch(0% 0 0);
+}
+
+.phone.is-edge-dragging {
+  background: var(--color-bg);
+  box-shadow: -1px 0 0 var(--color-line), -16px 0 40px oklch(0% 0 0 / 0.8);
 }
 
 .phone-bar {
@@ -205,15 +222,114 @@ body {
   padding-bottom: 0;
 }
 
-.phone .sessions-item {
-  min-height: 60px;
-  padding-block: var(--space-2);
-  border-radius: 0;
-  cursor: default;
+.phone .sessions {
+  margin-inline: calc(-1 * var(--space-3));
 }
 
-.phone .sessions-item:active {
-  background: var(--color-hover);
+/* A row is its content sliding over what its swipe uncovers (sessions.js). */
+.phone .sessions-item {
+  align-items: stretch;
+  min-height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  cursor: default;
+  touch-action: pan-y;
+}
+
+.phone .sessions-main {
+  z-index: 1;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-4) + var(--space-1));
+  background: var(--color-bg);
+  translate: var(--swipe, 0) 0;
+  transition: translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.phone .sessions-item.is-swiping .sessions-main {
+  transition: none;
+}
+
+.phone .sessions-item:is(:active, .is-pointed, :focus-within) .sessions-main {
+  background: var(--color-surface-raised);
+}
+
+.phone .sessions-swipe {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-accent-ink);
+  font-size: var(--text-xs);
+}
+
+.phone .sessions-item[data-swipe='right'] .sessions-swipe {
+  background: var(--color-accent-fill);
+}
+
+.phone .sessions-item[data-swipe='left'] .sessions-swipe {
+  background: var(--color-danger);
+}
+
+.phone .sessions-item.is-archived[data-swipe='left'] .sessions-swipe {
+  background: var(--color-ok);
+}
+
+.sessions-swipe > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 88px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.sessions-swipe .stroke-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.phone .sessions-item:not([data-swipe='right']) .sessions-swipe-mark,
+.phone .sessions-item:not([data-swipe='left']) :is(.sessions-archive, .sessions-restore) {
+  visibility: hidden;
+}
+
+:is(.sessions-archive, .sessions-restore):only-child {
+  margin-left: auto;
+}
+
+.sessions-undo {
+  position: fixed;
+  inset: auto var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+  z-index: 2;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: 14px;
+  background: var(--color-surface-raised);
+  box-shadow: 0 4px 24px oklch(0% 0 0 / 0.5);
+  font-size: var(--text-base);
+}
+
+.sessions-undo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessions-undo .btn {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  color: var(--color-accent);
+  font-size: var(--text-base);
 }
 
 .phone .sessions-title {
@@ -278,12 +394,19 @@ body {
 }
 
 .phone .omp-decisions,
-.phone .sessions-archive,
-.phone .sessions-pin,
 .phone .omp-rewind-btn,
 .phone .md-code-copy,
 .phone .md-table-copy {
   display: none;
+}
+
+.phone .omp-quote-dock .omp-quote-preview {
+  -webkit-line-clamp: 1;
+}
+
+.phone .omp-quote-actions > .btn {
+  min-height: 44px;
+  padding-inline: var(--space-3);
 }
 
 .phone .omp-plan-chip,
@@ -294,6 +417,7 @@ body {
 .context-menu:popover-open,
 .context-menu.is-at-point:popover-open,
 .picker:popover-open,
+.model-picker:popover-open,
 .recap-card:popover-open {
   position: fixed;
   position-area: none;
@@ -312,6 +436,7 @@ body {
   @starting-style {
     .context-menu:popover-open,
     .picker:popover-open,
+    .model-picker:popover-open,
     .recap-card:popover-open {
       translate: 0 110%;
     }
@@ -320,11 +445,12 @@ body {
 
 .context-menu::backdrop,
 .picker::backdrop,
+.model-picker::backdrop,
 .recap-card::backdrop {
   background: oklch(0% 0 0 / 0.45);
 }
 
-:root:has(:is(.context-menu, .picker, .recap-card):popover-open) .phone {
+:root:has(:is(.context-menu, .picker, .model-picker, .recap-card):popover-open) .phone {
   pointer-events: none;
 }
 
@@ -343,6 +469,90 @@ body {
 .picker-search {
   height: 50px;
   font-size: max(16px, var(--text-base));
+}
+
+/* The model sheet stacks: providers as a row on top, the list, then effort as a segmented row under the thumb. */
+.model-picker:popover-open {
+  flex-direction: column;
+  height: 70dvh;
+  overflow: hidden;
+}
+
+.model-rail {
+  flex-direction: row;
+  padding: 6px;
+  overflow-x: auto;
+  border-right: 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.model-rail-item {
+  width: 44px;
+  height: 40px;
+}
+
+.model-rail-item.is-current::before {
+  inset: auto 10px -6px;
+  width: auto;
+  height: 2px;
+}
+
+.model-main {
+  min-height: 0;
+}
+
+.model-search {
+  height: 50px;
+}
+
+.model-search-field {
+  font-size: max(16px, var(--text-base));
+}
+
+.model-row {
+  min-height: 48px;
+  font-size: var(--text-base);
+}
+
+.model-star {
+  width: 40px;
+  height: 40px;
+  opacity: 1;
+}
+
+.model-effort {
+  width: auto;
+  border-top: 1px solid var(--color-line);
+  border-left: 0;
+}
+
+.model-effort-head {
+  height: 32px;
+  border-bottom: 0;
+}
+
+.model-effort-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 0 8px 8px;
+}
+
+.model-effort-item {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 40px;
+  align-items: center;
+  background: var(--color-hover);
+}
+
+.model-effort-item.is-current {
+  background: var(--color-accent-fill);
+  color: var(--color-accent-ink);
+}
+
+.model-effort-item.is-current::after {
+  content: none;
 }
 
 :is(.context-menu-item, .picker-item):active {

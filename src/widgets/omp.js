@@ -10,8 +10,10 @@ import { createComposer } from '../omp/composer.js';
 import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
+import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { chevronIcon } from '../ui/icons.js';
+import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
 import { createFootLines } from '../omp/foot-lines.js';
@@ -40,7 +42,7 @@ import { tallyCost } from '../omp/spend.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
-import { familyOf, relatives } from '../omp/fork-family.js';
+import { relatives } from '../omp/fork-family.js';
 import { readDraft, writeDraft } from '../omp/drafts.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
@@ -52,7 +54,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /** @import { Harness, PastSession, RpcResponse, SessionMeta } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { SlashCommand } from '../omp/transcript.js' */
-/** @import { PickerItem } from '../ui/picker.js' */
+/** @import { ModelMenu } from '../ui/model-picker.js' */
 /** @import { RecapRelative } from '../ui/recap-card.js' */
 
 /**
@@ -544,7 +546,8 @@ function createPane(body, ctx, daemon) {
     });
     const { draft, sendBtn } = composer;
     const modelBtn = button('btn btn-quiet omp-model');
-    const thinkingBtn = button('btn btn-quiet omp-thinking');
+    modelBtn.setAttribute('aria-haspopup', 'dialog');
+    let modelChipKey = '';
     const mirrorGroup = el('div', 'omp-mirror-group');
     mirrorGroup.hidden = true;
     const mirrorBtn = button('btn btn-quiet omp-mirror');
@@ -558,7 +561,7 @@ function createPane(body, ctx, daemon) {
     mirrorMenuBtn.setAttribute('aria-haspopup', 'menu');
     mirrorMenuBtn.setAttribute('aria-expanded', 'false');
     mirrorGroup.append(mirrorBtn, mirrorMenuBtn);
-    composer.tools.append(modelBtn, thinkingBtn, mirrorGroup);
+    composer.tools.append(modelBtn, mirrorGroup);
     /** Local override before this conversation has a persisted id (or when an unsent session sleeps). @type {boolean | null} */
     let draftMirror = null;
     /** Stops `drawToolbar()` from auto-retrying a failed `draftMirror` save in a tight loop. */
@@ -661,22 +664,25 @@ function createPane(body, ctx, daemon) {
         if (id !== null) await daemon.deleteAnnotation(id, note).catch((err) => noteFailed('delete', err));
       },
     };
+    const quoteDock = el('div', 'omp-quote-dock');
     const selectionPopup = attachSelectionPopup({
       host: node,
       transcript,
       listDir: listMentioned,
       annotations: notes,
+      tapDock: coarse.matches ? quoteDock : undefined,
       onComment: async (quote, comment, _cite, anchor) => {
+        // Before the wait, so a phone's keyboard moves to the message box instead of closing.
+        draft.focus();
         const id = anchor ? await notes.add({ kind: 'comment', ...anchor, quote, comment, thread: [] }) : null;
         composer.addComment(quote, comment, id);
-        draft.focus();
       },
       // omp's `btw`: answered from the session's context, never added to it. Antigravity has none.
       ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
       canAsk: () => !agy(),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
-    node.append(info.root, strip, loginStrip, banner, follow.topWrap, transcript, follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, composer.root);
+    node.append(info.root, strip, loginStrip, banner, follow.topWrap, transcript, follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, quoteDock, composer.root);
     const highlight = attachDragHighlight({ host: node, transcript, enabled: () => settings.get().animatedSelection });
     const offHighlight = settings.subscribe(() => highlight.refresh());
     focusOnClick(node, draft, '.omp-dialogs, .omp-quote-pop, .omp-quote-panel');
@@ -820,6 +826,25 @@ function createPane(body, ctx, daemon) {
       const key = /** @type {HTMLElement | null} */ (target?.closest('.omp-user'))?.dataset.key;
       if (key) startRewind(key);
     });
+    // The phone has no hover to show the Rewind button: a long-press on the user's card offers it, with Copy.
+    if (body.closest('.phone')) onLongPress(transcript, '.omp-user[data-key]', openUserMenu);
+
+    /** @param {HTMLElement} card */
+    function openUserMenu(card) {
+      const key = card.dataset.key ?? '';
+      const item = state.items.find((i) => i.key === key);
+      if (item?.kind !== 'user') return;
+      const text = (item.byAgent ? null : readScheduled(item.text)?.prompt) ?? item.text;
+      const copy = () =>
+        navigator.clipboard.writeText(text).catch((err) => {
+          addNote(state, 'error', 'copy', `Not copied: ${errorMessage(err)}`);
+          schedule();
+        });
+      /** @type {import('../ui/context-menu.js').MenuItem[]} */
+      const items = [{ label: 'Copy', run: () => void copy() }];
+      if (!state.streaming && !agy() && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', run: () => startRewind(key) });
+      openContextMenu(card, items);
+    }
 
     /** @param {string} key */
     function startRewind(key) {
@@ -1069,51 +1094,41 @@ function createPane(body, ctx, daemon) {
       return Array.isArray(list) ? list : [];
     }
 
-    /** @param {string} category @returns {PickerItem[]} */
+    /** @param {string} category */
     function optionChoices(category) {
       const option = state.options.find((o) => o.category === category);
       return (option?.options ?? []).map((v) => ({
+        id: v.value,
         label: v.name,
         current: v.value === option?.currentValue,
         pick: () => void viaDaemon('option', (s) => daemon.setOption(s, option?.id ?? '', v.value)),
       }));
     }
 
-    /** Models grouped by provider, in the order omp lists them. */
-    async function modelChoices() {
-      if (agy()) return optionChoices('model');
-      /** @type {Map<string, PickerItem[]>} */
-      const byProvider = new Map();
-      const models = (await listFrom({ type: 'get_available_models' }, 'models')).map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
+    /** Models in the order omp lists them, and the effort levels of the current one. @returns {Promise<ModelMenu>} */
+    async function modelMenu() {
+      if (agy())
+        return {
+          models: optionChoices('model').map((o) => ({ provider: 'antigravity', id: o.id, name: o.label, current: o.current, pick: o.pick })),
+          efforts: optionChoices('thought_level'),
+        };
+      const [listed, levels] = await Promise.all([listFrom({ type: 'get_available_models' }, 'models'), listFrom({ type: 'get_available_thinking_levels' }, 'levels')]);
+      const models = listed.map((m) => ({ provider: String(m?.provider ?? ''), id: String(m?.id ?? ''), name: String(m?.name || m?.id || '?') }));
       learnModelNames(models);
-      for (const m of models) {
-        const list = byProvider.get(m.provider) ?? [];
-        list.push({
-          label: m.name,
-          detail: m.id !== m.name ? m.id : undefined,
-          group: m.provider,
+      return {
+        models: models.map((m) => ({
+          ...m,
           current: m.provider === state.session.model?.provider && m.id === state.session.model?.id,
           pick: () => void rpc({ type: 'set_model', provider: m.provider, modelId: m.id }),
-        });
-        byProvider.set(m.provider, list);
-      }
-      return [...byProvider.values()].flat();
+        })),
+        efforts: levels.map((level) => ({
+          label: effortName(String(level)),
+          current: level === state.session.thinkingLevel,
+          pick: () => void rpc({ type: 'set_thinking_level', level }),
+        })),
+      };
     }
-    modelBtn.addEventListener('click', () => openPicker(modelBtn, modelChoices, { placeholder: 'Search models', empty: 'No models: sign in to a provider' }));
-    thinkingBtn.addEventListener('click', () =>
-      openPicker(
-        thinkingBtn,
-        async () =>
-          agy()
-            ? optionChoices('thought_level')
-            : (await listFrom({ type: 'get_available_thinking_levels' }, 'levels')).map((level) => ({
-                label: effortName(String(level)),
-                current: level === state.session.thinkingLevel,
-                pick: () => void rpc({ type: 'set_thinking_level', level }),
-              })),
-        { search: false },
-      ),
-    );
+    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu));
     mirrorBtn.addEventListener('click', () => {
       if (mirrorSaving) return;
       const m = daemon.mirror();
@@ -1354,8 +1369,6 @@ function createPane(body, ctx, daemon) {
     /** @type {unknown} */
     let drawnAnnotations = null;
     let drawnMainChat = false;
-    /** @type {string | null} */
-    let drawnFamily = null;
     /** @type {unknown} */
     let heardMeta = null;
     /** @type {string | null} */
@@ -1630,9 +1643,21 @@ function createPane(body, ctx, daemon) {
         signIn: live && !agy() && needsLogin(state),
       });
       if (s.model) learnModelNames([s.model]);
-      setText(modelBtn, `${agy() ? 'Antigravity · ' : ''}${s.model ? modelName(s.model) : 'Model'}`);
-      setText(thinkingBtn, !s.thinkingLevel ? 'Effort' : s.thinkingLevel === 'off' ? 'Effort off' : effortName(s.thinkingLevel));
-      thinkingBtn.setAttribute('aria-label', `Effort: ${s.thinkingLevel ? effortName(s.thinkingLevel) : 'not set'}`);
+      const chipProvider = agy() ? 'antigravity' : (s.model?.provider ?? '');
+      const chipName = s.model ? shortModelName(modelName(s.model)) : 'Model';
+      const chipEffort = agy()
+        ? (optionChoices('thought_level').find((o) => o.current)?.label ?? '')
+        : !s.thinkingLevel
+          ? ''
+          : s.thinkingLevel === 'off'
+            ? 'Effort off'
+            : effortName(s.thinkingLevel);
+      const chipKey = `${chipProvider}\n${chipName}\n${chipEffort}`;
+      if (chipKey !== modelChipKey) {
+        modelChipKey = chipKey;
+        modelBtn.replaceChildren(...(chipProvider ? [providerIcon(chipProvider)] : []), el('span', 'omp-model-name', chipName), ...(chipEffort ? [el('span', 'omp-model-effort', chipEffort)] : []));
+        modelBtn.setAttribute('aria-label', `Model: ${chipName}${chipEffort ? `, effort ${chipEffort}` : ''}`);
+      }
       const m = daemon.mirror();
       const provider = s.model?.provider ?? resumingMirror.provider;
       const sameProvider = Boolean(m && provider && provider.toLowerCase() === m.provider.toLowerCase());
@@ -1653,8 +1678,6 @@ function createPane(body, ctx, daemon) {
       const known = meta()?.harness ?? asleep?.harness;
       if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
       stopBtn.disabled = !live || !state.streaming;
-      drawnFamily = familyOf(daemon.forks(), ompId());
-      ctx.setFamily(drawnFamily);
     }
 
     function drawComposer() {
@@ -1669,6 +1692,7 @@ function createPane(body, ctx, daemon) {
             ? `↑ edits the queued message · ${steerKey} sends it now`
             : `Queue a message for when it’s done · ${steerKey} sends now · Esc stops`;
       draft.placeholder = state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
+      composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
@@ -1714,7 +1738,6 @@ function createPane(body, ctx, daemon) {
         case 'plan':
           return lines.planChanged() ? 'plan' : null;
         case 'forks':
-          return familyOf(daemon.forks(), id) !== drawnFamily ? 'toolbar' : null;
         case 'recaps':
           return null;
         case 'rates':
@@ -1828,7 +1851,6 @@ function createPane(body, ctx, daemon) {
         info.destroy();
         clearInterval(compactionTimer);
         ctx.headActions.replaceChildren();
-        ctx.setFamily(null);
         ctx.headActions.removeEventListener('keydown', follow.onNavKey);
         follow.destroy();
         composer.destroy();

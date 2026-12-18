@@ -667,7 +667,19 @@ lines.on('line', (line) => {
       return ok(id, type, { text, cancelled: false });
     }
     case 'get_available_models':
-      return ok(id, type, { models: [model, { provider: 'fake', id: 'fake-large', name: 'Fake Large' }, { provider: 'keyed', id: 'keyed-model', name: 'Keyed Model' }] });
+      return ok(id, type, {
+        models: [
+          { provider: 'fake', id: 'fake-model', name: 'Fake Model' },
+          { provider: 'fake', id: 'fake-large', name: 'Fake Large' },
+          { provider: 'keyed', id: 'keyed-model', name: 'Keyed Model' },
+          { provider: 'anthropic', id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+          { provider: 'anthropic', id: 'claude-sonnet-5', name: 'Claude Sonnet 5 (latest)' },
+          { provider: 'openai-codex', id: 'gpt-6-astra', name: 'GPT-6 Astra' },
+          { provider: 'google', id: 'gemini-3-pro', name: 'Gemini 3 Pro' },
+          { provider: 'deepseek', id: 'deepseek-v4', name: 'DeepSeek V4' },
+          { provider: 'openrouter', id: 'x-ai/grok-5', name: 'xAI: Grok 5' },
+        ],
+      });
     case 'set_model':
       if (cmd.modelId === 'unavailable') return out({ id, type: 'response', command: type, success: false, error: 'Model not found' });
       model = { provider: cmd.provider, id: cmd.modelId, name: cmd.modelId };

@@ -39,7 +39,7 @@ import runs from './runs.js';
  * - `setHoverCard(fill)` gives the window a card that opens under its title (or tab) while the
  *   pointer rests there or the keyboard focuses it; `fill(card)` draws it just before each showing,
  *   and setting a fill while it shows redraws it. null takes the card away.
- * - `outline(ids)` outlines those windows; `setFamily` colours related windows' heads alike.
+ * - `outline(ids)` outlines those windows.
  * - `workspace` is the workspace shown (null on the phone or signed out); `shown` is false while
  *   stacked behind another tab, and `shownChanged()` follows its flips, so hidden work can wait.
  * @typedef {{
@@ -58,7 +58,6 @@ import runs from './runs.js';
  *   readonly screen: Pick<Atom<ScreenWindows>, 'get' | 'subscribe'>,
  *   setHoverCard(fill: ((card: HTMLElement) => void) | null): void,
  *   outline(ids: readonly string[]): void,
- *   setFamily(family: string | null): void,
  *   readonly workspace: string | null,
  *   readonly shown: boolean,
  * }} WidgetContext
