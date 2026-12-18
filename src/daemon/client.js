@@ -2,7 +2,7 @@
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
 import { setPullHosts } from '../github/pr-refs.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorView } from '../../daemon/mirror.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
@@ -97,6 +97,7 @@ export class DaemonError extends Error {
  *   archivePastSession(file: string): Promise<string>,
  *   restorePastSession(file: string): Promise<string>,
  *   scratchpads(): Promise<ScratchpadSummary[]>,
+ *   findNotes(query: string): Promise<FoundNote[]>,
  *   scratchpad(id: string): Promise<Scratchpad>,
  *   saveScratchpad(id: string, text: string, base: string, options?: { keepalive?: boolean }): Promise<ScratchpadSave>,
  *   deleteScratchpad(id: string): Promise<void>,
@@ -1054,6 +1055,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async scratchpads() {
       return (await request('/api/scratchpads')).pads;
+    },
+    async findNotes(query) {
+      return (await request(`/api/scratchpads?q=${encodeURIComponent(query)}`)).pads;
     },
     scratchpad: (id) => request(padPath(id)),
     async saveScratchpad(id, text, base, { keepalive = false } = {}) {

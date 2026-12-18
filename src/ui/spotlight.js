@@ -1,4 +1,4 @@
-/** Spotlight: a floating search over every conversation, as macOS's, opened with ⌘K (Ctrl+K) or the top bar's Search. */
+/** Spotlight: a floating search over every conversation and note, as macOS's, opened with ⌘K (Ctrl+K) or the top bar's Search. */
 import { button, el, iconButton } from './dom.js';
 import { crossIcon, searchIcon } from './icons.js';
 import { errorMessage, tildeHome } from './format.js';
@@ -7,13 +7,14 @@ import { isRunning, showConversation } from '../sessions/running.js';
 import { mentions, snippetLine } from '../sessions/snippet.js';
 import { renderMarkdown } from '../omp/markdown-dom.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { PastSession } from '../../daemon/wire.js' */
+/** @import { FoundNote, PastSession } from '../../daemon/wire.js' */
 /** @import { AskState } from '../../daemon/ask.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 
 const SEARCH_DEBOUNCE_MS = 120;
 const RECENT = 8;
 const FOUND = 30;
+const NOTES = 8;
 
 /** @param {number} from @param {number} to */
 const clock = (from, to) => {
@@ -22,10 +23,10 @@ const clock = (from, to) => {
 };
 
 /**
- * @param {{ daemon: DaemonClient, show: (params: LeafParams) => void, notifications: () => boolean }} options
+ * @param {{ daemon: DaemonClient, show: (params: LeafParams) => void, showNote: (pad: string) => void, notifications: () => boolean }} options
  * @returns {{ root: HTMLButtonElement }}
  */
-export function createSpotlight({ daemon, show, notifications }) {
+export function createSpotlight({ daemon, show, showNote, notifications }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const open = button('topbar-search', undefined, () => toggle());
   const openText = el('span', 'topbar-search-text');
@@ -33,13 +34,13 @@ export function createSpotlight({ daemon, show, notifications }) {
   open.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
 
   const dialog = el('dialog', 'dialog spotlight');
-  dialog.setAttribute('aria-label', 'Search conversations');
+  dialog.setAttribute('aria-label', 'Search conversations and notes');
   const input = el('input', 'spotlight-input');
   input.type = 'text';
   input.autocomplete = 'off';
   input.spellcheck = false;
-  input.placeholder = 'Search conversations, or ask an agent';
-  input.setAttribute('aria-label', 'Search conversations');
+  input.placeholder = 'Search conversations and notes, or ask an agent';
+  input.setAttribute('aria-label', 'Search conversations and notes');
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-controls', 'spotlight-results');
@@ -53,13 +54,15 @@ export function createSpotlight({ daemon, show, notifications }) {
   const list = el('ul', 'spotlight-results');
   list.id = 'spotlight-results';
   list.setAttribute('role', 'listbox');
-  list.setAttribute('aria-label', 'Conversations');
+  list.setAttribute('aria-label', 'Results');
   const status = el('p', 'spotlight-status');
   dialog.append(bar, card, list, status);
   document.body.append(dialog);
 
   /** @type {PastSession[]} */
   let found = [];
+  /** @type {FoundNote[]} */
+  let notes = [];
   /** @type {{ head: string, named: number | null } | null} */
   let groups = null;
   let picked = 0;
@@ -88,14 +91,16 @@ export function createSpotlight({ daemon, show, notifications }) {
     const asked = daemon.ask();
     if (!query && asked) {
       found = asked.sessions;
+      notes = [];
       groups = found.length ? { head: 'Named in the answer', named: null } : null;
       picked = 0;
       status.textContent = '';
       return draw();
     }
     try {
-      const sessions = await daemon.history(query);
+      const [sessions, notesFound] = await Promise.all([daemon.history(query), query ? daemon.findNotes(query) : []]);
       if (mine !== seq) return;
+      notes = notesFound.slice(0, NOTES);
       const latestFirst = (/** @type {PastSession[]} */ list) => list.sort((a, b) => b.modifiedAt - a.modifiedAt);
       if (query) {
         const best = sessions.slice(0, FOUND);
@@ -107,10 +112,11 @@ export function createSpotlight({ daemon, show, notifications }) {
         groups = null;
       }
       picked = 0;
-      status.textContent = found.length ? '' : query ? 'Nothing found.' : 'No conversations yet.';
+      status.textContent = found.length || notes.length ? '' : query ? 'Nothing found.' : 'No conversations yet.';
     } catch (err) {
       if (mine !== seq) return;
       found = [];
+      notes = [];
       groups = null;
       status.textContent = `Could not search: ${errorMessage(err)}`;
     }
@@ -126,6 +132,7 @@ export function createSpotlight({ daemon, show, notifications }) {
     clearTimeout(timer);
     ++seq;
     found = [];
+    notes = [];
     groups = null;
     status.textContent = '';
     draw();
@@ -210,20 +217,24 @@ export function createSpotlight({ daemon, show, notifications }) {
     return head;
   };
 
+  /** One result row, `i` counting conversations then notes. @param {number} i @param {HTMLElement} title @param {string} facts @param {{ snippet: string, terms: string[] } | undefined} match */
+  const resultRow = (i, title, facts, match) => {
+    const row = el('li', 'spotlight-item');
+    row.id = `spotlight-item-${i}`;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(i === picked));
+    row.append(title, el('div', 'spotlight-facts', facts));
+    if (match?.snippet) row.append(snippetLine(match, 'spotlight-snippet'));
+    row.addEventListener('click', () => choose(i));
+    row.addEventListener('pointermove', () => pick(i));
+    return row;
+  };
+
   function draw() {
     const now = Date.now();
     const rows = found.map((s, i) => {
-      const row = el('li', 'spotlight-item');
-      row.id = `spotlight-item-${i}`;
-      row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(i === picked));
-      const facts = el('div', 'spotlight-facts', `${s.cwd ? tildeHome(s.cwd, home) : ''}  ${relativeTime(s.modifiedAt, now)}`);
       const title = s.match ? snippetLine({ snippet: displayTitle(s), terms: s.match.terms }, 'spotlight-title') : el('div', 'spotlight-title', displayTitle(s));
-      row.append(title, facts);
-      if (s.match?.snippet) row.append(snippetLine(s.match, 'spotlight-snippet'));
-      row.addEventListener('click', () => choose(s));
-      row.addEventListener('pointermove', () => pick(i));
-      return row;
+      return resultRow(i, title, `${s.cwd ? tildeHome(s.cwd, home) : ''}  ${relativeTime(s.modifiedAt, now)}`, s.match);
     });
     if (groups && found.length) {
       const { named } = groups;
@@ -232,25 +243,35 @@ export function createSpotlight({ daemon, show, notifications }) {
         if (named > 0) rows.unshift(groupHead('In the name'));
       } else rows.unshift(groupHead(groups.head));
     }
+    if (notes.length) rows.push(groupHead('In notes'));
+    rows.push(
+      ...notes.map((n, j) =>
+        resultRow(found.length + j, snippetLine({ snippet: n.title || 'Untitled', terms: n.match.terms }, 'spotlight-title'), `Notes  ${relativeTime(n.modifiedAt, now)}`, n.match),
+      ),
+    );
     list.replaceChildren(...rows);
-    if (found.length) input.setAttribute('aria-activedescendant', `spotlight-item-${picked}`);
+    if (found.length || notes.length) input.setAttribute('aria-activedescendant', `spotlight-item-${picked}`);
     else input.removeAttribute('aria-activedescendant');
   }
 
   /** @param {number} i */
   function pick(i) {
-    if (i === picked || !found.length) return;
-    picked = (i + found.length) % found.length;
+    const total = found.length + notes.length;
+    if (i === picked || !total) return;
+    picked = (i + total) % total;
     const rows = list.querySelectorAll('.spotlight-item');
     for (const [n, row] of rows.entries()) row.setAttribute('aria-selected', String(n === picked));
     input.setAttribute('aria-activedescendant', `spotlight-item-${picked}`);
     rows[picked]?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** @param {PastSession} s */
-  function choose(s) {
-    const meta = daemon.sessions().find((m) => isRunning(m) && m.sessionFile === s.file) ?? null;
-    show(showConversation({ file: s.file, meta, cwd: s.cwd, name: displayTitle(s) }));
+  /** @param {number} i */
+  function choose(i) {
+    const s = found[i];
+    if (s) {
+      const meta = daemon.sessions().find((m) => isRunning(m) && m.sessionFile === s.file) ?? null;
+      show(showConversation({ file: s.file, meta, cwd: s.cwd, name: displayTitle(s) }));
+    } else showNote(notes[i - found.length].id);
     dialog.close();
   }
 
@@ -266,9 +287,9 @@ export function createSpotlight({ daemon, show, notifications }) {
     } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       void ask();
-    } else if (event.key === 'Enter' && found[picked]) {
+    } else if (event.key === 'Enter' && picked < found.length + notes.length) {
       event.preventDefault();
-      choose(found[picked]);
+      choose(picked);
     }
   });
   dialog.addEventListener('click', (event) => {

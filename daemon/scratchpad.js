@@ -2,9 +2,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { ASSET_NAME, IMAGE_TYPES, PAD_ID, titleOf } from '../src/scratchpad/blocks.js';
-/** @import { Scratchpad, ScratchpadSummary } from './wire.js' */
+import { ASSET_NAME, IMAGE_TYPES, PAD_ID, parseBlocks, titleOf } from '../src/scratchpad/blocks.js';
+import { indexText, rank } from './search.js';
+/** @import { FoundNote, Scratchpad, ScratchpadSummary } from './wire.js' */
 
+/** Enough of a pad's text for the Notes picker to match, without sending a novel each time it opens. */
+const MATCH_CHARS = 20_000;
+
+/** A pad's words, without the links to its images and files. @param {string} text */
+const bodyOf = (text) =>
+  parseBlocks(text)
+    .flatMap((block) => (block.kind === 'text' ? [block.text] : []))
+    .join('\n');
 
 /** @param {string} text */
 export const revOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
@@ -52,6 +61,21 @@ export function createScratchpads({ dir }) {
     return { text, rev: revOf(text) };
   }
 
+  /** Every pad, newest first. */
+  async function readAll() {
+    const names = await readdir(dir).catch(() => /** @type {string[]} */ ([]));
+    const pads = await Promise.all(
+      names
+        .filter((name) => name.endsWith('.md') && PAD_ID.test(name.slice(0, -3)))
+        .map(async (name) => {
+          const file = Bun.file(join(dir, name));
+          const text = await file.text();
+          return { id: name.slice(0, -3), title: titleOf(text), modifiedAt: file.lastModified, size: file.size, body: bodyOf(text) };
+        }),
+    );
+    return pads.sort((a, b) => b.modifiedAt - a.modifiedAt);
+  }
+
   /** @param {string} id @param {string} text @param {string} base @returns {Promise<{ ok: true, rev: string } | { ok: false, current: Scratchpad }>} */
   async function write(id, text, base) {
     const file = fileOf(id);
@@ -75,17 +99,13 @@ export function createScratchpads({ dir }) {
 
     /** @returns {Promise<ScratchpadSummary[]>} */
     async list() {
-      const names = await readdir(dir).catch(() => /** @type {string[]} */ ([]));
-      const pads = await Promise.all(
-        names
-          .filter((name) => name.endsWith('.md') && PAD_ID.test(name.slice(0, -3)))
-          .map(async (name) => {
-            const id = name.slice(0, -3);
-            const file = Bun.file(join(dir, name));
-            return { id, title: titleOf(await file.text()), modifiedAt: file.lastModified, size: file.size };
-          }),
-      );
-      return pads.sort((a, b) => b.modifiedAt - a.modifiedAt);
+      return (await readAll()).map(({ body, ...pad }) => ({ ...pad, text: body.slice(0, MATCH_CHARS) }));
+    },
+
+    /** Pads whose title or words hold `query`, best first. @param {string} query @returns {Promise<FoundNote[]>} */
+    async find(query) {
+      const docs = (await readAll()).map((pad) => ({ pad, index: indexText({ title: pad.title, texts: [pad.body] }) }));
+      return rank(docs, query).map(({ doc: { pad }, snippet, terms }) => ({ id: pad.id, title: pad.title, modifiedAt: pad.modifiedAt, match: { snippet, terms } }));
     },
 
     /** @param {string} id */

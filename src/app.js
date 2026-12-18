@@ -642,7 +642,12 @@ export async function createApp(root) {
   query(root, '#palette-toggle').before(
     createUpdateNotice({ daemon }).root,
     createRiskNotice({ daemon, open: (path, line) => showWidget('file', { path, line }) }).root,
-    createSpotlight({ daemon, show: showFound, notifications: () => notifier.active() }).root,
+    createSpotlight({
+      daemon,
+      show: showFound,
+      showNote: (pad) => showInTab('scratchpad', { pad }, { same: (params) => params.pad === pad, blank: () => false }),
+      notifications: () => notifier.active(),
+    }).root,
     createStats({ daemon, widgets: WIDGETS }).root,
     createConnectors({ daemon }).root,
     createAccounts({ daemon }).root,

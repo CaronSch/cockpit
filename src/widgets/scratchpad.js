@@ -1,6 +1,6 @@
 /**
  * Notes beside the agents: Markdown with screenshots and files in it, styled as it is typed (scratchpad/markdown.js), filling its
- * window. Each new Notes window starts its own pad, named by its first line; All notes reopens any pad, starts another or deletes this one.
+ * window. Each new Notes window starts its own pad, named by its first line; its head finds any pad by title or words, starts another or deletes this one.
  */
 import { button, carriesFiles, el, iconButton } from '../ui/dom.js';
 import { crossIcon, fileIcon } from '../ui/icons.js';
@@ -23,7 +23,7 @@ import { renderTable } from '../omp/markdown-dom.js';
 /** @import { ScratchpadStore } from '../scratchpad/store.js' */
 /** @import { Block } from '../scratchpad/blocks.js' */
 /** @import { MarkedLine } from '../scratchpad/markdown.js' */
-/** @import { MenuItem } from '../ui/context-menu.js' */
+/** @import { PickerItem } from '../ui/picker.js' */
 
 const INLINE_IMAGES = /** @type {Record<string, string>} */ (
   Object.fromEntries(Object.entries(IMAGE_TYPES).reverse().map(([ext, type]) => [type, ext]))
@@ -117,9 +117,12 @@ function createScratchpadWindow(body, ctx, daemon) {
 
   const root = el('div', 'scratchpad');
 
-  const switcher = button('btn btn-quiet', 'All notes');
-  switcher.setAttribute('aria-haspopup', 'menu');
-  ctx.headActions.append(switcher);
+  const switcher = iconButton(notesIcon(), 'Find notes', () => openPicker(switcher, noteItems, { placeholder: 'Find notes', search: true, className: 'notes-picker' }));
+  switcher.setAttribute('aria-haspopup', 'listbox');
+  const newBtn = iconButton(plusIcon(), 'New notes', () => showPad(newPadId()));
+  newBtn.classList.add('scratchpad-new');
+  const deleteBtn = iconButton(binIcon(), 'Delete these notes', () => void confirmDelete());
+  ctx.headActions.append(switcher, newBtn, deleteBtn);
 
   const conflict = el('div', 'scratchpad-conflict');
   conflict.setAttribute('role', 'alert');
@@ -238,6 +241,7 @@ function createScratchpadWindow(body, ctx, daemon) {
 
   function draw() {
     const s = store.state();
+    deleteBtn.disabled = !s.text;
     if (s.text !== rendered) renderDoc(s.text);
     for (const area of textAreas()) area.readOnly = s.phase === 'loading';
     ctx.setLabel(titleOf(s.text) || null);
@@ -383,25 +387,20 @@ function createScratchpadWindow(body, ctx, daemon) {
   keepMine.addEventListener('click', () => store.keepMine());
   takeTheirs.addEventListener('click', () => store.takeTheirs());
 
-  switcher.addEventListener('click', () => {
-    daemon
-      .scratchpads()
-      .then((pads) => {
-        const current = padId();
-        const listed = pads.some((p) => p.id === current);
-        const all = listed ? pads : [{ id: current, title: titleOf(store.state().text), modifiedAt: null }, ...pads];
-        /** @type {MenuItem[]} */
-        const items = all.map((pad) => ({
-          label: `${pad.title || 'Untitled'} · ${pad.modifiedAt === null ? 'not saved yet' : relativeTime(pad.modifiedAt, Date.now())}`,
-          checked: pad.id === current,
-          run: () => showPad(pad.id),
-        }));
-        items.push('separator', { label: 'New notes', run: () => showPad(newPadId()) });
-        if (listed) items.push({ label: 'Delete these notes…', run: () => void confirmDelete() });
-        openContextMenu(switcher, items);
-      })
-      .catch(failed('Could not list notes'));
-  });
+  /** @returns {Promise<PickerItem[]>} */
+  async function noteItems() {
+    const pads = await daemon.scratchpads();
+    const current = padId();
+    const now = Date.now();
+    const unsaved = pads.some((p) => p.id === current) ? [] : [{ id: current, title: titleOf(store.state().text), modifiedAt: null, text: store.state().text }];
+    return [...unsaved, ...pads].map((pad) => ({
+      label: pad.title || 'Untitled',
+      detail: pad.modifiedAt === null ? 'not saved yet' : `edited ${relativeTime(pad.modifiedAt, now)}`,
+      match: pad.text,
+      current: pad.id === current,
+      pick: () => showPad(pad.id),
+    }));
+  }
 
   /** @param {string} what */
   const failed = (what) => (/** @type {unknown} */ err) => {

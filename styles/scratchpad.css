@@ -13,6 +13,17 @@
   min-height: 0;
 }
 
+/* Drawn on its 10-unit grid at 10px, as the window head's own plus. */
+.scratchpad-new .stroke-icon {
+  width: 10px;
+  height: 10px;
+}
+
+/* Room for a title beside when it was edited, or the line a search found. */
+.notes-picker:popover-open {
+  width: 24rem;
+}
+
 .scratchpad.is-drop-target {
   outline: 2px dashed var(--color-accent);
   outline-offset: -4px;
