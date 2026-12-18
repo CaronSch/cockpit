@@ -388,6 +388,13 @@ body:has(.phone.is-edge-dragging) {
   padding-inline: var(--space-3);
 }
 
+/* A finger-sized target without a bigger ×. */
+.phone .omp-quote-close::before {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+
 .phone .omp-plan-chip,
 .phone .omp-chip-open {
   pointer-events: none;
