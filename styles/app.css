@@ -36,6 +36,7 @@ button {
 
 input[type='radio'],
 .omp-working::before,
+.omp-waiting > i,
 .timeline-dot,
 .widget-tab-dot {
   corner-shape: round;
