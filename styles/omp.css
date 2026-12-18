@@ -2010,9 +2010,10 @@ img.omp-form-image,
   padding: 0;
 }
 
+/* Even, so the × sits on whole pixels inside its 22px box. */
 .omp-pending-remove .stroke-icon {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
 }
 
 /* The lines at the foot of an agent window (foot-lines.js): what runs now, what is scheduled, the
