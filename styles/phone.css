@@ -28,6 +28,13 @@ body {
   -webkit-touch-callout: default;
 }
 
+/* A long-press on the user's own card opens its menu (omp.js), not iOS's text selection. */
+.phone .omp-user[data-key] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .phone .phone-view :is(input, textarea) {
   font-size: max(16px, var(--text-base));
 }
