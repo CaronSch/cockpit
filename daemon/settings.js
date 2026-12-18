@@ -34,7 +34,7 @@ const isModelPick = (value) =>
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null, mirrorNewConversations: true });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null, mirrorNewConversations: false });
 
 const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
 

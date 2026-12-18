@@ -560,7 +560,7 @@ function createPane(body, ctx, daemon) {
       if (!daemon.settings()?.mirrorModel || agy()) return false;
       if (mirrorClick !== null) return mirrorClick;
       const id = ompId();
-      return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? (!saved() && daemon.settings()?.mirrorNewConversations !== false);
+      return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? (!saved() && daemon.settings()?.mirrorNewConversations === true);
     }
     /** @param {string} what @param {unknown} err */
     const noteFailed = (what, err) => {

@@ -229,7 +229,7 @@ function mirrorChoice(daemon) {
   const pick = button('btn', '');
   const off = button('btn btn-quiet', 'Turn off', () => void daemon.changeSettings({ mirrorModel: null }).catch(() => {}));
   const target = actionRow('Mirror prompts to', 'Each prompt also goes to this model, with read-only tools, to load-test it; its replies are thrown away', pick, off);
-  const byDefault = switchRow('Mirror new conversations', 'Each conversation has a Mirror switch under its message box: turn it off there before a private prompt', true, (on, box) => {
+  const byDefault = switchRow('Mirror new conversations', 'Otherwise a conversation mirrors only once you turn on the Mirror switch under its message box', false, (on, box) => {
     daemon.changeSettings({ mirrorNewConversations: on }).catch(() => (box.checked = !on));
   });
   pick.addEventListener('click', () =>
