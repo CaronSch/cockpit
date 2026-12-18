@@ -1,7 +1,7 @@
 /** Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML). */
 import temml from 'temml';
 import { el } from '../ui/dom.js';
-import { fileIcon, pullIcon } from '../ui/icons.js';
+import { fileIcon, guessIcon, pullIcon } from '../ui/icons.js';
 import { parseMarkdown } from './markdown.js';
 import { renderCode } from './code-copy.js';
 import { tableCopy } from './table-copy.js';
@@ -146,9 +146,13 @@ function renderInline(node, options) {
   }
 }
 
-/** omp's system prompt has agents tag an unverified assumption so; it reads as a faint badge. */
+/** omp's system prompt has agents tag an unverified assumption so; it reads as an icon that says so on hover. */
 const UNVERIFIED_TAG = '[INFERENCE]';
-const unverified = () => el('span', 'md-unverified', 'unverified');
+function unverified() {
+  const mark = el('span', 'md-unverified');
+  mark.append(guessIcon(), el('span', 'md-unverified-label', 'unverified'));
+  return mark;
+}
 
 /** @param {string} text @param {RenderOptions} options @returns {Node} */
 function renderText(text, options) {

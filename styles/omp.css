@@ -976,16 +976,52 @@
   position: relative;
 }
 
-/* An assumption the agent did not check (omp's [INFERENCE] tag). */
+/* An assumption the agent did not check (omp's [INFERENCE] tag): a dashed question mark, its word sliding out on hover. */
 .md-unverified {
-  display: inline-block;
-  margin-inline: 2px;
-  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  margin-inline: -1px 0;
+  padding: 1px 3px;
   border-radius: 999px;
-  background: var(--color-hover);
-  color: var(--color-text-faint);
-  font: var(--weight-regular) var(--text-xs) / 1.5 var(--font-ui);
-  vertical-align: 0.05em;
+  color: color-mix(in oklch, var(--color-warn) 70%, var(--color-text-faint));
+  font: var(--weight-regular) var(--text-xs) / 1.2 var(--font-ui);
+  vertical-align: -0.1em;
+  cursor: default;
+  transition: background var(--duration-fast);
+}
+
+.md-unverified .guess-icon {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.md-unverified .guess-ring {
+  stroke-dasharray: 1.6 1.8;
+}
+
+.md-unverified-label {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  transition: max-width 0.2s ease, opacity 0.2s ease, margin 0.2s ease;
+}
+
+.md-unverified:hover {
+  background: color-mix(in oklch, var(--color-warn) 12%, transparent);
+}
+
+.md-unverified:hover .md-unverified-label {
+  max-width: 6em;
+  margin-inline: 4px 3px;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-unverified,
+  .md-unverified-label {
+    transition: none;
+  }
 }
 
 .md-inline-code {
