@@ -1,7 +1,7 @@
 /** Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML). */
 import temml from 'temml';
 import { el } from '../ui/dom.js';
-import { fileIcon, guessIcon, pullIcon } from '../ui/icons.js';
+import { fileIcon, folderIcon, guessIcon, pullIcon } from '../ui/icons.js';
 import { parseMarkdown } from './markdown.js';
 import { renderCode } from './code-copy.js';
 import { tableCopy } from './table-copy.js';
@@ -244,13 +244,15 @@ function withIcon(node, icon) {
 }
 
 /**
- * A file named in text, marked with its icon.
+ * A file or folder named in text, marked with its icon.
  * @template {HTMLElement} E
  * @param {E} node
- * @param {{ path: string, line: number | null }} file
+ * @param {{ path: string, line: number | null, folder?: true }} file
  */
 function fileRef(node, file) {
-  withIcon(markFile(node, file), fileIcon());
+  markFile(node, file);
+  if (file.folder) node.classList.add('md-folder-ref');
+  withIcon(node, file.folder ? folderIcon() : fileIcon());
   return node;
 }
 

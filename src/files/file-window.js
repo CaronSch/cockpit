@@ -1,4 +1,4 @@
-/** Opening a file window (widgets/file.js) from text that names a text file, or a note through an Obsidian wiki link. */
+/** Opening a file window (widgets/file.js) from text that names a text file or a note through an Obsidian wiki link, and a terminal in a folder it names. */
 import { DaemonError, getDaemon } from '../daemon/client.js';
 import { fullPath } from './file-refs.js';
 /** @import { LeafParams } from '../layout/grid-model.js' */
@@ -33,7 +33,7 @@ export function attachFileRefs({ root, ctx, cwd, files }) {
   /** @param {PointerEvent} event */
   function onPointerDown(event) {
     const ref = event.button === 0 ? marked(event.target) : null;
-    const shown = ref && named(ref);
+    const shown = ref && !ref.classList.contains('md-folder-ref') && named(ref);
     if (!shown) return;
     event.preventDefault();
     const name = 'wiki' in shown ? shown.wiki : shown.path;
@@ -46,6 +46,18 @@ export function attachFileRefs({ root, ctx, cwd, files }) {
     const shown = ref && named(ref);
     if (!ref || !shown) return;
     const daemon = getDaemon();
+    if (ref.classList.contains('md-folder-ref') && 'path' in shown) {
+      daemon
+        .listFiles(shown.path)
+        .then(({ dir }) => {
+          ref.classList.remove('is-missing');
+          ctx.showInTab('terminal', { startIn: dir }, { same: (p) => !!p.terminal && p.cwd === dir, blank: () => false });
+        })
+        .catch((err) => {
+          if (err instanceof DaemonError && err.status === 404) ref.classList.add('is-missing');
+        });
+      return;
+    }
     const found = 'wiki' in shown ? daemon.wikiTarget(shown.wiki, shown.from ?? '') : daemon.textFile(shown.path);
     found
       .then(({ path }) => {
