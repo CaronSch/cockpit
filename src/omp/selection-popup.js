@@ -13,7 +13,7 @@ import { MAC } from './follow.js';
 
 const GAP_PX = 6;
 const EDGE_PX = 8;
-const INPUT_MAX_PX = 200;
+const INPUT_MAX_PX = 320;
 const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
 const ASK_KEY = MAC ? '⌥↵' : 'Alt+↵';
 /** Where a tap picks a sentence: an agent's reply, not a control in it. */
@@ -431,7 +431,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   /** @param {string} placeholder @param {() => void} enter @param {(() => void) | null} [alt] what the ask key does */
   function field(placeholder, enter, alt = null) {
     const box = el('textarea', 'omp-quote-input');
-    box.rows = 1;
+    box.rows = 3;
     box.placeholder = placeholder;
     box.setAttribute('aria-label', placeholder);
     box.addEventListener('input', () => autosize(box, { max: INPUT_MAX_PX }));
