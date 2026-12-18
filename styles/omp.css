@@ -1976,6 +1976,7 @@ img.omp-form-image,
 .omp-pending-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 22px;
   padding: 0 8px;
