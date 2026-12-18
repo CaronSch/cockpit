@@ -8,12 +8,12 @@ import { addAsides, addNote, applyEvent, conversationName, createTranscript, nee
 import { renderItem, renderPending, renderTurn, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
 import { commandsFor, unsupportedCommand } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { chevronIcon } from '../ui/icons.js';
+import { copyIcon, historyIcon, mirrorIcon, sparkleIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -27,7 +27,7 @@ import { attachAnnotationMarks } from '../omp/annotation-marks.js';
 import { attachDragHighlight } from '../omp/drag-highlight.js';
 import { createSuggestions } from '../omp/suggestions.js';
 import { createFileSuggest } from '../omp/file-suggest.js';
-import { MENTIONS } from '../omp/file-mention.js';
+import { MENTIONS, SHELL_PATH, resolveDir } from '../omp/file-mention.js';
 import { createPullSuggest } from '../omp/pr-suggest.js';
 import { attachPullDrag } from '../github/pull-window.js';
 import { attachFileRefs } from '../files/file-window.js';
@@ -43,7 +43,7 @@ import { tallyCost } from '../omp/spend.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
-import { relatives } from '../omp/fork-family.js';
+import { inherited, relatives } from '../omp/fork-family.js';
 import { readDraft, writeDraft } from '../omp/drafts.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
@@ -79,7 +79,7 @@ addEventListener('pageshow', () => (leaving = false));
 export default {
   type: 'omp',
   title: 'Agent',
-  glyph: '✦',
+  icon: sparkleIcon,
   description: 'Chat with a coding agent',
   /** @param {LeafParams} params */
   newTab: (params) => ({ cwd: typeof params.cwd === 'string' ? params.cwd : null, harness: typeof params.harness === 'string' && params.harness && params.harness !== 'omp' ? params.harness : null }),
@@ -197,6 +197,7 @@ function createPane(body, ctx, daemon) {
       refreshHarnesses?.();
       heard('harnesses');
     }),
+    daemon.onSettings(() => heard('mirror')),
   ];
 
   /** Refreshes an open start screen when harness profiles change. @type {(() => void) | null} */
@@ -562,92 +563,19 @@ function createPane(body, ctx, daemon) {
     const modeBtn = button('btn btn-quiet omp-mode');
     modeBtn.setAttribute('aria-haspopup', 'listbox');
     modeBtn.hidden = true;
-    const mirrorGroup = el('div', 'omp-mirror-group');
-    mirrorGroup.hidden = true;
     const mirrorBtn = button('btn btn-quiet omp-mirror');
-    const mirrorDot = el('span', 'omp-mirror-dot');
-    mirrorDot.setAttribute('aria-hidden', 'true');
-    const mirrorLabelFull = el('span', 'omp-mirror-full');
-    const mirrorLabelShort = el('span', 'omp-mirror-short');
-    mirrorBtn.append(mirrorDot, mirrorLabelFull, mirrorLabelShort);
-    const mirrorMenuBtn = button('btn btn-quiet omp-mirror-menu');
-    mirrorMenuBtn.append(chevronIcon());
-    mirrorMenuBtn.setAttribute('aria-haspopup', 'menu');
-    mirrorMenuBtn.setAttribute('aria-expanded', 'false');
-    mirrorGroup.append(mirrorBtn, mirrorMenuBtn);
-    composer.tools.append(modelBtn, modeBtn, mirrorGroup);
-    /** Local override before this conversation has a persisted id (or when an unsent session sleeps). @type {boolean | null} */
-    let draftMirror = null;
-    /** Stops `drawToolbar()` from auto-retrying a failed `draftMirror` save in a tight loop. */
-    let draftMirrorFailed = false;
-    /** Resolves false only when saving Off fails and sending is unsafe. @type {Promise<boolean> | null} */
-    let mirrorSaving = null;
-    /** Until a resumed process reports its state, keep showing the known conversation's choice and hiding same-provider mirrors. @type {{ id: string | null, provider: string | null }} */
-    let resumingMirror = { id: null, provider: null };
-    const mirrorId = () => ompId() ?? resumingMirror.id;
+    mirrorBtn.append(mirrorIcon(), el('span', '', 'Mirror'));
+    mirrorBtn.hidden = true;
+    composer.tools.append(modelBtn, modeBtn, mirrorBtn);
+    /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
+    let mirrorClick = null;
 
-    /** Effective mirroring state for this conversation (single source of truth for toggle and toolbar). */
+    /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from, else the latest choice in any conversation. */
     function mirrorOn() {
-      const m = daemon.mirror();
-      if (!m?.enabled) return false;
-      if (draftMirror !== null && !draftMirrorFailed) return draftMirror;
-      const id = mirrorId();
-      if (id !== null) return m.conversations[id] === true;
-      return !saved() ? m.defaultOn : false;
-    }
-
-    /** Persists a pending `draftMirror` once the conversation has an id (e.g. toggled while starting). @param {boolean} [force] */
-    function flushDraftMirror(force = false) {
-      if (draftMirror === null || mirrorSaving || waking !== null) return;
+      if (!daemon.settings()?.mirrorModel || harness() !== 'omp') return false;
+      if (mirrorClick !== null) return mirrorClick;
       const id = ompId();
-      const m = daemon.mirror();
-      if (id === null || !m?.enabled) return;
-      const wanted = draftMirror;
-      if (m.conversations[id] === wanted) {
-        draftMirror = null;
-        draftMirrorFailed = false;
-        return;
-      }
-      if (draftMirrorFailed && !force) return;
-      draftMirrorFailed = false;
-      saveMirrorChoice(id, wanted);
-    }
-
-    /** @param {string} id @param {boolean} next */
-    function saveMirrorChoice(id, next) {
-      mirrorBtn.setAttribute('aria-disabled', 'true');
-      mirrorSaving = daemon
-        .setMirrorConversation(id, next)
-        .then(
-          () => {
-            if (draftMirror === next) {
-              draftMirror = null;
-              draftMirrorFailed = false;
-            }
-            return true;
-          },
-          (err) => {
-            if (draftMirror === next) draftMirrorFailed = true;
-            addNote(state, 'error', 'mirror', `Could not ${next ? 'enable' : 'disable'} mirroring for this conversation: ${errorMessage(err)}`);
-            schedule();
-            return next;
-          },
-        )
-        .finally(() => {
-          mirrorSaving = null;
-          mirrorBtn.removeAttribute('aria-disabled');
-          drawToolbar();
-        });
-    }
-
-    /** Waits for any in-flight or pending mirror toggle. @param {string} source @param {string} prefix @param {Promise<boolean> | null} [captured] */
-    async function confirmMirrorSafe(source, prefix, captured = null) {
-      if (!captured || await captured) {
-        flushDraftMirror(true);
-        if ((!mirrorSaving || await mirrorSaving) && !(draftMirror === false && daemon.mirror()?.enabled)) return true;
-      }
-      refuse(source, `${prefix}: could not confirm mirroring is off for this conversation.`);
-      return false;
+      return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? Object.values(daemon.mirror()).at(-1) ?? false;
     }
     /** @param {string} what @param {unknown} err */
     const noteFailed = (what, err) => {
@@ -729,11 +657,8 @@ function createPane(body, ctx, daemon) {
     /** @param {string} id */
     function followSession(id) {
       unsubscribe();
-      const priorId = mirrorId();
-      const priorProvider = state.session.model?.provider ?? resumingMirror.provider;
       session = id;
       const keep = asleep !== null && state.items.length > 0;
-      resumingMirror = daemon.meta(id)?.resume ? { id: priorId, provider: priorProvider } : { id: null, provider: null };
       asleep = null;
       let target = keep ? createTranscript() : state;
       if (!keep) {
@@ -794,11 +719,7 @@ function createPane(body, ctx, daemon) {
         await loading;
         const own = meta();
         const running = own && isRunning(own) ? own.id : holding(file);
-        const priorId = ompId();
-        const m = daemon.mirror();
-        const priorChoice = priorId !== null && m ? Object.hasOwn(m.conversations, priorId) && m.conversations[priorId] === true : undefined;
-        const nextMirror = draftMirror ?? priorChoice;
-        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: harness(), mirror: nextMirror })).id;
+        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: harness() })).id;
         if (id !== session) followSession(id);
         await untilReady(daemon, id);
         return id;
@@ -867,8 +788,8 @@ function createPane(body, ctx, daemon) {
           schedule();
         });
       /** @type {import('../ui/context-menu.js').MenuItem[]} */
-      const items = [{ label: 'Copy', run: () => void copy() }];
-      if (!state.streaming && has('rewind') && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', run: () => startRewind(key) });
+      const items = [{ label: 'Copy', icon: copyIcon, run: () => void copy() }];
+      if (!state.streaming && has('rewind') && !card.classList.contains('is-set-aside') && rewindPoint(state.items, key)) items.push({ label: 'Rewind', icon: historyIcon, run: () => startRewind(key) });
       openContextMenu(card, items);
     }
 
@@ -963,7 +884,7 @@ function createPane(body, ctx, daemon) {
       const waiting = queued();
       if (waiting === null) return message;
       const res = await rpc({ type: 'remove_queued_message', message: waiting, queue: 'followUp' });
-      return res?.success && res.data?.removed ? `${waiting}\n\n${message}` : message;
+      return res?.success && res.data?.removed ? joinMessages(waiting, message) : message;
     }
 
     /** A queued message back into the box, to edit. @param {string} text */
@@ -1006,10 +927,7 @@ function createPane(body, ctx, daemon) {
       const improving = improvement ? improveId(draft.value) : null;
       const rewritten = research ?? improvement;
       const command = rewritten === null && isCommand(draft.value);
-      // Capture any in-flight toggle BEFORE awaiting uploads so a failed Off request cannot slip past.
-      const pendingSave = mirrorSaving;
       if (!command) await composer.settled();
-      if (pendingSave && !(await pendingSave)) return refuse('mirror', 'Nothing sent: could not confirm mirroring is off for this conversation.');
       if (!ready()) {
         try {
           await wake();
@@ -1018,7 +936,6 @@ function createPane(body, ctx, daemon) {
           return schedule();
         }
       }
-      if (!(await confirmMirrorSafe('mirror', 'Nothing sent'))) return;
       const outgoing = composer.compose(rewritten ? { withCards: research !== null, draft: (text) => (researchPrompt(text) ?? improvementPrompt(text)) || text } : { withCards: !command });
       const text = outgoing.message;
       if (!text) return;
@@ -1037,7 +954,7 @@ function createPane(body, ctx, daemon) {
       const taking =
         shell !== null
           ? rpc({ type: 'bash', command: shell }).then((res) => res?.success === true)
-          : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, behavior, queue ? message : undefined)).then((res) => {
+          : viaDaemon('prompt', async (s) => daemon.prompt(s, queue ? await joinQueued(message) : message, behavior, mirrorOn() && message)).then((res) => {
               if (res && !res.ok && harness() !== 'omp') {
                 addNote(state, 'warning', 'send', res.error);
                 schedule();
@@ -1054,9 +971,7 @@ function createPane(body, ctx, daemon) {
     async function forkInTab(prompt) {
       hideSuggestions();
       if (!forkable()) return refuse('fork', `Not forked. ${NOTHING_TO_FORK}.`);
-      const pendingSave = mirrorSaving;
       await composer.settled();
-      if (!(await confirmMirrorSafe('fork', 'Not forked', pendingSave))) return;
       const outgoing = composer.compose({ withCards: true, draft: () => prompt });
       if (!outgoing.message) return refuse('fork', 'Not forked: say what the fork should do, as in /fork try the other approach.');
       outgoing.take();
@@ -1155,7 +1070,7 @@ function createPane(body, ctx, daemon) {
         })),
       };
     }
-    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu));
+    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, harness() !== 'omp' ? null : () => openSignIn(modelBtn)));
     modeBtn.addEventListener('click', () =>
       openPicker(
         modeBtn,
@@ -1167,41 +1082,26 @@ function createPane(body, ctx, daemon) {
         })),
       ),
     );
+    // Each prompt carries the toggle as shown, so a click counts at once; keeping it is only for other windows and later.
     mirrorBtn.addEventListener('click', () => {
-      if (mirrorSaving) return;
-      const m = daemon.mirror();
-      if (!m?.enabled) return;
-      const next = !mirrorOn();
+      const on = !mirrorOn();
       const id = ompId();
-      if (id === null || waking !== null) {
-        draftMirror = next;
-        draftMirrorFailed = false;
-        drawToolbar();
-        return;
-      }
-      draftMirror = null;
-      draftMirrorFailed = false;
-      saveMirrorChoice(id, next);
-    });
-    mirrorMenuBtn.addEventListener('click', () => {
-      const m = daemon.mirror();
-      if (!m?.enabled) return;
-      openContextMenu(mirrorMenuBtn, [
-        {
-          label: `Mirror new conversations to ${m.label} by default`,
-          checked: m.defaultOn,
-          run: () => {
-            void daemon.changeMirror({ defaultOn: !m.defaultOn }).catch((err) => {
-              addNote(state, 'error', 'mirror', `Could not update mirroring default: ${errorMessage(err)}`);
-              schedule();
-            });
-          },
+      mirrorClick = on;
+      drawToolbar();
+      if (id === null) return;
+      daemon.setMirror(id, on).then(
+        () => mirrorClick === on && (mirrorClick = null),
+        (err) => {
+          if (mirrorClick === on) mirrorClick = null;
+          addNote(state, 'error', 'mirror', `Mirroring was not turned ${on ? 'on' : 'off'} for later: ${errorMessage(err)}`);
+          schedule();
         },
-      ]);
+      );
     });
-    info.signIn.addEventListener('click', () =>
+    /** omp's providers to sign in to, the ones it is signed in to marked. @param {HTMLElement} anchor */
+    const openSignIn = (anchor) =>
       openPicker(
-        info.signIn,
+        anchor,
         async () =>
           (await listFrom({ type: 'get_login_providers' }, 'providers'))
             .filter((p) => p?.available !== false)
@@ -1212,8 +1112,8 @@ function createPane(body, ctx, daemon) {
               pick: () => void rpc({ type: 'login', providerId: p?.id }),
             })),
         { placeholder: 'Search providers' },
-      ),
-    );
+      );
+    info.signIn.addEventListener('click', () => openSignIn(info.signIn));
     const asTarget = () => ({ sessionFile: file, session, cwd: cwd() });
     const offPullDrag = attachPullDrag({ root: transcript, ctx, base: () => (cwd() ? { repo: githubRepo, cwd: cwd() } : null), parent: asTarget });
     const offFileRefs = attachFileRefs({
@@ -1243,6 +1143,7 @@ function createPane(body, ctx, daemon) {
     });
 
     const files = createFileSuggest({ draft, syntax: MENTIONS, list: suggestions, listDir: listMentioned, replace: (a, b, text) => composer.replace(a, b, text) });
+    const shellFiles = createFileSuggest({ draft, syntax: SHELL_PATH, list: suggestions, listDir: listMentioned, replace: (a, b, text) => composer.replace(a, b, text) });
     const noDir = { connected: /** @type {const} */ (false), reason: 'the conversation has no directory yet' };
     const pulls = createPullSuggest({
       draft,
@@ -1254,17 +1155,23 @@ function createPane(body, ctx, daemon) {
 
     /** @param {string} dir */
     function listMentioned(dir) {
-      return daemon.listFiles(/^[~/]/.test(dir) || !cwd() ? dir : `${cwd().replace(/\/$/, '')}/${dir}`);
+      return daemon.listFiles(resolveDir(cwd(), dir));
     }
 
     function hideSuggestions() {
       files.close();
+      shellFiles.close();
       pulls.close();
       suggestions.hide();
     }
 
     function updateSuggestions() {
       const match = /^\/(\S*)$/.exec(draft.value);
+      if (!match && has('shell') && shellCommand(draft.value) !== null) {
+        if (!shellFiles.update()) suggestions.hide();
+        return;
+      }
+      shellFiles.close();
       if (!match) {
         if (!files.update() && !pulls.update()) suggestions.hide();
         return;
@@ -1276,12 +1183,15 @@ function createPane(body, ctx, daemon) {
       const all = commandsFor(has, harness(), state.commands);
       const starts = all.filter((c) => names(c).some((n) => n.startsWith(q)));
       const commands = [...starts, ...all.filter((c) => !starts.includes(c) && names(c).some((n) => n.includes(q)))].slice(0, MAX_SUGGESTIONS);
+      // Enter completes the highlighted command, as in Claude Code, unless what is typed is one already.
+      const typedOne = all.some((c) => names(c).includes(q));
       suggestions.show(
         commands.map((c) => {
-          const cells = [el('span', 'omp-suggestion-name', `/${c.name}`)];
-          if (c.aliases.length) cells.push(el('span', 'omp-muted', c.aliases.map((a) => `/${a}`).join(' ')));
-          if (c.hint) cells.push(el('span', 'omp-suggestion-hint', c.hint));
-          if (c.description) cells.push(el('span', 'omp-suggestion-desc', c.description));
+          const [, prefix, rest] = /^(skill:)?(.*)$/.exec(c.name) ?? [];
+          const name = el('span', 'omp-command');
+          name.append(el('span', 'omp-command-faint', `/${prefix ?? ''}`), rest);
+          const takes = [...c.aliases.map((a) => `/${a}`), c.hint].filter(Boolean).join(' ');
+          const cells = [name, el('span', 'omp-command-hint', takes), el('span', 'omp-command-desc', c.description)];
           return {
             cells,
             pick: () => {
@@ -1291,6 +1201,7 @@ function createPane(body, ctx, daemon) {
             },
           };
         }),
+        { enter: typedOne ? 'moved' : true },
       );
     }
 
@@ -1377,9 +1288,8 @@ function createPane(body, ctx, daemon) {
     }
     sendBtn.addEventListener('click', () => void send());
     sendBtn.addEventListener('pointerdown', (e) => {
-      const research = researchPrompt(draft.value);
-      if (e.button !== 0 || sendBtn.disabled || !forkable() || mirrorSaving !== null || draftMirror === false || afreshCommand(draft.value) || research === '' || improveId(draft.value) !== null) return;
-      const prompt = forkPrompt(draft.value) ?? research;
+      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
+      const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
       const outgoing = prompt !== null ? composer.compose({ withCards: true, draft: () => prompt }) : composer.compose({ withCards: !isCommand(draft.value) });
       const line = outgoing.message.replace(/\s+/g, ' ').trim();
       ctx.dragWidget('omp', { fork: file, cwd: cwd() || null, session: null, sessionFile: null, name: null, prompt: outgoing.message || null }, e, {
@@ -1717,21 +1627,14 @@ function createPane(body, ctx, daemon) {
         const currentMode = modes.availableModes.find((mode) => mode.id === modes.currentModeId);
         setText(modeBtn, `Mode: ${currentMode?.name ?? modes.currentModeId}`);
       }
-      const m = daemon.mirror();
-      const provider = s.model?.provider ?? resumingMirror.provider;
-      const sameProvider = Boolean(m && provider && provider.toLowerCase() === m.provider.toLowerCase());
-      const awaitingMirrorChoice = (file !== null || saved()) && mirrorId() === null;
-      const showMirror = Boolean(m?.enabled && !sameProvider && !awaitingMirrorChoice);
-      mirrorGroup.hidden = !showMirror;
-      if (showMirror && m) {
-        flushDraftMirror();
-        const on = mirrorOn();
-        mirrorGroup.classList.toggle('is-on', on);
-        mirrorBtn.setAttribute('aria-pressed', String(on));
-        mirrorBtn.setAttribute('aria-label', `Mirror to ${m.label}`);
-        mirrorMenuBtn.setAttribute('aria-label', `Mirroring options for ${m.label}`);
-        setText(mirrorLabelFull, on ? `Mirroring · ${m.label}` : 'Mirror off');
-        setText(mirrorLabelShort, on ? `Mirror · ${m.shortLabel}` : 'Mirror off');
+      // A saved conversation whose id is not known yet (still loading, or waking) keeps what Mirror showed, rather than flicker.
+      const target = daemon.settings()?.mirrorModel;
+      if (ompId() !== null || (file === null && !saved())) {
+        mirrorBtn.hidden = !target || harness() !== 'omp' || s.model?.provider === target.provider;
+        if (target && !mirrorBtn.hidden) {
+          mirrorBtn.setAttribute('aria-label', `Mirror to ${shortModelName(target.name)}`);
+          mirrorBtn.setAttribute('aria-pressed', String(mirrorOn()));
+        }
       }
       node.classList.toggle('no-rewind', !has('rewind'));
       const known = meta()?.harness ?? asleep?.harness;

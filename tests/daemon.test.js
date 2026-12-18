@@ -262,7 +262,7 @@ beforeAll(async () => {
     schedule,
     problems,
     telegram,
-    mirror: await loadMirror({ configFile: join(cwd, 'state', 'mirror.json'), stateFile: join(cwd, 'state', 'mirror-conversations.json'), ompPath: FAKE_OMP }),
+    mirror: await loadMirror({ stateFile: join(cwd, 'state', 'mirror-conversations.json'), ompPath: FAKE_OMP, settings }),
     setup,
     remote,
     phoneLock,

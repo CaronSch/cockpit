@@ -53,6 +53,13 @@ export function splitAttachments(message) {
   return { text: parts.join('\n\n'), files };
 }
 
+/** Two messages as one, every attachment kept last so it still shows as one. @param {string} first @param {string} second */
+export function joinMessages(first, second) {
+  const a = splitAttachments(first);
+  const b = splitAttachments(second);
+  return composeMessage([a.text, b.text].filter((t) => t.trim()).join('\n\n'), [], [...a.files, ...b.files]);
+}
+
 /** @param {string} draft */
 export const isCommand = (draft) => /^[/!]/.test(draft.trim());
 
@@ -62,20 +69,15 @@ export function improveId(draft) {
   return match ? (match[1] ?? '').trim() : null;
 }
 
-const IMPROVE_OPENING = 'Set up this improvement from my Cockpit improvement catalog: ';
-
 /** @param {{ id: string, title: string, goal: string, setup: string }} entry @param {string | null} why */
 export const improvePrompt = (entry, why) =>
   [
-    `${IMPROVE_OPENING}${defuseMentions(entry.title)} (\`${entry.id}\`).`,
+    `Set up this improvement from my Cockpit improvement catalog: ${defuseMentions(entry.title)} (\`${entry.id}\`).`,
     `Goal: ${defuseMentions(entry.goal)}`,
     ...(why ? [`Why it was suggested: ${defuseMentions(why)}`] : []),
     `Brief:\n${defuseMentions(entry.setup)}`,
     'Fit it to me rather than paste it: first read my current setup (global agent instructions such as ~/.omp/agent/AGENTS.md and ~/.claude/CLAUDE.md, hooks, skills, Cockpit settings) and how I work, and skip what I already have. Then show the exact changes and ask me before writing anything. Once set up, check that it works and tell me how to undo it.',
   ].join('\n\n');
-
-/** @param {string} text */
-export const isImprovePrompt = (text) => text.startsWith(IMPROVE_OPENING) || text.includes(`\n\n${IMPROVE_OPENING}`);
 
 /** @param {string} draft */
 export function forkPrompt(draft) {
@@ -100,15 +102,7 @@ export function researchPrompt(draft) {
 }
 
 /** @param {string} text */
-export function isResearchPrompt(text) {
-  const start = text.startsWith('Deep research: ') ? 0 : text.indexOf('\n\nDeep research: ');
-  if (start === -1) return false;
-  const tail = `\n\n${RESEARCH_SKILL}`;
-  const end = text.indexOf(tail, start);
-  if (end === -1) return false;
-  const after = end + tail.length;
-  return after === text.length || text.startsWith('\n\n', after);
-}
+export const isResearchPrompt = (text) => text.startsWith('Deep research: ') && text.endsWith(`\n\n${RESEARCH_SKILL}`);
 
 /** @param {string} draft */
 export function shellCommand(draft) {

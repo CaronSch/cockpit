@@ -1,29 +1,63 @@
-/** The lines of chips at the foot of an agent window. */
+/** The line at the foot of an agent window: a chip per kind of work (shells, subagents, scheduled prompts) listing its items on hover or tap, and the plan. */
 import { button, el } from '../ui/dom.js';
 import { bellIcon, clockIcon, crossIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { linkWindow } from '../ui/window-link.js';
+import { openOnHover } from '../ui/hover-menu.js';
 import { duration, whenLabel } from '../timeline/time.js';
 import { linkRuns, linkScheduled, scheduledLabel } from '../timeline/scheduled-window.js';
 import { runningWork } from './running-work.js';
-import { runningChips, tickChips } from './running-chips.js';
+import { GLYPHS, runningChips, tickChips } from './running-chips.js';
 import { subagentJournal } from './subagents.js';
 import { todoProgress } from './todos.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Transcript } from './transcript.js' */
 
+/** @type {Readonly<Record<string, [string, string]>>} */
+const NOUNS = { shell: ['shell', 'shells'], subagent: ['subagent', 'subagents'] };
+/** @param {number} n @param {string} kind */
+const counted = (n, kind) => `${n} ${(NOUNS[kind] ?? [kind, kind])[n === 1 ? 0 : 1]}`;
+
+/**
+ * A chip summing up a kind of work, its list (`rows` under `head`) shown on hover or by a click;
+ * a click acts as `direct` instead when that is the one thing the list holds.
+ * @param {{ className: string, face: Node[], label: string, head: string, rows: HTMLElement[], direct?: HTMLElement | null }} o
+ */
+function summary({ className, face, label, head, rows, direct = null }) {
+  const chip = button(`chip ${className}`);
+  chip.append(...face);
+  chip.setAttribute('aria-label', label);
+  const list = el('div', 'omp-foot-list');
+  list.popover = 'auto';
+  list.append(el('div', 'omp-foot-head', head), ...rows);
+  openOnHover({ toggle: chip, menu: list });
+  chip.addEventListener('click', (event) => {
+    const shown = list.matches(':popover-open');
+    if (direct) {
+      if (shown) list.hidePopover();
+      return direct.click();
+    }
+    // A click on a list the pointer opened keeps it open.
+    if (event.defaultPrevented) return;
+    if (shown) list.hidePopover();
+    else list.showPopover({ source: chip });
+  });
+  return [chip, list];
+}
+
 /**
  * @param {{ ctx: WidgetContext, daemon: DaemonClient, file: () => string | null, session: () => string | null,
  *   ompId: () => string | null, name: () => string | null, onError: (text: string) => void }} o
  */
 export function createFootLines({ ctx, daemon, file, session, ompId, name, onError }) {
-  const running = el('div', 'omp-line');
-  const scheduled = el('div', 'omp-line');
-  const plan = el('div', 'omp-line');
-  running.hidden = scheduled.hidden = plan.hidden = true;
+  const line = el('div', 'omp-line');
+  const running = el('span', 'omp-foot-group');
+  const scheduled = el('span', 'omp-foot-group');
   const planChip = button('chip omp-plan-chip');
-  plan.append(el('span', 'omp-label', 'Plan'), planChip);
+  line.hidden = planChip.hidden = true;
+  line.append(running, scheduled, planChip);
+  const sync = () => (line.hidden = !running.childElementCount && !scheduled.childElementCount && planChip.hidden);
   linkWindow(planChip, ctx, {
     type: 'plan',
     params: () => (ompId() === null ? null : { ompId: ompId(), name: daemon.plan(ompId())?.title ?? null }),
@@ -64,7 +98,7 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
   }
 
   return {
-    roots: [running, scheduled, plan],
+    roots: [line],
     scheduledChanged: () => scheduledNow().key !== scheduledKey,
     planChanged: () => planNow().key !== planKey,
 
@@ -75,13 +109,23 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
       const key = JSON.stringify([work, f, session()]);
       if (key === runningKey) return;
       runningKey = key;
+      const chips = runningChips(work, ctx, {
+        subagent: (agent) => (f ? subagentJournal(f, agent) : null),
+        shell: (w) => ({ sessionFile: f, session: session(), subagent: null, call: w.call, name: w.label }),
+      });
       running.replaceChildren(
-        ...runningChips(work, ctx, {
-          subagent: (agent) => (f ? subagentJournal(f, agent) : null),
-          shell: (w) => ({ sessionFile: f, session: session(), subagent: null, call: w.call, name: w.label }),
+        ...[...new Set(work.map((w) => w.kind))].flatMap((kind) => {
+          const rows = chips.filter((_, i) => work[i].kind === kind);
+          const oldest = /** @type {import('./running-work.js').Work} */ (work.find((w) => w.kind === kind));
+          const time = el('span', 'omp-chip-time');
+          if (oldest.startedAt !== null) time.dataset.since = String(oldest.startedAt);
+          const glyph = GLYPHS[kind];
+          const face = [...(glyph ? [el('span', 'omp-chip-glyph', glyph)] : []), el('span', 'omp-chip-text', counted(rows.length, kind)), time];
+          const only = rows.length === 1 && rows[0] instanceof HTMLButtonElement ? rows[0] : null;
+          return summary({ className: 'is-running', face, label: `${counted(rows.length, kind)} running. ${only ? 'Opens it' : 'Lists them'}`, head: `Running ${counted(rows.length, kind)}`, rows, direct: only });
         }),
       );
-      running.hidden = work.length === 0;
+      sync();
       tick();
       clearInterval(timer);
       timer = work.length ? setInterval(tick, 1000) : undefined;
@@ -113,39 +157,37 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
         return chip;
       });
       const f = file();
+      if (!tasks.length && !runs) {
+        scheduled.replaceChildren();
+        return sync();
+      }
       if (runs) {
-        const chip = button(`chip${unseen ? ' is-unseen' : ''}`);
-        if (unseen) chip.append(clockIcon(), el('span', 'omp-chip-kind', String(unseen)));
-        else chip.append('Runs');
-        chip.setAttribute('aria-label', unseen ? `${unseen} quiet scheduled run${unseen === 1 ? '' : 's'} you have not seen. Opens them` : 'Scheduled runs. Opens them');
-        linkRuns(chip, ctx, () => (f ? { sessionFile: f, name: name() } : null));
-        chips.push(chip);
+        const open = button('context-menu-item', unseen ? `Open scheduled runs · ${unseen} new` : 'Open scheduled runs');
+        linkRuns(open, ctx, () => (f ? { sessionFile: f, name: name() } : null));
+        chips.push(open);
       }
       if (f) {
-        const toggle = el('label', 'omp-runs-switch');
-        const box = el('input', 'switch');
-        box.type = 'checkbox';
-        box.checked = mainChat;
-        box.addEventListener('change', () => {
-          box.disabled = true;
-          daemon.setMainChat(f, box.checked).catch((err) => {
-            box.disabled = false;
-            box.checked = mainChat;
-            onError(`Could not change where scheduled runs show: ${errorMessage(err)}`);
-          });
-        });
-        toggle.append(box, 'Runs in chat');
-        chips.push(toggle);
+        const inChat = button('context-menu-item', 'Show scheduled runs in this chat', () =>
+          void daemon.setMainChat(f, !mainChat).catch((err) => onError(`Could not change where scheduled runs show: ${errorMessage(err)}`)),
+        );
+        inChat.setAttribute('role', 'menuitemcheckbox');
+        inChat.setAttribute('aria-checked', String(mainChat));
+        chips.push(inChat);
       }
-      scheduled.replaceChildren(el('span', 'omp-label', 'Scheduled'), ...chips);
-      scheduled.hidden = tasks.length === 0 && runs === 0;
+      const next = shown.find((s) => !s.missed)?.when;
+      const tone = shown.some((s) => s.failed) ? ' is-failed' : shown.some((s) => s.missed) || unseen ? ' is-missed' : '';
+      const text = tasks.length ? `${tasks.length} scheduled` : unseen ? `${unseen} new run${unseen === 1 ? '' : 's'}` : 'Runs';
+      const face = [clockIcon(), el('span', 'omp-chip-text', text), ...(tasks.length && next ? [el('span', 'omp-chip-kind', `next ${next}`)] : [])];
+      scheduled.replaceChildren(...summary({ className: `omp-scheduled-sum${tone}`, face, label: `${text}. Lists them`, head: 'Scheduled', rows: chips }));
+      sync();
     },
 
     drawPlan() {
       const { shown, key } = planNow();
       if (key === planKey) return;
       planKey = key;
-      plan.hidden = !shown;
+      planChip.hidden = !shown;
+      sync();
       if (!shown) return;
       const parts = [el('span', 'omp-chip-kind', shown.total ? `${shown.done}/${shown.total}` : 'plan'), el('span', 'omp-chip-text', shown.title)];
       if (shown.current) parts.push(el('span', 'omp-chip-step', shown.current));

@@ -372,27 +372,6 @@ body:has(.phone.is-edge-dragging) {
   background: var(--color-hover);
 }
 
-.phone .omp-mirror-full {
-  display: none;
-}
-
-.phone .omp-mirror-short {
-  display: inline;
-  max-width: 14ch;
-}
-
-.phone .omp-mirror-group {
-  margin-inline-end: 4px;
-}
-
-.phone .omp-mirror-group > .omp-mirror {
-  border-radius: var(--radius-m);
-}
-
-.phone .omp-mirror-group > .omp-mirror-menu {
-  display: none;
-}
-
 .phone .omp-decisions,
 .phone .omp-rewind-btn,
 .phone .md-code-copy,
@@ -464,6 +443,16 @@ body:has(.phone.is-edge-dragging) {
 
 .picker-item {
   align-items: center;
+}
+
+.context-menu.has-icons .context-menu-item {
+  gap: var(--space-3);
+}
+
+.context-menu-item > .stroke-icon,
+.context-menu-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .picker-search {
@@ -642,4 +631,15 @@ html[data-way='back']::view-transition-new(root) {
 .phone-lock-go {
   min-height: 44px;
   padding-inline: var(--space-4);
+}
+
+/* Too narrow for three columns: a command's description goes under its name, in full. */
+.phone .omp-suggest:has(> .omp-suggestion > .omp-command) {
+  grid-template-columns: fit-content(14em) minmax(0, 1fr);
+}
+
+.phone .omp-command-desc {
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: normal;
 }

@@ -1,6 +1,6 @@
 /** DOM for one transcript item of the agent pane, built from text nodes only. */
 import { button, el } from '../ui/dom.js';
-import { clockIcon, crossIcon } from '../ui/icons.js';
+import { askIcon, checkIcon, clockIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
 import { json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
@@ -8,7 +8,9 @@ import { splitAttachments } from './message.js';
 import { readScheduled } from './scheduled-runs.js';
 import { isNarration } from './visibility.js';
 import { timeOfDay } from '../timeline/time.js';
-import { elapsed } from './running-work.js';
+import { KINDS, elapsed } from './running-work.js';
+import { GLYPHS } from './running-chips.js';
+import { MAC } from './follow.js';
 /** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
 /** @import { TurnItem, WorkItem } from './visibility.js' */
@@ -53,7 +55,7 @@ export function renderItem(item, ctx) {
       if (item.at !== null) node.dataset.at = String(item.at);
       node.dataset.key = item.key;
       item.blocks.forEach((block, i) => node.append(renderBlock(block, `${item.key}:${i}`, ctx)));
-      if (!item.ended && item.blocks.length === 0) node.append(statusLine('muted', '…'));
+      if (!item.ended && item.blocks.length === 0) node.append(waitingDots());
       if (item.stopReason === 'aborted') node.append(statusLine('muted', 'Stopped'));
       else if (item.errorMessage) node.append(statusLine('error', item.errorMessage));
       else if (item.stopReason === 'length') node.append(statusLine('muted', 'Stopped: the reply reached its length limit'));
@@ -87,6 +89,24 @@ export function renderItem(item, ctx) {
     }
     case 'unrecognised':
       return collapsible(ctx, item.key, 'omp-unrecognised', [`unrecognised: ${item.label}`], () => [el('pre', 'omp-pre', item.raw)]);
+    case 'answer': {
+      const node = el('div', 'omp-msg omp-answer');
+      if (item.outcome !== 'answered') {
+        node.append(el('div', 'omp-answer-none', item.outcome === 'cancelled' ? 'You dismissed the question' : 'The question timed out unanswered'));
+        return node;
+      }
+      for (const { question, picked } of item.answers) {
+        const row = el('div', 'omp-answer-row');
+        if (question) row.append(el('span', 'omp-answer-question', question));
+        for (const choice of picked) {
+          const chip = el('span', 'omp-answer-chip');
+          chip.append(checkIcon(), choice);
+          row.append(chip);
+        }
+        node.append(row);
+      }
+      return node;
+    }
     case 'side': {
       const node = el('div', `omp-side is-${item.status}`);
       const head = el('div', 'omp-side-head');
@@ -116,6 +136,9 @@ const COMPACTION_SAYS = {
   incomplete: ['Reply cut short · compacting…', 'Context compacted'],
   asked: ['Compacting context…', 'Context compacted'],
   idle: [IDLE_COMPACTING, IDLE_COMPACTED],
+  'omp-idle': ['Compacting while idle…', 'Compacted while idle'],
+  cold: ['Compacting on resume…', 'Compacted on resume, as the prompt cache had expired'],
+  switch: ['Compacting for the new model…', 'Compacted on model switch'],
 };
 
 /** @param {number} ms */
@@ -211,8 +234,14 @@ export function renderPending(text, which, continues, actions) {
   const node = el('div', `omp-msg omp-user is-pending${actions ? '' : ' is-sent'}`);
   const side = el('div', 'omp-pending-side');
   side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
-  if (actions?.sendNow) side.append(button('omp-pending-btn', 'Send now', actions.sendNow));
-  if (actions?.edit) side.append(button('omp-pending-btn', 'Edit', actions.edit));
+  /** @param {string} label @param {string} key @param {() => void} press */
+  const keyed = (label, key, press) => {
+    const b = button('omp-pending-btn', label, press);
+    b.append(el('kbd', 'omp-pending-key', key));
+    return b;
+  };
+  if (actions?.sendNow) side.append(keyed('Send now', MAC ? '⌘↵' : 'Ctrl+↵', actions.sendNow));
+  if (actions?.edit) side.append(keyed('Edit', '↑', actions.edit));
   if (actions) {
     const remove = button('omp-pending-btn omp-pending-remove', '', actions.cancel);
     remove.append(crossIcon());
@@ -261,20 +290,23 @@ export function renderWork(work, ctx, live = false) {
   const onlyNotes = notes.length > 0 && work.parts.every((p) => p.kind === 'note');
   const failed = calls.filter((c) => c.status === 'error').length;
   const going = !onlyNotes && (live || calls.some((c) => c.status === 'running') || work.parts.some((p) => p.kind === 'assistant' && !p.ended));
-  const names = calls.reduce((/** @type {Array<{ name: string, n: number }>} */ acc, c) => {
-    const last = acc.at(-1);
-    if (last?.name === c.name) last.n++;
-    else acc.push({ name: c.name, n: 1 });
-    return acc;
-  }, []);
-  const label = onlyNotes
-    ? `From omp · ${notes.map(noteName).join(', ')}`
-    : calls.length
-      ? `${going ? 'Working' : 'Worked'} · ${calls.length} step${calls.length === 1 ? '' : 's'} · ${names.map((n) => (n.n > 1 ? `${n.name} ×${n.n}` : n.name)).join(', ')}`
-      : going
-        ? 'Thinking'
-        : 'Thought';
-  const head = [...spinnerIf(going ? 'running' : ''), el('span', 'omp-work-summary', label)];
+  /** How many steps of each kind, in the order each kind first ran. @type {Map<string, number>} */
+  const kinds = new Map();
+  for (const c of calls) kinds.set(c.name, (kinds.get(c.name) ?? 0) + 1);
+  const thought = onlyNotes || calls.length ? null : firstThought(work.parts);
+  const label = onlyNotes ? `From omp · ${notes.map(noteName).join(', ')}` : calls.length ? (going ? 'Working' : 'Worked') : (thought ?? 'Thinking');
+  const head = [...spinnerIf(going ? 'running' : ''), el('span', thought ? 'omp-work-summary omp-thought-line' : 'omp-work-summary', label)];
+  if (calls.length) {
+    const chips = el('span', 'omp-step-chips');
+    chips.setAttribute('aria-label', `${calls.length} step${calls.length === 1 ? '' : 's'}: ${[...kinds].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ')}`);
+    for (const [name, n] of kinds) {
+      const chip = el('span', 'omp-step-chip');
+      chip.setAttribute('aria-hidden', 'true');
+      chip.append(STEP_ICONS[name] || GLYPHS[KINDS[name]] ? stepMark(name) : el('span', 'omp-step-chip-name', name), el('span', 'omp-step-chip-count', String(n)));
+      chips.append(chip);
+    }
+    head.push(chips);
+  }
   if (failed) head.push(el('span', 'omp-work-failed', `${failed} failed`));
   /** @param {WorkItem['parts'][number]} part @returns {HTMLElement[]} */
   const show = (part) =>
@@ -282,6 +314,32 @@ export function renderWork(work, ctx, live = false) {
       ? part.blocks.flatMap((b) => (b.kind === 'thinking' ? [el('div', 'omp-thinking-text', b.redacted ? 'Thinking (redacted)' : b.text)] : []))
       : [renderItem(part, ctx)];
   return collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
+}
+
+/**
+ * A step that is only thinking reads as its thinking's first line, without Markdown marks.
+ * @param {WorkItem['parts']} parts @returns {string | null}
+ */
+function firstThought(parts) {
+  for (const part of parts) {
+    if (part.kind !== 'assistant') continue;
+    for (const block of part.blocks) {
+      if (block.kind !== 'thinking') continue;
+      if (block.redacted) return 'Thinking (redacted)';
+      const line = block.text.split('\n').find((l) => l.trim());
+      if (line) return line.replace(/^\s*(?:#+\s*|[-*]\s+|>\s*)/, '').replace(/\*\*|__|`/g, '').trim();
+    }
+  }
+  return null;
+}
+
+/** Three dots in turn, while a reply has begun but shows nothing yet. */
+function waitingDots() {
+  const dots = el('div', 'omp-waiting');
+  dots.setAttribute('role', 'status');
+  dots.setAttribute('aria-label', 'Working');
+  dots.append(el('i'), el('i'), el('i'));
+  return dots;
 }
 
 /** @param {TurnItem} turn @param {ItemContext} ctx */
@@ -362,9 +420,15 @@ function toolCard(id, block, run, ctx) {
   const status = run?.status ?? (block?.id ? 'pending' : 'running');
   const name = run?.name || block?.name || 'tool';
   const args = run?.args ?? block?.args ?? null;
-  const summary = run?.intent ?? block?.intent ?? (name === 'ask' ? askSummary(args) : null) ?? argsSummary(args) ?? (block?.argsText ? block.argsText.slice(0, 120) : '');
-  const head = [...spinnerIf(status), el('span', 'omp-tool-name', name)];
-  if (summary) head.push(el('span', 'omp-tool-summary', summary));
+  const intent = run?.intent ?? block?.intent ?? (name === 'ask' ? askSummary(args) : null);
+  const argument = intent ? null : argsSummary(args) ?? (block?.argsText ? clip(block.argsText) : null);
+  const head = [stepMark(name), el('span', 'omp-tool-name', name)];
+  if (intent) head.push(el('span', 'omp-tool-summary', intent));
+  else if (argument) head.push(el('code', 'omp-tool-summary is-argument', argument));
+  const time = run?.startedAt && run.endedAt ? stepTime(run.endedAt - run.startedAt) : '';
+  const end = el('span', 'omp-tool-end', [status === 'error' ? 'failed' : '', time].filter(Boolean).join(' · '));
+  end.append(...spinnerIf(status));
+  head.push(end);
   return collapsible(ctx, `tool:${run?.id ?? id}`, `omp-tool is-${status}`, head, () => {
     /** @type {HTMLElement[]} */
     const parts = [];
@@ -380,6 +444,34 @@ function toolCard(id, block, run, ctx) {
     return parts;
   });
 }
+
+/** Marks for the tools a running chip does not show; those keep its glyph (running-chips.js). @type {Readonly<Partial<Record<string, () => SVGElement>>>} */
+const STEP_ICONS = {
+  read: fileIcon,
+  write: pencilIcon,
+  edit: pencilIcon,
+  ast_edit: pencilIcon,
+  grep: searchIcon,
+  glob: searchIcon,
+  find: searchIcon,
+  ast_grep: searchIcon,
+  web_search: searchIcon,
+  wait: clockIcon,
+  todo: recapIcon,
+  ask: askIcon,
+};
+
+/** @param {string} name */
+function stepMark(name) {
+  const icon = STEP_ICONS[name];
+  const mark = el('span', 'omp-tool-mark', icon ? undefined : GLYPHS[KINDS[name]] ?? '•');
+  if (icon) mark.append(icon());
+  mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
+
+/** A step under a second shows no time: nearly every read or edit is one. @param {number} ms */
+const stepTime = (ms) => (ms < 1000 ? '' : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : took(ms));
 
 /** @param {'muted' | 'error'} level @param {string} text @param {'div' | 'span'} [tag] */
 const statusLine = (level, text, tag = 'div') => el(tag, `omp-note is-${level}`, text);

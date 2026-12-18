@@ -1,6 +1,6 @@
 /** A GitHub pull request to review beside the agent that works on it. */
 import { button, el, iconButton, setText } from '../ui/dom.js';
-import { crossIcon } from '../ui/icons.js';
+import { crossIcon, pullIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { renderMarkdown } from '../omp/markdown-dom.js';
@@ -25,7 +25,7 @@ const EXCERPT_CHARS = 120;
 export default {
   type: 'github',
   title: 'Pull request',
-  glyph: '⇄',
+  icon: pullIcon,
   description: 'Review a GitHub pull request',
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

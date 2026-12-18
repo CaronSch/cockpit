@@ -34,8 +34,21 @@ button {
   color: inherit;
 }
 
+/* Dots and rings: at a few pixels a squircle reads as a square. */
 input[type='radio'],
+.accounts-dot,
+.login-pick-signed::before,
+.topbar-search:is(.is-asking, .is-ready)::after,
+.omp-status::before,
+.omp-jump.is-working::before,
+.omp-dialog-kicker::before,
+.omp-mirror-dot,
 .omp-working::before,
+.omp-waiting > i,
+.runs-dot,
+.sessions-state::before,
+.sessions-item.is-unread .sessions-title::before,
+.stats-swatch,
 .timeline-dot,
 .widget-tab-dot {
   corner-shape: round;
@@ -54,6 +67,11 @@ input[type='radio'],
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.stroke-icon.fill-icon {
+  fill: currentcolor;
+  stroke: none;
 }
 
 .orbit {
@@ -138,11 +156,42 @@ input[type='radio'],
   gap: var(--space-2);
 }
 
+/* Lifted a pixel: the name has no descenders, so its letters sit above the line's middle. */
 .brand-mark {
+  position: relative;
+  overflow: hidden;
   width: 12px;
   height: 12px;
   border-radius: 4px;
   background: linear-gradient(135deg, var(--color-accent), var(--color-accent-fill));
+  translate: 0 -1px;
+}
+
+/* Every ten seconds a light glints across the mark. */
+.brand-mark::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: linear-gradient(115deg, transparent 30%, oklch(100% 0 0 / 0.6) 50%, transparent 70%);
+  translate: -130% 0;
+  animation: brand-glint 10s ease-in-out 2s infinite;
+}
+
+@keyframes brand-glint {
+  0%,
+  92% {
+    translate: -130% 0;
+  }
+
+  100% {
+    translate: 130% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark::after {
+    animation: none;
+  }
 }
 
 .brand-name {
@@ -468,6 +517,26 @@ input[type='radio'],
   visibility: visible;
 }
 
+.context-menu.has-icons .context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.context-menu-item > .stroke-icon,
+.context-menu-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-text-faint);
+}
+
+.context-menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .context-menu-sep {
   height: 1px;
   margin: 4px 6px;
@@ -525,15 +594,19 @@ input[type='radio'],
   background: var(--color-hover);
 }
 
-.palette-glyph {
+.palette-icon {
+  display: flex;
   flex: none;
-  width: 16px;
+  align-self: center;
   color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  text-align: center;
 }
 
-.palette-item:is(:hover, :focus-visible) .palette-glyph {
+.palette-icon .stroke-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.palette-item:is(:hover, :focus-visible) .palette-icon {
   color: var(--color-accent);
 }
 
@@ -591,6 +664,16 @@ input[type='radio'],
   align-items: center;
   gap: var(--space-3);
   padding: 7px 0;
+}
+
+.settings-hosts {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.settings-hosts .field {
+  font-family: var(--font-code);
+  font-size: var(--text-xs);
 }
 
 .settings-row-text {
@@ -759,9 +842,14 @@ input[type='radio']:checked {
   gap: var(--space-2);
 }
 
-.grid-empty-glyph {
+.grid-empty-icon {
+  display: flex;
   color: var(--color-text-faint);
-  font-size: var(--text-xs);
+}
+
+.grid-empty-icon .stroke-icon {
+  width: 13px;
+  height: 13px;
 }
 
 .grid-empty-hint {
@@ -873,9 +961,15 @@ input[type='radio']:checked {
   height: 10px;
 }
 
-.widget-glyph {
+.widget-icon {
+  display: flex;
+  flex: none;
   color: var(--color-text-faint);
-  font-size: var(--text-xs);
+}
+
+:is(.widget-icon, .widget-tab-icon) .stroke-icon {
+  width: 13px;
+  height: 13px;
 }
 
 .widget-title {
@@ -932,7 +1026,7 @@ input[type='radio']:checked {
   display: flex;
 }
 
-.widget.is-tabbed :is(.widget-glyph, .widget-title) {
+.widget.is-tabbed :is(.widget-icon, .widget-title) {
   display: none;
 }
 
@@ -976,34 +1070,32 @@ input[type='radio']:checked {
   color: var(--color-text);
 }
 
-.widget-tab-glyph {
+.widget-tab-icon {
+  display: flex;
   flex: none;
-  width: 14px;
   color: var(--color-text-faint);
-  font-size: var(--text-xs);
-  text-align: center;
 }
 
-.widget-glyph[data-activity='working'],
-.widget-tab[data-activity='working'] .widget-tab-glyph {
+.widget-icon[data-activity='working'],
+.widget-tab[data-activity='working'] .widget-tab-icon {
   color: var(--color-accent);
-  animation: glyph-turn 2.4s linear infinite;
+  animation: icon-turn 2.4s linear infinite;
 }
 
-.widget-glyph[data-activity='asking'],
-.widget-tab[data-activity='asking'] .widget-tab-glyph {
+.widget-icon[data-activity='asking'],
+.widget-tab[data-activity='asking'] .widget-tab-icon {
   color: var(--color-warn);
 }
 
-@keyframes glyph-turn {
+@keyframes icon-turn {
   to {
     rotate: 1turn;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .widget-glyph[data-activity='working'],
-  .widget-tab[data-activity='working'] .widget-tab-glyph {
+  .widget-icon[data-activity='working'],
+  .widget-tab[data-activity='working'] .widget-tab-icon {
     animation: none;
   }
 }
@@ -1057,8 +1149,8 @@ input[type='radio']:checked {
   visibility: hidden;
 }
 
-/* Five or more: a resting tab drops its glyph unless its agent works or asks, so names keep the room. */
-.widget-tabs:has(> :nth-child(5)) .widget-tab:not([aria-selected='true'], [data-activity]) .widget-tab-glyph {
+/* Five or more: a resting tab drops its icon unless its agent works or asks, so names keep the room. */
+.widget-tabs:has(> :nth-child(5)) .widget-tab:not([aria-selected='true'], [data-activity]) .widget-tab-icon {
   display: none;
 }
 
@@ -1130,18 +1222,18 @@ input[type='radio']:checked {
   position: absolute;
   inset: 0;
   margin: auto;
-  border-radius: 2px;
-  background: var(--color-accent);
+  border-radius: 1px;
+  background: var(--color-hover-strong);
   opacity: 0;
   transition: opacity var(--duration-fast);
 }
 
 .sash-row::before {
-  width: 2px;
+  width: 1px;
 }
 
 .sash-col::before {
-  height: 2px;
+  height: 1px;
 }
 
 .sash::after {
@@ -1155,11 +1247,6 @@ input[type='radio']:checked {
 
 .sash-col::after {
   inset: -4px 0;
-}
-
-.sash:hover::before {
-  opacity: 0.6;
-  transition-delay: 250ms;
 }
 
 .sash.is-active::before,

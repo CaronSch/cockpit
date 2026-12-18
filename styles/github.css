@@ -398,9 +398,3 @@
   font-size: var(--text-xs);
 }
 
-.omp-transcript .md-pr-ref,
-.gh-content .md-pr-ref {
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}

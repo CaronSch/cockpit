@@ -83,6 +83,15 @@
   tab-size: 2;
 }
 
+.sched-text-field {
+  flex: 1;
+  min-height: 0;
+}
+
+.sched-text-field > .sched-text {
+  min-height: 4em;
+}
+
 .sched-text:read-only {
   color: var(--color-text-dim);
 }

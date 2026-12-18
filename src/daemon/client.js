@@ -1,9 +1,10 @@
 /** Browser side of the daemon connection: one event stream per page, shared by every widget. */
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+import { setPullHosts } from '../github/pr-refs.js';
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
-/** @import { MirrorView } from '../../daemon/mirror.js' */
+/** @import { MirrorChoices, MirrorModel } from '../../daemon/mirror.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -103,6 +104,7 @@ export class DaemonError extends Error {
  *   archivePastSession(file: string): Promise<string>,
  *   restorePastSession(file: string): Promise<string>,
  *   scratchpads(): Promise<ScratchpadSummary[]>,
+ *   findNotes(query: string): Promise<FoundNote[]>,
  *   scratchpad(id: string): Promise<Scratchpad>,
  *   saveScratchpad(id: string, text: string, base: string, options?: { keepalive?: boolean }): Promise<ScratchpadSave>,
  *   deleteScratchpad(id: string): Promise<void>,
@@ -138,10 +140,10 @@ export class DaemonError extends Error {
  *   renameAccount(key: string, name: string): Promise<void>,
  *   removeAccount(provider: string, credentialId: number): Promise<{ warning: string | null }>,
  *   onAccounts(fn: () => void): () => void,
- *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null, harness?: Harness, mirror?: boolean }): Promise<SessionMeta>,
+ *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null, harness?: Harness }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
- *   prompt(session: string, message: string, behavior?: PromptBehavior | null, mirrorPrompt?: string): Promise<PromptResult>,
+ *   prompt(session: string, message: string, behavior?: PromptBehavior | null, mirror?: string | false): Promise<PromptResult>,
  *   stop(session: string): Promise<StopResult>,
  *   setOption(session: string, configId: string, value: string): Promise<PromptResult>,
  *   setMode(session: string, modeId: string): Promise<PromptResult>,
@@ -187,10 +189,10 @@ export class DaemonError extends Error {
  *   dismissProblem(id: string): Promise<void>,
  *   telegram(): TelegramView | null,
  *   onTelegram(fn: () => void): () => void,
- *   mirror(): MirrorView | null,
+ *   mirror(): MirrorChoices,
  *   onMirror(fn: () => void): () => void,
- *   setMirrorConversation(ompId: string, on: boolean): Promise<void>,
- *   changeMirror(patch: { defaultOn?: boolean, enabled?: boolean }): Promise<MirrorView | null>,
+ *   setMirror(ompId: string, on: boolean): Promise<void>,
+ *   mirrorModels(): Promise<MirrorModel[]>,
  *   connectTelegramBot(token: string): Promise<void>,
  *   startTelegramAccount(account: { apiId: number, apiHash: string, phone: string }): Promise<void>,
  *   telegramCode(code: string): Promise<void>,
@@ -227,6 +229,7 @@ export class DaemonError extends Error {
  *   watchTerminal(id: string, fn: (event: TerminalEvent) => void): () => void,
  *   typeInto(id: string, data: string, binary?: boolean): void,
  *   resizeTerminal(id: string, cols: number, rows: number): Promise<void>,
+ *   terminalCwd(id: string): Promise<string>,
  * }} DaemonClient
  */
 
@@ -359,6 +362,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   /** @param {DaemonSettings} next */
   const setSettings = (next) => {
     settings = next;
+    setPullHosts(next.pullHosts ?? []);
     for (const fn of settingsListeners) fn();
   };
   /** @type {readonly BugbotWatch[]} */
@@ -401,11 +405,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     telegram = next;
     for (const fn of telegramListeners) fn();
   };
-  /** @type {MirrorView | null} */
-  let mirror = null;
+  /** @type {MirrorChoices} */
+  let mirror = {};
   /** @type {Set<() => void>} */
   const mirrorListeners = new Set();
-  /** @param {MirrorView | null} next */
+  /** @param {MirrorChoices} next */
   const setMirror = (next) => {
     mirror = next;
     for (const fn of mirrorListeners) fn();
@@ -604,7 +608,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setScheduled(hello.schedule);
     setProblems(hello.problems);
     setTelegram(hello.telegram);
-    setMirror(hello.mirror ?? null);
+    setMirror(hello.mirror);
     setLogin(hello.login);
     activities = new Map(Object.entries(hello.activity));
     activityChanged();
@@ -1071,6 +1075,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async scratchpads() {
       return (await request('/api/scratchpads')).pads;
     },
+    async findNotes(query) {
+      return (await request(`/api/scratchpads?q=${encodeURIComponent(query)}`)).pads;
+    },
     scratchpad: (id) => request(padPath(id)),
     async saveScratchpad(id, text, base, { keepalive = false } = {}) {
       const result = await save(padPath(id), { text, base }, keepalive);
@@ -1194,8 +1201,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       accountListeners.add(fn);
       return () => accountListeners.delete(fn);
     },
-    async createSession(options) {
-      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify(options) });
+    async createSession({ cwd, resume, fork, prompt, workspace, harness }) {
+      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness }) });
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
         sessionsChanged();
@@ -1208,11 +1215,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async end(session) {
       await request(sessionPath(session), { method: 'DELETE' });
     },
-    prompt: (session, message, behavior = null, mirrorPrompt) =>
-      request(`${sessionPath(session)}/prompt`, {
-        method: 'POST',
-        body: JSON.stringify({ message, behavior, mirrorPrompt }),
-      }),
+    prompt: (session, message, behavior = null, mirror) => request(`${sessionPath(session)}/prompt`, { method: 'POST', body: JSON.stringify({ message, behavior, mirror }) }),
     stop: (session) => request(`${sessionPath(session)}/stop`, { method: 'POST' }),
     setOption: (session, configId, value) => request(`${sessionPath(session)}/option`, { method: 'POST', body: JSON.stringify({ configId, value }) }),
     setMode: (session, modeId) => request(`${sessionPath(session)}/mode`, { method: 'POST', body: JSON.stringify({ modeId }) }),
@@ -1282,20 +1285,20 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     async dismissProblem(id) {
       await request(`/api/problems/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
-    telegram: () => telegram,
-    onTelegram(fn) {
-      telegramListeners.add(fn);
-      return () => telegramListeners.delete(fn);
-    },
     mirror: () => mirror,
     onMirror(fn) {
       mirrorListeners.add(fn);
       return () => mirrorListeners.delete(fn);
     },
-    async setMirrorConversation(ompId, on) {
+    async setMirror(ompId, on) {
       await request(`/api/mirror/${encodeURIComponent(ompId)}`, { method: 'PUT', body: JSON.stringify({ on }) });
     },
-    changeMirror: (patch) => request('/api/mirror', { method: 'PUT', body: JSON.stringify(patch) }),
+    mirrorModels: async () => (await request('/api/mirror/models')).models,
+    telegram: () => telegram,
+    onTelegram(fn) {
+      telegramListeners.add(fn);
+      return () => telegramListeners.delete(fn);
+    },
     async connectTelegramBot(token) {
       await request('/api/telegram/bot', { method: 'POST', body: JSON.stringify({ token }) });
     },
@@ -1405,6 +1408,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async resizeTerminal(id, cols, rows) {
       await request(`${terminalPath(id)}/size`, { method: 'POST', body: JSON.stringify({ cols, rows }) });
+    },
+    async terminalCwd(id) {
+      return (await request(`${terminalPath(id)}/cwd`)).cwd;
     },
   };
 }

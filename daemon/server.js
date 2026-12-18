@@ -50,7 +50,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Schedule } from './schedule.js' */
 /** @import { Problems } from './problems.js' */
 /** @import { Telegram, TelegramView } from './telegram.js' */
-/** @import { MirrorStore, MirrorView } from './mirror.js' */
+/** @import { MirrorChoices, MirrorStore } from './mirror.js' */
 /** @import { DecisionReviews } from './decisions.js' */
 /** @import { Plan, Plans } from './plans.js' */
 /** @import { Annotation, Annotations } from './annotations.js' */
@@ -368,7 +368,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }
         // A profile's command is the Mac's own setup: the phone gets the rest.
         const harnessView = (/** @type {HarnessInfo[]} */ all) => (phone ? all.map((h) => ({ ...h, command: [] })) : all);
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), harnesses: harnessView(harnesses.list()), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.view(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), harnesses: harnessView(harnesses.list()), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -398,7 +398,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           bugbot.subscribe((/** @type {readonly BugbotWatch[]} */ watches) => data({ kind: 'bugbot', watches })),
           schedule.subscribe((/** @type {ScheduleView} */ view) => data({ kind: 'schedule', ...view })),
           problems.subscribe((/** @type {readonly ProblemReport[]} */ reports) => data({ kind: 'problems', reports })),
-          mirror.subscribe((/** @type {MirrorView | null} */ view) => data({ kind: 'mirror', mirror: view })),
+          mirror.subscribe((/** @type {MirrorChoices} */ choices) => data({ kind: 'mirror', mirror: choices })),
           connectors.subscribe(() => data({ kind: 'connectors' })),
           hub.onActivity((/** @type {string} */ session, /** @type {SessionActivity | null} */ activity) => data({ kind: 'activity', session, activity })),
           remote.subscribe((/** @type {RemoteState} */ state) => data({ kind: 'remote', ...state })),
@@ -757,23 +757,12 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        '/api/mirror': api({
-          PUT: async (req) => {
-            const body = (await readJson(req)) ?? {};
-            const hasDefault = body.defaultOn !== undefined;
-            const hasEnabled = body.enabled !== undefined;
-            if ((!hasDefault && !hasEnabled) || (hasDefault && typeof body.defaultOn !== 'boolean') || (hasEnabled && typeof body.enabled !== 'boolean')) {
-              throw new Refused(400, 'expected { defaultOn?: boolean, enabled?: boolean }');
-            }
-            await mirror.setConfig({ defaultOn: body.defaultOn, enabled: body.enabled });
-            return json(mirror.view());
-          },
-        }),
+        '/api/mirror/models': api({ GET: async () => json({ models: await mirror.models() }) }),
         '/api/mirror/:id': api({
           PUT: async (req) => {
             const on = (await readJson(req))?.on;
             if (typeof on !== 'boolean') throw new Refused(400, 'expected { on: boolean }');
-            await mirror.setConversation(ompIdOf(req), on);
+            await mirror.choose(ompIdOf(req), on);
             return noContent();
           },
         }),
@@ -926,7 +915,12 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        '/api/scratchpads': api({ GET: async () => json({ pads: await scratchpads.list() }) }),
+        '/api/scratchpads': api({
+          GET: async (req) => {
+            const query = new URL(req.url).searchParams.get('q');
+            return json({ pads: query ? await scratchpads.find(query) : await scratchpads.list() });
+          },
+        }),
         '/api/scratchpads/:id': api({
           GET: async (req) => json(await scratchpads.read(padOf(req))),
           DELETE: async (req) => {
@@ -1019,7 +1013,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               if (body?.harness != null && (typeof body.harness !== 'string' || !harnesses.has(body.harness))) {
                 throw new Refused(400, `unknown harness: ${String(body.harness)}`);
               }
-              if (body?.mirror != null && typeof body.mirror !== 'boolean') throw new Refused(400, 'mirror must be a boolean');
               const resume = body?.resume == null ? null : await existingPath(body.resume, 'file', 'resume');
               const fork = body?.fork == null ? null : await existingPath(body.fork, 'file', 'fork');
               if (fork && !harnesses.capabilitiesOf(hub.harnessOf(fork)).includes('fork')) throw new Refused(409, 'this conversation cannot be forked');
@@ -1031,7 +1024,6 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               const workspace = typeof body?.workspace === 'string' && workspaces.all().some((w) => w.id === body.workspace) ? body.workspace : null;
               const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume: null, fork: null, harness: body?.harness ?? 'omp' });
               if (workspace) origins.expect(session.id, workspace);
-              if (!fork) mirror.expect(session.id, body?.mirror, { isNew: true });
               return json({ session }, 201);
             },
           },
@@ -1055,21 +1047,17 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           POST: async (req, srv) => {
             srv.timeout(req, 0);
             const session = sessionOf(req);
-            const { message, behavior = null, mirrorPrompt = null } = (await readJson(req)) ?? {};
-            if (
-              typeof message !== 'string' ||
-              !(behavior === null || behavior === 'steer' || behavior === 'followUp') ||
-              !(mirrorPrompt === null || typeof mirrorPrompt === 'string')
-            ) {
-              throw new Refused(400, "expected { message: string, behavior?: 'steer' | 'followUp', mirrorPrompt?: string }");
+            // `mirror` follows the toggle as the user saw it when sending: the text to mirror, or false. Not `message`, which can
+            // carry a queued message sent while the toggle was off.
+            const { message, behavior = null, mirror: mirrored = null } = (await readJson(req)) ?? {};
+            if (typeof message !== 'string' || !(behavior === null || behavior === 'steer' || behavior === 'followUp') || !(mirrored === null || mirrored === false || typeof mirrored === 'string')) {
+              throw new Refused(400, "expected { message: string, behavior?: 'steer' | 'followUp', mirror?: string | false }");
             }
             const caps = session.meta().capabilities;
             if (behavior === 'steer' && !caps.includes('steer')) throw new Refused(400, 'this agent does not support steering');
             if (behavior === 'followUp' && !caps.includes('queue')) throw new Refused(400, 'this agent does not support queueing');
-            // Snapshot eligibility at submission so turning mirroring on mid-flight never retroactively mirrors a private prompt.
-            const mirrorAtSubmit = mirror.enabledFor(session.meta());
             const result = await session.prompt(message, behavior);
-            if (result.ok && mirrorAtSubmit) void mirror.trigger({ meta: session.meta(), prompt: mirrorPrompt ?? message, provider: hub.providerOf(session.meta().id) });
+            if (result.ok && mirrored !== null) void mirror.prompted(session.meta(), mirrored, hub.providerOf(session.meta().id));
             tally(`rpc:${promptKind(message, behavior)}`);
             return json(result);
           },
@@ -1345,6 +1333,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await terminals.end(req.params.id);
             return noContent();
           },
+        }),
+        '/api/terminals/:id/cwd': api({
+          GET: async (req) => json({ cwd: await terminals.cwd(req.params.id) }),
         }),
         '/api/terminals/:id/input': api({
           POST: async (req) => {

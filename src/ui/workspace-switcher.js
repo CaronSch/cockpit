@@ -1,7 +1,7 @@
 /** The workspace tabs in the top bar. */
 import { button, el, iconButton } from './dom.js';
 import { errorMessage } from './format.js';
-import { chevronIcon, plusIcon } from './icons.js';
+import { binIcon, chevronIcon, pencilIcon, plusIcon } from './icons.js';
 import { openContextMenu, opensContextMenu } from './context-menu.js';
 import { workspaceName } from '../workspace/model.js';
 /** @import { OpenedWorkspace } from '../workspace/shown.js' */
@@ -58,8 +58,8 @@ export function createWorkspaceSwitcher({ opened, describe }) {
 
   /** @param {Workspace} w @param {HTMLElement} anchor @param {{ x: number, y: number }} [at] */
   function menu(w, anchor, at) {
-    const items = [{ label: 'Rename', run: () => ((renaming = w.id), draw()) }];
-    if (shown.list().length > 1) items.push({ label: 'Delete', run: () => remove(w, anchor) });
+    const items = [{ label: 'Rename', icon: pencilIcon, run: () => ((renaming = w.id), draw()) }];
+    if (shown.list().length > 1) items.push({ label: 'Delete', icon: binIcon, run: () => remove(w, anchor) });
     openContextMenu(anchor, items, at);
   }
 

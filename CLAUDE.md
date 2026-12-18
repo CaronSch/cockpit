@@ -1,16 +1,15 @@
 # Cockpit
 
-A browser workbench for coding agents: a local Bun daemon runs omp, Google's Antigravity CLI, or
-user-configured ACP profiles (`harnesses.json`), and the browser shows them. **Everything is a
-window** (a widget) the user places, splits, stacks and closes; no fixed panels; code never assumes
-the default layout. Aim: parity with omp in cmux, then telemetry.
+A browser workbench for coding agents: a local Bun daemon runs omp (or, with less, Google's
+Antigravity CLI) and the browser shows them. **Everything is a window** (a widget) the user places,
+splits, stacks and closes; no fixed panels; code never assumes the default layout. Aim: parity with
+omp in cmux, then telemetry.
 
 ## Architecture
 
 - `src/`: the UI, plain ES modules, no build step. `daemon/`: the only process touching the
-  machine; `bun start` serves `http://cockpit.localhost:4777/`, runs omp (`daemon/omp-session.js`)
-  and ACP harnesses (`daemon/acp-session.js`, `daemon/harnesses.js`), showing only agents it
-  launched.
+  machine; `bun start` serves `http://cockpit.localhost:4777/`, runs each omp as `omp --mode
+  rpc-ui` (`daemon/omp-session.js`) and shows only agents it launched.
 - One SSE stream per page carries every session's events in order (`daemon/wire.js`,
   `src/daemon/client.js`: widgets open no other); pages replay it, so all windows agree.
 - A window owns only its settings (`leaf.params`); closing it ends nothing but a terminal's shell.
@@ -19,10 +18,10 @@ the default layout. Aim: parity with omp in cmux, then telemetry.
   journal is ever deleted (Archive moves it).
 - Every telemetry fact carries its source (`harness`, `proxy`, `os`), shown, never merged: the gap
   between what an agent claims and what the OS saw is the product.
-- Nothing remote is fetched for a reply, form or chart. A journal is held by at most one session.
-  omp fixes prompt, env and tools at start: a setting reaches a running conversation by sleeping it
+- Nothing remote is fetched for a reply, form or chart. A journal is held by at most one omp. omp
+  fixes prompt, env and tools at start: a setting reaches a running conversation by sleeping it
   once idle.
-- Owner's choices: Stats, Connectors, Settings, Harnesses, Phone and Telegram setup are dialogs; no
+- Owner's choices: Stats, Connectors, Accounts, Settings, Phone, Telegram setup are dialogs; no
   `title` tooltips; phone pushes only after five idle minutes on the Mac.
 
 ## Invariants
@@ -43,10 +42,10 @@ the default layout. Aim: parity with omp in cmux, then telemetry.
   passkey answer unless within `phoneUnlockMinutes`; a passkey only with the QR's one-time ticket.
 - The phone listener serves only `PHONE_ROUTES` (images via `/api/file`); passkeys, certificates,
   Settings, Telegram setup, files, terminals and backups are the Mac's alone. Restore only trusted
-  backups: agent config (`harnesses.json`, overlays) runs code.
+  backups: agent config runs code.
 - A Telegram chat links only by its agent's one-time `/link` code, sent or allowed by the user.
-- Every agent shown was launched by the daemon. An unknown event kind (omp or ACP) is shown as
-  unrecognised, never dropped: telemetry that loses events lies.
+- Every agent shown was launched by the daemon. An unknown event kind is shown as unrecognised,
+  never dropped: telemetry that loses events lies.
 
 ## Constraints
 

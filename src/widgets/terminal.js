@@ -4,6 +4,10 @@ import { errorMessage, tildeHome } from '../ui/format.js';
 import { onZoom } from '../ui/zoom.js';
 import { directoryForm } from '../ui/directory-form.js';
 import { getDaemon } from '../daemon/client.js';
+import { fileIcon, folderIcon, terminalIcon } from '../ui/icons.js';
+import { SHELL_PATH, matchEntries } from '../omp/file-mention.js';
+import { createSuggestions } from '../omp/suggestions.js';
+/** @import { DirListing } from '../../daemon/wire.js' */
 /** @import { WidgetContext } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -15,7 +19,7 @@ import { getDaemon } from '../daemon/client.js';
 export default {
   type: 'terminal',
   title: 'Terminal',
-  glyph: '❯',
+  icon: terminalIcon,
   description: 'A shell in a directory',
   /** @param {LeafParams} params */
   newTab: (params) => ({ startIn: typeof params.cwd === 'string' ? params.cwd : null }),
@@ -110,6 +114,129 @@ function appTheme() {
     brightMagenta: ansi.magenta,
     brightCyan: ansi.cyan,
     brightWhite: token('--color-text'),
+  };
+}
+
+const MAX_ROWS = 50;
+
+/**
+ * The agent pane's path dropdown under a shell's cursor while the word typed there looks like a path.
+ * @param {Terminal} t @param {HTMLElement} box @param {string} id @param {DaemonClient} daemon
+ */
+function pathSuggestions(t, box, id, daemon) {
+  const list = createSuggestions();
+  list.root.classList.add('term-suggest');
+  box.append(list.root);
+  let typed = false;
+  let asked = 0;
+  /** @type {Promise<string> | null} Asked once per dropdown: the shell only moves when a command runs. */
+  let cwd = null;
+  /** @type {Map<string, Promise<DirListing>>} */
+  const listings = new Map();
+
+  function close() {
+    asked++;
+    typed = false;
+    cwd = null;
+    listings.clear();
+    list.hide();
+  }
+
+  /** @param {string} dir */
+  async function listDir(dir) {
+    if (dir.startsWith('/') || dir.startsWith('~/')) return daemon.listFiles(dir);
+    cwd ??= daemon.terminalCwd(id);
+    return daemon.listFiles(`${(await cwd).replace(/\/$/, '')}/${dir}`);
+  }
+
+  /** The command line left of the cursor, its wrapped rows joined; null in a full-screen app or inside a word. */
+  function typedLine() {
+    const buffer = t.buffer.active;
+    let row = buffer.baseY + buffer.cursorY;
+    const here = buffer.getLine(row);
+    if (buffer.type === 'alternate' || !here || here.translateToString(true, buffer.cursorX).match(/^\S/)) return null;
+    let line = here.translateToString(false, 0, buffer.cursorX);
+    while (buffer.getLine(row)?.isWrapped) line = (buffer.getLine(--row)?.translateToString(false) ?? '') + line;
+    return line;
+  }
+
+  async function update() {
+    const line = typedLine();
+    const q = line == null ? null : SHELL_PATH.at(line, line.length);
+    if (!line || !q) return close();
+    const ask = ++asked;
+    let listing = listings.get(q.dir);
+    if (!listing) listings.set(q.dir, (listing = listDir(q.dir)));
+    const found = await listing.catch(() => null);
+    if (ask !== asked) return;
+    const matches = found ? matchEntries(found.entries, q.segment).slice(0, MAX_ROWS) : [];
+    const now = line.slice(q.start);
+    list.show(
+      matches.map((entry) => ({
+        cells: [
+          entry.isDir ? folderIcon() : fileIcon(),
+          el('span', `omp-suggestion-path${entry.isDir ? ' is-dir' : ''}`, entry.isDir ? `${entry.name}/` : entry.name),
+        ],
+        pick() {
+          const done = SHELL_PATH.complete(q, entry);
+          let same = 0;
+          while (same < now.length && now[same] === done[same]) same++;
+          typed = true;
+          asked++;
+          list.hide();
+          daemon.typeInto(id, '\x7f'.repeat(now.length - same) + done.slice(same));
+        },
+      })),
+      { enter: 'moved' },
+    );
+    place();
+  }
+
+  function place() {
+    const cell = /** @type {XtermInternals} */ (/** @type {unknown} */ (t))._core?._renderService?.dimensions?.css.cell;
+    const screen = t.element?.querySelector('.xterm-screen');
+    if (!cell || !screen) return;
+    const at = screen.getBoundingClientRect();
+    const outer = box.getBoundingClientRect();
+    const y = t.buffer.active.cursorY;
+    const left = at.left - outer.left + t.buffer.active.cursorX * cell.width;
+    list.root.style.left = `${Math.max(0, Math.min(left, outer.width - list.root.offsetWidth))}px`;
+    const below = at.top - outer.top + (y + 1) * cell.height;
+    const above = outer.height - (at.top - outer.top + y * cell.height);
+    const roomBelow = below + list.root.offsetHeight <= outer.height;
+    list.root.style.top = roomBelow ? `${below}px` : '';
+    list.root.style.bottom = roomBelow ? '' : `${above}px`;
+  }
+
+  t.attachCustomKeyEventHandler((e) => {
+    if (!list.open || e.type !== 'keydown') return true;
+    if (e.key === 'Escape') {
+      close();
+      return false;
+    }
+    if (list.key(e)) return false;
+    if (e.key === 'Enter') close();
+    return true;
+  });
+  const subs = [
+    t.onData((data) => {
+      if (data.includes('\r') || data.includes('\x03')) return close();
+      typed = true;
+      // Until the shell echoes this, the rows show the old word: Tab then would complete that.
+      asked++;
+      list.hide();
+    }),
+    t.onWriteParsed(() => {
+      if (typed || list.open) void update();
+    }),
+  ];
+  const blur = () => close();
+  t.textarea?.addEventListener('blur', blur);
+  return () => {
+    close();
+    for (const sub of subs) sub.dispose();
+    t.textarea?.removeEventListener('blur', blur);
+    list.root.remove();
   };
 }
 
@@ -282,6 +409,7 @@ function createTerminalWindow(body, ctx, daemon) {
         if (destroyed) return t.dispose();
         term = t;
         t.open(screen);
+        cleanup.push(pathSuggestions(t, box, id, daemon));
         t.onData((data) => replaying || daemon.typeInto(id, data));
         t.onBinary((data) => replaying || daemon.typeInto(id, data, true));
         const write = (/** @type {string} */ data) => new Promise((resolve) => t.write(data, () => resolve(undefined)));

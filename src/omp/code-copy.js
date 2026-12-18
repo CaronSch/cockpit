@@ -1,6 +1,6 @@
 /** A fenced code block as rendered Markdown shows it, with a Copy button that copies the code itself. */
 import { button, el } from '../ui/dom.js';
-import { errorMessage } from '../ui/format.js';
+import { copyIcon } from '../ui/icons.js';
 import { copyReport } from './table-copy.js';
 
 const DIFF_LANGS = new Set(['diff', 'patch']);
@@ -38,13 +38,13 @@ export function renderCode(text, lang) {
     code.textContent = text;
   }
   pre.append(code);
-  const copy = button('md-code-copy', 'Copy', () => {
+  const copy = button('md-code-copy', '', () => {
     navigator.clipboard.writeText(text).then(
-      () => report('Copied'),
-      (err) => report('Copy failed', errorMessage(err)),
+      () => report('Copied', true),
+      () => report('Copy failed'),
     );
   });
-  const report = copyReport(copy);
+  const report = copyReport(copy, 'Copy', copyIcon);
   const block = el('div', 'md-code-block');
   block.append(copy, pre);
   return block;

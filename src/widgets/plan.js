@@ -1,5 +1,6 @@
 /** An agent's plan for a large task, live beside the conversation it is for (daemon/plans.js). */
 import { button, el, setText } from '../ui/dom.js';
+import { checklistIcon } from '../ui/icons.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { renderMarkdown } from '../omp/markdown-dom.js';
@@ -19,7 +20,7 @@ const MARKS = { completed: '✓', in_progress: '●', pending: '○', abandoned:
 export default {
   type: 'plan',
   title: 'Plan',
-  glyph: '☰',
+  icon: checklistIcon,
   newParams: () => ({ ompId: null, name: null }),
 
   /** @param {HTMLElement} body @param {WidgetContext} ctx */

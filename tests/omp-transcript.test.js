@@ -185,3 +185,58 @@ describe('the event log a window replays', () => {
     assert.equal(shown(run(log)), shown(run(events)));
   });
 });
+
+describe('omp’s idle compaction marker', () => {
+  /** @param {Record<string, number | string>} details @param {string} id */
+  const marker = (details, id) => frame({ type: 'message_end', message: { role: 'custom', customType: 'idle-compaction-marker', content: '', display: true, details }, messageId: id });
+
+  test('completes the compaction line its events left without a result, never adding a second', () => {
+    const state = run([
+      frame({ type: 'auto_compaction_start', reason: 'idle' }),
+      frame({ type: 'auto_compaction_end', result: null }),
+      marker({ method: 'summary', trigger: 'idle-timer', tokensBefore: 400_000, tokensFreed: 340_000 }, 'k1'),
+    ]);
+    const lines = state.items.filter((i) => i.kind === 'compaction');
+    assert.equal(lines.length, 1);
+    assert.deepEqual([lines[0].kind === 'compaction' && lines[0].status, lines[0].kind === 'compaction' && lines[0].cause], ['done', 'omp-idle']);
+    assert.deepEqual(lines[0].kind === 'compaction' && [lines[0].tokensBefore, lines[0].tokensAfter], [400_000, 60_000]);
+    assert.equal(state.items.some((i) => i.kind === 'note'), false);
+  });
+
+  test('stands as its own line after anything else, named by its trigger', () => {
+    const state = run([marker({ method: 'summary', trigger: 'cold-resume', tokensBefore: 300_000, tokensAfter: 50_000 }, 'k2')]);
+    const line = state.items.at(-1);
+    assert.deepEqual(line?.kind === 'compaction' && [line.cause, line.status, line.tokensBefore, line.tokensAfter], ['cold', 'done', 300_000, 50_000]);
+  });
+});
+
+describe('an answer to the agent’s question', () => {
+  /** @param {string} id @param {Record<string, any>} result @param {boolean} [isError] */
+  const askResult = (id, result, isError = false) => [
+    frame({ type: 'message_end', message: assistant([{ type: 'toolCall', id, name: 'ask', arguments: { html: '<form></form>' } }], { stopReason: 'toolUse' }), messageId: `a-${id}` }),
+    frame({ type: 'message_end', message: { role: 'toolResult', toolCallId: id, toolName: 'ask', content: [{ type: 'text', text: result.text }], details: result.details, isError, timestamp: 2 }, messageId: `r-${id}` }),
+  ];
+  const answers = (/** @type {Transcript} */ state) => state.items.flatMap((i) => (i.kind === 'answer' ? [[i.outcome, i.answers.map((a) => `${a.question} = ${a.picked.join(' | ')}`)]] : []));
+
+  test('keeps each question and the answer in words', () => {
+    const state = run(askResult('c1', { text: 'User answers: {}', details: { answers: [{ name: 'db', question: 'Which database?', answer: 'Postgres: relational' }] } }));
+    assert.deepEqual(answers(state), [['answered', ['Which database? = Postgres: relational']]]);
+  });
+
+  test('splits a question’s several picks only where the raw answer agrees, as a label may hold a comma', () => {
+    const text = 'User answers:\n' + JSON.stringify({ auth: ['password', 'oauth'], region: 'eu' });
+    const state = run(askResult('c4', { text, details: { answers: [
+      { name: 'auth', question: 'Which auth flows?', answer: 'Email + password, OAuth (Google, GitHub)' },
+      { name: 'region', question: 'Where?', answer: 'Europe, mostly' },
+    ] } }));
+    assert.deepEqual(answers(state), [['answered', ['Which auth flows? = Email + password | OAuth (Google, GitHub)', 'Where? = Europe, mostly']]]);
+  });
+
+  test('says a dismissed question was dismissed, and an error that is not one stays a failed step', () => {
+    const state = run([
+      ...askResult('c2', { text: 'Ask tool was cancelled by the user', details: {} }, true),
+      ...askResult('c3', { text: 'Form field "database" must carry one string', details: {} }, true),
+    ]);
+    assert.deepEqual(answers(state), [['cancelled', []]]);
+  });
+});

@@ -16,7 +16,7 @@
 /** @import { TelegramView } from './telegram.js' */
 /** @import { AcpProfileHint, Capability } from '../src/acp/profile.js' */
 /** @import { HarnessInfo } from './harnesses.js' */
-/** @import { MirrorView } from './mirror.js' */
+/** @import { MirrorChoices } from './mirror.js' */
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
@@ -121,7 +121,7 @@
  */
 
 /**
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, harnesses: HarnessInfo[], bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorView | null, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, harnesses: HarnessInfo[], bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorChoices, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
  */
 
 /** @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity */
@@ -148,7 +148,8 @@
 /** @typedef {{ kind: 'improvements' } & ImprovementsView} ImprovementsEvent */
 
 /** @typedef {{ text: string, rev: string }} Scratchpad */
-/** @typedef {{ id: string, title: string, modifiedAt: number, size: number }} ScratchpadSummary */
+/** `text`: the pad's words without its asset links, cut short, for the Notes picker to match. @typedef {{ id: string, title: string, modifiedAt: number, size: number, text: string }} ScratchpadSummary */
+/** @typedef {{ id: string, title: string, modifiedAt: number, match: { snippet: string, terms: string[] } }} FoundNote */
 /** @typedef {{ kind: 'scratchpad', id: string } & Scratchpad} ScratchpadEvent */
 
 /** @typedef {{ kind: 'history' }} HistoryEvent */
@@ -180,7 +181,7 @@
 
 /** @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
 /** @typedef {{ kind: 'telegram' } & TelegramView} TelegramEvent */
-/** @typedef {{ kind: 'mirror', mirror: MirrorView | null }} MirrorEvent */
+/** @typedef {{ kind: 'mirror', mirror: MirrorChoices }} MirrorEvent */
 /** @typedef {{ kind: 'connectors' }} ConnectorsEvent */
 /** @typedef {{ kind: 'accounts' }} AccountsEvent */
 

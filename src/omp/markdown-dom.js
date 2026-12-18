@@ -1,18 +1,18 @@
 /** Renders the safe markdown tree from `markdown.js` as DOM nodes (text nodes only, never HTML). */
 import temml from 'temml';
 import { el } from '../ui/dom.js';
-import { fileIcon } from '../ui/icons.js';
+import { fileIcon, folderIcon, guessIcon, pullIcon } from '../ui/icons.js';
 import { parseMarkdown } from './markdown.js';
 import { renderCode } from './code-copy.js';
 import { tableCopy } from './table-copy.js';
 import { renderVisual } from './visuals.js';
-import { pullOfUrl, splitRefs } from '../github/pr-refs.js';
+import { elsewherePull, pullOfUrl, splitRefs } from '../github/pr-refs.js';
 import { fileRefOf, splitFileRefs } from '../files/file-refs.js';
 import { opensInViewer } from '../ui/image-viewer.js';
 /** @import { Block, Inline, TableBlock } from './markdown.js' */
 
 /**
- * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null } }} RenderOptions
+ * @typedef {{ reply?: string, files?: boolean, dataFiles?: boolean, lastRepo?: { name: string | null }, inLink?: boolean }} RenderOptions
  */
 
 /** @param {string} source @param {RenderOptions} [options] @returns {DocumentFragment} */
@@ -100,9 +100,10 @@ function renderInline(node, options) {
     case 'text':
       return renderText(node.text, options);
     case 'code': {
+      if (node.text === UNVERIFIED_TAG) return unverified();
       const code = el('code', 'md-inline-code', node.text);
-      const file = options.files ? fileRefOf(node.text) : null;
-      if (file) markFile(code, file);
+      const file = options.files && !options.inLink ? fileRefOf(node.text) : null;
+      if (file) fileRef(code, file);
       return code;
     }
     case 'strong':
@@ -112,13 +113,20 @@ function renderInline(node, options) {
     case 'break':
       return el('br');
     case 'link': {
-      const a = withInline(el('a'), node.children, options);
+      // A link's own words stay as written: the link itself is what may be a pull request.
+      const a = withInline(el('a'), node.children, { ...options, inLink: true });
       a.href = node.href;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       const pull = pullOfUrl(node.href);
-      if (pull) {
+      const other = pull ? null : elsewherePull(node.href);
+      if (pull || other) {
+        // A bare URL reads as the pull request it names.
+        if (a.textContent === node.href) a.textContent = pull ? `${pull.repo}#${pull.number}` : `${other?.host} #${other?.number}`;
         a.classList.add('md-pr-link');
+        withIcon(a, pullIcon());
+      }
+      if (pull) {
         a.dataset.repo = pull.repo;
         if (options.lastRepo) options.lastRepo.name = pull.repo;
         a.dataset.number = String(pull.number);
@@ -139,12 +147,31 @@ function renderInline(node, options) {
   }
 }
 
+/** omp's system prompt has agents tag an unverified assumption so; it reads as an icon that says so on hover. */
+const UNVERIFIED_TAG = '[INFERENCE]';
+function unverified() {
+  const mark = el('span', 'md-unverified');
+  mark.append(guessIcon(), el('span', 'md-unverified-label', 'unverified'));
+  return mark;
+}
+
 /** @param {string} text @param {RenderOptions} options @returns {Node} */
 function renderText(text, options) {
+  const fragment = document.createDocumentFragment();
+  text.split(UNVERIFIED_TAG).forEach((piece, i) => {
+    if (i) fragment.append(unverified());
+    if (piece) fragment.append(options.inLink ? piece : renderRefs(piece, options));
+  });
+  return fragment;
+}
+
+/** @param {string} text @param {RenderOptions} options @returns {Node} */
+function renderRefs(text, options) {
   const fragment = document.createDocumentFragment();
   for (const part of splitRefs(text)) {
     if ('number' in part) {
       const ref = el('span', 'md-pr-ref', part.text);
+      withIcon(ref, pullIcon());
       ref.dataset.number = String(part.number);
       if (part.repo && options.lastRepo) options.lastRepo.name = part.repo;
       const repo = part.repo ?? options.lastRepo?.name;
@@ -157,7 +184,7 @@ function renderText(text, options) {
       continue;
     }
     for (const run of splitFileRefs(part.text)) {
-      fragment.append('path' in run ? markFile(el('span', undefined, run.text), run) : run.text);
+      fragment.append('path' in run ? fileRef(el('span', undefined, run.text), run) : run.text);
     }
   }
   return fragment;
@@ -201,6 +228,33 @@ export function renderAttachment(path) {
   const card = markFile(el('span', 'md-attachment'), { path, line: null });
   card.append(fileIcon(), el('span', '', name));
   return card;
+}
+
+/** Puts `icon` before `node`'s text, kept on the line of its first letter. @param {HTMLElement} node @param {SVGElement} icon */
+function withIcon(node, icon) {
+  icon.classList.add('md-ref-icon');
+  const lead = el('span', 'md-ref-lead');
+  lead.append(icon);
+  const first = node.firstChild;
+  if (first instanceof Text && first.data) {
+    const [letter] = first.data;
+    lead.append(letter);
+    first.data = first.data.slice(letter.length);
+  }
+  node.prepend(lead);
+}
+
+/**
+ * A file or folder named in text, marked with its icon.
+ * @template {HTMLElement} E
+ * @param {E} node
+ * @param {{ path: string, line: number | null, folder?: true }} file
+ */
+function fileRef(node, file) {
+  markFile(node, file);
+  if (file.folder) node.classList.add('md-folder-ref');
+  withIcon(node, file.folder ? folderIcon() : fileIcon());
+  return node;
 }
 
 /** @param {string} tex @param {boolean} display @returns {HTMLElement} */
