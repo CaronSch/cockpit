@@ -18,7 +18,7 @@ const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
 const ASK_KEY = MAC ? '⌥↵' : 'Alt+↵';
 /** Where a tap picks a sentence: an agent's reply, not a control in it. */
 const REPLY = '.omp-assistant > .omp-md';
-const CONTROL = 'a[href], button, input, textarea, select, summary, label, [tabindex], [role="button"], .omp-quote-panel';
+const CONTROL = 'a[href], button, input, textarea, select, summary, label, [tabindex], [role="button"], .md-pr-ref, .md-file-ref, .md-wiki-link, .omp-quote-panel';
 /** What a sentence keeps to: it never runs on into the next paragraph, item or cell. */
 const SENTENCE_BLOCK = 'p, li, td, th, h1, h2, h3, h4, h5, h6, pre, dt, dd';
 const TAP_PX = 10;
@@ -32,7 +32,8 @@ function markPending(range) {
   pending.add(range);
 }
 
-/** @typedef {{ range: Range, text: string, run: number }} Sentence */
+/** `before`: a control's text (a block's Copy) just ahead of it, which no tap picks but a quote across it keeps, as a selection does, so its mark still matches. */
+/** @typedef {{ range: Range, text: string, run: number, before: string }} Sentence */
 
 /**
  * A reply's sentences in order, each within one run of its block's text.
@@ -47,6 +48,7 @@ function sentencesOf(reply) {
   /** @type {Element | null} */
   let block = null;
   let run = 0;
+  let before = '';
   const flush = () => {
     const text = nodes.map((n) => n.data).join('');
     /** @param {number} at @returns {[Text, number]} */
@@ -65,7 +67,8 @@ function sentencesOf(reply) {
       const range = document.createRange();
       range.setStart(...point(start));
       range.setEnd(...point(end));
-      out.push({ range, text: text.slice(start, end), run });
+      out.push({ range, text: text.slice(start, end), run, before });
+      before = '';
     }
     nodes = [];
     run++;
@@ -74,6 +77,12 @@ function sentencesOf(reply) {
   for (const md of reply.querySelectorAll(':scope > .omp-md')) {
     const walker = document.createTreeWalker(md, NodeFilter.SHOW_TEXT, skip);
     for (let n = /** @type {Text | null} */ (walker.nextNode()); n; n = /** @type {Text | null} */ (walker.nextNode())) {
+      if (n.parentElement?.closest('button')) {
+        if (nodes.length) flush();
+        block = null;
+        before += n.data;
+        continue;
+      }
       const own = n.parentElement?.closest(SENTENCE_BLOCK) ?? md;
       if (own !== block && nodes.length) flush();
       block = own;
@@ -358,7 +367,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     range.setEnd(list[hi].range.endContainer, list[hi].range.endOffset);
     quote = list
       .slice(lo, hi + 1)
-      .map((s, k, all) => (k === 0 ? '' : s.run === all[k - 1].run ? ' ' : '\n') + s.text)
+      .map((s, k, all) => (k === 0 ? '' : s.run === all[k - 1].run ? ' ' : `\n${s.before ? `${s.before}\n` : ''}`) + s.text)
       .join('');
     if (quoteRange) pending?.delete(quoteRange);
     quoteRange = range;
