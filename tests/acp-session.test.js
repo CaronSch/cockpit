@@ -39,6 +39,7 @@ function fakeProfile(root, overrides = {}) {
     installed: true,
     capabilities: ACP_BASE_CAPABILITIES,
     quirks: quirksFor(base),
+    verifiedModes: overrides.verifiedModes ?? {},
     root: overrides.root ?? join(root, 'agy'),
     idMode: overrides.idMode ?? 'harness',
   };
@@ -81,7 +82,7 @@ test('an ACP conversation journals whole steps (never raw chunks), and woken res
     assert.deepEqual(await first.session.prompt('hello plan'), { ok: true });
     await until(() => turnsEnded(first.events) === 1);
     assert.deepEqual(await first.session.setOption('thought_level', 'low'), { ok: true });
-    assert.deepEqual(await first.session.setMode('auto'), { ok: true });
+    assert.deepEqual(await first.session.setMode('accept-edits'), { ok: true });
     await first.session.close();
 
     // Live events carry chunks, then the assembled step spends them in event-log.js.
@@ -108,7 +109,7 @@ test('an ACP conversation journals whole steps (never raw chunks), and woken res
     const liveState = createTranscript();
     for (const e of first.events) if (e.kind !== 'session' || e.meta.status !== 'exited') applyEvent(liveState, e);
     assert.deepEqual(todoProgress(liveState.todo?.phases ?? []), { done: 1, total: 2, current: 'Write fix' });
-    assert.equal(liveState.modes?.currentModeId, 'auto');
+    assert.equal(liveState.modes?.currentModeId, 'accept-edits');
     assert.equal(liveState.modes?.userSet, true);
 
     const prunedState = createTranscript();
@@ -123,7 +124,7 @@ test('an ACP conversation journals whole steps (never raw chunks), and woken res
     assert.equal(second.session.meta().status, 'ready', second.session.meta().error ?? 'not ready');
     assert.equal(second.session.meta().ompId, first.session.meta().ompId);
     assert.ok(second.events.some((e) => e.kind === 'acp' && e.dir === 'out' && e.message.method === 'session/set_config_option' && e.message.params.value === 'low'));
-    assert.ok(second.events.some((e) => e.kind === 'acp' && e.dir === 'out' && e.message.method === 'session/set_mode' && e.message.params.modeId === 'auto'));
+    assert.ok(second.events.some((e) => e.kind === 'acp' && e.dir === 'out' && e.message.method === 'session/set_mode' && e.message.params.modeId === 'accept-edits'));
 
     // Its next reply is a step of its own after the one its journal holds, never in that one's place.
     assert.deepEqual(await second.session.prompt('again'), { ok: true });

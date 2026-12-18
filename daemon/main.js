@@ -24,7 +24,10 @@ import { createGithub } from './github.js';
 import { createHub } from './hub.js';
 import { withAdhdRules } from './adhd.js';
 import { browserEnv } from './browser.js';
-import { APPEND_SYSTEM_PROMPT, MEMORY, allHostTools } from './omp-session.js';
+import { APPEND_SYSTEM_PROMPT, MEMORY, NO_HOST_TOOLS, allHostTools } from './omp-session.js';
+import { WORKER_INSTRUCTIONS } from '../src/agents/protocol.js';
+import { loadAgentsStore } from './agents-store.js';
+import { createAgents } from './agents.js';
 import { IDLE_COMPACT_AFTER_MS, IDLE_COMPACT_MIN_TOKENS, IDLE_COMPACT_TOKENS_FLOOR } from './idle-compaction.js';
 import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
@@ -102,6 +105,7 @@ const unread = await loadUnread({ file: join(stateDir, 'unread.json') }).catch(u
 const pins = await loadPins({ file: join(stateDir, 'pins.json') }).catch(unreadable);
 const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'), legacyDir: join(stateDir, 'workspaces') }).catch(unreadable);
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
+const agentsStore = await loadAgentsStore({ file: join(stateDir, 'agents.json') }).catch(unreadable);
 const settings = await loadSettings({ file: join(stateDir, 'settings.json'), firstRun }).catch(unreadable);
 const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
 const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
@@ -133,10 +137,14 @@ const plans = createPlans({ dir: join(stateDir, 'plans') });
 const annotations = createAnnotations({ dir: join(stateDir, 'annotations') });
 const asides = createAsides({ dir: join(stateDir, 'asides') });
 const recaps = await loadRecaps({ file: join(stateDir, 'recaps.json'), ask: (input) => askRecap(input, { runHelper }) }).catch(unreadable);
+/** @type {ReturnType<typeof createAgents> | null} */
+let agents = null;
 const hub = createHub({
   ompPath,
   harnesses,
   unread,
+  agentDir: ompAgentDir,
+  agentHooks: () => agents?.hubHooks ?? null,
   ...(sleepAfter > 0 ? { sleepAfterMs: sleepAfter } : {}),
   idleCompaction: {
     on: () => settings.all().idleCompaction,
@@ -147,6 +155,7 @@ const hub = createHub({
   onRewound: (file, next) => {
     if (next) {
       void schedule.moved(file, next);
+      void agentsStore.movedFile(file, next);
       void telegram.moved(file, next).catch((err) => console.error(`[daemon] could not move the Telegram links of ${file}:`, err));
     }
     void history.archive(file).catch((err) => {
@@ -155,6 +164,7 @@ const hub = createHub({
   },
   onRewoundId: (from, to) => {
     void forks.moved(from, to);
+    void agentsStore.moved(from, to);
     void plans.moved(from, to).catch((err) => console.error(`[daemon] could not move the plan of conversation ${from}:`, err));
     void annotations.moved(from, to).catch((err) => console.error(`[daemon] could not move the annotations of conversation ${from}:`, err));
     void asides.moved(from, to).catch((err) => console.error(`[daemon] could not move the side questions of conversation ${from}:`, err));
@@ -172,8 +182,25 @@ const hub = createHub({
   },
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
   // COCKPIT_PORT lets `bun run restart` reach this daemon.
-  launchWith: (cwd) => {
-    const { plans: planning, adhd, memory, browser, thinkingLevel, model } = settings.all();
+  launchWith: (cwd, context) => {
+    const { plans: planning, adhd, memory, browser, thinkingLevel, model, agents: agentsOn, workerMemoryWrites } = settings.all();
+    const isWorker = context?.worker === true;
+    if (isWorker) {
+      return {
+        appendSystemPrompt: WORKER_INSTRUCTIONS,
+        env: {
+          ...browserEnv(browser),
+          COCKPIT_PORT: String(port),
+          COCKPIT_STATE_DIR: roots.state,
+          ...(memory === 'off' ? {} : { COCKPIT_MEMORY: memory, ...(workerMemoryWrites ? {} : { COCKPIT_MEMORY_READONLY: '1' }) }),
+        },
+        hostTools: NO_HOST_TOOLS,
+        extensions: memory === 'off' ? [] : [MEMORY],
+        overlays: [accountsOverlay(), connectorsOverlay(cwd)].filter((o) => o !== null),
+        thinking: thinkingLevel,
+        model: context?.model ?? null,
+      };
+    }
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
       env: { ...browserEnv(browser), COCKPIT_PORT: String(port), COCKPIT_STATE_DIR: roots.state, ...(memory === 'off' ? {} : { COCKPIT_MEMORY: memory }) },
@@ -183,11 +210,12 @@ const hub = createHub({
         connectorTools(connectors, (meta) => hub.activity()[meta.id]?.name ?? null),
         ...(planning ? [planTools(() => plans)] : []),
         ...(telegram.connected() ? [telegramTools(telegram)] : []),
+        ...(agentsOn && agents ? [agents.hostTools] : []),
       ),
       extensions: memory === 'off' ? [] : [MEMORY],
       overlays: [accountsOverlay(), connectorsOverlay(cwd)].filter((o) => o !== null),
       thinking: thinkingLevel,
-      model,
+      model: context?.model !== undefined ? context.model : model,
     };
   },
   onLaunch: (cwd) => void connectors.notice(cwd).catch((err) => console.error(`[daemon] could not look at the connectors in ${cwd}:`, err)),
@@ -243,6 +271,8 @@ const forker = createForker({
   onForkPrompt: (meta, prompt, parent) => void mirror.prompted(meta, parent !== null && inherited(forks.all(), mirror.choices(), parent) === true && prompt, hub.providerOf(meta.id)),
 });
 const delivery = createDelivery({ hub, isArchived: (file) => history.isArchived(file) });
+agents = createAgents({ store: agentsStore, hub: () => hub, delivery: () => delivery, harnesses, settings, history, unread });
+agents.attachHub();
 const telegram = await loadTelegram({
   file: join(stateDir, 'telegram.json'),
   dir: join(stateDir, 'telegram'),
@@ -334,6 +364,7 @@ const daemon = createDaemon({
   pins,
   forks,
   forker,
+  agents,
   decisions,
   plans,
   annotations,
@@ -391,7 +422,7 @@ ompVersion(ompPath).then((version) => {
   const tooOld = ompTooOld(version);
   console.log(tooOld ? `omp: ${tooOld}` : `omp: ${version}`);
 });
-void accountsChecked.then(() => wakeInterrupted(stateDir, delivery.deliver));
+void accountsChecked.then(() => wakeInterrupted(stateDir, delivery.deliver, (list) => agents?.filterRestartInterrupted(list) ?? list));
 updates.start();
 risks.start();
 improvements.start();
@@ -401,6 +432,7 @@ async function stopWork() {
   updates.stop();
   schedule.stop();
   bugbot.stop();
+  agents?.stop();
   stopWatchingConnectors();
   setup.login.cancel();
   await Promise.all([hub.closeAll(), terminals.closeAll(), telegram.stop(), mirror.stop()]);

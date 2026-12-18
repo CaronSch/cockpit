@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { conversationOf } from './conversation.js';
 import { isContinueDirective } from '../src/omp/message.js';
 import { OMP_CAPABILITIES } from '../src/acp/profile.js';
-import { TITLE_REQUEST, contentText } from '../src/omp/transcript.js';
+import { handsTurnBack, TITLE_REQUEST, contentText } from '../src/omp/transcript.js';
 import { createFrameDecoder } from './frame-decoder.js';
-/** @import { PromptBehavior, PromptResult, RpcResponse, SessionEvent, SessionMeta, StopResult } from './wire.js' */
+/** @import { CockpitEventBody, PromptBehavior, PromptResult, RpcResponse, SessionEvent, SessionMeta, StopResult } from './wire.js' */
 /** @import { ModelPick } from './settings.js' */
 
 /** @typedef {SessionEvent extends infer E ? E extends any ? Omit<E, 'seq' | 'at' | 'session'> : never : never} SessionEventBody */
@@ -60,11 +60,14 @@ export class SessionNotRunning extends Error {}
  * omp answers one `btw` at a time; a `guess` side question yields to any other and is not sent (null) while one is pending.
  * @typedef {{
  *   meta(): SessionMeta,
- *   prompt(message: string, behavior?: PromptBehavior | null, options?: { from?: string }): Promise<PromptResult>,
+ *   prompt(message: string, behavior?: PromptBehavior | null, options?: { from?: string, envelopeId?: string, raw?: boolean }): Promise<PromptResult>,
  *   stop(): Promise<StopResult>,
  *   command(command: Record<string, unknown>): { id: string, response: Promise<RpcResponse> },
  *   sideQuestion(command: Record<string, unknown>): Promise<{ id: string, response: Promise<RpcResponse> } | null>,
  *   respondUi(response: Record<string, unknown>): void,
+ *   emitCockpit(body: CockpitEventBody): number,
+ *   modelInfo(): { currentModel: { provider: string, modelId: string } | null, setModelError: string | null },
+ *   cancelQueued(predicate: (env: { from: string, envelopeId: string | null }) => boolean): Array<{ from: string, envelopeId: string | null }>,
  *   close(): Promise<void>,
  * }} OmpSession
  */
@@ -89,11 +92,14 @@ export const allHostTools = (...providers) => ({
 /**
  * @param {{
  *   id: string, cwd: string, resume: string | null, fork: string | null, ompPath: string,
- *   emit: (body: SessionEventBody) => void, now?: () => number, hostTools?: HostTools,
+ *   emit: (body: SessionEventBody) => number, now?: () => number, hostTools?: HostTools,
+ *   onEnvelopeStarted?: (info: { envelopeId: string, from: string }) => void,
+ *   onEnvelopeEnded?: (info: { envelopeId: string, from: string, stopped: boolean, failed: boolean }) => void,
+ *   onSuperseded?: (info: { envelopeId: string, from: string }) => void,
  * } & Partial<LaunchWith>} options
  * @returns {OmpSession}
  */
-export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, extensions = [], overlays = [], thinking = null, model = null }) {
+export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now, appendSystemPrompt = APPEND_SYSTEM_PROMPT, env = {}, hostTools = NO_HOST_TOOLS, extensions = [], overlays = [], thinking = null, model = null, onEnvelopeStarted, onEnvelopeEnded, onSuperseded }) {
   const startedAt = now();
   /** @type {SessionMeta} */
   let meta = { id, cwd, resume, fork, sessionFile: resume, status: 'starting', pid: null, exitCode: null, error: null, startedAt, ompId: null, harness: 'omp', capabilities: OMP_CAPABILITIES };
@@ -112,6 +118,18 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   let asking = 0;
   /** @type {Set<string>} */
   const answering = new Set();
+  /** Latest model reported by `get_state`, and any initial `set_model` error. @type {{ currentModel: { provider: string, modelId: string } | null, setModelError: string | null }} */
+  const models = { currentModel: null, setModelError: null };
+  /** Whether omp is currently on a turn (`agent_start` .. handing-back `agent_end`). */
+  let turnRunning = false;
+  /** The agent envelope whose turn is currently running in omp, if any. @type {{ envelopeId: string, from: string, stopped: boolean, failed: boolean } | null} */
+  let activeAgentEnv = null;
+  /**
+   * Daemon-managed FIFO queue for omp agent envelopes (one per turn, never sharing a turn via
+   * `followUp`) and non-user deliveries arriving while an agent envelope runs.
+   * @type {Array<{ message: string, behavior: PromptBehavior | null, from: string, envelopeId: string | null }>}
+   */
+  const daemonQueue = [];
 
   /** @param {Partial<SessionMeta>} patch */
   const update = (patch) => {
@@ -143,6 +161,9 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
   function finish(exitCode, error) {
     if (finished) return;
     finished = true;
+    daemonQueue.length = 0;
+    const active = activeAgentEnv;
+    activeAgentEnv = null;
     for (const p of pending.values()) p.reject(new SessionNotRunning('omp exited before answering'));
     pending.clear();
     const failed = error !== null || (meta.status === 'starting' && exitCode !== 0);
@@ -152,6 +173,7 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
       exitCode,
       error: error ?? (failed ? `omp exited with code ${exitCode} before it was ready` : null),
     });
+    if (active) onEnvelopeEnded?.({ envelopeId: active.envelopeId, from: active.from, stopped: false, failed: true });
     closed.resolve();
   }
 
@@ -201,11 +223,19 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     if (meta.status === 'ready' && frame.type === 'response' && frame.success === true && frame.command === 'branch') {
       void stateAsked?.then(() => (meta.sessionFile ? askHistory(meta.sessionFile) : undefined)).catch(() => {});
     }
+    if (frame.type === 'agent_start') turnRunning = true;
+    if (frame.type === 'message_end' && frame.message?.role === 'assistant' && activeAgentEnv) {
+      if (frame.message.stopReason === 'aborted') activeAgentEnv.stopped = true;
+      else if (frame.message.stopReason === 'error' || frame.message.errorMessage) activeAgentEnv.failed = true;
+    }
     if (frame.type === 'response' && frame.command === 'get_state' && frame.success) {
       const file = frame.data?.sessionFile;
       if (typeof file === 'string' && file !== meta.sessionFile) update({ sessionFile: file });
       const ompId = frame.data?.sessionId;
       if (typeof ompId === 'string' && ompId !== meta.ompId) update({ ompId });
+      if (frame.data?.model && typeof frame.data.model.provider === 'string' && typeof frame.data.model.id === 'string') {
+        models.currentModel = { provider: frame.data.model.provider, modelId: frame.data.model.id };
+      }
       if (frame.data?.sessionName) named = true;
     }
     if (frame.type === 'session_info_update' && frame.title) named = true;
@@ -216,6 +246,38 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
       const waiter = pending.get(frame.id);
       pending.delete(frame.id);
       waiter?.resolve(/** @type {RpcResponse} */ (frame));
+    }
+    if (frame.type === 'agent_end' && handsTurnBack(frame)) {
+      turnRunning = false;
+      const settled = activeAgentEnv;
+      activeAgentEnv = null;
+      if (settled) onEnvelopeEnded?.({ envelopeId: settled.envelopeId, from: settled.from, stopped: settled.stopped, failed: settled.failed });
+      drainDaemonQueue();
+    }
+  }
+
+  /** Dispatches the next queued daemon envelope once omp's current turn has ended. */
+  function drainDaemonQueue() {
+    if (finished || turnRunning || activeAgentEnv || daemonQueue.length === 0) return;
+    const next = /** @type {NonNullable<typeof daemonQueue[number]>} */ (daemonQueue.shift());
+    if (next.envelopeId) {
+      activeAgentEnv = { envelopeId: next.envelopeId, from: next.from, stopped: false, failed: false };
+      turnRunning = true;
+      onEnvelopeStarted?.({ envelopeId: next.envelopeId, from: next.from });
+      send({ type: 'prompt', message: next.message }).response.then(
+        (res) => {
+          if (!res.success && activeAgentEnv?.envelopeId === next.envelopeId) {
+            const failedEnv = activeAgentEnv;
+            activeAgentEnv = null;
+            turnRunning = false;
+            onEnvelopeEnded?.({ envelopeId: failedEnv.envelopeId, from: failedEnv.from, stopped: false, failed: true });
+            drainDaemonQueue();
+          }
+        },
+        () => {},
+      );
+    } else {
+      send({ type: 'prompt', message: next.message, ...(next.behavior ? { streamingBehavior: next.behavior } : {}) }).response.catch(() => {});
     }
   }
 
@@ -288,7 +350,10 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     // Unlike `--model` (fatal at startup if the model vanished), a refused `set_model` falls back to omp's default.
     const pick = model && !resume && !fork ? [{ type: 'set_model', provider: model.provider, modelId: model.modelId }] : [];
     const commands = [...SETUP_COMMANDS, ...pick, { type: 'get_state' }, ...tools];
-    for (const command of commands) await send(command).response.catch(() => {});
+    for (const command of commands) {
+      const res = await send(command).response.catch(() => null);
+      if (command.type === 'set_model' && res && !res.success) models.setModelError = res.error ?? 'set_model refused';
+    }
     const from = resume ?? fork;
     if (from) await askHistory(from).catch(() => {});
     if (!finished) update({ status: 'ready' });
@@ -302,7 +367,41 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
 
   return {
     meta: () => meta,
-    async prompt(message, behavior = null) {
+    async prompt(message, behavior = null, options = {}) {
+      const from = options.from ?? 'user';
+      const envelopeId = options.envelopeId ?? null;
+      if (from === 'user' && !envelopeId) {
+        if (activeAgentEnv) {
+          const superseded = activeAgentEnv;
+          activeAgentEnv = null;
+          onSuperseded?.({ envelopeId: superseded.envelopeId, from: superseded.from });
+        }
+        const res = await command({ type: 'prompt', message, ...(behavior ? { streamingBehavior: behavior } : {}) }).response;
+        return res.success ? { ok: true } : { ok: false, error: res.error ?? 'refused' };
+      }
+      if (envelopeId) {
+        if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
+        if (turnRunning || activeAgentEnv || daemonQueue.length > 0) {
+          daemonQueue.push({ message, behavior: null, from, envelopeId });
+          return { ok: true };
+        }
+        activeAgentEnv = { envelopeId, from, stopped: false, failed: false };
+        turnRunning = true;
+        onEnvelopeStarted?.({ envelopeId, from });
+        const res = await command({ type: 'prompt', message }).response;
+        if (!res.success) {
+          if (activeAgentEnv?.envelopeId === envelopeId) activeAgentEnv = null;
+          turnRunning = false;
+          return { ok: false, error: res.error ?? 'refused' };
+        }
+        return { ok: true };
+      }
+      // Non-user delivery (schedule, telegram, review): waits in daemonQueue behind a running agent envelope.
+      if (activeAgentEnv || daemonQueue.length > 0) {
+        if (meta.status !== 'ready') throw new SessionNotRunning(`session is ${meta.status}`);
+        daemonQueue.push({ message, behavior, from, envelopeId: null });
+        return { ok: true };
+      }
       const res = await command({ type: 'prompt', message, ...(behavior ? { streamingBehavior: behavior } : {}) }).response;
       return res.success ? { ok: true } : { ok: false, error: res.error ?? 'refused' };
     },
@@ -311,6 +410,20 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
       /** @type {any[]} */
       const queued = [...(res.data?.steering ?? []), ...(res.data?.followUp ?? [])];
       return { stopped: res.success, restored: queued.map((m) => m?.text).filter((text) => typeof text === 'string') };
+    },
+    emitCockpit: (body) => emit({ kind: 'cockpit', ...body }),
+    modelInfo: () => ({ currentModel: models.currentModel, setModelError: models.setModelError }),
+    cancelQueued(predicate) {
+      /** @type {Array<{ from: string, envelopeId: string | null }>} */
+      const removed = [];
+      for (let i = daemonQueue.length - 1; i >= 0; i--) {
+        const item = { from: daemonQueue[i].from, envelopeId: daemonQueue[i].envelopeId };
+        if (predicate(item)) {
+          removed.unshift(item);
+          daemonQueue.splice(i, 1);
+        }
+      }
+      return removed;
     },
     command,
     async sideQuestion({ guess: guessing, ...command }) {

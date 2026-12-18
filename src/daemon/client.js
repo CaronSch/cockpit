@@ -11,6 +11,7 @@ import { setPullHosts } from '../github/pr-refs.js';
 /** @import { Subscription } from '../../daemon/push.js' */
 /** @import { Origins } from '../../daemon/origins.js' */
 /** @import { Forks } from '../../daemon/forks.js' */
+/** @import { AgentsView } from '../../daemon/agents-store.js' */
 /** @import { DaemonSettings } from '../../daemon/settings.js' */
 /** @import { HarnessInfo } from '../../daemon/harnesses.js' */
 /** @import { AcpBase } from '../acp/profile.js' */
@@ -67,6 +68,8 @@ export class DaemonError extends Error {
  *   pin(ompId: string, pinned: boolean): Promise<void>,
  *   forks(): Forks,
  *   onForks(fn: () => void): () => void,
+ *   agents(): AgentsView,
+ *   onAgents(fn: () => void): () => void,
  *   recap(ompId: string | null): RecapState | null,
  *   onRecaps(fn: () => void): () => void,
  *   requestRecap(ompId: string, file: string): Promise<void>,
@@ -329,6 +332,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const setForks = (next) => {
     forks = next;
     for (const fn of forksListeners) fn();
+  };
+  /** @type {AgentsView} */
+  let agents = { links: {}, aliases: {}, events: {} };
+  /** @type {Set<() => void>} */
+  const agentsListeners = new Set();
+  /** @param {AgentsView} next */
+  const setAgents = (next) => {
+    agents = next;
+    for (const fn of agentsListeners) fn();
   };
   /** @type {Recaps} */
   let recaps = {};
@@ -599,6 +611,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (hello.workspaces) setWorkspaces(hello.workspaces);
     setOrigins(hello.origins ?? {});
     setForks(hello.forks);
+    if (hello.agents) setAgents(hello.agents);
     setRecaps(hello.recaps ?? {});
     setAsked(hello.ask ?? null);
     setRates(hello.modelRates ?? {});
@@ -644,6 +657,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'workspaces') return setWorkspaces(event.workspaces);
     if (event.kind === 'origins') return setOrigins(event.origins);
     if (event.kind === 'forks') return setForks(event.forks);
+    if (event.kind === 'agents') return setAgents(event.agents);
     if (event.kind === 'recap') return setRecaps({ ...recaps, [event.ompId]: event.state });
     if (event.kind === 'ask') return setAsked(event.state);
     if (event.kind === 'model-rates') return setRates(event.rates);
@@ -928,6 +942,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     onForks(fn) {
       forksListeners.add(fn);
       return () => forksListeners.delete(fn);
+    },
+    agents: () => agents,
+    onAgents(fn) {
+      agentsListeners.add(fn);
+      return () => agentsListeners.delete(fn);
     },
     recap: (ompId) => (ompId !== null && Object.hasOwn(recaps, ompId) ? recaps[ompId] : null),
     onRecaps(fn) {

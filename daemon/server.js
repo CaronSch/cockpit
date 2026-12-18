@@ -42,6 +42,8 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Pinned, PinsStore } from './pins.js' */
 /** @import { Origins, OriginsStore } from './origins.js' */
 /** @import { Forker, Forks, ForksStore } from './forks.js' */
+/** @import { Agents } from './agents.js' */
+/** @import { AgentsView } from './agents-store.js' */
 /** @import { DaemonSettings, SettingsStore } from './settings.js' */
 /** @import { HarnessInfo, Harnesses } from './harnesses.js' */
 /** @import { Github } from './github.js' */
@@ -323,11 +325,11 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, harnesses: Harnesses, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, agents?: Agents, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, harnesses: Harnesses, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /** @param {DaemonOptions} options */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, harnesses, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, agents, decisions, plans, annotations, asides, recaps, modelRates, settings, harnesses, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -368,7 +370,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }
         // A profile's command is the Mac's own setup: the phone gets the rest.
         const harnessView = (/** @type {HarnessInfo[]} */ all) => (phone ? all.map((h) => ({ ...h, command: [] })) : all);
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), harnesses: harnessView(harnesses.list()), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
+        const emptyAgents = /** @type {AgentsView} */ ({ links: {}, aliases: {}, events: {} });
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), agents: agents ? agents.store.view() : emptyAgents, settings: settings.all(), harnesses: harnessView(harnesses.list()), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -387,6 +390,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           origins.subscribe((/** @type {Origins} */ all) => data({ kind: 'origins', origins: all })),
           workspaces.subscribe((/** @type {readonly Workspace[]} */ all) => data({ kind: 'workspaces', workspaces: all })),
           forks.subscribe((/** @type {Forks} */ all) => data({ kind: 'forks', forks: all })),
+          ...(agents ? [agents.store.subscribe((/** @type {AgentsView} */ view) => data({ kind: 'agents', agents: view }))] : []),
           decisions.subscribe((/** @type {string} */ ompId, /** @type {Reviews} */ reviews) => data({ kind: 'decisions', ompId, reviews })),
           recaps.subscribe((/** @type {string} */ ompId, /** @type {RecapState} */ state) => data({ kind: 'recap', ompId, state })),
           modelRates.subscribe((/** @type {ModelRateBook} */ rates) => data({ kind: 'model-rates', rates })),
@@ -1065,7 +1069,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/sessions/:id/stop': api({
           POST: async (req, srv) => {
             srv.timeout(req, 0);
-            const result = await sessionOf(req).stop();
+            const session = sessionOf(req);
+            agents?.userStopped(req.params.id);
+            const result = await session.stop();
             tally('rpc:abort_and_restore_queue');
             return json(result);
           },

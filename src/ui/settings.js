@@ -268,6 +268,72 @@ function section(title, ...rows) {
   return root;
 }
 
+/** Agents orchestration settings: master switch, spend/provider disclosure, worker memory opt-in and editable limits. @param {DaemonClient} daemon */
+function agentsSection(daemon) {
+  const root = el('div', 'config-phone config-agents');
+  const { row, box } = switchRow(
+    'Agents',
+    'Let user-started conversations start and message worker agents across harnesses. Workers spend on other providers’ accounts and conversation text crosses providers (including omp’s helpers).',
+    false,
+    (on, box) => {
+      daemon.changeSettings({ agents: on }).catch(() => (box.checked = !on));
+    },
+  );
+  const panel = el('div', 'config-phone-panel');
+  const warning = el(
+    'p',
+    'config-detail',
+    'Spend & providers: workers spend on their own provider accounts, and prompts/answers move across providers (and through omp helpers for recaps and suggestions).',
+  );
+  const { row: memRow, box: memBox } = switchRow(
+    'Let workers write memory',
+    'Off by default: workers read project memory only and pass durable findings back to the lead to save.',
+    false,
+    (on, box) => {
+      daemon.changeSettings({ workerMemoryWrites: on }).catch(() => (box.checked = !on));
+    },
+  );
+  /**
+   * Numeric limit input bound to one integer setting.
+   * @param {'maxChildrenPerParent' | 'maxLiveWorkers' | 'agentHopCap' | 'approvalTimeoutMinutes'} key
+   * @param {string} label @param {number} min @param {number} max
+   */
+  const limitField = (key, label, min, max) => {
+    const input = el('input', 'field config-phone-minutes');
+    input.type = 'number';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = '1';
+    input.addEventListener('change', () => {
+      const value = Number(input.value);
+      daemon.changeSettings({ [key]: value }).catch(show);
+    });
+    const line = el('label', 'config-phone-unlock');
+    line.append(el('span', '', label), input);
+    return { line, input, key };
+  };
+  const limits = [
+    limitField('maxChildrenPerParent', 'Max live children per parent', 1, 50),
+    limitField('maxLiveWorkers', 'Max live workers in all', 1, 100),
+    limitField('agentHopCap', 'Peer exchange hop cap', 1, 50),
+    limitField('approvalTimeoutMinutes', 'Parent approval timeout (min)', 1, 60),
+  ];
+  panel.append(warning, memRow, ...limits.map((l) => l.line));
+  root.append(row, panel);
+  function show() {
+    const all = daemon.settings();
+    const on = all?.agents ?? false;
+    box.checked = on;
+    panel.hidden = !on;
+    memBox.checked = all?.workerMemoryWrites ?? false;
+    for (const l of limits) {
+      if (document.activeElement !== l.input) l.input.value = String(all?.[l.key] ?? '');
+    }
+  }
+  show();
+  return { root, show };
+}
+
 
 /**
  * @param {{ daemon: DaemonClient, notifier: Notifier, openBackup: (() => void) | null, show: (params: LeafParams) => void, openAgent: (params: LeafParams) => void }} options
@@ -296,7 +362,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
 
   /** @type {Map<DaemonSwitch, HTMLInputElement>} */
   const daemonBoxes = new Map();
-  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void, harnesses: () => void, mirror: ReturnType<typeof mirrorChoice> } | null} */
+  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, agents: ReturnType<typeof agentsSection>, telegram: () => void, harnesses: () => void, mirror: ReturnType<typeof mirrorChoice> } | null} */
   let live = null;
 
   function harnessesRow() {
@@ -345,6 +411,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
         openAgent({ cwd: '~', prompt });
       }),
       phone: phoneAccess(daemon, leave(() => openPhoneSetup(daemon))),
+      agents: agentsSection(daemon),
       telegram: telegram.draw,
       harnesses: harnesses.draw,
       mirror: mirrorChoice(daemon),
@@ -355,6 +422,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       section(
         'Agents & daemon',
         ...switches,
+        live.agents.root,
         harnesses.row,
         pullHostsRow(daemon, atDaemon.pullHosts),
       ),
@@ -371,6 +439,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     if (!atDaemon || !dialog.open) return;
     if (!live) return render();
     for (const [key, box] of daemonBoxes) box.checked = atDaemon[key];
+    live.agents.show();
     live.browser.show(atDaemon.browser);
     live.memory.show(atDaemon.memory);
     live.mirror.show(atDaemon);

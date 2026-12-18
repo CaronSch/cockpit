@@ -10,6 +10,7 @@ import { runningWork } from './running-work.js';
 import { GLYPHS, runningChips, tickChips } from './running-chips.js';
 import { subagentJournal } from './subagents.js';
 import { todoProgress } from './todos.js';
+import { isRunning, showConversation } from '../sessions/running.js';
 /** @import { WidgetContext } from '../widgets/registry.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Transcript } from './transcript.js' */
@@ -97,6 +98,31 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
     return { shown, key: JSON.stringify(shown) };
   }
 
+  function liveChildren() {
+    const id = ompId();
+    if (!id) return [];
+    const { links, aliases } = daemon.agents();
+    const resolved = aliases[id] ?? id;
+    const awake = daemon.sessions().filter(isRunning);
+    return Object.values(links)
+      .filter((l) => l.parent === resolved && (l.role === 'worker' || l.role === 'peer'))
+      .flatMap((l) => {
+        const m = awake.find((s) => s.ompId && (aliases[s.ompId] ?? s.ompId) === l.child);
+        if (!m) return [];
+        const act = daemon.activity(m.id);
+        return [{
+          id: l.child,
+          label: act?.name || l.title || l.child,
+          harness: l.harness,
+          startedAt: m.startedAt,
+          session: m.id,
+          sessionFile: m.sessionFile ?? l.sessionFile,
+          cwd: m.cwd,
+          asking: act?.asking === true,
+        }];
+      });
+  }
+
   return {
     roots: [line],
     scheduledChanged: () => scheduledNow().key !== scheduledKey,
@@ -105,13 +131,29 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
     /** @param {Transcript} state */
     drawRunning(state) {
       const work = runningWork(state);
+      const children = liveChildren();
       const f = file();
-      const key = JSON.stringify([work, f, session()]);
+      const key = JSON.stringify([work, children, f, session()]);
       if (key === runningKey) return;
       runningKey = key;
       const chips = runningChips(work, ctx, {
         subagent: (agent) => (f ? subagentJournal(f, agent) : null),
         shell: (w) => ({ sessionFile: f, session: session(), subagent: null, call: w.call, name: w.label }),
+      });
+      const childChips = children.map((c) => {
+        const chip = button(`chip is-running is-link${c.asking ? ' is-asking' : ''}`);
+        const target = showConversation({ file: c.sessionFile, meta: daemon.meta(c.session), cwd: c.cwd, name: c.label });
+        linkWindow(chip, ctx, {
+          type: 'omp',
+          params: () => target,
+          same: (shown) => (c.sessionFile !== null && shown.sessionFile === c.sessionFile) || shown.session === c.session,
+          label: () => c.label,
+        });
+        chip.setAttribute('aria-label', `${c.harness} worker ${c.label}: open conversation`);
+        const time = el('span', 'omp-chip-time');
+        time.dataset.since = String(c.startedAt);
+        chip.append(el('span', 'omp-chip-kind', c.harness), el('span', 'omp-chip-text', c.label), time);
+        return chip;
       });
       running.replaceChildren(
         ...[...new Set(work.map((w) => w.kind))].flatMap((kind) => {
@@ -124,11 +166,14 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
           const only = rows.length === 1 && rows[0] instanceof HTMLButtonElement ? rows[0] : null;
           return summary({ className: 'is-running', face, label: `${counted(rows.length, kind)} running. ${only ? 'Opens it' : 'Lists them'}`, head: `Running ${counted(rows.length, kind)}`, rows, direct: only });
         }),
+        ...childChips,
       );
+      const hasAny = work.length > 0 || children.length > 0;
       sync();
+      running.hidden = !hasAny;
       tick();
       clearInterval(timer);
-      timer = work.length ? setInterval(tick, 1000) : undefined;
+      timer = hasAny ? setInterval(tick, 1000) : undefined;
     },
 
     drawScheduled() {

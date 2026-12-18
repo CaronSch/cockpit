@@ -10,7 +10,7 @@ const VERSION = 1;
 const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
 /**
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null }} DaemonSettings
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null, agents: boolean, workerMemoryWrites: boolean, harnessInstructions: Record<string, boolean>, maxChildrenPerParent: number, maxLiveWorkers: number, agentHopCap: number, approvalTimeoutMinutes: number }} DaemonSettings
  */
 
 /** A Git host other than GitHub whose pull request links show as such: `pattern` is a link with `{n}` for the number. @typedef {{ name: string, pattern: string }} PullHost */
@@ -34,7 +34,13 @@ const isModelPick = (value) =>
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null });
+const DEFAULT_SETTINGS = Object.freeze({
+  idleCompaction: true, decisionReview: false, improvementHints: true, adhd: false, plans: true,
+  memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false,
+  phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null,
+  agents: false, workerMemoryWrites: false, harnessInstructions: Object.freeze({}),
+  maxChildrenPerParent: 3, maxLiveWorkers: 6, agentHopCap: 8, approvalTimeoutMinutes: 5,
+});
 
 const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
 
@@ -55,6 +61,15 @@ const VALID = Object.freeze({
   model: (value) => value === null || isModelPick(value),
   pullHosts: (value) => Array.isArray(value) && value.length <= 20 && value.every(isPullHost),
   mirrorModel: (value) => value === null || (isModelPick(value) && typeof (/** @type {any} */ (value)).name === 'string'),
+  agents: (value) => typeof value === 'boolean',
+  workerMemoryWrites: (value) => typeof value === 'boolean',
+  harnessInstructions: (value) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    Object.entries(value).every(([k, v]) => typeof k === 'string' && k.length > 0 && typeof v === 'boolean'),
+  maxChildrenPerParent: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 1 && /** @type {number} */ (value) <= 50,
+  maxLiveWorkers: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 1 && /** @type {number} */ (value) <= 100,
+  agentHopCap: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 1 && /** @type {number} */ (value) <= 50,
+  approvalTimeoutMinutes: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 1 && /** @type {number} */ (value) <= 60,
 });
 
 /** @param {any} value @returns {value is Partial<DaemonSettings>} */

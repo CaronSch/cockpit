@@ -7,7 +7,7 @@
  * sessions of an edited or removed profile sleep so they wake with the new setup, and past
  * conversations of a removed profile stay listed and readable.
  */
-import { button, el, iconButton } from './dom.js';
+import { button, el, iconButton, switchRow } from './dom.js';
 import { dialogFrame } from './dialog.js';
 import { binIcon, pencilIcon } from './icons.js';
 import { errorMessage } from './format.js';
@@ -211,6 +211,22 @@ export function openHarnesses(daemon) {
     main.append(titleLine);
     const detail = h.kind === 'omp' ? 'Built-in rpc-ui harness (required)' : h.command.length ? h.command.join(' ') : 'Not found on PATH or ~/.local/bin/agy';
     main.append(el('div', `harnesses-cmd${h.command.length ? ' harnesses-mono' : ''}`, detail));
+    // Per-harness instruction & project memory switch (offered only for profiles with an instruction channel).
+    if (h.kind === 'acp' && h.instructionChannel) {
+      const currentMap = daemon.settings()?.harnessInstructions ?? {};
+      const enabled = Boolean(currentMap[h.id]);
+      const { row: swRow, box } = switchRow(
+        'Cockpit instructions & project memory',
+        'Sends Cockpit’s worker instructions and project memory index (read only for workers by default) to this harness. Prompts and memory text cross to this provider, and omp helpers read its conversations.',
+        enabled,
+        (on, box) => {
+          const next = { ...(daemon.settings()?.harnessInstructions ?? {}), [h.id]: on };
+          daemon.changeSettings({ harnessInstructions: next }).catch(() => (box.checked = !on));
+        },
+      );
+      swRow.classList.add('harnesses-switch');
+      main.append(swRow);
+    }
     row.append(main);
     if (!h.builtin) {
       const actions = el('div', 'harnesses-row-actions');
@@ -251,8 +267,10 @@ export function openHarnesses(daemon) {
   }
 
   const off = daemon.onHarnesses(() => render());
+  const offSettings = daemon.onSettings(() => render());
   dialog.addEventListener('close', () => {
     off();
+    offSettings();
     shown = null;
     dialog.remove();
   });

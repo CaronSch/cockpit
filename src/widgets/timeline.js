@@ -123,8 +123,25 @@ function createTimeline(body, ctx, daemon) {
   const isEmpty = (c) => c.meta !== null && !sessions.some((s) => s.file === c.file);
   /** @param {Listed} c */
   const workOf = (c) => (c.meta ? (daemon.activity(c.meta.id)?.work ?? 0) : 0);
-  /** @param {Listed} c */
-  const subagentsOf = (c) => (c.meta && daemon.activity(c.meta.id)?.subagents) || [];
+  /** The subagents and linked children currently at work under `c`, oldest first. @param {Listed} c @param {Listed[]} all */
+  function subagentsOf(c, all) {
+    const subs = (c.meta && daemon.activity(c.meta.id)?.subagents) || [];
+    const id = ompIdOf(c);
+    if (!id) return subs;
+    const { links, aliases } = daemon.agents();
+    const resolved = aliases[id] ?? id;
+    const children = Object.values(links)
+      .filter((l) => l.parent === resolved && (l.role === 'worker' || l.role === 'peer'))
+      .flatMap((l) => {
+        const match = all.find((x) => {
+          const xid = ompIdOf(x);
+          return xid && (aliases[xid] ?? xid) === l.child;
+        });
+        if (!match || !isBusy(match)) return [];
+        return [{ key: `child:${l.child}`, label: `${l.title || nameOf(match)} (${l.harness})`, startedAt: match.meta?.startedAt ?? l.at }];
+      });
+    return [...subs, ...children];
+  }
   /** @param {Listed} c */
   const isAsking = (c) => stateOf(c) === 'asking';
   /** @param {Listed} c */
@@ -212,7 +229,7 @@ function createTimeline(body, ctx, daemon) {
         const note = isAsking(c) ? 'needs you' : isBusyNow || since === null ? '' : ago(Math.max(0, at - since));
         paint(chip, c, `is-conversation${isBusyNow ? ' is-busy' : ''}`, note);
         const running = list === workingList;
-        drawSubagents(/** @type {HTMLElement} */ (entry.lastElementChild), running ? subagentsOf(c) : [], at);
+        drawSubagents(/** @type {HTMLElement} */ (entry.lastElementChild), running ? subagentsOf(c, conversations) : [], at);
         shown.set(chip, { conversation: c, task: null, report: null });
         if (list.children[i] !== entry) list.insertBefore(entry, list.children[i] ?? null);
       });
@@ -704,6 +721,7 @@ function createTimeline(body, ctx, daemon) {
   const offSessions = daemon.onSessions(scheduleDraw);
   const offActivity = daemon.onActivity(scheduleDraw);
   const offUnread = daemon.onUnread(scheduleDraw);
+  const offAgents = daemon.onAgents(scheduleDraw);
   const offHistory = daemon.onHistory(() => void load());
   const offStatus = daemon.onStatus((s) => {
     if (s === 'open') void load();
@@ -723,6 +741,7 @@ function createTimeline(body, ctx, daemon) {
       offSessions();
       offActivity();
       offUnread();
+      offAgents();
       offHistory();
       offStatus();
       offScreen();

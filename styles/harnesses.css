@@ -79,6 +79,10 @@
   overflow-wrap: anywhere;
 }
 
+.harnesses-switch {
+  margin-top: 8px;
+}
+
 .harnesses-mono {
   font-family: var(--font-code);
 }

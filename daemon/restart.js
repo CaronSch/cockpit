@@ -32,8 +32,12 @@ export function startSuccessor(stateDir) {
   }
 }
 
-/** @param {string} stateDir @param {(target: ConversationTarget, message: string) => Promise<unknown>} deliver */
-export async function wakeInterrupted(stateDir, deliver) {
+/**
+ * @param {string} stateDir
+ * @param {(target: ConversationTarget, message: string) => Promise<unknown>} deliver
+ * @param {(conversations: Array<{ sessionFile: string, cwd: string }>) => Array<{ sessionFile: string, cwd: string }>} [filter]
+ */
+export async function wakeInterrupted(stateDir, deliver, filter) {
   const file = Bun.file(notesFile(stateDir));
   if (!(await file.exists())) return;
   /** @type {unknown[]} */
@@ -45,9 +49,14 @@ export async function wakeInterrupted(stateDir, deliver) {
     console.error('[daemon] could not read the conversations the restart interrupted:', err);
   }
   await rm(notesFile(stateDir), { force: true });
-  for (const c of /** @type {any[]} */ (noted)) {
-    if (typeof c?.sessionFile !== 'string') continue;
-    const target = { sessionFile: c.sessionFile, session: null, cwd: typeof c.cwd === 'string' ? c.cwd : homedir() };
+  const valid = /** @type {Array<{ sessionFile: string, cwd: string }>} */ (
+    /** @type {any[]} */ (noted)
+      .filter((c) => typeof c?.sessionFile === 'string')
+      .map((c) => ({ sessionFile: c.sessionFile, cwd: typeof c.cwd === 'string' ? c.cwd : homedir() }))
+  );
+  const toWake = filter ? filter(valid) : valid;
+  for (const c of toWake) {
+    const target = { sessionFile: c.sessionFile, session: null, cwd: c.cwd };
     deliver(target, RESUME_MESSAGE).catch((err) => console.error(`[daemon] could not wake ${c.sessionFile} after the restart:`, err));
   }
 }

@@ -20,8 +20,12 @@
  *   toolNameField: boolean,
  *   toolArgsField: boolean,
  *   messageId: boolean,
+ *   instructionChannel: 'agy-meta' | null,
  * }} AcpQuirks
  */
+
+/** What a lead's policy lets it do unasked: `ask` (none), `read` (read/search), `yolo` (file + shell). @typedef {'ask' | 'read' | 'yolo'} FreedomPolicy */
+/** What a verified ACP mode lets an agent do unasked. @typedef {'ask' | 'read' | 'edit' | 'yolo'} ModeFreedom */
 
 /**
  * How an ACP transcript reducer reads messages for a profile: its base (for quirks) and the
@@ -54,13 +58,57 @@ const QUIRKS = Object.freeze({
     toolNameField: true,
     toolArgsField: true,
     messageId: true,
+    instructionChannel: /** @type {const} */ ('agy-meta'),
   }),
   generic: Object.freeze({
     toolNameField: false,
     toolArgsField: false,
     messageId: false,
+    instructionChannel: null,
   }),
 });
+
+/**
+ * Modes whose meaning a live probe has verified, by profile base. Unknown or unverified modes are
+ * omitted: `agy` 1.5.32's `default` defers to local permission settings and ran edits/shell unasked
+ * in live probing, so no `agy` mode is verified asking-only.
+ * @type {Readonly<Record<AcpBase, Readonly<Record<string, ModeFreedom>>>>}
+ */
+const VERIFIED_MODES = Object.freeze({
+  agy: Object.freeze({}),
+  generic: Object.freeze({}),
+});
+
+/** Verified modes for ACP profile base `base`. @param {AcpBase} base @returns {Readonly<Record<string, ModeFreedom>>} */
+export const verifiedModesFor = (base) => VERIFIED_MODES[base] ?? VERIFIED_MODES.generic;
+
+/** First verified asking-only mode id in `modes`, or null if the profile has none. @param {Readonly<Record<string, ModeFreedom>>} modes @returns {string | null} */
+export function askingModeOf(modes) {
+  for (const [id, level] of Object.entries(modes)) if (level === 'ask') return id;
+  return null;
+}
+
+/** Whether a parent with `policy` may answer an ACP permission request of `kind`. @param {FreedomPolicy} policy @param {unknown} kind */
+export function policyAllowsKind(policy, kind) {
+  if (policy === 'yolo') return kind === 'read' || kind === 'search' || kind === 'edit' || kind === 'execute';
+  if (policy === 'read') return kind === 'read' || kind === 'search';
+  return false;
+}
+
+/** Whether a worker mode of verified level `modeLevel` stays within lead `policy`. @param {ModeFreedom} modeLevel @param {FreedomPolicy} policy */
+export function modeWithinPolicy(modeLevel, policy) {
+  if (policy === 'yolo') return true;
+  if (policy === 'read') return modeLevel === 'ask' || modeLevel === 'read';
+  return modeLevel === 'ask';
+}
+
+/** Lead freedom policy implied by an ACP mode id, from `verifiedModes` (unknown/unverified → `ask`). @param {string | null} modeId @param {Readonly<Record<string, ModeFreedom>>} verifiedModes @returns {FreedomPolicy} */
+export function policyFromMode(modeId, verifiedModes) {
+  const level = modeId ? verifiedModes[modeId] : undefined;
+  if (level === 'yolo') return 'yolo';
+  if (level === 'read' || level === 'edit') return 'read';
+  return 'ask';
+}
 
 /** Quirks and channels for ACP profile base `base`. @param {AcpBase} base @returns {AcpQuirks} */
 export const quirksFor = (base) => QUIRKS[base] ?? QUIRKS.generic;

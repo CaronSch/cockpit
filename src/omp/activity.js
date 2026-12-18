@@ -17,6 +17,10 @@ const textOf = (value) => (typeof value === 'string' && value.trim() ? value.tri
 
 /** @param {SessionEvent} event @returns {Signal | null} */
 export function signalOf(event) {
+  if (event.kind === 'cockpit') {
+    if (event.event === 'escalation') return { kind: 'asks', question: textOf(event.question), form: null };
+    return null;
+  }
   if (event.kind === 'acp') {
     const { dir, message } = event;
     if (dir === 'out' && message.method === 'session/prompt') return TURN_START;

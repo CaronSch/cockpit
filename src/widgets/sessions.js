@@ -353,13 +353,60 @@ function createSessionsWindow(body, ctx, daemon) {
   /** @param {string | null} cwd */
   const project = (cwd) => (cwd ? (projects.get(cwd) ?? cwd) : 'No project');
 
-  /** @param {Listed} c @param {number} now */
-  function renderRow(c, now) {
+  /** @param {Listed} c */
+  const idOf = (c) => c.meta?.ompId ?? (c.id || null);
+
+  /** Parent conversation id if `c` is a linked child in the registry, else null. @param {Listed} c */
+  const parentIdOf = (c) => {
+    const id = idOf(c);
+    if (!id) return null;
+    const agents = daemon.agents();
+    const resolved = agents.aliases[id] ?? id;
+    return agents.links[resolved]?.parent ?? null;
+  };
+
+  /**
+   * Orders `conversations` so linked children appear directly beneath their parent when their
+   * parent is also in the list, preserving each parent's sort position.
+   * @param {Listed[]} items @returns {Array<{ item: Listed, nested: boolean }>}
+   */
+  function nestLinked(items) {
+    const byId = new Map(items.flatMap((c) => {
+      const id = idOf(c);
+      return id ? [[id, c]] : [];
+    }));
+    /** @type {Map<string, Listed[]>} */
+    const childrenByParent = new Map();
+    /** @type {Set<string>} */
+    const nestedKeys = new Set();
+    for (const c of items) {
+      const pid = parentIdOf(c);
+      if (pid && byId.has(pid) && idOf(c) !== pid) {
+        const list = childrenByParent.get(pid) ?? [];
+        list.push(c);
+        childrenByParent.set(pid, list);
+        nestedKeys.add(c.key);
+      }
+    }
+    /** @type {Array<{ item: Listed, nested: boolean }>} */
+    const out = [];
+    for (const c of items) {
+      if (nestedKeys.has(c.key)) continue;
+      out.push({ item: c, nested: false });
+      const id = idOf(c);
+      const kids = id ? childrenByParent.get(id) : null;
+      if (kids) for (const kid of kids) out.push({ item: kid, nested: true });
+    }
+    return out;
+  }
+
+  /** @param {Listed} c @param {number} now @param {boolean} [nested] */
+  function renderRow(c, now, nested = false) {
     const archived = showArchived();
     const unread = isUnread(c);
     const pinned = isPinned(c);
     const state = stateOf(c);
-    const row = el('li', `sessions-item${state ? ` is-${state}` : ''}${archived ? ' is-archived' : ''}${unread ? ' is-unread' : ''}${pinned ? ' is-pinned' : ''}`);
+    const row = el('li', `sessions-item${state ? ` is-${state}` : ''}${archived ? ' is-archived' : ''}${unread ? ' is-unread' : ''}${pinned ? ' is-pinned' : ''}${nested ? ' is-child' : ''}`);
     row.tabIndex = 0;
     row.dataset.key = c.key;
     const top = el('div', 'sessions-meta');
@@ -505,9 +552,17 @@ function createSessionsWindow(body, ctx, daemon) {
 
     const now = Date.now();
     const sorted = sortSessions(listed(), sortKey(), sortDir());
-    const conversations = [...sorted.filter(isPinned), ...sorted.filter((c) => !isPinned(c))];
-    const groupOf = new Map(conversations.map((c) => [c.key, grouped() ? group(c) : 0]));
-    conversations.sort((a, b) => (groupOf.get(a.key) ?? 0) - (groupOf.get(b.key) ?? 0));
+    const flat = [...sorted.filter(isPinned), ...sorted.filter((c) => !isPinned(c))];
+    const groupOf = new Map(flat.map((c) => [c.key, grouped() ? group(c) : 0]));
+    flat.sort((a, b) => (groupOf.get(a.key) ?? 0) - (groupOf.get(b.key) ?? 0));
+    const ordered = nestLinked(flat);
+    const conversations = ordered.map((e) => e.item);
+    // A nested child shares its parent's status group so it stays indented right under it.
+    let parentGroup = 0;
+    for (const { item, nested } of ordered) {
+      if (nested) groupOf.set(item.key, parentGroup);
+      else parentGroup = groupOf.get(item.key) ?? 0;
+    }
     shown = new Map(conversations.map((c) => [c.key, c]));
     projects = projectNames(conversations.map((c) => c.cwd));
     drawStatus(conversations.length);
@@ -516,9 +571,9 @@ function createSessionsWindow(body, ctx, daemon) {
     total = conversations.length;
     /** @type {HTMLElement[]} */
     const nodes = [];
-    conversations.forEach((c, i) => {
+    ordered.forEach(({ item: c, nested }, i) => {
       const g = groupOf.get(c.key) ?? 0;
-      if (several && g !== groupOf.get(conversations[i - 1]?.key)) {
+      if (several && g !== groupOf.get(ordered[i - 1]?.item.key)) {
         const toggle = /** @type {HTMLButtonElement} */ (headings[g].firstElementChild);
         toggle.setAttribute('aria-expanded', String(!isCollapsed(g)));
         toggle.replaceChildren(el('span', '', GROUPS[g]), el('span', 'sessions-group-count', String(conversations.filter((o) => groupOf.get(o.key) === g).length)), chevronIcon());
@@ -526,10 +581,10 @@ function createSessionsWindow(body, ctx, daemon) {
       }
       if (several && isCollapsed(g)) return;
       live.add(c.key);
-      const signature = JSON.stringify([nameOf(c), c.firstPrompt, project(c.cwd), relativeTime(c.modifiedAt, now), showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file)]);
+      const signature = JSON.stringify([nameOf(c), c.firstPrompt, project(c.cwd), relativeTime(c.modifiedAt, now), showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file), nested]);
       let entry = rows.get(c.key);
       if (!entry || entry.signature !== signature) {
-        const node = renderRow(c, now);
+        const node = renderRow(c, now, nested);
         if (entry) {
           const hadFocus = entry.node.contains(document.activeElement);
           entry.node.replaceWith(node);
@@ -706,6 +761,7 @@ function createSessionsWindow(body, ctx, daemon) {
   const offActivity = daemon.onActivity(scheduleDraw);
   const offWorkspaces = daemon.onWorkspaces(scheduleDraw);
   const offOrigins = daemon.onOrigins(scheduleDraw);
+  const offAgents = daemon.onAgents(scheduleDraw);
   const offStatus = daemon.onStatus((s) => {
     if (s === 'open') void load();
   });
@@ -863,6 +919,7 @@ function createSessionsWindow(body, ctx, daemon) {
       offActivity();
       offWorkspaces();
       offOrigins();
+      offAgents();
       cancelAnimationFrame(frame);
       root.remove();
     },
