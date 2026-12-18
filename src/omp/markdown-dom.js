@@ -100,6 +100,7 @@ function renderInline(node, options) {
     case 'text':
       return renderText(node.text, options);
     case 'code': {
+      if (node.text === UNVERIFIED_TAG) return unverified();
       const code = el('code', 'md-inline-code', node.text);
       const file = options.files ? fileRefOf(node.text) : null;
       if (file) fileRef(code, file);
@@ -145,8 +146,22 @@ function renderInline(node, options) {
   }
 }
 
+/** omp's system prompt has agents tag an unverified assumption so; it reads as a faint badge. */
+const UNVERIFIED_TAG = '[INFERENCE]';
+const unverified = () => el('span', 'md-unverified', 'unverified');
+
 /** @param {string} text @param {RenderOptions} options @returns {Node} */
 function renderText(text, options) {
+  const fragment = document.createDocumentFragment();
+  text.split(UNVERIFIED_TAG).forEach((piece, i) => {
+    if (i) fragment.append(unverified());
+    if (piece) fragment.append(renderRefs(piece, options));
+  });
+  return fragment;
+}
+
+/** @param {string} text @param {RenderOptions} options @returns {Node} */
+function renderRefs(text, options) {
   const fragment = document.createDocumentFragment();
   for (const part of splitRefs(text)) {
     if ('number' in part) {

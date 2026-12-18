@@ -976,6 +976,18 @@
   position: relative;
 }
 
+/* An assumption the agent did not check (omp's [INFERENCE] tag). */
+.md-unverified {
+  display: inline-block;
+  margin-inline: 2px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-hover);
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.5 var(--font-ui);
+  vertical-align: 0.05em;
+}
+
 .md-inline-code {
   padding: 0.05em 0.35em;
   border-radius: 4px;
