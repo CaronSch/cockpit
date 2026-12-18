@@ -1048,29 +1048,9 @@
   opacity: 0.2;
 }
 
-.md-unverified-label {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  white-space: nowrap;
-  transition: max-width 0.2s ease, opacity 0.2s ease, margin 0.2s ease;
-}
-
-.md-unverified:hover {
+.md-unverified:is(:hover, :focus-visible) {
+  outline: none;
   background: color-mix(in oklch, var(--color-warn) 12%, transparent);
-}
-
-.md-unverified:hover .md-unverified-label {
-  max-width: 8em;
-  margin-inline: 4px 3px;
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .md-unverified,
-  .md-unverified-label {
-    transition: none;
-  }
 }
 
 .md-inline-code {
@@ -1587,8 +1567,11 @@
   }
 }
 
-.omp-compaction-title {
-  flex: none;
+/* Wraps rather than widen a phone's transcript past its screen. */
+.omp-compaction-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: center;
 }
 
 .omp-compaction.is-running .omp-compaction-title {
@@ -1600,9 +1583,10 @@
 }
 
 .omp-compaction-facts {
-  flex: none;
+  margin-inline-start: var(--space-2);
   color: var(--color-text-faint);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .omp-compaction-facts::before {

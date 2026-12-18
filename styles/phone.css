@@ -187,6 +187,13 @@ body:has(.phone.is-edge-dragging) {
   display: none;
 }
 
+/* WebKit, which every iPhone browser runs, draws an item omp.css skips only once it is inside the
+   transcript, and its real height then replaces the guessed one under the reader: blank items and
+   text jumping hundreds of pixels. The phone shows one transcript, so it lays out all of it. */
+.phone .omp-transcript > * {
+  content-visibility: visible;
+}
+
 .phone .omp-info {
   overflow-x: auto;
   scrollbar-width: none;

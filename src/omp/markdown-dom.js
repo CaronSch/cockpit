@@ -2,6 +2,7 @@
 import temml from 'temml';
 import { el } from '../ui/dom.js';
 import { fileIcon, folderIcon, guessIcon, pullIcon } from '../ui/icons.js';
+import { withTip } from '../ui/tip.js';
 import { parseMarkdown } from './markdown.js';
 import { renderCode } from './code-copy.js';
 import { tableCopy } from './table-copy.js';
@@ -153,7 +154,8 @@ function renderInline(node, options) {
 const UNVERIFIED_TAG = '[INFERENCE]';
 function unverified() {
   const mark = el('span', 'md-unverified');
-  mark.append(guessIcon(), el('span', 'md-unverified-label', 'unverified'));
+  mark.append(guessIcon());
+  withTip(mark, 'Unverified: inferred, not checked');
   return mark;
 }
 
