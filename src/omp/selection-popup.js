@@ -5,6 +5,7 @@ import { renderMarkdown } from './markdown-dom.js';
 import { snapToWords } from '../ui/word-snap.js';
 import { withMentions } from './file-suggest.js';
 import { onSelectionIn } from './selection-watch.js';
+import { MAC } from './follow.js';
 /** @import { SideAnswer } from './transcript.js' */
 /** @import { ListDir } from './file-suggest.js' */
 /** @import { Anchor } from './annotation-marks.js' */
@@ -14,6 +15,7 @@ const GAP_PX = 6;
 const EDGE_PX = 8;
 const INPUT_MAX_PX = 200;
 const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
+const ASK_KEY = MAC ? '⌥↵' : 'Alt+↵';
 /** What an open box is about: the box takes the selection, so the passage is marked instead. One for every window. */
 let pending = /** @type {Highlight | null} */ (null);
 /** @param {Range} range */
@@ -55,14 +57,15 @@ function markPending(range) {
  *   annotations?: AnnotationStore,
  *   dock?: HTMLElement,
  *   canAsk?: () => boolean,
- * }} options `host`: the positioned element the buttons float in; `transcript`: where selections
+ * }} options `host`: the positioned element the box floats in; `transcript`: where selections
  * count, and where the box goes; `cite` says where a selection is, for the comment or question
  * on it (e.g. a file and its lines); `listDir`, if given, lists the folders `@` paths typed in
  * the box name, to suggest their entries; `annotations` keeps comments (with `anchor`, handed to
  * `onComment`) and questions, and edits them; without `onComment`, only Ask is offered; `dock`,
  * if given, is where the box goes instead of into the transcript; `canAsk`, if given, says
  * whether Ask is offered now (an agent without side questions has none).
- * Call `refresh()` whenever the session's state changes, so a shown thread keeps up.
+ * A selection gets a box at once, unfocused so the selection still copies: typing fills it, Enter
+ * comments, ⌥↵ asks. Call `refresh()` whenever the session's state changes, so a shown thread keeps up.
  */
 export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations, dock, canAsk = () => true }) {
   const queued = 'queue' in ask ? ask : null;
@@ -71,10 +74,9 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   pop.hidden = true;
   host.append(pop);
   const panel = el('div', 'omp-quote-panel');
-  /** @type {'closed' | 'buttons' | 'editing' | 'thread'} */
+  /** `offer`: the box floats by a selection, unfocused, so the selection can still be copied; `typing`: it has focus. */
+  /** @type {'closed' | 'offer' | 'typing' | 'editing' | 'thread'} */
   let mode = 'closed';
-  /** @type {Record<string, () => void>} */
-  let keyed = {};
   let quote = '';
   /** @type {string | null} */
   let preview = null;
@@ -84,6 +86,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   let quoteAnchor = null;
   /** @type {Range | null} */
   let quoteRange = null;
+  /** @type {{ below: Element } | { inside: Element } | null} */
+  let quoteAt = null;
   /** @type {Promise<string | null> | null} */
   let threadNote = null;
   /** @type {string | null} */
@@ -133,7 +137,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   }
   let prefilled = '';
   const drafted = () => {
-    const text = panel.querySelector('textarea')?.value.trim();
+    const text = (pop.querySelector('textarea') ?? panel.querySelector('textarea'))?.value.trim();
     return Boolean(text) && text !== prefilled;
   };
 
@@ -152,8 +156,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     drawThread = null;
     if (quoteRange) pending?.delete(quoteRange);
     quoteRange = null;
+    quoteAt = null;
     mode = 'closed';
-    keyed = {};
     pop.hidden = true;
     pop.replaceChildren();
     panel.replaceChildren();
@@ -199,36 +203,65 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     return text && at ? { text, end, at, range } : null;
   }
 
-  /** @param {string} label @param {string} key @param {() => void} onClick */
-  function actionButton(label, key, onClick) {
-    const action = button('btn btn-quiet', label, onClick);
-    action.title = `${label} (${key.toUpperCase()})`;
-    action.setAttribute('aria-keyshortcuts', key.toUpperCase());
-    action.addEventListener('pointerdown', (e) => e.preventDefault());
-    keyed[key] = onClick;
-    return action;
+  /** The quote's last line, where the box floats; null once it is out of the transcript. */
+  function quoteEnd() {
+    const rects = quoteRange?.getClientRects();
+    return rects?.length ? rects[rects.length - 1] : null;
   }
 
-  function offerButtons() {
-    if (mode === 'editing' && drafted()) return;
+  /** Enter comments, the ask key asks; with only one of them, Enter does it. */
+  function offerBox() {
+    if ((mode === 'editing' || mode === 'typing') && drafted()) return;
     const found = selection();
     if (mode === 'thread' && (!found || running() || drafted())) return;
     if (!found) {
-      if (mode === 'buttons') close();
+      if (mode === 'offer') close();
       return;
     }
-    if (mode === 'buttons' && found.text === quote) return;
+    if (mode === 'offer' && found.text === quote) return;
+    const asks = canAsk();
+    if (!onComment && !asks) return;
     close();
     quote = found.text;
     quoteCite = cite(found.range);
     quoteAnchor = annotations?.anchor(found.range, found.text) ?? null;
     quoteRange = found.range.cloneRange();
-    pop.replaceChildren(
-      ...(onComment ? [actionButton('Comment', 'c', () => openBox(found.at, 'comment'))] : []),
-      ...(canAsk() ? [actionButton('Ask', 'a', () => openBox(found.at, 'ask'))] : []),
-    );
-    mode = 'buttons';
+    quoteAt = found.at;
+    const ask = () => submitOffer(box, 'ask');
+    const box = onComment ? field('Comment…', () => submitOffer(box, 'comment'), asks ? ask : null) : field(queued ? 'Your question…' : 'Ask about this…', ask);
+    box.addEventListener('focus', () => {
+      if (mode !== 'offer') return;
+      mode = 'typing';
+      if (quoteRange) markPending(quoteRange);
+    });
+    box.addEventListener('input', () => {
+      const end = quoteEnd();
+      if (end) place(end);
+    });
+    const hint = onComment ? (asks ? `↵ Comment · ${ASK_KEY} Ask` : '↵ Comment') : '↵ Ask';
+    pop.replaceChildren(withMentions(box, listDir), el('span', 'omp-quote-hint', hint));
+    mode = 'offer';
     place(found.end);
+  }
+
+  /** @param {HTMLTextAreaElement} box @param {'comment' | 'ask'} action */
+  function submitOffer(box, action) {
+    const text = box.value.trim();
+    if (!text || !quoteAt) return;
+    document.getSelection()?.removeAllRanges();
+    if (action === 'comment') {
+      onComment?.(quote, text, quoteCite, quoteAnchor);
+      return close();
+    }
+    if (queued) {
+      queued.queue(quote, text, quoteCite);
+      return close();
+    }
+    pop.hidden = true;
+    pop.replaceChildren();
+    insertPanel(quoteAt);
+    openThread();
+    askInThread(text);
   }
 
   /** @param {{ below: Element } | { inside: Element }} at */
@@ -239,8 +272,8 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     panel.scrollIntoView({ block: 'nearest' });
   }
 
-  /** @param {string} placeholder @param {() => void} enter */
-  function field(placeholder, enter) {
+  /** @param {string} placeholder @param {() => void} enter @param {(() => void) | null} [alt] what the ask key does */
+  function field(placeholder, enter, alt = null) {
     const box = el('textarea', 'omp-quote-input');
     box.rows = 1;
     box.placeholder = placeholder;
@@ -250,18 +283,19 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       if (e.isComposing || e.defaultPrevented) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        enter();
+        if (e.altKey && alt) alt();
+        else enter();
       }
     });
     return box;
   }
 
   /**
+   * A saved comment to edit, or (`editing` null) a question about what `askAbout` named.
    * @param {{ below: Element } | { inside: Element }} at
-   * @param {'comment' | 'ask'} action
-   * @param {Annotation | null} [editing]
+   * @param {Annotation | null} editing
    */
-  function openBox(at, action, editing = null) {
+  function openBox(at, editing) {
     mode = 'editing';
     pop.hidden = true;
     const submit = () => {
@@ -269,27 +303,14 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       if (editing) {
         if (!text) void annotations?.remove(editing.id);
         else if (text !== editing.comment) void annotations?.update(editing.id, { comment: text });
-        close();
-        return;
+        return close();
       }
       if (!text) return;
-      document.getSelection()?.removeAllRanges();
-      if (action === 'comment') {
-        onComment?.(quote, text, quoteCite, quoteAnchor);
-        close();
-      } else if (queued) {
-        queued.queue(quote, text, quoteCite);
-        close();
-      } else {
-        openThread();
-        askInThread(text);
-      }
+      openThread();
+      askInThread(text);
     };
-    const box = field(
-      action === 'comment' ? 'Your comment on this…' : queued ? 'Your question about this; it goes to the agent with your review…' : 'Ask about this; the answer stays out of the chat…',
-      submit,
-    );
-    const go = button('btn btn-accent', action === 'comment' ? (queued ? 'Add comment' : 'Comment') : queued ? 'Add question' : 'Ask', submit);
+    const box = field(editing ? 'Your comment on this…' : 'Ask about this; the answer stays out of the chat…', submit);
+    const go = button('btn btn-accent', editing ? 'Save' : 'Ask', submit);
     if (editing) box.value = prefilled = editing.comment ?? '';
     const sync = () => {
       go.disabled = !editing && !box.value.trim();
@@ -304,8 +325,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     box.focus({ preventScroll: true });
   }
 
-  /** @param {string | null} [reopened] */
-  function openThread(reopened = null) {
+  function openThread() {
     mode = 'thread';
     const thread = el('div', 'omp-ask-thread');
     thread.setAttribute('aria-live', 'polite');
@@ -327,13 +347,20 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     });
     askBtn.disabled = true;
     const actions = el('div', 'omp-quote-actions');
-    if (reopened) {
-      const removeBtn = button('btn btn-quiet omp-quote-remove', 'Remove', () => {
-        void annotations?.remove(reopened);
+    if (annotations) {
+      const store = annotations;
+      const deleteBtn = button('btn btn-quiet omp-quote-remove', 'Delete', () => {
+        const note = threadNote;
+        if (topic !== null && running()) side?.cancel(topic);
+        asked = []; // nothing left to save as stopped
         close();
+        void note?.then((id) => {
+          if (id) void store.remove(id);
+        });
       });
-      actions.append(removeBtn, closeBtn, askBtn);
-    } else actions.append(closeBtn, askBtn);
+      actions.append(deleteBtn);
+    }
+    actions.append(closeBtn, askBtn);
     panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), thread, withMentions(box, listDir), actions);
     closeBtn.focus({ preventScroll: true });
 
@@ -392,7 +419,10 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     asked.push(entry);
     drawThread?.();
     const sent = generation;
-    void side.send(quote, question, topic ?? undefined).then((result) => {
+    // A thread reopened from its mark has no omp topic: the new one hears what was said.
+    const earlier = topic === null ? asked.flatMap((e) => (e.kept?.answer ? [`Earlier I asked: ${e.kept.question}\nYou answered: ${e.kept.answer}`] : [])) : [];
+    const asking = earlier.length ? `${earlier.join('\n\n')}\n\nNow: ${question}` : question;
+    void side.send(quote, asking, topic ?? undefined).then((result) => {
       if (sent !== generation) {
         if ('id' in result) side.cancel(result.id);
         return;
@@ -410,27 +440,30 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   const onPointerDown = () => {
     pressed = true;
   };
-  const onPointerUp = () => {
+  /** @param {PointerEvent} e */
+  const onPointerUp = (e) => {
     pressed = false;
+    const target = /** @type {Node} */ (e.target);
+    if (pop.contains(target) || panel.contains(target)) return;
     const sel = document.getSelection();
     const within = sel && sel.rangeCount ? sel.getRangeAt(0).commonAncestorContainer : null;
-    if (sel && within && transcript.contains(within) && !panel.contains(within)) snapToWords(sel);
-    offerButtons();
+    if (sel && within && transcript.contains(within)) snapToWords(sel);
+    offerBox();
   };
   const onPointerCancel = () => {
     pressed = false;
   };
   const onSelectionChange = () => {
-    if (!pressed) offerButtons();
-    else if (mode === 'buttons' && !selection()) close();
+    if (!pressed) offerBox();
+    else if (mode === 'offer' && !selection()) close();
   };
   const onScroll = () => {
-    if (mode !== 'buttons') return;
-    const found = selection();
-    if (!found) return close();
+    if (mode !== 'offer' && mode !== 'typing') return;
+    const end = quoteEnd();
+    if (!end) return close();
     const view = transcript.getBoundingClientRect();
-    if (found.end.bottom < view.top || found.end.top > view.bottom) pop.hidden = true;
-    else place(found.end);
+    if (end.bottom < view.top || end.top > view.bottom) pop.hidden = true;
+    else place(end);
   };
   /** @param {KeyboardEvent} e */
   const onKeyDown = (e) => {
@@ -438,24 +471,31 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     e.stopPropagation();
     close();
   };
-  /** @param {KeyboardEvent} e */
-  const onShortcut = (e) => {
-    if (mode !== 'buttons' || pop.hidden || e.defaultPrevented || e.isComposing || e.repeat) return;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  /**
+   * Typing with a selection shown writes into its box; ⌘C and the rest stay the page's, so the
+   * selection copies as ever. Space scrolls, as before.
+   * @param {KeyboardEvent} e
+   */
+  const onTypeIn = (e) => {
+    if (mode !== 'offer' || pop.hidden || e.defaultPrevented || e.isComposing) return;
     const target = /** @type {HTMLElement} */ (e.target);
     if (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-    const press = keyed[e.key.toLowerCase()];
-    if (!press || !selection()) return;
+    if (e.key === 'Escape') return close();
+    if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1 || e.key === ' ' || !selection()) return;
+    const box = pop.querySelector('textarea');
+    if (!box) return;
     e.preventDefault();
     e.stopPropagation();
-    press();
+    box.focus({ preventScroll: true });
+    box.setRangeText(e.key, box.selectionStart, box.selectionEnd, 'end');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
   };
   /** @param {PointerEvent} e */
   const onOutside = (e) => {
     const target = /** @type {Node} */ (e.target);
     if (pop.contains(target) || panel.contains(target)) return;
     if (drafted()) return;
-    if ((mode === 'editing' || mode === 'thread') && !running()) close();
+    if ((mode === 'typing' || mode === 'editing' || mode === 'thread') && !running()) close();
   };
   document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('pointerup', onPointerUp, true);
@@ -464,7 +504,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
   pop.addEventListener('keydown', onKeyDown);
   panel.addEventListener('keydown', onKeyDown);
   const offSelection = onSelectionIn(transcript, onSelectionChange);
-  document.addEventListener('keydown', onShortcut);
+  document.addEventListener('keydown', onTypeIn);
   document.addEventListener('pointerdown', onOutside, true);
 
   return {
@@ -477,12 +517,12 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       quote = annotation.quote;
       quoteCite = null;
       quoteAnchor = { at: annotation.at, occurrence: annotation.occurrence };
-      if (annotation.kind === 'comment') return openBox(at, 'comment', annotation);
+      if (annotation.kind === 'comment') return openBox(at, annotation);
       asked = annotation.thread.map((qa) => ({ question: qa.question, topic: null, turn: null, error: null, kept: qa }));
       threadNote = Promise.resolve(annotation.id);
       savedThread = JSON.stringify(annotation.thread);
       insertPanel(at);
-      openThread(annotation.id);
+      openThread();
     },
     /** @param {string} about @param {string} shown */
     askAbout(about, shown) {
@@ -492,7 +532,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       quoteCite = null;
       quoteAnchor = null;
       preview = shown;
-      openBox({ inside: dock ?? transcript }, 'ask');
+      openBox({ inside: dock ?? transcript }, null);
     },
     refresh() {
       drawThread?.();
@@ -505,7 +545,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       document.removeEventListener('pointercancel', onPointerCancel, true);
       transcript.removeEventListener('scroll', onScroll);
       offSelection();
-      document.removeEventListener('keydown', onShortcut);
+      document.removeEventListener('keydown', onTypeIn);
       document.removeEventListener('pointerdown', onOutside, true);
       pop.remove();
     },
