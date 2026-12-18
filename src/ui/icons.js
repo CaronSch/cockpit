@@ -24,6 +24,9 @@ export const mailOpenIcon = () => icon('M2.5 7L8 3l5.5 4v6h-11zM2.75 7.25L8 10.7
 
 export const recapIcon = () => icon('M3.5 2.5h9v11h-9zM5.75 5.5h4.5M5.75 8h4.5M5.75 10.5h2.5', 16);
 
+/** A speech bubble with a question mark: the agent asking the user. */
+export const askIcon = () => icon('M3 3.5h10v7H8l-3 2.5v-2.5H3zM6.6 6a1.4 1.4 0 1 1 2 1.3c-.4.2-.6.45-.6.85M8 9.4h0', 16);
+
 export const pencilIcon = () => icon('M10.5 2.5l3 3-7.5 7.5H3v-3zM9 4l3 3', 16);
 
 export const binIcon = () => icon('M2.5 4.5h11M6 4.5V2.75h4V4.5M4 4.5l.75 9h6.5l.75-9M6.75 7v4M9.25 7v4', 16);

@@ -1,6 +1,6 @@
 /** DOM for one transcript item of the agent pane, built from text nodes only. */
 import { button, el } from '../ui/dom.js';
-import { checkIcon, clockIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
+import { askIcon, checkIcon, clockIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
 import { json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
@@ -290,19 +290,23 @@ export function renderWork(work, ctx, live = false) {
   const onlyNotes = notes.length > 0 && work.parts.every((p) => p.kind === 'note');
   const failed = calls.filter((c) => c.status === 'error').length;
   const going = !onlyNotes && (live || calls.some((c) => c.status === 'running') || work.parts.some((p) => p.kind === 'assistant' && !p.ended));
-  const names = calls.reduce((/** @type {Array<{ name: string, n: number }>} */ acc, c) => {
-    const last = acc.at(-1);
-    if (last?.name === c.name) last.n++;
-    else acc.push({ name: c.name, n: 1 });
-    return acc;
-  }, []);
+  /** How many steps of each kind, in the order each kind first ran. @type {Map<string, number>} */
+  const kinds = new Map();
+  for (const c of calls) kinds.set(c.name, (kinds.get(c.name) ?? 0) + 1);
   const thought = onlyNotes || calls.length ? null : firstThought(work.parts);
-  const label = onlyNotes
-    ? `From omp · ${notes.map(noteName).join(', ')}`
-    : calls.length
-      ? `${going ? 'Working' : 'Worked'} · ${calls.length} step${calls.length === 1 ? '' : 's'} · ${names.map((n) => (n.n > 1 ? `${n.name} ×${n.n}` : n.name)).join(', ')}`
-      : (thought ?? 'Thinking');
+  const label = onlyNotes ? `From omp · ${notes.map(noteName).join(', ')}` : calls.length ? (going ? 'Working' : 'Worked') : (thought ?? 'Thinking');
   const head = [...spinnerIf(going ? 'running' : ''), el('span', thought ? 'omp-work-summary omp-thought-line' : 'omp-work-summary', label)];
+  if (calls.length) {
+    const chips = el('span', 'omp-step-chips');
+    chips.setAttribute('aria-label', `${calls.length} step${calls.length === 1 ? '' : 's'}: ${[...kinds].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ')}`);
+    for (const [name, n] of kinds) {
+      const chip = el('span', 'omp-step-chip');
+      chip.setAttribute('aria-hidden', 'true');
+      chip.append(STEP_ICONS[name] || GLYPHS[KINDS[name]] ? stepMark(name) : el('span', 'omp-step-chip-name', name), el('span', 'omp-step-chip-count', String(n)));
+      chips.append(chip);
+    }
+    head.push(chips);
+  }
   if (failed) head.push(el('span', 'omp-work-failed', `${failed} failed`));
   /** @param {WorkItem['parts'][number]} part @returns {HTMLElement[]} */
   const show = (part) =>
@@ -454,6 +458,7 @@ const STEP_ICONS = {
   web_search: searchIcon,
   wait: clockIcon,
   todo: recapIcon,
+  ask: askIcon,
 };
 
 /** @param {string} name */
