@@ -25,6 +25,7 @@ function query(selector) {
 const phoneEl = query('.phone');
 const backBtn = query('.phone-back');
 const titleEl = query('.phone-title');
+const infoEl = query('.phone-info');
 const newBtn = query('.phone-new');
 const moreBtn = query('.phone-more');
 const notifyBtn = /** @type {HTMLButtonElement} */ (query('.phone-notify'));
@@ -126,6 +127,7 @@ function mount(type, params) {
     },
     setCrumb: noop,
     headActions: actionsEl,
+    headInfo: infoEl,
     screen: SCREEN,
     setHoverCard(fill) {
       if (shown !== view) return;
@@ -264,6 +266,53 @@ function edgeDropped() {
   phoneEl.style.transform = '';
 }
 
+/**
+ * Keeps iOS from dragging the page itself, which `overflow: hidden` does not stop: a drag goes
+ * ahead only where something under the finger scrolls its way, decided on its first move, as iOS
+ * no longer lets a scroll it has begun be stopped. Two fingers, or a zoomed page, pan as ever.
+ */
+function holdPage() {
+  /** @type {{ x: number, y: number, scrolls: boolean | null } | null} */
+  let press = null;
+  document.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0];
+      press = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, scrolls: null } : null;
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    'touchmove',
+    (event) => {
+      if (!press || (window.visualViewport?.scale ?? 1) > 1) return;
+      if (press.scrolls === null) {
+        const touch = event.touches[0];
+        press.scrolls = scrollsFrom(event.target, Math.abs(touch.clientX - press.x), Math.abs(touch.clientY - press.y));
+      }
+      if (!press.scrolls && event.cancelable) event.preventDefault();
+    },
+    { passive: false },
+  );
+}
+
+/**
+ * Whether the element a drag starts on, or one around it, scrolls along the drag (or is a slider,
+ * which takes it). A sloppy drag, half as much one way as the other, counts for both ways.
+ * @param {EventTarget | null} target @param {number} dx @param {number} dy
+ */
+function scrollsFrom(target, dx, dy) {
+  const scrolls = (/** @type {string} */ overflow) => overflow === 'auto' || overflow === 'scroll';
+  for (let node = target instanceof Element ? target : null; node && node !== document.documentElement; node = node.parentElement) {
+    if (node instanceof HTMLInputElement && node.type === 'range') return true;
+    const style = getComputedStyle(node);
+    if (dy * 2 >= dx && node.scrollHeight > node.clientHeight && scrolls(style.overflowY)) return true;
+    if (dx * 2 >= dy && node.scrollWidth > node.clientWidth && scrolls(style.overflowX)) return true;
+  }
+  return false;
+}
+
+holdPage();
 backBtn.addEventListener('click', () => history.back());
 newBtn.addEventListener('click', () => show('omp', {}));
 moreBtn.addEventListener('click', openMore);

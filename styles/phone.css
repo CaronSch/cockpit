@@ -40,11 +40,26 @@ body {
 }
 
 .phone {
+  /* Where a conversation's text starts clear of the head floating over it. */
+  --phone-head: calc(env(safe-area-inset-top) + 60px);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
   height: 100dvh;
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+/* Only the page's scrollers move under a finger (phone.js), and their ends never drag the page. */
+.phone :is(.widget-body, .sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup, textarea),
+:is(.context-menu, .picker, .model-picker, .recap-card):popover-open,
+:is(.picker-list, .model-list, .model-effort-list) {
+  overscroll-behavior: contain;
+}
+
+.phone :is(.md-code, .md-table-wrap, .md-visual, .md-math, .omp-info, .phone-actions),
+.model-rail {
+  overscroll-behavior-x: contain;
 }
 
 /* Dragged in from the left edge (phone.js), the conversation slides over a darker backdrop. */
@@ -58,14 +73,46 @@ body:has(.phone.is-edge-dragging) {
 }
 
 .phone-bar {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
-  min-height: calc(52px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) var(--space-2) 0;
+  gap: var(--space-2);
+  min-height: calc(60px + env(safe-area-inset-top));
+  padding: calc(env(safe-area-inset-top) + 6px) var(--space-3) 0;
   border-bottom: 1px solid var(--color-line);
   view-transition-name: phone-bar;
+}
+
+/* A conversation runs under its head and its message box, which float over it. */
+.phone[data-view='omp'] .phone-bar {
+  grid-area: 1 / 1;
+  align-self: start;
+  flex-wrap: nowrap;
+  min-height: var(--phone-head);
+  padding: calc(env(safe-area-inset-top) + 6px) var(--space-3) 10px;
+  border-bottom: 0;
+}
+
+/* Text scrolled up fades under the head instead of crossing its title. */
+.phone[data-view='omp'] .phone-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -24px;
+  z-index: -1;
+  background: linear-gradient(var(--color-bg) 60%, color-mix(in oklch, var(--color-bg) 70%, transparent) 80%, transparent);
+  pointer-events: none;
+}
+
+.phone[data-view='omp'] .phone-status {
+  grid-area: 2 / 1;
+  z-index: 2;
+}
+
+.phone[data-view='omp'] .phone-view {
+  grid-area: 1 / 1 / -1;
+  padding-bottom: 0;
 }
 
 .phone-back,
@@ -79,11 +126,29 @@ body:has(.phone.is-edge-dragging) {
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-l);
-  background: transparent;
+  border-radius: 50%;
   color: var(--color-text);
   font: 400 26px / 1 var(--font-ui);
   cursor: pointer;
+}
+
+/* Glass: what floats over the conversation, its text showing through blurred. The filter is
+   written out, as WebKit drops a prefixed one given by a variable. */
+.phone-back,
+.phone-more,
+.phone-notify,
+.phone .sessions-menu,
+.phone-actions .btn,
+.phone .omp-compose-row,
+.phone .omp-line .chip {
+  border: 1px solid var(--color-glass-edge);
+  background: var(--color-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+}
+
+.phone-back {
+  padding-right: 2px;
 }
 
 .phone-bar :is(button, select):active {
@@ -95,9 +160,6 @@ body:has(.phone.is-edge-dragging) {
 }
 
 .phone-new {
-  width: 40px;
-  height: 40px;
-  margin-left: var(--space-1);
   background: var(--color-accent-fill);
   color: var(--color-accent-ink);
 }
@@ -115,9 +177,14 @@ body:has(.phone.is-edge-dragging) {
   color: var(--color-accent);
 }
 
-.phone-title {
+.phone-heading {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-title {
   margin: 0;
   overflow: hidden;
   color: var(--color-text);
@@ -161,7 +228,6 @@ body:has(.phone.is-edge-dragging) {
 .phone .sessions-menu {
   height: 34px;
   max-width: 60vw;
-  background: var(--color-field);
   border-radius: 17px;
   font-size: max(16px, var(--text-sm));
 }
@@ -169,9 +235,19 @@ body:has(.phone.is-edge-dragging) {
 .phone-actions .btn {
   min-height: 34px;
   padding-inline: var(--space-3);
-  border-color: transparent;
   border-radius: 17px;
   font-size: max(16px, var(--text-sm));
+}
+
+.phone-actions .btn-icon {
+  width: 34px;
+  padding: 0;
+}
+
+.phone[data-view='omp'] .phone-actions .btn {
+  min-height: 44px;
+  padding-inline: var(--space-4);
+  border-radius: 22px;
 }
 
 .phone-actions .omp-nav-btn,
@@ -187,14 +263,55 @@ body:has(.phone.is-edge-dragging) {
   display: none;
 }
 
+/* The conversation's readings, one line under its title (omp.js puts them in `headInfo`). */
+.phone-info:empty {
+  display: none;
+}
+
+.phone-info [hidden] {
+  display: none !important;
+}
+
 .phone .omp-info {
+  gap: var(--space-1);
+  min-height: 0;
+  padding: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.phone .omp-info > .chip {
+  min-height: 0;
+  font-size: inherit;
 }
 
 .phone .omp-info > .omp-cwd {
   display: inline-flex;
   flex-shrink: 0;
+}
+
+.phone .omp-info > .omp-cwd:not(:last-child)::after {
+  content: '·';
+}
+
+.phone .omp-info > .omp-meter:not([hidden], :empty) ~ .omp-meter:not([hidden], :empty)::before {
+  margin-inline-end: var(--space-1);
+}
+
+/* What needs the user goes first, so it shows however long the line. */
+.phone .omp-info > :is(.omp-sign-in, .omp-badge-error) {
+  order: -1;
+  margin: 0;
+}
+
+.phone .omp-info > .omp-sign-in {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-accent);
+  font-size: inherit;
 }
 
 .phone-status {
@@ -216,6 +333,81 @@ body:has(.phone.is-edge-dragging) {
   flex-direction: column;
   min-height: 0;
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* A length only the transcript reads, so a change to it restyles nothing inside. */
+@property --omp-dock {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.phone .omp > :not(.omp-session) {
+  margin-top: var(--phone-head);
+}
+
+.phone .omp-session {
+  padding-top: var(--phone-head);
+}
+
+.phone .omp-session > .omp-strip {
+  position: relative;
+  z-index: 1;
+}
+
+.phone .omp-transcript {
+  margin-top: calc(-1 * var(--phone-head));
+  padding-top: calc(var(--phone-head) + var(--space-2));
+  padding-bottom: calc(var(--omp-dock) + var(--space-3));
+  scroll-padding-block: var(--phone-head) var(--omp-dock);
+  mask-image: none;
+}
+
+/* The message box and all that rides on it: floating at the foot, the transcript showing through
+   wherever none of it is. */
+.phone .omp-dock {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  /* Never more than the transcript's padding (below) leaves it room for. */
+  max-height: calc(100% - var(--phone-head) - var(--space-2) - var(--space-3));
+  pointer-events: none;
+}
+
+.phone :is(.omp-dock, .omp-composer) > * {
+  pointer-events: auto;
+}
+
+.phone .omp-composer {
+  pointer-events: none;
+  padding: var(--space-2) var(--space-3) max(var(--space-3), env(safe-area-inset-bottom));
+}
+
+.phone.has-keyboard .omp-composer {
+  padding-bottom: var(--space-2);
+}
+
+.phone .omp-dialogs {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.phone .omp-compose-row {
+  padding: 10px 8px 8px 18px;
+  border-radius: 28px;
+  box-shadow: 0 16px 40px -12px oklch(0% 0 0 / 0.8), 0 2px 8px oklch(0% 0 0 / 0.35);
+}
+
+.phone .omp-compose-row:focus-within {
+  border-color: var(--color-line-focus);
+}
+
+.phone .omp-jump {
+  width: 40px;
+  height: 40px;
 }
 
 .phone.has-keyboard .phone-view {

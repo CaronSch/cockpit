@@ -499,11 +499,14 @@ function createPane(body, ctx, daemon) {
     const transcript = el('div', 'omp-transcript');
     transcript.setAttribute('role', 'log');
     transcript.setAttribute('aria-live', 'polite');
+    // What stays under the transcript's end: the phone floats it over the transcript (phone.css).
+    const dock = el('div', 'omp-dock');
     /** @type {Map<string, { rev: number | string, node: HTMLElement }>} */
     const drawn = new Map();
     let partial = false;
     const follow = createFollow({
       transcript,
+      dock,
       node,
       ctx,
       nodeOf: (key) => drawn.get(key)?.node ?? null,
@@ -610,7 +613,10 @@ function createPane(body, ctx, daemon) {
       canAsk: () => !agy(),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
-    node.append(info.root, strip, loginStrip, banner, follow.topWrap, transcript, follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, quoteDock, composer.root);
+    dock.append(follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, quoteDock, composer.root);
+    if (ctx.headInfo) ctx.headInfo.replaceChildren(info.root);
+    else node.append(info.root);
+    node.append(strip, loginStrip, banner, follow.topWrap, transcript, dock);
     const highlight = attachDragHighlight({ host: node, transcript, enabled: () => settings.get().animatedSelection });
     const offHighlight = settings.subscribe(() => highlight.refresh());
     focusOnClick(node, draft, '.omp-dialogs, .omp-quote-pop, .omp-quote-panel');
@@ -1753,6 +1759,7 @@ function createPane(body, ctx, daemon) {
         clearInterval(compactionTimer);
         ctx.headActions.replaceChildren();
         ctx.headActions.removeEventListener('keydown', follow.onNavKey);
+        ctx.headInfo?.replaceChildren();
         follow.destroy();
         composer.destroy();
         selectionPopup.destroy();
