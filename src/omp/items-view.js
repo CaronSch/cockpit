@@ -159,8 +159,12 @@ function took(ms) {
 function renderCompaction(item, ctx) {
   const [running, compacted] = COMPACTION_SAYS[item.cause ?? 'limit'];
   const cls = `omp-compaction is-${item.status}`;
-  /** @param {Node[]} head @param {(() => Node[]) | null} [body] */
-  const line = (head, body = null) => {
+  /** @param {Node[]} words @param {(() => Node[]) | null} [body] @param {Node[]} [lead] */
+  const line = (words, body = null, lead = []) => {
+    // One run of text, so a narrow window wraps it as a sentence rather than squeezing its parts side by side.
+    const text = el('span', 'omp-compaction-text');
+    text.append(...words);
+    const head = [...lead, text];
     if (body) return collapsible(ctx, item.key, cls, head, body);
     const row = el('div', 'omp-compaction-head');
     row.append(...head);
@@ -173,14 +177,14 @@ function renderCompaction(item, ctx) {
   const { tokensBefore: before, tokensAfter: after, startedAt, endedAt, summary, error } = item;
   switch (item.status) {
     case 'running': {
-      const head = [...spinnerIf('running'), title(running)];
+      const head = [title(running)];
       if (before !== null) head.push(facts(`${shortCount(before)} tokens`));
       if (startedAt !== null) {
         const time = el('span', 'omp-compaction-facts omp-compaction-time', took(Date.now() - startedAt));
         time.dataset.since = String(startedAt);
         head.push(time);
       }
-      return line(head);
+      return line(head, null, spinnerIf('running'));
     }
     case 'done': {
       const head = [title(compacted)];

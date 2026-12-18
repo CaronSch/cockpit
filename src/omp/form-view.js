@@ -1,5 +1,6 @@
 /** An omp `form` request drawn whole (the `ask` tool's question, read by html-form.js). */
 import { button, el } from '../ui/dom.js';
+import { showImage } from '../ui/image-viewer.js';
 import { withMentions } from './file-suggest.js';
 import { renderImage } from './markdown-dom.js';
 import { renderVisual } from './visuals.js';
@@ -40,7 +41,7 @@ export function renderForm(html, options = {}) {
       const { field } = block;
       if (!field.name) continue;
       const question = questions.get(field) ?? field.name;
-      const drawn = field.kind === 'text' ? textField(field, question, options.listDir) : field.select && !field.multi ? selectField(field, question) : choiceField(field, question);
+      const drawn = field.kind === 'text' ? textField(field, question, options.listDir) : field.select && !field.multi ? selectField(field, question) : choiceField(field, question, draw);
       part.append(drawn.node);
       answers.push({ name: field.name, value: drawn.value });
     }
@@ -106,12 +107,8 @@ function drawer(options) {
         return table(block.rows, block.headerRows);
       case 'image':
         return picture(block.src, block.alt, options.cwd ?? null);
-      case 'svg': {
-        const img = el('img', 'omp-form-svg');
-        img.src = `data:image/svg+xml,${encodeURIComponent(block.markup)}`;
-        img.alt = block.alt;
-        return img;
-      }
+      case 'svg':
+        return zoomable(`data:image/svg+xml,${encodeURIComponent(block.markup)}`, block.alt);
       case 'mermaid':
         return renderVisual('mermaid', block.source);
     }
@@ -135,14 +132,21 @@ function table(rows, headerRows) {
   return wrap;
 }
 
+/** A picture that opens large when clicked. @param {string} src @param {string} alt */
+function zoomable(src, alt) {
+  const name = alt || 'Picture';
+  const img = el('img');
+  img.src = src;
+  img.alt = alt;
+  const open = button('omp-form-image omp-form-zoom', '', () => showImage(src, name));
+  open.setAttribute('aria-label', `Open ${name}`);
+  open.append(img);
+  return open;
+}
+
 /** @param {string} src @param {string} alt @param {string | null} cwd */
 function picture(src, alt, cwd) {
-  if (/^data:image\//i.test(src)) {
-    const img = el('img', 'omp-form-image');
-    img.src = src;
-    img.alt = alt;
-    return img;
-  }
+  if (/^data:image\//i.test(src)) return zoomable(src, alt);
   if (/^https?:/i.test(src)) {
     const link = el('a', undefined, alt || src);
     link.href = src;
@@ -190,13 +194,17 @@ function frame(field, question, role) {
 /** @param {Span[]} label */
 const ownLabel = (label) => spansInto(el('span', 'omp-form-label'), label);
 
-/** @param {ChoiceField} field @param {string} question */
-function choiceField(field, question) {
+/**
+ * Options with pictures are cards side by side, the picture over the option, to compare at a glance.
+ * @param {ChoiceField} field @param {string} question @param {(block: Exclude<FormBlock, { kind: 'field' }>) => HTMLElement} draw
+ */
+function choiceField(field, question, draw) {
   const type = field.multi ? 'checkbox' : 'radio';
   const group = `omp-form-${++uid}`;
   const box = frame(field, question, field.multi ? 'group' : 'radiogroup');
   if (field.label.length > 0) box.node.append(ownLabel(field.label));
-  const rows = el('div', 'omp-form-choices');
+  const pictured = field.options.some((option) => option.pictures);
+  const rows = el('div', pictured ? 'omp-form-choices has-pictures' : 'omp-form-choices');
   /** @type {HTMLInputElement[]} */
   const inputs = field.options.map((option) => {
     const row = el('label', 'omp-choice');
@@ -205,7 +213,17 @@ function choiceField(field, question) {
     input.name = group;
     input.checked = option.checked;
     input.disabled = option.disabled;
-    row.append(input, spansInto(el('span', 'omp-choice-text'), option.label));
+    const text = spansInto(el('span', 'omp-choice-text'), option.label);
+    if (pictured) {
+      const line = el('span', 'omp-choice-line');
+      line.append(input, text);
+      row.append(line);
+      if (option.pictures) {
+        const pictures = el('span', 'omp-choice-pictures');
+        pictures.append(...option.pictures.map(draw));
+        row.append(pictures);
+      }
+    } else row.append(input, text);
     rows.append(row);
     return input;
   });

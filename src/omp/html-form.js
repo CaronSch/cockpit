@@ -2,7 +2,8 @@
 
 /** @typedef {'code' | 'strong' | 'em' | 'mark'} SpanStyle */
 /** @typedef {{ text: string, style?: SpanStyle }} Span */
-/** @typedef {{ value: string, label: Span[], checked: boolean, disabled: boolean }} ChoiceOption */
+/** @typedef {{ kind: 'image', src: string, alt: string } | { kind: 'svg', markup: string, alt: string }} Picture */
+/** @typedef {{ value: string, label: Span[], checked: boolean, disabled: boolean, pictures?: Picture[] }} ChoiceOption */
 /**
  * @typedef {{ kind: 'choice', name: string, multi: boolean, select: boolean, other: boolean, label: Span[], options: ChoiceOption[], required: boolean }} ChoiceField
  */
@@ -16,10 +17,9 @@
  *   | { kind: 'list', items: Span[][], ordered: boolean }
  *   | { kind: 'pre', text: string }
  *   | { kind: 'table', rows: Span[][][], headerRows: number }
- *   | { kind: 'image', src: string, alt: string }
- *   | { kind: 'svg', markup: string, alt: string }
+ *   | Picture
  *   | { kind: 'mermaid', source: string }
- *   | { kind: 'field', field: FormField, optionsEnd?: number }} FormBlock
+ *   | { kind: 'field', field: FormField }} FormBlock
  */
 /** @typedef {{ title: Span[], blocks: FormBlock[], fieldset: boolean }} FormSection */
 /** @typedef {{ name: string, blocks: FormBlock[], yes: string, no: string }} SwipeCard */
@@ -171,7 +171,11 @@ export function parseHtmlForm(html) {
   const hidden = [];
   /** @type {SwipeCard[]} */
   const cards = [];
-  /** Radio and checkbox groups by `type\0name`, with the section and block of their first option. @type {Map<string, { field: ChoiceField, section: FormSection, block: Extract<FormBlock, { kind: 'field' }> }>} */
+  /**
+   * Radio and checkbox groups by `type\0name`: their section, its block count after their latest option,
+   * and the pictures right before each option, given to the options once the whole form is read.
+   * @type {Map<string, { field: ChoiceField, section: FormSection, after: number, before: Picture[][] }>}
+   */
   const groups = new Map();
   /** @type {Map<string, Element>} */
   const labelFor = new Map();
@@ -491,14 +495,19 @@ export function parseHtmlForm(html) {
       const key = /** @type {string} */ (choiceGroupKey(element));
       const group = groups.get(key);
       if (group) {
+        const since = group.section === section ? section.blocks.slice(group.after) : [];
+        group.before.push(since.every(isPicture) ? since : []);
         group.field.options.push(option);
         group.field.required ||= required;
-        if (group.section === section && section.blocks.at(-1) !== group.block) group.block.optionsEnd = section.blocks.length;
+        group.section = section;
+        group.after = section.blocks.length;
         return;
       }
       /** @type {ChoiceField} */
       const field = { kind: 'choice', name, multi: type === 'checkbox', select: false, other: false, label: [], options: [option], required };
-      groups.set(key, { field, section, block: addField(field) });
+      const lead = picturesAt(section.blocks, section.blocks.length, -1);
+      addField(field);
+      groups.set(key, { field, section, after: section.blocks.length, before: [lead] });
       return;
     }
     addField({ kind: 'text', name, type, multiline: false, label: own.length > 0 ? own : nameLabel(name), value: value ?? '', placeholder: placeholderAttr(element), required,
@@ -508,11 +517,8 @@ export function parseHtmlForm(html) {
 
   /** @param {FormField} field */
   function addField(field) {
-    /** @type {Extract<FormBlock, { kind: 'field' }>} */
-    const block = { kind: 'field', field };
     fields.push(field);
-    section.blocks.push(block);
-    return block;
+    section.blocks.push({ kind: 'field', field });
   }
 
   const ids = new Set([...root.querySelectorAll(CONTROLS)].flatMap((element) => (element.id ? [element.id] : [])));
@@ -522,11 +528,46 @@ export function parseHtmlForm(html) {
   }
   children(root, undefined);
   flush(false);
+  /** @type {Set<FormBlock>} */
+  const taken = new Set();
+  for (const group of groups.values()) {
+    const { options } = group.field;
+    // Only pictures between options say each option has its own; one before or after them all may be the question's.
+    if (!group.before.slice(1).some((run) => run.length > 0)) continue;
+    const trailing = picturesAt(group.section.blocks, group.after, 1);
+    const ownAfter = trailing.length > 0 || group.before[0].length === 0;
+    options.forEach((option, i) => {
+      const run = ownAfter ? (i + 1 < options.length ? group.before[i + 1] : trailing) : group.before[i];
+      if (run.length === 0) return;
+      option.pictures = run;
+      for (const picture of run) taken.add(picture);
+    });
+  }
+  if (taken.size > 0) for (const each of sections) each.blocks = each.blocks.filter((block) => !taken.has(block));
   for (const field of fields) {
     if (field.kind !== 'choice' || field.select || field.options.length < 2) continue;
     field.other = !field.options.some((option) => /^\s*other\b/i.test(spansText(option.label)));
   }
   return { sections: sections.filter((s) => s.blocks.length > 0 || s.title.length > 0), fields, hidden, cards };
+}
+
+/** @param {FormBlock} block @returns {block is Picture} */
+const isPicture = (block) => block.kind === 'image' || block.kind === 'svg';
+
+/**
+ * The run of pictures in `blocks` from `at` forwards (step 1) or before it backwards (step -1).
+ * @param {FormBlock[]} blocks @param {number} at @param {1 | -1} step @returns {Picture[]}
+ */
+function picturesAt(blocks, at, step) {
+  /** @type {Picture[]} */
+  const run = [];
+  for (let i = step === 1 ? at : at - 1; i >= 0 && i < blocks.length; i += step) {
+    const block = blocks[i];
+    if (!isPicture(block)) break;
+    if (step === 1) run.push(block);
+    else run.unshift(block);
+  }
+  return run;
 }
 
 /** @param {ChoiceField} field */
