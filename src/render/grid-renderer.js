@@ -67,7 +67,8 @@ export function createGridRenderer(gridEl, { mountWidget, prefersReducedMotion }
   /** @param {Frame} frame @param {boolean} hidden */
   function writeHidden(frame, hidden) {
     frame.hidden = hidden;
-    frame.el.inert = hidden;
+    // `content-visibility: hidden` already keeps the contents out of the tab order; what had focus lets go.
+    if (hidden && document.activeElement instanceof HTMLElement && frame.el.contains(document.activeElement)) document.activeElement.blur();
     frame.el.classList.toggle('is-tab-hidden', hidden);
   }
 
