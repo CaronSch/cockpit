@@ -4,7 +4,6 @@ import { gearIcon, crossIcon } from './icons.js';
 import { openPhoneSetup, remoteText } from './phone-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
-import { openAccounts } from './accounts.js';
 import { zoomControl } from './zoom.js';
 import { readPref, writePref } from './prefs.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
@@ -311,7 +310,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     };
     body.replaceChildren(
       section('This browser', zoom, ...browserRows),
-      section('Agents & daemon', ...switches, actionRow('Accounts', 'Model providers, their accounts, and their order', button('btn', 'Manage', leave(() => openAccounts(daemon)))).row),
+      section('Agents & daemon', ...switches),
       ...(mirror ? [mirror.root] : []),
       section('Agents’ browser', live.browser.root),
       section('Memory', live.memory.root),

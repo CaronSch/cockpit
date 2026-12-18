@@ -20,6 +20,7 @@ import { createSettings } from './ui/settings.js';
 import { createSpotlight } from './ui/spotlight.js';
 import { createStats } from './ui/stats.js';
 import { createConnectors } from './ui/connectors.js';
+import { createAccounts } from './ui/accounts.js';
 import { conversationMatch } from './sessions/running.js';
 import { button, el, iconButton } from './ui/dom.js';
 import { crossIcon, gripIcon, plusIcon } from './ui/icons.js';
@@ -644,6 +645,7 @@ export async function createApp(root) {
     createSpotlight({ daemon, show: showFound, notifications: () => notifier.active() }).root,
     createStats({ daemon, widgets: WIDGETS }).root,
     createConnectors({ daemon }).root,
+    createAccounts({ daemon }).root,
     createSettings({ daemon, notifier, openBackup, show: showFound, openAgent }).root,
   );
 

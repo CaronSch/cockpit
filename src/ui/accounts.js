@@ -1,7 +1,7 @@
-/** Accounts: each provider's accounts, balanced or in fallback order, in a window opened from Settings (daemon/accounts.js). */
+/** Accounts: each provider's accounts, balanced or in fallback order, in a dialog opened from the top bar (daemon/accounts.js). */
 import { button, el, iconButton } from './dom.js';
 import { dialogFrame } from './dialog.js';
-import { binIcon, gripIcon, pencilIcon } from './icons.js';
+import { binIcon, gripIcon, pencilIcon, personIcon } from './icons.js';
 import { errorMessage } from './format.js';
 import { createLogin } from './login.js';
 import { whenLabel } from '../timeline/time.js';
@@ -38,9 +38,13 @@ function arrange(provider, keys) {
 /** @type {HTMLDialogElement | null} */
 let shown = null;
 
+/** The top-bar button that opens and closes Accounts. @param {{ daemon: DaemonClient }} deps */
+export function createAccounts({ daemon }) {
+  return { root: iconButton(personIcon(), 'Accounts', () => (shown ? shown.close() : openAccounts(daemon))) };
+}
+
 /** @param {DaemonClient} daemon */
-export function openAccounts(daemon) {
-  if (shown) return;
+function openAccounts(daemon) {
   const { dialog, status, body } = dialogFrame('Accounts', { className: 'accounts', detail: 'The model providers your agents sign in to' });
   const login = createLogin(daemon, { label: 'Add an account…', onEnded: () => void load() });
   const add = el('section', 'accounts-add');
@@ -49,6 +53,7 @@ export function openAccounts(daemon) {
   add.append(addLine, login.panel);
   const note = el('p', 'connectors-note', 'Each conversation stays on one account, as its prompt cache belongs to it. A change reaches running agents when they next start or wake.');
   const list = el('div', 'accounts-list');
+  list.append(el('p', 'accounts-empty', 'Loading accounts…'));
   body.append(add, list);
   body.before(note);
 
@@ -95,7 +100,6 @@ export function openAccounts(daemon) {
       return;
     }
     readingNow = true;
-    if (!view) readingSays('Asking omp…');
     try {
       const next = await daemon.accounts();
       readingSays('');
@@ -106,7 +110,12 @@ export function openAccounts(daemon) {
         render();
       }
     } catch (err) {
-      readingSays(`Could not read the accounts: ${errorMessage(err)}`);
+      const why = `Could not read the accounts: ${errorMessage(err)}`;
+      if (view) readingSays(why);
+      else {
+        readingSays('');
+        list.replaceChildren(el('p', 'accounts-error', why));
+      }
     } finally {
       readingNow = false;
       if (readAgain) {
