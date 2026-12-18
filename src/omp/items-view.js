@@ -419,8 +419,8 @@ function stepMark(name) {
   return mark;
 }
 
-/** @param {number} ms */
-const stepTime = (ms) => (ms < 10_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)}s` : took(ms));
+/** A step under a second shows no time: nearly every read or edit is one. @param {number} ms */
+const stepTime = (ms) => (ms < 1000 ? '' : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : took(ms));
 
 /** @param {'muted' | 'error'} level @param {string} text @param {'div' | 'span'} [tag] */
 const statusLine = (level, text, tag = 'div') => el(tag, `omp-note is-${level}`, text);
