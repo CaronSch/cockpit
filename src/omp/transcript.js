@@ -57,7 +57,11 @@ import { applyAcp } from '../agy/transcript.js';
  * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem} Item
  */
 
-/** `idle`: the daemon's idle compaction; `omp-idle`: omp's own (19.7+), which Settings does not turn off. @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | 'omp-idle' | null} CompactionCause */
+/**
+ * `idle`: the daemon's idle compaction; `omp-idle`, `cold`, `switch`: omp's own, marked by its idle,
+ * cold-resume and model-switch triggers, which Settings does not turn off.
+ * @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | 'omp-idle' | 'cold' | 'switch' | null} CompactionCause
+ */
 
 /**
  * @typedef {{
@@ -500,18 +504,22 @@ function endCompaction(state, { result, aborted, skipped, errorMessage }, at) {
   touch(item);
 }
 
+/** @type {Record<string, CompactionCause>} */
+const MARKER_CAUSES = { 'idle-timer': 'omp-idle', 'cold-resume': 'cold', 'model-switch': 'switch' };
+
 /**
- * omp's own idle compaction leaves a marker after its compaction events: it completes their line
- * (which ended without a result, so read as skipped), or stands as one.
- * @param {Transcript} state @param {any} info `{ tokensBefore, tokensAfter?, tokensFreed? }` @param {number | null} at
+ * omp's idle, cold-resume and model-switch compactions leave a marker after their compaction events:
+ * it completes their line (which ended without a result, so read as skipped), or stands as one.
+ * @param {Transcript} state @param {any} info `{ trigger, tokensBefore, tokensAfter?, tokensFreed? }` @param {number | null} at
  */
 function idleMarker(state, info, at) {
+  const cause = MARKER_CAUSES[info?.trigger] ?? 'limit';
   const last = state.items.at(-1);
-  const item = last?.kind === 'compaction' && last.status !== 'running' ? last : /** @type {CompactionItem} */ (push(state, compactionLine('omp-idle', 'done', at)));
+  const item = last?.kind === 'compaction' && last.status !== 'running' ? last : /** @type {CompactionItem} */ (push(state, compactionLine(cause, 'done', at)));
   const before = count(info?.tokensBefore);
   const freed = count(info?.tokensFreed);
   Object.assign(item, {
-    cause: 'omp-idle',
+    cause,
     status: 'done',
     endedAt: item.endedAt ?? at,
     tokensBefore: before ?? item.tokensBefore,

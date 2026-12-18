@@ -119,6 +119,8 @@ const COMPACTION_SAYS = {
   asked: ['Compacting context…', 'Context compacted'],
   idle: [IDLE_COMPACTING, IDLE_COMPACTED],
   'omp-idle': ['Compacting while idle…', 'Compacted while idle'],
+  cold: ['Compacting on resume…', 'Compacted on resume, as the prompt cache had expired'],
+  switch: ['Compacting for the new model…', 'Compacted on model switch'],
 };
 
 /** @param {number} ms */

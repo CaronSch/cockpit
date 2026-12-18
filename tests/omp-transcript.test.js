@@ -202,9 +202,9 @@ describe('omp’s idle compaction marker', () => {
     assert.equal(state.items.some((i) => i.kind === 'note'), false);
   });
 
-  test('stands as its own line after anything else', () => {
-    const state = run([marker({ method: 'summary', trigger: 'idle-timer', tokensBefore: 300_000, tokensAfter: 50_000 }, 'k2')]);
+  test('stands as its own line after anything else, named by its trigger', () => {
+    const state = run([marker({ method: 'summary', trigger: 'cold-resume', tokensBefore: 300_000, tokensAfter: 50_000 }, 'k2')]);
     const line = state.items.at(-1);
-    assert.deepEqual(line?.kind === 'compaction' && [line.cause, line.status, line.tokensBefore, line.tokensAfter], ['omp-idle', 'done', 300_000, 50_000]);
+    assert.deepEqual(line?.kind === 'compaction' && [line.cause, line.status, line.tokensBefore, line.tokensAfter], ['cold', 'done', 300_000, 50_000]);
   });
 });
