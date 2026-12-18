@@ -1,10 +1,11 @@
-/** Inline dialogs for omp's extension UI requests (select, confirm, input, editor, ask, form). */
+/** omp's extension UI requests: select, confirm, input, editor and ask as cards over the message box, a form as a question in the conversation. */
 import { button, el } from '../ui/dom.js';
 import { withMentions } from './file-suggest.js';
 import { renderForm } from './form-view.js';
 import { askAnswers } from './transcript.js';
 /** @import { Dialog } from './transcript.js' */
 /** @import { ListDir } from './file-suggest.js' */
+/** @import { HtmlFormData } from './html-form.js' */
 
 /** @typedef {Record<string, unknown>} UiPayload */
 
@@ -13,29 +14,22 @@ let uid = 0;
 /**
  * @param {Dialog} dialog
  * @param {(payload: UiPayload) => void} respond
- * @param {{ listDir?: ListDir, cwd?: string | null }} [options]
+ * @param {{ listDir?: ListDir }} [options]
  * @returns {HTMLElement}
  */
-export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
+export function renderDialog(dialog, respond, { listDir } = {}) {
   const node = el('section', `omp-dialog is-${dialog.method}`);
-  node.setAttribute('role', 'group');
-  const kicker = dialog.method === 'confirm' || dialog.approval === true ? 'Needs your approval' : 'Needs your answer';
-  const title = typeof dialog.title === 'string' && dialog.title ? dialog.title : null;
-  node.setAttribute('aria-label', title ?? kicker);
   const actions = el('div', 'omp-dialog-actions');
   const dismiss = () => respond({ cancelled: true });
   const cancel = button('btn btn-quiet omp-dialog-dismiss', 'Dismiss', dismiss);
   const esc = el('kbd', 'omp-dialog-key', 'Esc');
   esc.setAttribute('aria-hidden', 'true');
-  if (dialog.method !== 'form') cancel.append(esc);
-  const said = el('div', 'omp-dialog-said');
-  said.append(el('span', 'omp-dialog-kicker', kicker));
-  if (title) said.append(el('div', 'omp-dialog-title', title));
+  cancel.append(esc);
   const head = el('div', 'omp-dialog-head');
-  head.append(said, cancel);
+  head.append(saying(node, dialog), cancel);
   node.append(head);
   node.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || dialog.method === 'form') return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();
     e.stopPropagation();
     dismiss();
@@ -105,31 +99,37 @@ export function renderDialog(dialog, respond, { listDir, cwd } = {}) {
       actions.append(button('btn btn-accent', 'Submit', () => respond({ answers: askAnswers(questions, picks) })));
       break;
     }
-    case 'form': {
-      const form = renderForm(typeof dialog.html === 'string' ? dialog.html : '', { cwd, listDir });
-      const submit = () => respond({ data: form.data() });
-      form.node.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.isComposing) return;
-        e.preventDefault();
-        submit();
-      });
-      node.append(form.node);
-      const send = button('btn btn-accent', 'Submit', submit);
-      const key = el('kbd', 'omp-dialog-key', /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘↵' : 'Ctrl+↵');
-      key.setAttribute('aria-hidden', 'true');
-      send.append(key);
-      actions.append(send);
-      break;
-    }
   }
   const foot = el('div', 'omp-dialog-foot');
-  if (typeof dialog.timeout === 'number') {
-    const seconds = Math.round(dialog.timeout / 1000);
-    foot.append(el('span', 'omp-dialog-timeout', dialog.method === 'form' ? `Sends the preselected answers after ${seconds} s` : `Times out after ${seconds} s`));
-  }
+  if (typeof dialog.timeout === 'number') foot.append(el('span', 'omp-dialog-timeout', `Times out after ${Math.round(dialog.timeout / 1000)} s`));
   if (actions.childElementCount) foot.append(actions);
   if (foot.childElementCount) node.append(foot);
   return node;
+}
+
+/**
+ * A `form` request drawn in the conversation, like a reply; the message box answers it (widgets/omp.js).
+ * @param {Dialog} dialog
+ * @param {{ listDir?: ListDir, cwd?: string | null }} [options]
+ * @returns {{ node: HTMLElement, data: () => HtmlFormData }}
+ */
+export function renderQuestion(dialog, options = {}) {
+  const node = el('section', 'omp-msg omp-asking');
+  const form = renderForm(typeof dialog.html === 'string' ? dialog.html : '', options);
+  node.append(saying(node, dialog), form.node);
+  return { node, data: form.data };
+}
+
+/** What a request is: its kicker, and its title if it has one. @param {HTMLElement} node @param {Dialog} dialog */
+function saying(node, dialog) {
+  const kicker = dialog.method === 'confirm' || dialog.approval === true ? 'Needs your approval' : 'Needs your answer';
+  const title = typeof dialog.title === 'string' && dialog.title ? dialog.title : null;
+  node.setAttribute('role', 'group');
+  node.setAttribute('aria-label', title ?? kicker);
+  const said = el('div', 'omp-dialog-said');
+  said.append(el('span', 'omp-dialog-kicker', kicker));
+  if (title) said.append(el('div', 'omp-dialog-title', title));
+  return said;
 }
 
 /** @param {number} i */
