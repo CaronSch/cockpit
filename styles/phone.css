@@ -532,10 +532,10 @@ body:has(.phone.is-edge-dragging) {
 }
 
 .model-effort-list {
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 0 8px 8px;
-  overflow-x: auto;
 }
 
 .model-effort-item {
