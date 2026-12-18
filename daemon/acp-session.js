@@ -271,6 +271,17 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     emitCockpit({ event: 'step', step: step.step, messageId: step.messageId, blocks: step.blocks }, true);
   }
 
+  /** Kills an active `!` / `!!` shell and its child process group. @param {import('bun').Subprocess<'ignore', 'pipe', 'pipe'>} proc */
+  function killShell(proc) {
+    try {
+      process.kill(-proc.pid, 'SIGTERM');
+    } catch {
+      try {
+        proc.kill('SIGTERM');
+      } catch {}
+    }
+  }
+
   /** @param {number | null} exitCode @param {string | null} error */
   function finish(exitCode, error) {
     if (finished) return;
@@ -278,9 +289,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     finished = true;
     if (activeShell) {
       activeShell.cancelled = true;
-      try {
-        activeShell.proc.kill('SIGTERM');
-      } catch {}
+      killShell(activeShell.proc);
     }
     queue.length = 0;
     for (const p of pending.values()) p.done.reject(new SessionNotRunning(`${profile.name} exited before answering`));
@@ -605,7 +614,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
       const shellId = `${id}:sh${++shellCounter}`;
       let proc;
       try {
-        proc = Bun.spawn(['/bin/sh', '-c', cmd], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+        proc = Bun.spawn(['/bin/sh', '-c', cmd], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', detached: true });
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
@@ -650,9 +659,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
       if (activeShell) {
         activeShell.cancelled = true;
         stoppedShell = true;
-        try {
-          activeShell.proc.kill('SIGTERM');
-        } catch {}
+        killShell(activeShell.proc);
       }
       const running = turn;
       if (!running) return { stopped: stoppedShell, restored: [] };
