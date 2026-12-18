@@ -27,7 +27,8 @@ describe('workspaces on disk', () => {
 
     const [first] = migrated.all();
     assert.equal(migrated.save(first.id, leaf('w_00000009', 'terminal'), first.rev).ok, true);
-    await Bun.sleep(50);
+    // The save is written in the background; wait for it rather than guess how long a slow disk takes.
+    for (let i = 0; i < 200 && !(await Bun.file(file).text()).includes('w_00000009'); i++) await Bun.sleep(10);
     const again = await loadWorkspaces({ file, legacyDir });
     assert.deepEqual(widgets(again), ['terminal', 'scratchpad', 'file']);
   });

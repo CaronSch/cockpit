@@ -54,10 +54,17 @@ import { applyAcp } from '../agy/transcript.js';
  * A compaction: a line across the conversation, after which the agent works from a summary of
  * what came before (`summary`), all of which stays in the transcript above it. See `Compaction`.
  * @typedef {ItemBase & Compaction} CompactionItem
- * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem} Item
+ * What the user answered an agent's `ask`, kept in the conversation where the question was asked
+ * (the step itself folds away with the agent's other steps).
+ * @typedef {ItemBase & { kind: 'answer', answers: Array<{ question: string, picked: string[] }>, outcome: 'answered' | 'cancelled' | 'timed out' }} AnswerItem
+ * @typedef {UserItem | AssistantItem | ToolItem | BashItem | NoteItem | UnrecognisedItem | SideItem | CompactionItem | AnswerItem} Item
  */
 
-/** `idle`: the daemon's idle compaction; `omp-idle`: omp's own (19.7+), which Settings does not turn off. @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | 'omp-idle' | null} CompactionCause */
+/**
+ * `idle`: the daemon's idle compaction; `omp-idle`, `cold`, `switch`: omp's own, marked by its idle,
+ * cold-resume and model-switch triggers, which Settings does not turn off.
+ * @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | 'omp-idle' | 'cold' | 'switch' | null} CompactionCause
+ */
 
 /**
  * @typedef {{
@@ -500,24 +507,72 @@ function endCompaction(state, { result, aborted, skipped, errorMessage }, at) {
   touch(item);
 }
 
+/** @type {Record<string, CompactionCause>} */
+const MARKER_CAUSES = { 'idle-timer': 'omp-idle', 'cold-resume': 'cold', 'model-switch': 'switch' };
+
 /**
- * omp's own idle compaction leaves a marker after its compaction events: it completes their line
- * (which ended without a result, so read as skipped), or stands as one.
- * @param {Transcript} state @param {any} info `{ tokensBefore, tokensAfter?, tokensFreed? }` @param {number | null} at
+ * omp's idle, cold-resume and model-switch compactions leave a marker after their compaction events:
+ * it completes their line (which ended without a result, so read as skipped), or stands as one.
+ * @param {Transcript} state @param {any} info `{ trigger, tokensBefore, tokensAfter?, tokensFreed? }` @param {number | null} at
  */
 function idleMarker(state, info, at) {
+  const cause = MARKER_CAUSES[info?.trigger] ?? 'limit';
   const last = state.items.at(-1);
-  const item = last?.kind === 'compaction' && last.status !== 'running' ? last : /** @type {CompactionItem} */ (push(state, compactionLine('omp-idle', 'done', at)));
+  const item = last?.kind === 'compaction' && last.status !== 'running' ? last : /** @type {CompactionItem} */ (push(state, compactionLine(cause, 'done', at)));
   const before = count(info?.tokensBefore);
   const freed = count(info?.tokensFreed);
   Object.assign(item, {
-    cause: 'omp-idle',
+    cause,
     status: 'done',
     endedAt: item.endedAt ?? at,
     tokensBefore: before ?? item.tokensBefore,
     tokensAfter: count(info?.tokensAfter) ?? (before !== null && freed !== null ? before - freed : item.tokensAfter),
   });
   touch(item);
+}
+
+/**
+ * The labels of a question's picks: omp joins them with ", " in `answer`, and its text holds them
+ * raw (`User answers:` then JSON by field name); split only where the two agree, as a label may hold a comma.
+ * @param {string} answer @param {unknown} raw
+ */
+function picks(answer, raw) {
+  if (!Array.isArray(raw) || raw.length < 2) return [answer];
+  /** @type {string[]} */
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < answer.length; i++) {
+    const c = answer[i];
+    if (c === '(' || c === '[') depth++;
+    else if ((c === ')' || c === ']') && depth > 0) depth--;
+    else if (depth === 0 && answer.startsWith(', ', i)) {
+      parts.push(answer.slice(from, i));
+      from = i + 2;
+    }
+  }
+  parts.push(answer.slice(from));
+  return parts.length === raw.length ? parts : [answer];
+}
+
+/**
+ * omp's `ask` results carry `details.answers` as `{ name, question, answer }` in words; a cancel is an
+ * error saying so, a timeout `details.timedOut`.
+ * @param {Transcript} state @param {string} callId @param {any} details @param {string} text @param {boolean} isError
+ */
+function askAnswer(state, callId, details, text, isError) {
+  /** @type {Record<string, unknown>} */
+  let raw = {};
+  try {
+    raw = JSON.parse(text.replace(/^User answers:\s*/, '')) ?? {};
+  } catch {}
+  const answers = (Array.isArray(details?.answers) ? details.answers : [])
+    .filter((/** @type {any} */ a) => typeof a?.answer === 'string' && a.answer)
+    .map((/** @type {any} */ a) => ({ question: String(a.question ?? a.name ?? ''), picked: picks(String(a.answer), raw?.[a.name]) }));
+  const outcome = answers.length ? 'answered' : details?.timedOut ? 'timed out' : isError && /cancel/i.test(text) ? 'cancelled' : null;
+  if (!outcome) return;
+  const item = upsert(state, `answer:${callId}`, () => ({ kind: 'answer', answers, outcome }));
+  if (item.kind === 'answer') touch(Object.assign(item, { answers, outcome }));
 }
 
 /** @param {Transcript} state @param {string | null} id */
@@ -789,6 +844,7 @@ function applyMessage(state, message, key, final, at = null) {
       const phases = message.toolName === 'todo' && !message.isError && message.details?.op !== 'view' ? todoPhases(message.details?.phases) : null;
       if (final && phases) state.todo = { phases, updatedInTurn: true };
       if (final) noteJobs(state, run, message.details, at);
+      if (final && message.toolName === 'ask') askAnswer(state, run.id, message.details, run.result ?? '', Boolean(message.isError));
       return touchTool(state, run.id);
     }
     case 'bashExecution':

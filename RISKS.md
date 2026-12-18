@@ -58,7 +58,8 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
   omp refusing the overlay. *Response:* check `omp config list`; update `daemon/omp-overlay.yml`.
 - **Idle compaction leans on `usage.cttl.ephemeral1h` and `compact`.** Sign: long sessions never
   compacted, or twice. *Response:* re-read `cache-warmer.ts`, `idle-maintenance.ts`; drop ours once
-  omp compacts idle over RPC.
+  omp compacts idle over RPC (19.7.1: only its TUI calls `enableIdleMaintenance`; its cold-resume
+  markers do reach RPC).
 - **Unread marks lean on `get_state`'s `sessionId`** equalling the journal header's `id`. Sign: read
   state flipping when a session stops. *Response:* re-read `session-manager.ts`; update the fake.
 

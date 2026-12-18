@@ -16,6 +16,12 @@ export function unreadLineAt(items, from) {
     const item = items[i];
     if (item.kind === 'runs') continue;
     if ((item.kind === 'user' || item.kind === 'assistant') && (item.at === null || item.at >= from)) break;
+    // The user answered with everything above in view, so the line can only come after their answer.
+    if (item.kind === 'answer') {
+      at = i + 1;
+      response = false;
+      continue;
+    }
     if (item.kind === 'user' && !item.byAgent) {
       at = i;
       response = false;

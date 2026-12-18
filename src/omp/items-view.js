@@ -1,6 +1,6 @@
 /** DOM for one transcript item of the agent pane, built from text nodes only. */
 import { button, el } from '../ui/dom.js';
-import { clockIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
+import { checkIcon, clockIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
 import { json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
 import { renderAttachment, renderMarkdown } from './markdown-dom.js';
@@ -89,6 +89,24 @@ export function renderItem(item, ctx) {
     }
     case 'unrecognised':
       return collapsible(ctx, item.key, 'omp-unrecognised', [`unrecognised: ${item.label}`], () => [el('pre', 'omp-pre', item.raw)]);
+    case 'answer': {
+      const node = el('div', 'omp-msg omp-answer');
+      if (item.outcome !== 'answered') {
+        node.append(el('div', 'omp-answer-none', item.outcome === 'cancelled' ? 'You dismissed the question' : 'The question timed out unanswered'));
+        return node;
+      }
+      for (const { question, picked } of item.answers) {
+        const row = el('div', 'omp-answer-row');
+        if (question) row.append(el('span', 'omp-answer-question', question));
+        for (const choice of picked) {
+          const chip = el('span', 'omp-answer-chip');
+          chip.append(checkIcon(), choice);
+          row.append(chip);
+        }
+        node.append(row);
+      }
+      return node;
+    }
     case 'side': {
       const node = el('div', `omp-side is-${item.status}`);
       const head = el('div', 'omp-side-head');
@@ -119,6 +137,8 @@ const COMPACTION_SAYS = {
   asked: ['Compacting context…', 'Context compacted'],
   idle: [IDLE_COMPACTING, IDLE_COMPACTED],
   'omp-idle': ['Compacting while idle…', 'Compacted while idle'],
+  cold: ['Compacting on resume…', 'Compacted on resume, as the prompt cache had expired'],
+  switch: ['Compacting for the new model…', 'Compacted on model switch'],
 };
 
 /** @param {number} ms */
