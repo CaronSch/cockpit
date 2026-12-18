@@ -12,6 +12,12 @@ export const crossIcon = () => icon('M2 2l6 6M8 2l-6 6', 10);
 
 export const plusIcon = () => icon('M5 1.5v7M1.5 5h7', 10);
 
+export const minusIcon = () => icon('M1.5 5h7', 10);
+
+export const backIcon = () => icon('M10.5 3L5.5 8l5 5', 16);
+
+export const moreIcon = () => icon('M2.25 8a.75.75 0 1 0 1.5 0a.75.75 0 1 0-1.5 0M7.25 8a.75.75 0 1 0 1.5 0a.75.75 0 1 0-1.5 0M12.25 8a.75.75 0 1 0 1.5 0a.75.75 0 1 0-1.5 0', 16);
+
 export const gripIcon = () => icon('M3.75 2.5h0M6.25 2.5h0M3.75 5h0M6.25 5h0M3.75 7.5h0M6.25 7.5h0', 10);
 
 export const archiveIcon = () => icon('M2.5 3h11v3h-11zM3.5 6v7h9V6M8 7.5v3.5M6.25 9.5L8 11.25 9.75 9.5', 16);
@@ -65,7 +71,7 @@ export const smallClockIcon = () => {
   return node;
 };
 
-export const bellIcon = () => icon('M8 2v1.5M3 12.5h10M4.5 12.5V7a3.5 3.5 0 0 1 7 0v5.5M6.75 14.5h2.5', 16);
+export const bellIcon = () => icon('M8 1.75v1.5M3 12.25h10M4.5 12.25V6.75a3.5 3.5 0 0 1 7 0v5.5M6.75 14.25h2.5', 16);
 
 export const gearIcon = () =>
   icon('M12.9 6.7L14.5 7.1L14.5 8.9L12.9 9.3L12.4 10.5L13.3 12L12 13.3L10.6 12.4L9.3 12.9L8.9 14.5L7.1 14.5L6.7 12.9L5.5 12.4L4 13.3L2.7 12L3.6 10.5L3.1 9.3L1.5 8.9L1.5 7.1L3.1 6.7L3.6 5.4L2.7 4L4 2.7L5.4 3.6L6.7 3.1L7.1 1.5L8.9 1.5L9.3 3.1L10.6 3.6L12 2.7L13.3 4L12.4 5.4zM8 5.75a2.25 2.25 0 1 1 0 4.5a2.25 2.25 0 1 1 0-4.5z', 16);
