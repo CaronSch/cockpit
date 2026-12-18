@@ -2,6 +2,7 @@
 import { Refused } from './refused.js';
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
+import { readlink } from 'node:fs/promises';
 /** @import { ScrollbackPart, TerminalInfo } from './wire.js' */
 
 const SCROLLBACK_CHARS = 256 * 1024;
@@ -129,6 +130,15 @@ export function createTerminals({ shell = process.env.SHELL || '/bin/sh', env = 
     list,
     start,
     end,
+    /** The shell's current folder, as the OS sees it. @param {string} id @returns {Promise<string>} */
+    async cwd(id) {
+      const { pid } = get(id).proc;
+      if (process.platform === 'linux') return readlink(`/proc/${pid}/cwd`);
+      const out = await new Response(Bun.spawn(['lsof', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { stderr: 'ignore' }).stdout).text();
+      const line = out.split('\n').find((l) => l.startsWith('n'));
+      if (!line) throw new Refused(404, "the shell's folder could not be read");
+      return line.slice(1);
+    },
     /** @param {string} id @param {string} data @param {boolean} [binary] */
     input(id, data, binary = false) {
       get(id).pty.write(binary ? Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff) : data);

@@ -219,6 +219,7 @@ export class DaemonError extends Error {
  *   watchTerminal(id: string, fn: (event: TerminalEvent) => void): () => void,
  *   typeInto(id: string, data: string, binary?: boolean): void,
  *   resizeTerminal(id: string, cols: number, rows: number): Promise<void>,
+ *   terminalCwd(id: string): Promise<string>,
  * }} DaemonClient
  */
 
@@ -1375,6 +1376,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async resizeTerminal(id, cols, rows) {
       await request(`${terminalPath(id)}/size`, { method: 'POST', body: JSON.stringify({ cols, rows }) });
+    },
+    async terminalCwd(id) {
+      return (await request(`${terminalPath(id)}/cwd`)).cwd;
     },
   };
 }

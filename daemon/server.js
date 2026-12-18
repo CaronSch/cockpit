@@ -1308,6 +1308,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
+        '/api/terminals/:id/cwd': api({
+          GET: async (req) => json({ cwd: await terminals.cwd(req.params.id) }),
+        }),
         '/api/terminals/:id/input': api({
           POST: async (req) => {
             const body = await readJson(req);

@@ -42,6 +42,7 @@
 }
 
 .term-view {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -75,4 +76,11 @@
   flex: 1;
   margin: 0;
   padding: 0;
+}
+
+.term-view .term-suggest {
+  position: absolute;
+  z-index: 2;
+  max-width: min(32em, 100%);
+  margin: 0;
 }
