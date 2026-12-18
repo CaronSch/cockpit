@@ -9,6 +9,7 @@ import { readScheduled } from './scheduled-runs.js';
 import { isNarration } from './visibility.js';
 import { timeOfDay } from '../timeline/time.js';
 import { elapsed } from './running-work.js';
+import { MAC } from './follow.js';
 /** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
 /** @import { TurnItem, WorkItem } from './visibility.js' */
@@ -211,8 +212,14 @@ export function renderPending(text, which, continues, actions) {
   const node = el('div', `omp-msg omp-user is-pending${actions ? '' : ' is-sent'}`);
   const side = el('div', 'omp-pending-side');
   side.append(el('span', 'omp-pending-label', PENDING_SAYS[which]));
-  if (actions?.sendNow) side.append(button('omp-pending-btn', 'Send now', actions.sendNow));
-  if (actions?.edit) side.append(button('omp-pending-btn', 'Edit', actions.edit));
+  /** @param {string} label @param {string} key @param {() => void} press */
+  const keyed = (label, key, press) => {
+    const b = button('omp-pending-btn', label, press);
+    b.append(el('kbd', 'omp-pending-key', key));
+    return b;
+  };
+  if (actions?.sendNow) side.append(keyed('Send now', MAC ? '⌘↵' : 'Ctrl+↵', actions.sendNow));
+  if (actions?.edit) side.append(keyed('Edit', '↑', actions.edit));
   if (actions) {
     const remove = button('omp-pending-btn omp-pending-remove', '', actions.cancel);
     remove.append(crossIcon());

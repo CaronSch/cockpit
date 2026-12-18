@@ -669,6 +669,8 @@ lines.on('line', (line) => {
     case 'get_available_models':
       return ok(id, type, {
         models: [
+          { provider: 'amazon-bedrock', id: 'anthropic.claude-opus-5-5', name: 'Claude Opus 5.5' },
+          { provider: 'bedrock-mantle', id: 'openai.gpt-oss', name: 'GPT OSS 120B' },
           { provider: 'fake', id: 'fake-model', name: 'Fake Model' },
           { provider: 'fake', id: 'fake-large', name: 'Fake Large' },
           { provider: 'keyed', id: 'keyed-model', name: 'Keyed Model' },

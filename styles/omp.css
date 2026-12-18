@@ -1821,8 +1821,9 @@ img.omp-form-image,
 }
 
 .omp-pending-btn {
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 22px;
   padding: 0 8px;
   border: 0;
@@ -1836,6 +1837,18 @@ img.omp-form-image,
 .omp-pending-btn:is(:hover, :focus-visible) {
   background: var(--color-hover);
   color: var(--color-text);
+}
+
+.omp-pending-key {
+  color: var(--color-text-faint);
+  font: inherit;
+  font-weight: var(--weight-regular);
+}
+
+@media (pointer: coarse) {
+  .omp-pending-key {
+    display: none;
+  }
 }
 
 .omp-pending-remove {

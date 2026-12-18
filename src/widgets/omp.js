@@ -1128,7 +1128,7 @@ function createPane(body, ctx, daemon) {
         })),
       };
     }
-    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu));
+    modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, agy() ? null : () => openSignIn(modelBtn)));
     mirrorBtn.addEventListener('click', () => {
       if (mirrorSaving) return;
       const m = daemon.mirror();
@@ -1161,9 +1161,10 @@ function createPane(body, ctx, daemon) {
         },
       ]);
     });
-    info.signIn.addEventListener('click', () =>
+    /** omp's providers to sign in to, the ones it is signed in to marked. @param {HTMLElement} anchor */
+    const openSignIn = (anchor) =>
       openPicker(
-        info.signIn,
+        anchor,
         async () =>
           (await listFrom({ type: 'get_login_providers' }, 'providers'))
             .filter((p) => p?.available !== false)
@@ -1174,8 +1175,8 @@ function createPane(body, ctx, daemon) {
               pick: () => void rpc({ type: 'login', providerId: p?.id }),
             })),
         { placeholder: 'Search providers' },
-      ),
-    );
+      );
+    info.signIn.addEventListener('click', () => openSignIn(info.signIn));
 
     const asTarget = () => ({ sessionFile: file, session, cwd: cwd() });
     const offPullDrag = attachPullDrag({ root: transcript, ctx, base: () => (cwd() ? { repo: githubRepo, cwd: cwd() } : null), parent: asTarget });
@@ -1699,9 +1700,7 @@ function createPane(body, ctx, daemon) {
         ? `Antigravity is working…${coarse.matches ? '' : ' (Esc stops)'}`
         : coarse.matches
           ? 'Queue a message for when it’s done'
-          : queued() !== null
-            ? `↑ edits the queued message · ${steerKey} sends it now`
-            : `Queue a message for when it’s done · ${steerKey} sends now · Esc stops`;
+          : 'Queue a message for when it’s done · Esc stops';
       draft.placeholder = state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
       composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
       if (state.editorText && state.editorText.seq > editorSeen) {

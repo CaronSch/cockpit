@@ -45,11 +45,20 @@ export function providerIcon(provider) {
   return node;
 }
 
-/** A provider as people write it. @param {string} provider */
+/** omp's ids written as people write them; any other id is title-cased (`amazon-bedrock` → `Amazon Bedrock`). */
+const NAMES = /** @type {Record<string, string>} */ ({ openai: 'OpenAI', 'openai-codex': 'OpenAI Codex', xai: 'xAI', deepseek: 'DeepSeek', openrouter: 'OpenRouter' });
+/** @param {string} provider */
 export function providerName(provider) {
-  const key = ALIASES.find(([part]) => provider.toLowerCase().includes(part))?.[1];
-  const known = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI', deepseek: 'DeepSeek', mistral: 'Mistral', openrouter: 'OpenRouter' };
-  return key === 'openai' && provider.includes('codex') ? 'OpenAI Codex' : key && provider.toLowerCase() === key ? known[/** @type {keyof typeof known} */ (key)] : provider;
+  return NAMES[provider] ?? provider.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** The model makers first, in this order, then clouds that host others' models, then the rest as omp lists them. */
+const MAKERS = ['anthropic', 'openai', 'google', 'xai', 'deepseek', 'mistral'];
+/** @param {string} provider */
+function rank(provider) {
+  const maker = MAKERS.indexOf(ALIASES.find(([part]) => provider.toLowerCase().includes(part))?.[1] ?? '');
+  if (maker !== -1 && !/bedrock|vertex|azure/.test(provider)) return maker;
+  return /bedrock|vertex|azure|openrouter/.test(provider) ? MAKERS.length : MAKERS.length + 1;
 }
 
 /** A model's name without what its icon already says (`Claude Opus 5.5` → `Opus 5.5`) or a bracketed suffix. @param {string} name */
@@ -89,8 +98,9 @@ const open = new WeakMap();
  * Opens the model popover above `anchor`, or closes the one it has open.
  * @param {HTMLElement} anchor
  * @param {() => Promise<ModelMenu>} load
+ * @param {(() => void) | null} [signIn] offers the providers omp has no login for
  */
-export function openModelPicker(anchor, load) {
+export function openModelPicker(anchor, load, signIn = null) {
   const shown = open.get(anchor);
   if (shown) return shown.hidePopover();
   const root = el('div', 'model-picker');
@@ -153,8 +163,16 @@ export function openModelPicker(anchor, load) {
   }
   function draw() {
     const providers = [...new Set(menu.models.map((m) => m.provider))];
-    rail.hidden = providers.length < 2 && !stars.size;
+    rail.hidden = providers.length < 2 && !stars.size && !signIn;
     rail.replaceChildren(railButton('*', starIcon(), 'Favorites'), railButton('', allIcon(), 'All models'), ...providers.map((p) => railButton(p, providerIcon(p), providerName(p))));
+    if (signIn) {
+      const more = button('model-rail-item model-rail-more', '+', () => {
+        close();
+        signIn();
+      });
+      more.setAttribute('aria-label', 'Sign in to more providers');
+      rail.append(more);
+    }
     const q = field.value.trim().toLowerCase();
     const shownModels = menu.models.filter(
       (m) => (view === '*' ? stars.has(keyOf(m)) : !view || m.provider === view) && (!q || `${m.name} ${m.id} ${m.provider}`.toLowerCase().includes(q)),
@@ -241,7 +259,7 @@ export function openModelPicker(anchor, load) {
   load().then(
     (loaded) => {
       if (!still()) return;
-      menu = loaded;
+      menu = { ...loaded, models: loaded.models.toSorted((a, b) => rank(a.provider) - rank(b.provider)) };
       view = menu.models.some((m) => stars.has(keyOf(m))) ? '*' : '';
       draw();
       drawEffort();
