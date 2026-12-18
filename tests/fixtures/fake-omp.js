@@ -21,7 +21,45 @@ const WIDE_TABLE_REPLY = [
   '- Last point, also long enough that it has to wrap at the pane width rather than at the width of the table above it.',
 ].join('\n');
 
+/** omp's own provider names; `key` signs in with an API key, `accounts` are those already signed in. */
+const PROVIDERS = [
+  { id: 'anthropic', name: 'Anthropic (Claude Pro/Max)', accounts: [{ credentialId: 1, label: 'ben@gattaca.com' }, { credentialId: 2, label: 'ops@gattaca.com' }] },
+  { id: 'openai-codex', name: 'ChatGPT Plus/Pro (Codex Subscription)', accounts: [{ credentialId: 3, label: 'ben@gattaca.com' }] },
+  { id: 'google-gemini-cli', name: 'Sign in with Google (AI Ultra)' },
+  { id: 'gemini', name: 'Gemini API key', key: true },
+  { id: 'zai', name: 'Z.AI (GLM Coding Plan · API key)', key: true },
+  { id: 'kimi-code-global', name: 'Kimi Code (Global)' },
+  { id: 'moonshot', name: 'Moonshot (Kimi API)', key: true },
+  { id: 'openrouter', name: 'OpenRouter', key: true },
+  { id: 'github-copilot', name: 'GitHub Copilot' },
+  { id: 'cursor', name: 'Cursor (Claude, GPT, etc.)' },
+  { id: 'xai', name: 'xAI API', key: true },
+  { id: 'fireworks', name: 'Fireworks', key: true },
+  { id: 'deepseek', name: 'DeepSeek', key: true },
+  { id: 'together', name: 'Together', key: true },
+  { id: 'ollama', name: 'Ollama (Local OpenAI-compatible)', key: true },
+  { id: 'mistral', name: 'Mistral', key: true },
+  { id: 'perplexity', name: 'Perplexity (Pro/Max)' },
+  { id: 'amazon-bedrock', name: 'Amazon Bedrock', key: true, accounts: [{ credentialId: 4, type: 'api_key', label: 'AWS access key' }] },
+];
 const args = process.argv.slice(2);
+if (args[0] === 'usage' && args.includes('--json')) {
+  const hours = (/** @type {number} */ h) => Date.now() + h * 3_600_000;
+  /** @param {string} label @param {string} windowId @param {number} usedFraction @param {number} resetsAt */
+  const limit = (label, windowId, usedFraction, resetsAt) => ({ id: label, label, scope: { windowId }, amount: { usedFraction }, window: { resetsAt } });
+  const report = (/** @type {string} */ provider, /** @type {object} */ metadata, /** @type {object[]} */ limits) => ({ provider, metadata, limits });
+  console.log(
+    JSON.stringify({
+      reports: [
+        report('anthropic', { credentialId: 1, email: 'ben@gattaca.com', orgName: 'Gattaca', subscriptionPlan: 'Max 20x' }, [limit('5-hour', '5h', 0.42, hours(2.3)), limit('Weekly', '7d', 0.68, hours(70))]),
+        report('anthropic', { credentialId: 2, email: 'ops@gattaca.com', orgName: 'Gattaca', subscriptionPlan: 'Max 5x' }, [limit('5-hour', '5h', 0.93, hours(0.8)), limit('Weekly', '7d', 0.37, hours(110))]),
+        report('openai-codex', { credentialId: 3, email: 'ben@gattaca.com', planType: 'pro' }, [limit('5-hour', '5h', 0.12, hours(4.1)), limit('Weekly', '7d', 0.4, hours(96))]),
+      ],
+      accountsWithoutUsage: [],
+    }),
+  );
+  process.exit(0);
+}
 if (args.includes('--version')) {
   console.log('omp/fake');
   process.exit(0);
@@ -33,10 +71,7 @@ if (args[0] === 'models' && args.includes('--json')) {
   process.exit(0);
 }
 if (args[0] === 'login') {
-  const providers = [
-    { id: 'fake-cloud', name: 'Fake Cloud' },
-    { id: 'keyed', name: 'Keyed' },
-  ];
+  const providers = PROVIDERS.filter((p) => p.id !== 'amazon-bedrock');
   const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   /** @param {string} question */
   const ask = async (question) => {
@@ -55,8 +90,14 @@ if (args[0] === 'login') {
     const choice = await ask(`Enter number (1-${providers.length}): `);
     provider = providers[Number.parseInt(choice, 10) - 1] ?? failLogin(`Invalid selection: ${choice}`);
   }
-  process.stdout.write(`\nOpen this URL in your browser:\nhttps://login.fake.example/${provider.id}\n\n`);
-  if ((await ask('Paste the authorization code (or full redirect URL): ')) !== 'good') failLogin('invalid authorization code');
+  if (provider.key) {
+    process.stdout.write(`\nOpen this URL in your browser:\nhttps://keys.fake.example/${provider.id}\nCopy your API key from the ${provider.name} console\n\n`);
+    if (!(await ask(`Paste your ${provider.name} API key (sk-...): `))) failLogin('no API key');
+    process.stdout.write('Validating API key...\n');
+  } else {
+    process.stdout.write(`\nOpen this URL in your browser:\nhttps://login.fake.example/${provider.id}\n\n`);
+    if ((await ask('Paste the authorization code (or full redirect URL): ')) !== 'good') failLogin('invalid authorization code');
+  }
   if (authFile) writeFileSync(authFile, `${[...new Set([...signedIn(), provider.id])].join('\n')}\n`);
   process.stdout.write(`\nLogged in to ${provider.name}\n`);
   process.exit(0);
@@ -698,7 +739,12 @@ lines.on('line', (line) => {
         providers: [
           { id: 'fake', name: 'Fake Provider', available: true, authenticated: false },
           { id: 'keyed', name: 'Keyed Provider', available: true, authenticated: true },
+          ...PROVIDERS.map((p) => ({ id: p.id, name: p.name, available: true, authenticated: Boolean(p.accounts) })),
         ],
+      });
+    case 'get_logout_accounts':
+      return ok(id, type, {
+        accounts: (PROVIDERS.find((p) => p.id === cmd.providerId)?.accounts ?? []).map((a) => ({ provider: cmd.providerId, type: 'oauth', ...a })),
       });
     case 'bash': {
       // omp answers only when the command finishes.

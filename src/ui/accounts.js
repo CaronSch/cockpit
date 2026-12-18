@@ -1,9 +1,10 @@
 /** Accounts: each provider's accounts, balanced or in fallback order, in a dialog opened from the top bar (daemon/accounts.js). */
 import { button, el, iconButton } from './dom.js';
 import { dialogFrame } from './dialog.js';
-import { binIcon, gripIcon, pencilIcon, personIcon } from './icons.js';
+import { binIcon, gripIcon, pencilIcon, personIcon, plusIcon } from './icons.js';
 import { errorMessage } from './format.js';
-import { createLogin } from './login.js';
+import { createLogin, providerTitle } from './login.js';
+import { providerName } from './model-picker.js';
 import { whenLabel } from '../timeline/time.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { AccountState, AccountView, AccountsMode, AccountsView, ProviderAccounts } from '../../daemon/accounts.js' */
@@ -46,11 +47,15 @@ export function createAccounts({ daemon }) {
 /** @param {DaemonClient} daemon */
 function openAccounts(daemon) {
   const { dialog, status, body } = dialogFrame('Accounts', { className: 'accounts', detail: 'The model providers your agents sign in to' });
-  const login = createLogin(daemon, { label: 'Add an account…', onEnded: () => void load() });
-  const add = el('section', 'accounts-add');
-  const addLine = el('div', 'accounts-add-line');
-  addLine.append(login.signIn, el('span', 'accounts-quiet', 'Signs omp in to any provider, or to another account of one.'));
-  add.append(addLine, login.panel);
+  const login = createLogin(daemon, { onEnded: () => void load(), signedIn: () => view?.providers.map((p) => p.name) ?? [] });
+  const addButton = button('accounts-add', undefined, () => login.start(null));
+  const plus = el('span', 'accounts-add-plus');
+  plus.append(plusIcon());
+  const addText = el('span', 'accounts-add-text');
+  addText.append(el('span', 'accounts-add-title', 'Add an account'), el('span', 'accounts-quiet', 'Sign omp in to a provider, or to another account of one'));
+  addButton.append(plus, addText);
+  const add = el('section', 'accounts-adding');
+  add.append(addButton, login.panel);
   const note = el('p', 'connectors-note', 'Each conversation stays on one account, as its prompt cache belongs to it. A change reaches running agents when they next start or wake.');
   const list = el('div', 'accounts-list');
   list.append(el('p', 'accounts-empty', 'Loading accounts…'));
@@ -215,10 +220,12 @@ function openAccounts(daemon) {
     track.setAttribute('aria-valuemin', '0');
     track.setAttribute('aria-valuemax', '100');
     if (used !== null) track.setAttribute('aria-valuenow', String(Math.round(used * 100)));
-    const line = el('div', 'accounts-limit-line');
-    line.append(el('span', 'accounts-limit-label', limit.label), el('span', 'accounts-limit-used', used === null ? '—' : `${Math.round(used * 100)}%`));
-    node.append(line, track);
-    if (limit.resetsAt) node.append(el('span', 'accounts-quiet', `resets ${whenLabel(limit.resetsAt, Date.now())}`));
+    node.append(
+      el('span', 'accounts-limit-label', limit.label),
+      track,
+      el('span', 'accounts-limit-used', used === null ? '—' : `${Math.round(used * 100)}%`),
+      el('span', 'accounts-limit-reset', limit.resetsAt ? `resets ${whenLabel(limit.resetsAt, Date.now())}` : ''),
+    );
     return node;
   }
 
@@ -314,7 +321,9 @@ function openAccounts(daemon) {
       node.append(input);
       focusNext = input.dataset.focus;
     } else {
-      node.append(el('span', 'accounts-name', account.nickname ?? account.label));
+      const name = el('span', 'accounts-name');
+      name.append(el('span', `accounts-dot${account.state ? ` is-${account.state.kind}` : ''}`), el('span', 'accounts-name-text', account.nickname ?? account.label));
+      node.append(name);
     }
     const facts = [account.nickname ? account.label : null, account.org, account.plan, account.type === 'api_key' ? 'API key' : null].filter((f) => f !== null);
     if (facts.length) node.append(el('span', 'accounts-facts', facts.join(' · ')));
@@ -408,13 +417,17 @@ function openAccounts(daemon) {
   function card(provider) {
     const node = el('section', `accounts-provider${provider.mode === 'fallback' ? ' is-fallback' : ''}`);
     const top = el('div', 'accounts-provider-head');
-    const title = el('h3', 'accounts-provider-name', provider.name);
-    title.append(el('span', 'connectors-count', provider.accounts.length === 1 ? '1 account' : `${provider.accounts.length} accounts`));
+    const title = el('h3', 'accounts-provider-name');
+    title.append(
+      providerTitle(provider.name === provider.id ? providerName(provider.id) : provider.name, provider.id),
+      el('span', 'accounts-count', provider.accounts.length === 1 ? '1 account' : `${provider.accounts.length} accounts`),
+    );
     top.append(title);
     const routable = orderedKeys(provider);
     const switchable = routable.length >= 2 || provider.mode === 'fallback';
     if (switchable) top.append(modes(provider));
-    const addHere = button('btn accounts-add-here', 'Add account', () => login.start(provider.id));
+    const addHere = button('btn btn-quiet accounts-add-here', 'Add account', () => login.start(provider.id, provider.name));
+    addHere.prepend(plusIcon());
     addHere.dataset.focus = `${provider.id}:add`;
     addHere.disabled = daemon.login()?.running ?? false;
     top.append(addHere);
@@ -432,7 +445,7 @@ function openAccounts(daemon) {
     focusNext = null;
     list.replaceChildren(
       ...view.errors.map((error) => el('p', 'accounts-error', error)),
-      ...(view.providers.length ? view.providers.map(card) : view.errors.length ? [] : [el('p', 'accounts-empty', 'No accounts yet. Add one to start an agent.')]),
+      ...(view.providers.length ? view.providers.map(card) : view.errors.length ? [] : [emptyState()]),
       ...(view.providers.some((p) => p.accounts.some((a) => a.limits.length))
         ? [el('p', 'accounts-quiet', 'Limits are omp’s measurements; what a chip says is Cockpit’s reading of them, not omp’s own choice.')]
         : []),
@@ -443,9 +456,22 @@ function openAccounts(daemon) {
     if (target) /** @type {HTMLElement | null} */ (list.querySelector(`[data-focus="${CSS.escape(target)}"]`))?.focus();
   }
 
-  const offLogin = daemon.onLogin(() => {
-    for (const add of list.querySelectorAll('.accounts-add-here')) /** @type {HTMLButtonElement} */ (add).disabled = daemon.login()?.running ?? false;
-  });
+  function emptyState() {
+    const node = el('div', 'accounts-empty');
+    node.append(
+      el('p', 'accounts-empty-title', 'No accounts yet'),
+      el('p', 'accounts-quiet', 'Add one above: a subscription such as Claude Pro/Max or ChatGPT Plus/Pro, or a provider’s API key. Agents start once omp is signed in to one.'),
+    );
+    return node;
+  }
+
+  function drawLogin() {
+    const running = daemon.login()?.running ?? false;
+    addButton.hidden = running;
+    for (const add of list.querySelectorAll('.accounts-add-here')) /** @type {HTMLButtonElement} */ (add).disabled = running;
+  }
+  const offLogin = daemon.onLogin(drawLogin);
+  drawLogin();
   const offAccounts = daemon.onAccounts(() => void load());
   const timer = setInterval(() => void load(), REFRESH_MS);
   dialog.addEventListener('close', () => {
