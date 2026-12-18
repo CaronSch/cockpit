@@ -230,17 +230,15 @@ export function renderAttachment(path) {
   return card;
 }
 
-/** Puts `icon` before `node`'s text, kept on the line of its first letter. @param {HTMLElement} node @param {SVGElement} icon */
+/**
+ * Puts `icon` before `node`'s text, a word joiner keeping it on the line of the first letter: a letter
+ * moved in with the icon is rounded apart from the rest at 1×, a pixel off their baseline.
+ * @param {HTMLElement} node @param {SVGElement} icon
+ */
 function withIcon(node, icon) {
   icon.classList.add('md-ref-icon');
   const lead = el('span', 'md-ref-lead');
-  lead.append(icon);
-  const first = node.firstChild;
-  if (first instanceof Text && first.data) {
-    const [letter] = first.data;
-    lead.append(letter);
-    first.data = first.data.slice(letter.length);
-  }
+  lead.append(icon, '\u2060');
   node.prepend(lead);
 }
 

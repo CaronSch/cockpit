@@ -166,8 +166,10 @@
   color: inherit;
 }
 
+/* Holds the icon and its word joiner, kept out of copied text; nowrap, as Chromium breaks after an icon. */
 .md-ref-lead {
   white-space: nowrap;
+  user-select: none;
 }
 
 :is(.omp-transcript, .fv-rendered) :is(.md-file-ref, .md-wiki-link).is-missing {
