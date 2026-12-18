@@ -215,11 +215,20 @@ describe('an answer to the agent’s question', () => {
     frame({ type: 'message_end', message: assistant([{ type: 'toolCall', id, name: 'ask', arguments: { html: '<form></form>' } }], { stopReason: 'toolUse' }), messageId: `a-${id}` }),
     frame({ type: 'message_end', message: { role: 'toolResult', toolCallId: id, toolName: 'ask', content: [{ type: 'text', text: result.text }], details: result.details, isError, timestamp: 2 }, messageId: `r-${id}` }),
   ];
-  const answers = (/** @type {Transcript} */ state) => state.items.flatMap((i) => (i.kind === 'answer' ? [[i.outcome, i.answers.map((a) => `${a.question} = ${a.answer}`)]] : []));
+  const answers = (/** @type {Transcript} */ state) => state.items.flatMap((i) => (i.kind === 'answer' ? [[i.outcome, i.answers.map((a) => `${a.question} = ${a.picked.join(' | ')}`)]] : []));
 
   test('keeps each question and the answer in words', () => {
     const state = run(askResult('c1', { text: 'User answers: {}', details: { answers: [{ name: 'db', question: 'Which database?', answer: 'Postgres: relational' }] } }));
     assert.deepEqual(answers(state), [['answered', ['Which database? = Postgres: relational']]]);
+  });
+
+  test('splits a question’s several picks only where the raw answer agrees, as a label may hold a comma', () => {
+    const text = 'User answers:\n' + JSON.stringify({ auth: ['password', 'oauth'], region: 'eu' });
+    const state = run(askResult('c4', { text, details: { answers: [
+      { name: 'auth', question: 'Which auth flows?', answer: 'Email + password, OAuth (Google, GitHub)' },
+      { name: 'region', question: 'Where?', answer: 'Europe, mostly' },
+    ] } }));
+    assert.deepEqual(answers(state), [['answered', ['Which auth flows? = Email + password | OAuth (Google, GitHub)', 'Where? = Europe, mostly']]]);
   });
 
   test('says a dismissed question was dismissed, and an error that is not one stays a failed step', () => {
