@@ -1,6 +1,6 @@
 /** The agent pane's message box. */
 import { button, carriesFiles, el, iconButton, svg } from '../ui/dom.js';
-import { crossIcon, fileIcon, plusIcon } from '../ui/icons.js';
+import { commandIcon, crossIcon, fileIcon, plusIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
 import { tabIndent } from '../ui/indent.js';
@@ -81,12 +81,12 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     attachFiles([...(picker.files ?? [])]);
     picker.value = '';
   });
-  const commandsBtn = button('btn omp-commands', '/', () => {
+  const commandsBtn = iconButton(commandIcon(), 'Commands', () => {
     draft.value = '/';
     draft.focus();
     draft.dispatchEvent(new Event('input'));
   });
-  commandsBtn.setAttribute('aria-label', 'Commands');
+  commandsBtn.classList.add('omp-commands');
   const tools = el('div', 'omp-compose-tools');
   tools.append(
     iconButton(plusIcon(), 'Attach files', () => picker.click()),

@@ -2412,10 +2412,16 @@ img.omp-form-image,
   height: 12px;
 }
 
-.omp-compose-tools > .btn.omp-commands {
-  min-width: 28px;
-  padding: 0;
-  font: 500 var(--text-sm) / 1 var(--font-mono);
+/* A keyboard types `/` itself; a phone's is a page away, so only a touch screen gets the button. */
+@media (pointer: fine) {
+  .omp-compose-tools > .omp-commands {
+    display: none;
+  }
+}
+
+.omp-compose-tools > .omp-commands .stroke-icon {
+  width: 16px;
+  height: 16px;
 }
 
 /* Commands only start a message, so it fades once there is one, keeping its place so nothing

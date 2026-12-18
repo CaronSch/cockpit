@@ -61,6 +61,9 @@ export const searchIcon = () => icon('M7 2.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 
 
 export const filterIcon = () => icon('M2.5 3.5h11L9.25 8.5v4L6.75 13.5v-5z', 16);
 
+/** A slash in a rounded box: the commands a message can start with. */
+export const commandIcon = () => icon('M4 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM9.5 5.25l-3 5.5', 16);
+
 export const sortIcon = () => icon('M5 3v10M2.75 10.75L5 13l2.25-2.25M11 13V3M8.75 5.25L11 3l2.25 2.25', 16);
 
 export const sparkleIcon = () => icon('M8 2c.4 3.2 2.8 5.6 6 6-3.2.4-5.6 2.8-6 6-.4-3.2-2.8-5.6-6-6 3.2-.4 5.6-2.8 6-6z', 16);
