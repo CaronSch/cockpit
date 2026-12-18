@@ -205,15 +205,114 @@ body {
   padding-bottom: 0;
 }
 
-.phone .sessions-item {
-  min-height: 60px;
-  padding-block: var(--space-2);
-  border-radius: 0;
-  cursor: default;
+.phone .sessions {
+  margin-inline: calc(-1 * var(--space-3));
 }
 
-.phone .sessions-item:active {
-  background: var(--color-hover);
+/* A row is its content sliding over what its swipe uncovers (sessions.js). */
+.phone .sessions-item {
+  align-items: stretch;
+  min-height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  cursor: default;
+  touch-action: pan-y;
+}
+
+.phone .sessions-main {
+  z-index: 1;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-4) + var(--space-1));
+  background: var(--color-bg);
+  translate: var(--swipe, 0) 0;
+  transition: translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.phone .sessions-item.is-swiping .sessions-main {
+  transition: none;
+}
+
+.phone .sessions-item:is(:active, .is-pointed, :focus-within) .sessions-main {
+  background: var(--color-surface-raised);
+}
+
+.phone .sessions-swipe {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-accent-ink);
+  font-size: var(--text-xs);
+}
+
+.phone .sessions-item[data-swipe='right'] .sessions-swipe {
+  background: var(--color-accent-fill);
+}
+
+.phone .sessions-item[data-swipe='left'] .sessions-swipe {
+  background: var(--color-danger);
+}
+
+.phone .sessions-item.is-archived[data-swipe='left'] .sessions-swipe {
+  background: var(--color-ok);
+}
+
+.sessions-swipe > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 88px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.sessions-swipe .stroke-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.phone .sessions-item:not([data-swipe='right']) .sessions-swipe-mark,
+.phone .sessions-item:not([data-swipe='left']) :is(.sessions-archive, .sessions-restore) {
+  visibility: hidden;
+}
+
+:is(.sessions-archive, .sessions-restore):only-child {
+  margin-left: auto;
+}
+
+.sessions-undo {
+  position: fixed;
+  inset: auto var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom));
+  z-index: 2;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: 14px;
+  background: var(--color-surface-raised);
+  box-shadow: 0 4px 24px oklch(0% 0 0 / 0.5);
+  font-size: var(--text-base);
+}
+
+.sessions-undo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessions-undo .btn {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  color: var(--color-accent);
+  font-size: var(--text-base);
 }
 
 .phone .sessions-title {
@@ -278,8 +377,6 @@ body {
 }
 
 .phone .omp-decisions,
-.phone .sessions-archive,
-.phone .sessions-pin,
 .phone .omp-rewind-btn,
 .phone .md-code-copy,
 .phone .md-table-copy {

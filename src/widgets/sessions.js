@@ -7,6 +7,7 @@ import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relati
 import { STATE_LABELS, conversationMatch, listConversations, runningState, showConversation } from '../sessions/running.js';
 import { conversationsIn, sessionLinks } from '../sessions/links.js';
 import { openContextMenu, opensContextMenu } from '../ui/context-menu.js';
+import { onLongPress } from '../ui/long-press.js';
 import { openPicker } from '../ui/picker.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext } from './registry.js' */
@@ -36,6 +37,8 @@ const GROUPS = ['Needs you', 'Working', 'Idle'];
 function createSessionsWindow(body, ctx, daemon) {
   const root = el('div', 'sessions');
   body.append(root);
+  // The phone has no hover and no right-click: its rows swipe and long-press instead.
+  const phone = root.closest('.phone') !== null;
 
   /** @returns {SortKey} */
   const sortKey = () => (isSortKey(ctx.params.sort) ? ctx.params.sort : 'active');
@@ -266,12 +269,51 @@ function createSessionsWindow(body, ctx, daemon) {
     try {
       if (showArchived()) await daemon.restorePastSession(c.file);
       else if (c.meta && isEmpty(c)) await daemon.end(c.meta.id);
-      else await daemon.archivePastSession(c.file);
+      else {
+        const archived = await daemon.archivePastSession(c.file);
+        if (phone) offerUndo(c, archived);
+      }
     } catch (err) {
       moveError = `Could not ${showArchived() ? 'restore' : 'archive'} “${nameOf(c) ?? c.file}”: ${errorMessage(err)}`;
       control.disabled = false;
     }
     await load();
+  }
+
+  const UNDO_MS = 5000;
+  const undoBar = el('div', 'sessions-undo');
+  undoBar.setAttribute('role', 'status');
+  let undoTimer = 0;
+  /** @param {Listed} c @param {string} archived where its journal went */
+  function offerUndo(c, archived) {
+    clearTimeout(undoTimer);
+    const undo = button('btn btn-quiet', 'Undo', async () => {
+      undoBar.remove();
+      try {
+        await daemon.restorePastSession(archived);
+      } catch (err) {
+        moveError = `Could not restore “${nameOf(c) ?? c.file}”: ${errorMessage(err)}`;
+      }
+      await load();
+    });
+    undoBar.replaceChildren(el('span', 'sessions-undo-text', `Archived “${nameOf(c) ?? 'New session'}”`), undo);
+    root.append(undoBar);
+    undoTimer = window.setTimeout(() => undoBar.remove(), UNDO_MS);
+  }
+
+  /** What a row's swipe uncovers: marking it read or unread from the left, archiving or restoring it from the right. @param {Listed} c @param {boolean} unread @param {boolean} archived */
+  function swipeActions(c, unread, archived) {
+    const under = el('div', 'sessions-swipe');
+    /** @param {HTMLElement} node @param {SVGElement} icon @param {string} label */
+    const action = (node, icon, label) => {
+      node.append(icon, el('span', '', label));
+      return node;
+    };
+    // Marking needs no button: a row never rests open on it, as the swipe itself marks.
+    if (c.meta?.ompId || c.id) under.append(action(el('span', 'sessions-swipe-mark'), unread ? mailOpenIcon() : mailIcon(), unread ? 'Read' : 'Unread'));
+    if (archived) under.append(action(button('sessions-restore'), unarchiveIcon(), 'Restore'));
+    else if (archivable(c)) under.append(action(button('sessions-archive'), archiveIcon(), 'Archive'));
+    return under;
   }
 
   /** @param {boolean} unread */
@@ -327,6 +369,10 @@ function createSessionsWindow(body, ctx, daemon) {
     else top.append(el('span', 'sessions-time', relativeTime(c.modifiedAt, now).replace(/ ago$/, '')));
     const main = el('div', 'sessions-main');
     main.append(top, el('div', 'sessions-title', nameOf(c) ?? 'New session'));
+    if (phone) {
+      row.append(...unreadLabel(unread), swipeActions(c, unread, archived), main);
+      return row;
+    }
     const actions = el('div', 'sessions-actions');
     if ((c.meta?.ompId || c.id) && journalOf(c)) actions.append(iconAction('sessions-recap-btn', recapIcon(), 'Recap'));
     if (c.meta?.ompId || c.id) actions.append(unread ? iconAction('sessions-mark', mailOpenIcon(), 'Mark as read') : iconAction('sessions-mark', mailIcon(), 'Mark as unread'));
@@ -537,7 +583,7 @@ function createSessionsWindow(body, ctx, daemon) {
   });
   root.addEventListener('click', (event) => {
     const row = rowAt(event.target);
-    if (!row) return;
+    if (!row || swiped) return;
     const control = /** @type {Element} */ (event.target).closest('button');
     const c = conversationAt(row);
     if (!control) show(row);
@@ -563,6 +609,79 @@ function createSessionsWindow(body, ctx, daemon) {
     }
   });
 
+  const SWIPE_SLOP_PX = 10;
+  const ACTION_PX = 88;
+  /** @type {{ row: HTMLElement, id: number, x: number, y: number, dx: number, sideways: boolean } | null} */
+  let swipe = null;
+  /** The row a short swipe left holds open on its Archive. @type {HTMLElement | null} */
+  let opened = null;
+  // Whether the press that just ended was a swipe or closed a row, so its click opens nothing.
+  let swiped = false;
+
+  /** @param {HTMLElement} row @param {number} dx */
+  function slideRow(row, dx) {
+    if (dx) row.dataset.swipe = dx < 0 ? 'left' : 'right';
+    row.style.setProperty('--swipe', `${dx}px`);
+  }
+
+  /** @param {PointerEvent} event */
+  function endSwipe(event) {
+    if (swipe?.id !== event.pointerId) return;
+    const { row, dx, sideways } = swipe;
+    swipe = null;
+    if (!sideways) return;
+    swiped = true;
+    row.classList.remove('is-swiping');
+    const c = conversationAt(row);
+    const control = /** @type {HTMLButtonElement | null} */ (row.querySelector('.sessions-archive, .sessions-restore'));
+    if (event.type === 'pointerup' && c && control && dx < -row.clientWidth / 2) {
+      slideRow(row, -row.clientWidth);
+      void move(c, control).then(() => slideRow(row, 0));
+    } else if (event.type === 'pointerup' && dx < -ACTION_PX / 2) {
+      slideRow(row, -ACTION_PX);
+      opened = row;
+    } else {
+      if (event.type === 'pointerup' && dx > ACTION_PX) mark(row, !row.classList.contains('is-unread'));
+      slideRow(row, 0);
+    }
+  }
+
+  if (phone) {
+    onLongPress(root, '.sessions-item', (row) => openRowMenu(row, row));
+    root.addEventListener('pointerdown', (event) => {
+      swiped = false;
+      const row = rowAt(event.target);
+      if (opened?.isConnected) {
+        if (opened.contains(/** @type {Element} */ (event.target).closest('.sessions-archive, .sessions-restore'))) return;
+        slideRow(opened, 0);
+        opened = null;
+        swiped = true;
+        return;
+      }
+      opened = null;
+      if (event.pointerType !== 'touch' || !row) return;
+      swipe = { row, id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, sideways: false };
+    });
+    root.addEventListener('pointermove', (event) => {
+      if (swipe?.id !== event.pointerId) return;
+      const dx = event.clientX - swipe.x;
+      const dy = event.clientY - swipe.y;
+      if (!swipe.sideways) {
+        if (Math.abs(dy) >= SWIPE_SLOP_PX && Math.abs(dy) > Math.abs(dx)) swipe = null;
+        if (!swipe || Math.abs(dx) < SWIPE_SLOP_PX) return;
+        swipe.sideways = true;
+        swipe.row.setPointerCapture(event.pointerId);
+        swipe.row.classList.add('is-swiping');
+      }
+      const left = swipe.row.querySelector('.sessions-archive, .sessions-restore') !== null;
+      const right = swipe.row.querySelector('.sessions-swipe-mark') !== null;
+      swipe.dx = dx < 0 ? (left ? dx : 0) : right ? dx : 0;
+      slideRow(swipe.row, swipe.dx);
+    });
+    root.addEventListener('pointerup', endSwipe);
+    root.addEventListener('pointercancel', endSwipe);
+  }
+
   workspaces.addEventListener('click', () => openPicker(workspaces, workspaceItems(), { placeholder: 'Find a workspace', search: true }));
   directories.addEventListener('click', () => openPicker(directories, directoryItems(), { placeholder: 'Find a directory', search: true }));
   filter.addEventListener('click', openFilter);
@@ -576,7 +695,7 @@ function createSessionsWindow(body, ctx, daemon) {
     drawFilters();
   });
   // The phone gives the filters a scrolling row of their own, so they never need to fold there.
-  if (!root.closest('.phone')) widths.observe(root);
+  if (!phone) widths.observe(root);
 
   const offUnread = daemon.onUnread(scheduleDraw);
   const offPins = daemon.onPins(scheduleDraw);
@@ -726,6 +845,7 @@ function createSessionsWindow(body, ctx, daemon) {
   return {
     destroy() {
       closeCard();
+      clearTimeout(undoTimer);
       offRecaps();
       offHistory();
       offScreen();
