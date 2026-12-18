@@ -66,7 +66,12 @@ export const commandIcon = () => icon('M4 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 
 
 export const sortIcon = () => icon('M5 3v10M2.75 10.75L5 13l2.25-2.25M11 13V3M8.75 5.25L11 3l2.25 2.25', 16);
 
-export const sparkleIcon = () => icon('M8 2c.4 3.2 2.8 5.6 6 6-3.2.4-5.6 2.8-6 6-.4-3.2-2.8-5.6-6-6 3.2-.4 5.6-2.8 6-6z', 16);
+/** The agent's mark: a filled four-point star, as the ✦ it replaced. */
+export const sparkleIcon = () => {
+  const node = icon('M8 1.25c.6 3.75 3 6.15 6.75 6.75-3.75.6-6.15 3-6.75 6.75-.6-3.75-3-6.15-6.75-6.75 3.75-.6 6.15-3 6.75-6.75z', 16);
+  node.classList.add('fill-icon');
+  return node;
+};
 
 export const listIcon = () => icon('M2.75 4h0M2.75 8h0M2.75 12h0M5.75 4h7.5M5.75 8h7.5M5.75 12h7.5', 16);
 

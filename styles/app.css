@@ -57,6 +57,11 @@ input[type='radio'],
   stroke-linejoin: round;
 }
 
+.stroke-icon.fill-icon {
+  fill: currentcolor;
+  stroke: none;
+}
+
 .orbit {
   position: absolute;
   inset: -1px;

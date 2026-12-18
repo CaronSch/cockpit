@@ -2192,6 +2192,19 @@ img.omp-form-image,
   font-size: var(--text-sm);
 }
 
+/* Its rows start flush, so a choice's check goes at the end rather than in a menu's left gutter. */
+.omp-foot-list .context-menu-item[role='menuitemcheckbox'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.omp-foot-list .context-menu-item[role='menuitemcheckbox']::before {
+  order: 1;
+  width: auto;
+  margin-inline-start: auto;
+}
+
 .omp-foot-list .omp-chip-time {
   margin-inline-start: auto;
   padding-inline-start: var(--space-3);
