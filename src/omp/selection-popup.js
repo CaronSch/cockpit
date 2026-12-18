@@ -1,11 +1,13 @@
 /** Actions on highlighted transcript text. */
-import { button, el } from '../ui/dom.js';
+import { button, el, iconButton } from '../ui/dom.js';
+import { crossIcon } from '../ui/icons.js';
 import { autosize } from '../ui/autosize.js';
 import { renderMarkdown } from './markdown-dom.js';
 import { snapToWords } from '../ui/word-snap.js';
 import { withMentions } from './file-suggest.js';
 import { onSelectionIn } from './selection-watch.js';
 import { MAC } from './follow.js';
+import { underlineCode } from './annotation-marks.js';
 /** @import { SideAnswer } from './transcript.js' */
 /** @import { ListDir } from './file-suggest.js' */
 /** @import { Anchor } from './annotation-marks.js' */
@@ -30,6 +32,12 @@ let pending = /** @type {Highlight | null} */ (null);
 function markPending(range) {
   if (!pending) CSS.highlights.set('omp-quote-pending', (pending = new Highlight()));
   pending.add(range);
+  underlineCode('omp-quote-pending', pending);
+}
+/** @param {Range} range */
+function unmarkPending(range) {
+  if (!pending?.delete(range)) return;
+  underlineCode('omp-quote-pending', pending);
 }
 
 /** `before`: a control's text (a block's Copy) just ahead of it, which no tap picks but a quote across it keeps, as a selection does, so its mark still matches. */
@@ -240,7 +248,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     prefilled = '';
     preview = null;
     drawThread = null;
-    if (quoteRange) pending?.delete(quoteRange);
+    if (quoteRange) unmarkPending(quoteRange);
     quoteRange = null;
     quoteAt = null;
     tapped = null;
@@ -249,6 +257,13 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     pop.replaceChildren();
     panel.replaceChildren();
     panel.remove();
+  }
+
+  /** The box's ×: what Esc does, for a mouse or a finger. */
+  function closer() {
+    const x = iconButton(crossIcon(), 'Close', close);
+    x.classList.add('omp-quote-close');
+    return x;
   }
 
   /** @param {DOMRect} rect */
@@ -332,7 +347,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       e.clipboardData.setData('text/plain', quote);
     });
     const hint = onComment ? (asks ? `↵ Comment · ${ASK_KEY} Ask` : '↵ Comment') : '↵ Ask';
-    pop.replaceChildren(withMentions(box, listDir), el('span', 'omp-quote-hint', hint));
+    pop.replaceChildren(withMentions(box, listDir), el('span', 'omp-quote-hint', hint), closer());
     mode = 'offer';
     place(found.end);
     box.focus({ preventScroll: true });
@@ -376,7 +391,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       .slice(lo, hi + 1)
       .map((s, k, all) => (k === 0 ? '' : s.run === all[k - 1].run ? ' ' : `\n${s.before ? `${s.before}\n` : ''}`) + s.text)
       .join('');
-    if (quoteRange) pending?.delete(quoteRange);
+    if (quoteRange) unmarkPending(quoteRange);
     quoteRange = range;
     markPending(range);
     quoteCite = cite(range);
@@ -402,7 +417,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     sync();
     const actions = el('div', 'omp-quote-actions');
     actions.append(...buttons);
-    panel.replaceChildren(el('blockquote', 'omp-quote-preview'), withMentions(box, listDir), actions);
+    panel.replaceChildren(el('blockquote', 'omp-quote-preview'), withMentions(box, listDir), actions, closer());
     tapDock.append(panel);
     box.focus({ preventScroll: true });
   }
@@ -482,7 +497,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     sync();
     const actions = el('div', 'omp-quote-actions');
     actions.append(button('btn btn-quiet', 'Cancel', close), go);
-    panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), withMentions(box, listDir), actions);
+    panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), withMentions(box, listDir), actions, closer());
     insertPanel(at);
     autosize(box, { max: INPUT_MAX_PX });
     box.focus({ preventScroll: true });
@@ -524,7 +539,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       actions.append(deleteBtn);
     }
     actions.append(closeBtn, askBtn);
-    panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), thread, withMentions(box, listDir), actions);
+    panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), thread, withMentions(box, listDir), actions, closer());
     closeBtn.focus({ preventScroll: true });
 
     /** @type {{ body: HTMLElement, key: string }[]} */

@@ -175,7 +175,7 @@ function pathSuggestions(t, box, id, daemon) {
       matches.map((entry) => ({
         cells: [
           entry.isDir ? folderIcon() : fileIcon(),
-          el('span', `omp-suggestion-path${entry.isDir ? ' is-dir' : ''}`, entry.isDir ? `${entry.name}/` : entry.name),
+          el('span', 'omp-suggestion-path', entry.isDir ? `${entry.name}/` : entry.name),
         ],
         pick() {
           const done = SHELL_PATH.complete(q, entry);

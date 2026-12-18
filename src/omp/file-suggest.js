@@ -72,7 +72,7 @@ export function createFileSuggest({ draft, syntax, foldersOnly = false, enter = 
       shown.map((entry) => ({
         cells: [
           entry.isDir ? folderIcon() : fileIcon(),
-          entry.isDir ? el('span', 'omp-suggestion-path is-dir', `${entry.name}/`) : el('span', 'omp-suggestion-path', entry.name),
+          el('span', 'omp-suggestion-path', entry.isDir ? `${entry.name}/` : entry.name),
         ],
         pick: pick(entry),
       })),
