@@ -1,6 +1,8 @@
 /** What omp's journals say the agents did, for Stats, run as a worker so long first reads stay off the daemon's thread. */
 import { mkdir, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { acpHint } from '../src/acp/profile.js';
+import { isAgentRoutedText } from '../src/agents/protocol.js';
 import { isContinueDirective, isResearchPrompt } from '../src/omp/message.js';
 import { dayKey } from '../src/stats/derive.js';
 import { readScheduled } from '../src/omp/scheduled-runs.js';
@@ -11,7 +13,7 @@ import { addUsage, HELPER_FEATURES } from './model-helper.js';
 /** @import { Usage } from '../src/omp/spend.js' */
 /** @import { SpendFeature } from '../src/stats/spend-chart.js' */
 
-const VERSION = 4;
+const VERSION = 5;
 const STEER_WITHIN_MS = 10 * 60_000;
 const TURN_ENDS = new Set(['stop', 'aborted', 'error', 'length']);
 // A session asleep mid-turn resumes days later: cap each wait.
@@ -28,7 +30,7 @@ const ROLE = /"message":\{"role":"(\w+)"/;
 const ID = /"id":"([^"]+)"/;
 const STAMP = /"timestamp":"([^"]+)"/;
 const TOOL = /"toolName":"([^"]+)"/;
-const PARSED = new Set(['title', 'session', 'message', 'compaction', 'model_usage', 'thinking_level_change']);
+const PARSED = new Set(['title', 'session', 'message', 'compaction', 'model_usage', 'thinking_level_change', 'acp', 'cockpit']);
 const decoder = new TextDecoder();
 
 /** @type {ReadonlyMap<string, SpendFeature>} */
@@ -42,13 +44,13 @@ const SIDE_FEATURES = new Map([
 /** @param {string} purpose @returns {SpendFeature} */
 const sideFeature = (purpose) => purpose === 'compaction' || purpose.startsWith('compaction:') ? 'compaction' : SIDE_FEATURES.get(purpose) ?? 'unattributed';
 
-/** @typedef {'sessions' | 'scheduled' | 'research' | 'mixed'} TurnFeature */
+/** @typedef {'sessions' | 'agents' | 'scheduled' | 'research' | 'mixed'} TurnFeature */
 
-/** @typedef {[key: string, at: number, kind: 'p' | 't' | 'c' | 's', words: number, images: number, turnMs: number]} PromptFact */
+/** @typedef {[key: string, at: number, kind: 'p' | 't' | 'c' | 's' | 'a', words: number, images: number, turnMs: number]} PromptFact */
 /** @typedef {[key: string, at: number, model: string, ...tokens: Usage, ms: number, stop: string, tools: string[], feature: SpendFeature]} RequestFact */
 /** @typedef {[key: string, at: number, type: 'agent' | 'error' | 'shell' | 'compaction' | 'thinking' | 'mcp' | 'skill' | 'command', what: string]} EventFact */
 /**
- * @typedef {{ rel: string, ino: number, size: number, mtimeMs: number, offset: number, cwd: string | null, title: string | null, branched: boolean,
+ * @typedef {{ rel: string, ino: number, size: number, mtimeMs: number, offset: number, harness: string, provider: string | null, acpModel: string | null, acpTurnTools: string[], acpTurnPromptAt: number, cwd: string | null, title: string | null, branched: boolean,
  *   prompts: PromptFact[], requests: RequestFact[], events: EventFact[], pending: number, turnAt: number, lastStop: string | null, lastAt: number, feature: TurnFeature | null, retryFeature: TurnFeature | null }} Journal
  */
 
@@ -91,12 +93,14 @@ const zeroRecords = () => ({ comments: 0, questions: 0, answers: 0, asides: 0, p
 
 /** @typedef {{ tokens: number, cost: number }} Spend */
 /** @typedef {{ day: string, prompts: number, requests: number, cost: number, input: number, output: number, cacheRead: number, cacheWrite: number, tools: number, agentMs: number, models: Record<string, Spend>, features: Partial<Record<SpendFeature, Spend>> }} DayStats */
-/** @typedef {{ title: string | null, cwd: string | null, cost: number, prompts: number, requests: number, agentMs: number, first: number, last: number }} ConversationStats */
+/** @typedef {{ title: string | null, cwd: string | null, harness: string, cost: number, prompts: number, requests: number, agentMs: number, first: number, last: number }} ConversationStats */
 /** @typedef {{ name: string, requests: number, input: number, output: number, cacheRead: number, cacheWrite: number, cost: number, ms: number, timedOutput: number }} ModelStats */
+/** @typedef {{ name: string, prompts: number, requests: number, cost: number, conversations: number, unpricedRequests: number }} HarnessStats */
 /** @typedef {{ value: number, at: number, model: string | null, title: string | null }} Feat */
 /**
  * @typedef {{
  *   totals: JournalTotals, days: DayStats[], hours: number[], models: ModelStats[],
+ *   harnesses: HarnessStats[],
  *   tools: Array<{ name: string, calls: number, errors: number }>, commands: Array<{ name: string, count: number }>, agents: Array<{ name: string, count: number }>,
  *   thinking: Array<{ name: string, count: number }>, stops: Array<{ name: string, count: number }>,
  *   projects: Array<{ cwd: string, prompts: number, cost: number, requests: number, conversations: number }>,
@@ -121,7 +125,7 @@ function textOf(content) {
 const wordCount = (text) => text.match(/\S+/g)?.length ?? 0;
 
 /** @param {string} rel @param {number} ino @returns {Journal} */
-const blank = (rel, ino) => ({ rel, ino, size: 0, mtimeMs: 0, offset: 0, cwd: null, title: null, branched: false, prompts: [], requests: [], events: [], pending: -1, turnAt: 0, lastStop: null, lastAt: 0, feature: null, retryFeature: null });
+const blank = (rel, ino) => ({ rel, ino, size: 0, mtimeMs: 0, offset: 0, harness: 'omp', provider: null, acpModel: null, acpTurnTools: [], acpTurnPromptAt: 0, cwd: null, title: null, branched: false, prompts: [], requests: [], events: [], pending: -1, turnAt: 0, lastStop: null, lastAt: 0, feature: null, retryFeature: null });
 /** @param {string} rel */
 const isSubagent = (rel) => rel.split('/').length > 2;
 
@@ -216,12 +220,92 @@ function readMessage(journal, message, key, at, sub) {
     }
     journal.retryFeature = null;
     const continues = isContinueDirective(text);
-    const scheduled = !continues && readScheduled(text) !== null;
-    const feature = scheduled ? 'scheduled' : isResearchPrompt(text) ? 'research' : 'sessions';
+    const agentRouted = !continues && isAgentRoutedText(text);
+    const scheduled = !continues && !agentRouted && readScheduled(text) !== null;
+    const feature = agentRouted ? 'agents' : scheduled ? 'scheduled' : isResearchPrompt(text) ? 'research' : 'sessions';
     if (!continues || !journal.feature) journal.feature = journal.feature && journal.feature !== feature ? 'mixed' : feature;
-    journal.prompts.push([key, when, continues ? 'c' : scheduled ? 's' : working ? 't' : 'p', wordCount(text), images, 0]);
-    const invoked = skillInvoked(text);
+    journal.prompts.push([key, when, continues ? 'c' : agentRouted ? 'a' : scheduled ? 's' : working ? 't' : 'p', agentRouted ? 0 : wordCount(text), agentRouted ? 0 : images, 0]);
+    const invoked = agentRouted ? null : skillInvoked(text);
     if (invoked) pushUses(journal, { mcp: [], skill: [invoked] }, key, at);
+  }
+}
+
+/** @param {unknown} v */
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** Reads one ACP `acp` or `cockpit` journal entry. Usage comes only from `session/prompt` results, never `usage_update` (context size). @param {Journal} journal @param {Record<string, any>} entry */
+function readAcpEntry(journal, entry) {
+  const at = typeof entry.at === 'number' && Number.isFinite(entry.at) ? entry.at : 0;
+  if (entry.type === 'cockpit') {
+    if (entry.event === 'shell' && entry.status && entry.status !== 'running') {
+      journal.events.push([`${journal.rel}:sh:${entry.id ?? ''}@${at}`, at, 'shell', '']);
+    }
+    return;
+  }
+  if (entry.type !== 'acp' || !entry.message || typeof entry.message !== 'object') return;
+  const msg = entry.message;
+  const update = msg.method === 'session/update' ? msg.params?.update : null;
+  if (update?.sessionUpdate === 'session_info_update' && typeof update.title === 'string' && update.title.trim()) {
+    journal.title = update.title.trim();
+  }
+  const options = msg.result?.configOptions ?? (update?.sessionUpdate === 'config_option_update' ? update.configOptions : null);
+  if (Array.isArray(options)) {
+    const modelOpt = options.find((/** @type {any} */ o) => o?.category === 'model' && typeof o?.currentValue === 'string');
+    if (modelOpt) journal.acpModel = modelOpt.currentValue;
+  }
+  if (entry.dir === 'out' && msg.method === 'session/set_config_option' && msg.params?.configId === 'model' && typeof msg.params?.value === 'string') {
+    journal.acpModel = msg.params.value;
+    return;
+  }
+  if (entry.dir === 'out' && msg.method === 'session/prompt') {
+    const blocks = Array.isArray(msg.params?.prompt) ? msg.params.prompt : [];
+    const text = blocks.map((/** @type {any} */ b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('\n');
+    const images = blocks.filter((/** @type {any} */ b) => b?.type === 'image').length;
+    const agentRouted = isAgentRoutedText(text);
+    const scheduled = !agentRouted && readScheduled(text) !== null;
+    const kind = agentRouted ? 'a' : scheduled ? 's' : 'p';
+    journal.feature = agentRouted ? 'agents' : scheduled ? 'scheduled' : 'sessions';
+    journal.pending = journal.prompts.length;
+    journal.turnAt = at;
+    journal.acpTurnPromptAt = at;
+    journal.acpTurnTools = [];
+    journal.prompts.push([`${journal.rel}:p:${msg.id ?? ''}@${at}`, at, kind, agentRouted ? 0 : wordCount(text), agentRouted ? 0 : images, 0]);
+    return;
+  }
+  if (entry.dir === 'in' && update?.sessionUpdate === 'tool_call') {
+    journal.acpTurnTools.push(str(update.name) ?? str(update.kind) ?? 'tool');
+    return;
+  }
+  if (entry.dir === 'in' && update?.sessionUpdate === 'tool_call_update' && update.status === 'failed') {
+    journal.events.push([`${journal.rel}:err:${update.toolCallId ?? ''}@${at}`, at, 'error', str(update.name) ?? str(update.kind) ?? 'tool']);
+    return;
+  }
+  if (entry.dir === 'in' && entry.answers === 'session/prompt') {
+    const started = journal.acpTurnPromptAt || at;
+    const dur = journal.acpTurnPromptAt > 0 ? Math.min(Math.max(0, at - journal.acpTurnPromptAt), TURN_GAP_MAX_MS) : 0;
+    const prompt = journal.pending >= 0 ? journal.prompts[journal.pending] : null;
+    if (prompt) {
+      prompt[5] += dur;
+      journal.pending = -1;
+    }
+    const rawUsage = msg.result?.usage ?? msg.result?._meta?.antigravity?.turnUsage ?? null;
+    const input = num(rawUsage?.inputTokens);
+    const output = num(rawUsage?.outputTokens);
+    const cacheRead = num(rawUsage?.cachedReadTokens);
+    const cacheWrite = num(rawUsage?.cachedWriteTokens);
+    const stop = msg.error
+      ? 'error'
+      : msg.result?.stopReason === 'cancelled'
+        ? 'aborted'
+        : msg.result?.stopReason === 'end_turn'
+          ? 'stop'
+          : (str(msg.result?.stopReason) ?? 'unknown');
+    const model = modelName(journal.provider, journal.acpModel ?? journal.harness);
+    const ms = journal.acpTurnPromptAt > 0 && at - journal.acpTurnPromptAt <= REQUEST_MAX_MS ? Math.max(0, at - journal.acpTurnPromptAt) : 0;
+    journal.requests.push([`${journal.rel}:r:${msg.id ?? ''}@${at}`, started, model, input, output, cacheRead, cacheWrite, 0, ms, stop, [...journal.acpTurnTools], journal.feature ?? 'sessions']);
+    journal.acpTurnTools = [];
+    journal.acpTurnPromptAt = 0;
+    journal.feature = null;
   }
 }
 
@@ -257,6 +341,12 @@ function readLine(journal, line, sub) {
   else if (type === 'session') {
     journal.cwd = str(entry.cwd);
     journal.branched = !sub && typeof entry.parentSession === 'string';
+    if (typeof entry.harness === 'string' && entry.harness) {
+      journal.harness = entry.harness;
+      journal.provider = acpHint(entry.harness, entry.base === 'agy' || entry.base === 'generic' ? entry.base : null).provider;
+    }
+  } else if (type === 'acp' || type === 'cockpit') {
+    readAcpEntry(journal, entry);
   } else if (!Number.isFinite(at)) return;
   else if (type === 'message' && entry.message && typeof entry.message === 'object') readMessage(journal, entry.message, key, at, sub);
   else if (type === 'model_usage') {
@@ -331,6 +421,14 @@ function summarise(journals, helperDays) {
   const uses = new Map();
   /** @type {Map<string, ConversationStats>} */
   const conversations = new Map();
+  /** @type {Map<string, HarnessStats>} */
+  const harnesses = new Map();
+  /** @param {string} name */
+  const harnessFor = (name) => {
+    let h = harnesses.get(name);
+    if (!h) harnesses.set(name, (h = { name, prompts: 0, requests: 0, cost: 0, conversations: 0, unpricedRequests: 0 }));
+    return h;
+  };
   /** @type {JournalStats['records']} */
   const records = { costliestRequest: null, longestTurn: null, longestReply: null, biggestContext: null, slowestRequest: null };
   /** @param {keyof JournalStats['records']} name @param {number} value @param {number} at @param {string | null} model @param {ConversationStats} conversation */
@@ -372,12 +470,14 @@ function summarise(journals, helperDays) {
   for (const journal of list) {
     const name = conversationOf(journal.rel);
     let conversation = conversations.get(name);
-    if (!conversation) conversations.set(name, (conversation = { title: null, cwd: journal.cwd, cost: 0, prompts: 0, requests: 0, agentMs: 0, first: 0, last: 0 }));
+    if (!conversation) conversations.set(name, (conversation = { title: null, cwd: journal.cwd, harness: journal.harness || 'omp', cost: 0, prompts: 0, requests: 0, agentMs: 0, first: 0, last: 0 }));
     if (!isSubagent(journal.rel)) {
       conversation.title = journal.title;
       conversation.cwd = journal.cwd ?? conversation.cwd;
+      conversation.harness = journal.harness || conversation.harness;
       if (journal.branched) totals.branched++;
     }
+    const hStats = harnessFor(conversation.harness);
     const sub = isSubagent(journal.rel);
     /** @param {number} at */
     const during = (at) => {
@@ -390,7 +490,7 @@ function summarise(journals, helperDays) {
       if (!fresh(key)) continue;
       during(at);
       if (kind === 's') totals.scheduled++;
-      else {
+      else if (kind !== 'a') {
         const d = new Date(at);
         hours[((d.getDay() + 6) % 7) * 24 + d.getHours()]++;
         if (kind === 'c') totals.continues++;
@@ -399,6 +499,7 @@ function summarise(journals, helperDays) {
           totals.words += words;
           totals.images += images;
           conversation.prompts++;
+          hStats.prompts++;
           dayOf(at).prompts++;
         }
       }
@@ -418,10 +519,15 @@ function summarise(journals, helperDays) {
       const side = stop.startsWith('side:');
       totals[side ? 'sideRequests' : 'requests']++;
       if (sub && !side) totals.subagentRequests++;
-      if (!side) conversation.requests++;
+      if (!side) {
+        conversation.requests++;
+        hStats.requests++;
+      }
       day.requests += side ? 0 : 1;
       const spent = recordSpend(day, model, feature, 1, ms, input, output, cacheRead, cacheWrite, cost);
       conversation.cost += spent;
+      hStats.cost += spent;
+      if (!side && spent === 0 && input + output + cacheRead + cacheWrite > 0) hStats.unpricedRequests++;
       if (side) continue;
       totals.modelMs += ms;
       if (stop === 'aborted') totals.aborted++;
@@ -484,7 +590,10 @@ function summarise(journals, helperDays) {
   /** @type {Map<string, { cwd: string, prompts: number, cost: number, requests: number, conversations: number }>} */
   const projects = new Map();
   for (const c of conversations.values()) {
-    if (c.prompts > 0) totals.conversations++;
+    if (c.prompts > 0) {
+      totals.conversations++;
+      harnessFor(c.harness).conversations++;
+    }
     if (!c.cwd || (c.prompts === 0 && c.cost === 0)) continue;
     let p = projects.get(c.cwd);
     if (!p) projects.set(c.cwd, (p = { cwd: c.cwd, prompts: 0, cost: 0, requests: 0, conversations: 0 }));
@@ -500,6 +609,7 @@ function summarise(journals, helperDays) {
     days: [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
     hours,
     models: [...models.values()].sort((a, b) => b.cost - a.cost || b.requests - a.requests),
+    harnesses: [...harnesses.values()].filter((h) => h.prompts > 0 || h.requests > 0).sort((a, b) => b.cost - a.cost || b.requests - a.requests),
     tools: [...tools].map(([name, t]) => ({ name, ...t })).sort((a, b) => b.calls - a.calls),
     commands: ranked(commands),
     agents: ranked(agents),

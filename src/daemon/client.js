@@ -150,6 +150,10 @@ export class DaemonError extends Error {
  *   stop(session: string): Promise<StopResult>,
  *   setOption(session: string, configId: string, value: string): Promise<PromptResult>,
  *   setMode(session: string, modeId: string): Promise<PromptResult>,
+ *   runShell(session: string, command: string, exclude?: boolean): Promise<{ ok: true, id: string } | { ok: false, error: string }>,
+ *   btw(input: { session?: string | null, file?: string | null, question: string, quote?: string | null, from?: string | null, prior?: ReadonlyArray<{ question: string, answer: string }> }): Promise<{ id: string, answer: string, model: string | null, status: 'complete' }>,
+ *   handoff(input: { fromSession?: string | null, fromFile?: string | null, cwd: string, harness: Harness, model?: string | null }): Promise<{ session: SessionMeta }>,
+ *   compare(input: { cwd: string, prompt: string, parent?: string | null, targets: ReadonlyArray<{ harness: Harness, model?: string | null }> }): Promise<{ group: string, sessions: SessionMeta[] }>,
  *   rpc(session: string, command: Record<string, unknown>): Promise<RpcResponse>,
  *   respondUi(session: string, response: Record<string, unknown>): Promise<void>,
  *   listFiles(dir: string): Promise<DirListing>,
@@ -1238,6 +1242,10 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     stop: (session) => request(`${sessionPath(session)}/stop`, { method: 'POST' }),
     setOption: (session, configId, value) => request(`${sessionPath(session)}/option`, { method: 'POST', body: JSON.stringify({ configId, value }) }),
     setMode: (session, modeId) => request(`${sessionPath(session)}/mode`, { method: 'POST', body: JSON.stringify({ modeId }) }),
+    runShell: (session, command, exclude = false) => request(`${sessionPath(session)}/shell`, { method: 'POST', body: JSON.stringify({ command, exclude }) }),
+    btw: (input) => request('/api/btw', { method: 'POST', body: JSON.stringify(input) }),
+    handoff: (input) => request('/api/handoff', { method: 'POST', body: JSON.stringify(input) }),
+    compare: (input) => request('/api/compare', { method: 'POST', body: JSON.stringify(input) }),
     harnesses: () => harnesses,
     onHarnesses(fn) {
       harnessesListeners.add(fn);

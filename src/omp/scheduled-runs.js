@@ -106,7 +106,7 @@ export function quietTurn(turn) {
   return true;
 }
 
-/** @typedef {{ key: string, at: number | null, answer: string | null, going: boolean }} QuietRun */
+/** @typedef {{ key: string, at: number | null, answer: string | null, going: boolean, kind: 'scheduled' | 'worker', from: string | null }} QuietRun */
 /** @typedef {{ kind: 'runs', key: string, open: boolean, runs: QuietRun[] }} RunsItem */
 
 /**
@@ -134,8 +134,16 @@ export function foldQuietRuns(items, { open, streaming }) {
       const end = runEnd(items, i);
       const run = items.slice(i, end);
       if (!runFailed(run) && !runAsked(run) && !runUnfolded(run)) {
+        const folded = readFoldedAnswer(prompt.text);
         stretch ??= { runs: [], items: [] };
-        stretch.runs.push({ key: prompt.key, at: prompt.at, answer: runAnswer(run), going: streaming && end === items.length });
+        stretch.runs.push({
+          key: prompt.key,
+          at: prompt.at,
+          answer: runAnswer(run),
+          going: streaming && end === items.length,
+          kind: folded ? 'worker' : 'scheduled',
+          from: folded ? `${folded.fromTitle} (${folded.harness})` : null,
+        });
         stretch.items.push(...run);
         i = end - 1;
         continue;

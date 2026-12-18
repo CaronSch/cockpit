@@ -355,10 +355,21 @@ export function renderRuns(item, onToggle) {
   const last = runs[runs.length - 1];
   const times = runs.flatMap((r) => (r.at === null ? [] : [timeOfDay(r.at)]));
   const span = times.length === 0 ? null : times[0] === times[times.length - 1] ? times[0] : `${times[0]}–${times[times.length - 1]}`;
-  const label = [runs.length === 1 ? 'Quiet check' : `${runs.length} quiet checks`, span].filter(Boolean).join(' · ');
+  const allWorkers = runs.every((r) => r.kind === 'worker');
+  const anyWorkers = runs.some((r) => r.kind === 'worker');
+  const kindLabel = allWorkers
+    ? runs.length === 1
+      ? `Worker answer${runs[0].from ? ` · ${runs[0].from}` : ''}`
+      : `${runs.length} worker answers`
+    : anyWorkers
+      ? `${runs.length} quiet updates`
+      : runs.length === 1
+        ? 'Quiet check'
+        : `${runs.length} quiet checks`;
+  const label = [kindLabel, span].filter(Boolean).join(' · ');
   const answer = el('span', 'omp-runs-answer');
   const head = button('omp-fold-head');
-  head.append(clockIcon(), el('span', 'omp-runs-summary', label), ...spinnerIf(last.going ? 'running' : ''), answer);
+  head.append(...(allWorkers ? [] : [clockIcon()]), el('span', 'omp-runs-summary', label), ...spinnerIf(last.going ? 'running' : ''), answer);
   const node = el('div', 'omp-fold omp-runs');
   node.append(head);
   /** @param {boolean} open */

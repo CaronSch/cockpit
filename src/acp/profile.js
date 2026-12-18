@@ -50,7 +50,7 @@ export const OMP_CAPABILITIES = Object.freeze([
 ]);
 
 /** Default capabilities an ACP profile starts with before `initialize` narrows them. @type {readonly Capability[]} */
-export const ACP_BASE_CAPABILITIES = Object.freeze(['queue', 'models', 'thinking', 'todo']);
+export const ACP_BASE_CAPABILITIES = Object.freeze(['queue', 'shell', 'btw', 'models', 'thinking', 'todo']);
 
 /** @type {Readonly<Record<AcpBase, AcpQuirks>>} */
 const QUIRKS = Object.freeze({

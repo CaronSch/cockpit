@@ -280,14 +280,14 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
     return { forParent, total };
   }
 
-  /** Checks whether `callerId` owns (may access) target conversation `targetId`. @param {string} callerId @param {string} targetId */
+  /** Checks whether `callerId` owns (may access) target worker conversation `targetId`. Handoff/compare links confer no authority. @param {string} callerId @param {string} targetId */
   function ownsLink(callerId, targetId) {
     const resolvedCaller = store.resolveId(callerId);
     const link = store.linkOf(targetId);
-    if (!link) return false;
+    if (!link || (link.role !== 'worker' && link.role !== 'peer')) return false;
     if (link.parent === resolvedCaller) return true;
     if (link.group) {
-      return store.inGroup(link.group).some((m) => m.parent === resolvedCaller);
+      return store.inGroup(link.group).some((m) => (m.role === 'worker' || m.role === 'peer') && m.parent === resolvedCaller);
     }
     return false;
   }
@@ -1258,7 +1258,10 @@ export function createAgents({ store, hub: getHub, delivery: getDelivery, harnes
     if (!callerId) return { text: 'caller conversation has no id yet', isError: true };
     const h = getHub();
     const act = h.activity();
-    const links = store.childrenOf(callerId).map((link) => {
+    const links = store
+      .childrenOf(callerId)
+      .filter((link) => link.role === 'worker' || link.role === 'peer')
+      .map((link) => {
       const live = liveSessionOf(link.child);
       const a = live ? act[live.meta.id] : null;
       const pending = [...pendingPerms.values()].filter((p) => p.childId === link.child && p.parentId === callerId).map((p) => ({

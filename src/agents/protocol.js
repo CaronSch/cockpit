@@ -140,3 +140,27 @@ export function readFoldedAnswer(text) {
   const body = rest.startsWith(`${FOLDED_ANSWER_NOTE}\n\n`) ? rest.slice(FOLDED_ANSWER_NOTE.length + 2) : rest;
   return { fromTitle: m[1], harness: m[2], fromId: m[3], body };
 }
+
+/** Matches any message routed between agents by Cockpit (not user-authored). */
+const AGENT_ROUTED_HEADER = /^\[Cockpit · (?:message from |answer from |quiet answer from |permission request )/;
+
+/** Whether `text` was delivered between agents by Cockpit (excluded from user prompt stats, attributed to `agents`). @param {string} text */
+export const isAgentRoutedText = (text) => AGENT_ROUTED_HEADER.test(text);
+
+/**
+ * Formats the labelled handoff context sent when continuing a conversation in another harness.
+ * Defuses `@` mentions so source text cannot trigger unintended file reads.
+ * @param {{ fromTitle: string, harness: string, recap: string | null, journalFile: string | null, exchanges: ReadonlyArray<{ role: 'user' | 'assistant', text: string }> }} opts
+ */
+export function handoffContextText({ fromTitle, harness, recap, journalFile, exchanges }) {
+  /** @type {string[]} */
+  const parts = [`[Cockpit · handoff from ${safeLabel(fromTitle)} (${safeLabel(harness)})]`];
+  parts.push('Continuing this conversation from another harness. Review the context below and pick up where it left off.');
+  if (journalFile) parts.push(`Source journal: ${journalFile}`);
+  if (recap?.trim()) parts.push(`Recap:\n${defuseMentions(recap.trim())}`);
+  if (exchanges.length) {
+    const recent = exchanges.map((e) => `${e.role === 'user' ? 'User' : 'Assistant'}:\n${defuseMentions(e.text.trim())}`).join('\n\n---\n\n');
+    parts.push(`Recent exchanges:\n${recent}`);
+  }
+  return parts.join('\n\n');
+}

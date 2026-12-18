@@ -81,6 +81,11 @@ export function createAsides({ dir }) {
     async heard(ompId, record) {
       const aside = endedAside(record);
       if (!aside || !OMP_ID.test(ompId)) return;
+      await this.save(ompId, aside);
+    },
+    /** Saves a completed side question directly (used by ACP `/btw`). @param {string} ompId @param {Aside} aside */
+    async save(ompId, aside) {
+      if (!OMP_ID.test(ompId) || !isAside(aside)) return;
       const store = await storeOf(ompId);
       const kept = store.get();
       const before = kept.find((a) => a.id === aside.id);

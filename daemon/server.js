@@ -44,6 +44,8 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Forker, Forks, ForksStore } from './forks.js' */
 /** @import { Agents } from './agents.js' */
 /** @import { AgentsView } from './agents-store.js' */
+/** @import { Handoff } from './handoff.js' */
+/** @typedef {(opts: { session?: string | null, file?: string | null, question: string, quote?: string | null, from?: string | null, prior?: ReadonlyArray<{ question: string, answer: string }> }) => Promise<{ id: string, answer: string, model: string | null, status: 'complete' }>} AskBtw */
 /** @import { DaemonSettings, SettingsStore } from './settings.js' */
 /** @import { HarnessInfo, Harnesses } from './harnesses.js' */
 /** @import { Github } from './github.js' */
@@ -169,6 +171,8 @@ const PHONE_ROUTES = new Set([
   '/api/sessions/:id/ui',
   '/api/sessions/:id/option',
   '/api/sessions/:id/mode',
+  '/api/sessions/:id/shell',
+  '/api/btw',
   '/api/schedule/main-chat',
   '/api/schedule/:id',
   // `@`/`#` suggestions: names only, never contents.
@@ -325,11 +329,11 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, agents?: Agents, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, harnesses: Harnesses, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, agents?: Agents, handoff?: Handoff, askBtw?: AskBtw, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, harnesses: Harnesses, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /** @param {DaemonOptions} options */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, agents, decisions, plans, annotations, asides, recaps, modelRates, settings, harnesses, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, agents, handoff, askBtw, decisions, plans, annotations, asides, recaps, modelRates, settings, harnesses, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -1093,6 +1097,78 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const { modeId } = (await readJson(req)) ?? {};
             if (typeof modeId !== 'string' || !modeId) throw new Refused(400, 'expected { modeId: string }');
             return json(await session.setMode(modeId));
+          },
+        }),
+        '/api/sessions/:id/shell': api({
+          POST: async (req) => {
+            const session = sessionOf(req);
+            if (!('shell' in session) || !session.meta().capabilities.includes('shell')) {
+              throw new Refused(400, 'this session does not support ACP shell lines');
+            }
+            const { command, exclude = false } = (await readJson(req)) ?? {};
+            if (typeof command !== 'string' || !command.trim()) throw new Refused(400, 'expected { command: string, exclude?: boolean }');
+            return json(await session.shell(command, { exclude: exclude === true }));
+          },
+        }),
+        '/api/btw': api({
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
+            if (!askBtw) throw new Refused(501, 'side questions helper is not configured');
+            const body = (await readJson(req)) ?? {};
+            if (typeof body.question !== 'string' || !body.question.trim()) throw new Refused(400, 'expected { question: string }');
+            const file = typeof body.file === 'string' && body.file.trim() ? resolvePath(body.file.trim(), homedir()) : null;
+            if (file && !isConversation(file)) throw new Refused(400, 'unknown conversation journal');
+            const prior = Array.isArray(body.prior)
+              ? body.prior.filter((/** @type {any} */ p) => typeof p?.question === 'string' && typeof p?.answer === 'string')
+              : [];
+            return json(
+              await askBtw({
+                session: typeof body.session === 'string' && body.session ? body.session : null,
+                file,
+                question: body.question,
+                quote: typeof body.quote === 'string' ? body.quote : null,
+                from: typeof body.from === 'string' ? body.from : null,
+                prior,
+              }),
+            );
+          },
+        }),
+        '/api/handoff': api({
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
+            if (!handoff) throw new Refused(501, 'handoff is not configured');
+            const body = (await readJson(req)) ?? {};
+            if (typeof body.harness !== 'string' || !body.harness.trim()) throw new Refused(400, 'expected { harness: string, cwd: string }');
+            const cwd = await existingPath(body.cwd, 'directory', 'cwd');
+            const fromFile = typeof body.fromFile === 'string' && body.fromFile.trim() ? resolvePath(body.fromFile.trim(), homedir()) : null;
+            if (fromFile && !isConversation(fromFile)) throw new Refused(400, 'unknown source conversation journal');
+            const result = await handoff.handoff({
+              fromSession: typeof body.fromSession === 'string' && body.fromSession ? body.fromSession : null,
+              fromFile,
+              cwd,
+              harness: body.harness.trim(),
+              model: body.model ?? null,
+            });
+            return json(result, 201);
+          },
+        }),
+        '/api/compare': api({
+          POST: async (req, srv) => {
+            srv.timeout(req, 0);
+            if (!handoff) throw new Refused(501, 'compare is not configured');
+            const body = (await readJson(req)) ?? {};
+            if (typeof body.prompt !== 'string' || !body.prompt.trim()) throw new Refused(400, 'expected { cwd: string, prompt: string, targets: [...] }');
+            if (!Array.isArray(body.targets) || !body.targets.every((/** @type {any} */ t) => t && typeof t.harness === 'string' && t.harness.trim())) {
+              throw new Refused(400, 'expected targets as [{ harness, model? }]');
+            }
+            const cwd = await existingPath(body.cwd, 'directory', 'cwd');
+            const result = await handoff.compare({
+              cwd,
+              prompt: body.prompt,
+              parent: typeof body.parent === 'string' && body.parent ? body.parent : null,
+              targets: body.targets.map((/** @type {any} */ t) => ({ harness: t.harness.trim(), model: t.model ?? null })),
+            });
+            return json(result, 201);
           },
         }),
         '/api/sessions/:id/rpc': api({

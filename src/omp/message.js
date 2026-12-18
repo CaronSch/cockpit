@@ -104,10 +104,17 @@ export function researchPrompt(draft) {
 /** @param {string} text */
 export const isResearchPrompt = (text) => text.startsWith('Deep research: ') && text.endsWith(`\n\n${RESEARCH_SKILL}`);
 
+/** Parses `!cmd` (in context) and `!!cmd` (excluded from context). @param {string} draft @returns {{ command: string, exclude: boolean } | null} */
+export function shellParsed(draft) {
+  const text = draft.trim();
+  if (!text.startsWith('!')) return null;
+  const exclude = text.startsWith('!!');
+  return { command: text.slice(exclude ? 2 : 1).trim(), exclude };
+}
+
 /** @param {string} draft */
 export function shellCommand(draft) {
-  const text = draft.trim();
-  return text.startsWith('!') ? text.slice(1).trim() : null;
+  return shellParsed(draft)?.command ?? null;
 }
 
 const ANSWER_BRIEFLY = 'Answer in at most three sentences, or a short list; no preamble.';

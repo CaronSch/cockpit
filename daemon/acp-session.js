@@ -44,6 +44,7 @@ const METHOD_NOT_FOUND = -32601;
 const AUTH_REQUIRED = -32000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_GARBLED_CHARS = 64 * 1024;
+const MAX_SHELL_BYTES = 64 * 1024;
 
 /**
  * A prompt as ACP content: its text, then each file attached to it (the mentions the message box
@@ -83,6 +84,7 @@ export const acpJournal = (root, cwd, id, at) => join(root, `-${cwd.replace(/^\/
  * @typedef {{
  *   meta(): SessionMeta,
  *   prompt(message: string, behavior?: PromptBehavior | null, options?: { from?: string, envelopeId?: string, raw?: boolean, mode?: string | null }): Promise<PromptResult>,
+ *   shell(command: string, options?: { exclude?: boolean }): Promise<{ ok: true, id: string } | { ok: false, error: string }>,
  *   stop(): Promise<StopResult>,
  *   respondUi(response: Record<string, unknown>): void,
  *   setOption(configId: string, value: string): Promise<PromptResult>,
@@ -143,7 +145,13 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
   let counter = 0;
   let stepCounter = 0;
   let envCounter = 0;
+  let shellCounter = 0;
   let finished = false;
+  let embeddedContext = false;
+  /** Currently running local `!` / `!!` shell process, if any. @type {{ id: string, command: string, exclude: boolean, proc: import('bun').Subprocess<'ignore', 'pipe', 'pipe'>, cancelled: boolean } | null} */
+  let activeShell = null;
+  /** Completed `!` (non-excluded) shell outputs waiting to attach to the next user prompt. @type {Array<{ id: string, command: string, output: string, exitCode: number | null, truncated: boolean }>} */
+  const pendingShellContext = [];
   /** Cockpit's conversation id (Antigravity's own id for built-in `agy`, a UUID for user profiles). @type {string | null} */
   let conversationId = null;
   /** The harness's own ACP session id for `session/resume`, `session/prompt`, etc. @type {string | null} */
@@ -263,11 +271,26 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     emitCockpit({ event: 'step', step: step.step, messageId: step.messageId, blocks: step.blocks }, true);
   }
 
+  /** Kills an active `!` / `!!` shell and its child process group. @param {import('bun').Subprocess<'ignore', 'pipe', 'pipe'>} proc */
+  function killShell(proc) {
+    try {
+      process.kill(-proc.pid, 'SIGTERM');
+    } catch {
+      try {
+        proc.kill('SIGTERM');
+      } catch {}
+    }
+  }
+
   /** @param {number | null} exitCode @param {string | null} error */
   function finish(exitCode, error) {
     if (finished) return;
     flushStep();
     finished = true;
+    if (activeShell) {
+      activeShell.cancelled = true;
+      killShell(activeShell.proc);
+    }
     queue.length = 0;
     for (const p of pending.values()) p.done.reject(new SessionNotRunning(`${profile.name} exited before answering`));
     pending.clear();
@@ -458,6 +481,7 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
   async function setup() {
     const init = await send('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: CLIENT_CAPABILITIES, clientInfo: { name: 'cockpit', title: 'Cockpit', version: '1' } });
     if (init.error) return stopWith(refusal(`${profile.name} did not start`, init));
+    embeddedContext = init.result?.agentCapabilities?.promptCapabilities?.embeddedContext === true;
     const metaPayload =
       systemPromptAppend && profile.quirks.instructionChannel === 'agy-meta'
         ? { _meta: { antigravity: { systemPrompt: { append: systemPromptAppend } } } }
@@ -559,8 +583,20 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
     async prompt(message, _behavior = null, options = {}) {
       ready();
       // Routed agent text never attaches files or interprets commands (`options.raw`).
+      /** @type {Record<string, unknown>[]} */
       const blocks = options.raw ? [{ type: 'text', text: message }] : await promptBlocks(message, cwd);
       const from = options.from ?? 'user';
+      if (from === 'user' && !options.raw && pendingShellContext.length > 0) {
+        const attached = pendingShellContext.splice(0, pendingShellContext.length);
+        for (const item of attached) {
+          const text = `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}\n${item.output}${item.truncated ? '\n[output truncated]' : ''}`;
+          blocks.push(
+            embeddedContext
+              ? { type: 'resource', resource: { uri: `cockpit://shell/${item.id}`, mimeType: 'text/plain', text } }
+              : { type: 'text', text: `[Cockpit · shell output]\n${text}` },
+          );
+        }
+      }
       const envelope = { id: `e${++envCounter}`, from, envelopeId: options.envelopeId ?? null, message, blocks, mode: options.mode ?? null };
       if (turn) {
         queue.push(envelope);
@@ -570,10 +606,63 @@ export function launchAcp({ id, cwd, resume, profile, emit, now = Date.now, syst
       void startTurn(envelope);
       return { ok: true };
     },
+    async shell(command, { exclude = false } = {}) {
+      ready();
+      if (activeShell) return { ok: false, error: 'another shell command is already running' };
+      const cmd = command.trim();
+      if (!cmd) return { ok: false, error: 'shell command is empty' };
+      const shellId = `${id}:sh${++shellCounter}`;
+      let proc;
+      try {
+        proc = Bun.spawn(['/bin/sh', '-c', cmd], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', detached: true });
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+      const run = { id: shellId, command: cmd, exclude, proc, cancelled: false };
+      activeShell = run;
+      emitCockpit({ event: 'shell', id: shellId, command: cmd, exclude, status: 'running' }, false);
+      void (async () => {
+        const chunks = /** @type {Uint8Array[]} */ ([]);
+        let total = 0;
+        let truncated = false;
+        const collect = async (/** @type {ReadableStream<Uint8Array>} */ stream) => {
+          for await (const chunk of stream) {
+            if (total < MAX_SHELL_BYTES) {
+              const take = chunk.subarray(0, MAX_SHELL_BYTES - total);
+              chunks.push(take);
+              total += take.length;
+              if (take.length < chunk.length) truncated = true;
+            } else {
+              truncated = true;
+            }
+          }
+        };
+        const [, , exitCode] = await Promise.all([collect(proc.stdout), collect(proc.stderr), proc.exited]);
+        if (activeShell === run) activeShell = null;
+        const output = new TextDecoder().decode(Buffer.concat(chunks));
+        const status = run.cancelled ? 'cancelled' : exitCode === 0 ? 'ok' : 'error';
+        if (!finished) {
+          emitCockpit({ event: 'shell', id: shellId, command: cmd, exclude, status, output, exitCode, truncated, error: null }, true);
+          if (!exclude && !run.cancelled) pendingShellContext.push({ id: shellId, command: cmd, output, exitCode, truncated });
+        }
+      })().catch((err) => {
+        if (activeShell === run) activeShell = null;
+        if (!finished) {
+          emitCockpit({ event: 'shell', id: shellId, command: cmd, exclude, status: 'error', output: '', exitCode: null, truncated: false, error: err instanceof Error ? err.message : String(err) }, true);
+        }
+      });
+      return { ok: true, id: shellId };
+    },
     async stop() {
       ready();
+      let stoppedShell = false;
+      if (activeShell) {
+        activeShell.cancelled = true;
+        stoppedShell = true;
+        killShell(activeShell.proc);
+      }
       const running = turn;
-      if (!running) return { stopped: false, restored: [] };
+      if (!running) return { stopped: stoppedShell, restored: [] };
       // User's own queued messages return to the draft; scheduled, Telegram and review deliveries stay queued.
       // Queued agent envelopes are cancelled separately by the caller (`cancelQueued`) so senders are notified.
       /** @type {string[]} */

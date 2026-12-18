@@ -110,7 +110,7 @@ export function createStats({ daemon, widgets }) {
     const sumOf = (test) => Object.entries(counts).reduce((n, [key, value]) => (test(key) && !key.startsWith('max:') ? n + value : n), 0);
     const since = { since: true };
     const byCockpit = `Cockpit · since ${shortDate(report.since)}`;
-    const both = `omp journals, all time · ◦ ${byCockpit}`;
+    const both = `All journals, all time · ◦ ${byCockpit}`;
 
     const t = j?.totals;
     const byDay = new Map((j?.days ?? []).map((d) => [d.day, d]));
@@ -186,7 +186,7 @@ export function createStats({ daemon, widgets }) {
             tile(whole(j.cockpit.flaggedDecisions), 'decisions flagged', { note: `in ${whole(j.cockpit.reviewedTurns)} reviewed turns` }),
           ),
         ]),
-        group('Agents → Models', 'Tokens and money', 'omp journals + Cockpit helpers · estimated costs', [
+        group('Agents → Models', 'Tokens and money', 'All journals + Cockpit helpers · estimated costs', [
           tiles(
             tile(money(t.cost), 'spent, estimated', { note: `${money(monthCost)} in 30 days` }),
             tile(money(today?.cost ?? 0), 'today'),
@@ -214,6 +214,17 @@ export function createStats({ daemon, widgets }) {
           card('Tokens out a day', `last 60 days · ${amount(sixty.reduce((n, d) => n + (byDay.get(d)?.output ?? 0), 0))}`, (say) =>
             columns(sixty.map((d) => [byDay.get(d)?.output ?? 0]), (i) => `${dayLabel(sixty[i])}: ${amount(byDay.get(sixty[i])?.output ?? 0)} tokens out, ${amount((byDay.get(sixty[i])?.cacheRead ?? 0) + (byDay.get(sixty[i])?.input ?? 0) + (byDay.get(sixty[i])?.cacheWrite ?? 0))} in`, say),
           ),
+          j.harnesses.length > 1 &&
+            card('Harnesses', 'by requests', () =>
+              bars(
+                j.harnesses.map((h) => ({
+                  label: h.name,
+                  value: h.requests,
+                  note: `${counted(h.prompts, 'prompt')} · ${h.unpricedRequests > 0 && h.cost === 0 ? 'unpriced' : money(h.cost)}${h.unpricedRequests > 0 && h.cost > 0 ? ` (+${whole(h.unpricedRequests)} unpriced)` : ''}`,
+                })),
+                whole,
+              ),
+            ),
         ], 'pair'),
         group('Agents → Tools', 'What they did', both, [
           tiles(
