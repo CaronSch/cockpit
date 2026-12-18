@@ -843,7 +843,7 @@
 }
 
 .md-table-block:is(:hover, :focus-within) > .md-table-copy,
-.md-visual-block:is(:hover, :focus-within) > .md-visual-save,
+.md-visual-block:is(:hover, :focus-within) > :is(.md-visual-save, .md-visual-expand),
 .md-code-block:is(:hover, :focus-within) > .md-code-copy {
   opacity: 1;
 }
@@ -1135,14 +1135,32 @@
   cursor: zoom-in;
 }
 
-.md-visual.is-zoomable:focus-visible {
+.md-visual:focus-visible {
   outline-offset: 4px;
   border-radius: var(--radius-s);
 }
 
 .md-visual-save {
   top: 6px;
+  right: 28px;
+}
+
+.md-visual-expand {
+  top: 6px;
   right: 6px;
+}
+
+/* On touch there is no hover to reveal it, and a tap on the chart answers the chart. */
+@media (pointer: coarse) {
+  .md-visual-block > .md-visual-expand.is-icon {
+    display: grid;
+    padding: 5px;
+    opacity: 1;
+  }
+
+  .md-visual-save {
+    right: 34px;
+  }
 }
 
 .md-visual-error,

@@ -282,6 +282,6 @@ svg.spotlight-lead {
   margin: auto;
 }
 
-.image-viewer-drawing svg {
-  display: block;
+.image-viewer.is-live .dialog-body {
+  cursor: auto;
 }
