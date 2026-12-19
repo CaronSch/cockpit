@@ -14,7 +14,8 @@
 }
 
 .omp-transcript,
-.omp-draft {
+.omp-draft,
+.omp-draft-marks {
   font: var(--weight-regular) var(--text-sm) / var(--leading-read) var(--font-ui);
 }
 
@@ -2596,7 +2597,7 @@
   padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
-.omp-composer.is-waking .omp-draft {
+.omp-composer.is-waking .omp-draft-field {
   opacity: 0.6;
 }
 
@@ -2614,7 +2615,7 @@
   border-color: var(--color-line-strong);
 }
 
-.omp-compose-row > :is(.omp-cards, .omp-card-editor, .omp-draft) {
+.omp-compose-row > :is(.omp-cards, .omp-card-editor, .omp-draft-field) {
   flex-basis: 100%;
 }
 
@@ -2658,12 +2659,12 @@
 
 /* Commands only start a message, so it fades once there is one, keeping its place so nothing
    shifts under the pointer; the hint only says what Enter does with one. */
-.omp-compose-row:has(> .omp-draft:not(:placeholder-shown)) .omp-commands {
+.omp-compose-row:has(.omp-draft:not(:placeholder-shown)) .omp-commands {
   opacity: 0.3;
   pointer-events: none;
 }
 
-.omp-compose-row:has(> .omp-draft:placeholder-shown) .omp-compose-hint,
+.omp-compose-row:has(.omp-draft:placeholder-shown) .omp-compose-hint,
 .omp-composer.is-shell .omp-compose-hint {
   display: none;
 }
@@ -2778,23 +2779,57 @@
   }
 }
 
+/* The draft's Markdown is drawn styled in the marks under it, its own text transparent: both lay
+   text out alike. Inter widens with weight, so bold is an outline rather than a weight; the marks
+   reach a little past the text each side, for a quote's bar and a code band, and clip only by height. */
+.omp-draft-field {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.omp-draft,
+.omp-draft-marks {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 4;
+}
+
 .omp-draft {
+  position: relative;
   min-width: 0;
   resize: none;
   padding: 5px 0;
   border: 0;
   outline: none;
   background: transparent;
-  color: var(--color-text);
+  color: transparent;
+  caret-color: var(--color-text);
+}
+
+.omp-draft::selection {
+  color: transparent;
+}
+
+.omp-draft-marks {
+  inset: 0 calc(-1 * var(--space-2));
+  padding: 5px calc(var(--space-2) + var(--draft-bar, 0px)) 5px var(--space-2);
+  overflow: hidden;
+}
+
+.omp-draft-marks :is(.mk-strong, .mk-heading) {
+  font-weight: inherit;
+  -webkit-text-stroke: 0.4px currentcolor;
 }
 
 .omp-draft::placeholder {
   overflow: hidden;
+  color: var(--color-text-faint);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.omp-draft:disabled,
+.omp-draft-field:has(> .omp-draft:disabled),
 .omp-quote-input:disabled {
   opacity: 0.6;
 }
@@ -2804,7 +2839,7 @@
   background: color-mix(in oklch, var(--color-accent) 7%, var(--color-surface-raised));
 }
 
-.omp-composer.is-shell .omp-draft,
+.omp-composer.is-shell .omp-draft-marks,
 .omp-shell-label {
   color: var(--color-accent);
 }

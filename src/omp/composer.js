@@ -5,6 +5,7 @@ import { errorMessage } from '../ui/format.js';
 import { autosize } from '../ui/autosize.js';
 import { tabIndent } from '../ui/indent.js';
 import { onZoom } from '../ui/zoom.js';
+import { paintMarks } from '../ui/marks-layer.js';
 import { composeMessage, shellCommand } from './message.js';
 /** @import { QuoteComment } from './message.js' */
 
@@ -63,6 +64,10 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const draft = el('textarea', 'omp-draft');
   draft.rows = 1;
   draft.setAttribute('aria-label', 'Message the agent');
+  const marks = el('div', 'mk-layer omp-draft-marks');
+  marks.setAttribute('aria-hidden', 'true');
+  const field = el('div', 'omp-draft-field');
+  field.append(marks, draft);
   const sendBtn = button('btn btn-accent btn-icon omp-send');
   const sendIcon = svg('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' });
   const sendPath = svg('path');
@@ -104,7 +109,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const answerFoot = el('div', 'omp-compose-foot omp-answer-foot');
   answerFoot.hidden = true;
   answerFoot.append(dismissBtn, waits, submitBtn);
-  row.append(cards, editor, draft, foot, answerFoot, picker);
+  row.append(cards, editor, field, foot, answerFoot, picker);
   root.append(mark, row);
   tabIndent(root);
 
@@ -116,13 +121,23 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const previews = new Set();
 
   const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE);
-  const fit = () => autosize(draft, { max: maxHeight() });
+  /** The marks follow the draft's scroll, and leave room for its scrollbar where one takes width. */
+  const follow = () => {
+    marks.style.setProperty('--draft-bar', `${draft.offsetWidth - draft.clientWidth}px`);
+    marks.scrollTop = draft.scrollTop;
+  };
+  const fit = () => {
+    autosize(draft, { max: maxHeight() });
+    follow();
+  };
   const changed = () => {
-    fit();
     drawMode();
+    paintMarks(marks, draft.value, shell);
+    fit();
     onChange();
   };
   draft.addEventListener('input', changed);
+  draft.addEventListener('scroll', follow);
   const resizes = new ResizeObserver(fit);
   resizes.observe(pane);
   const offZoom = onZoom(fit);
