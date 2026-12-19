@@ -1,5 +1,6 @@
 /** Text size for the whole app, kept per browser. */
-import { button, el } from './dom.js';
+import { button, el, iconButton } from './dom.js';
+import { minusIcon, plusIcon } from './icons.js';
 import { readPref, writePref } from './prefs.js';
 
 const ZOOM_KEY = 'cockpit.zoom';
@@ -54,11 +55,9 @@ export function zoomControl() {
   const root = el('div', 'zoom');
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Text size');
-  const smaller = button('btn btn-icon', '−', () => setZoom(scale - 0.1));
-  smaller.setAttribute('aria-label', 'Smaller text');
+  const smaller = iconButton(minusIcon(), 'Smaller text', () => setZoom(scale - 0.1));
   const reset = button('btn btn-quiet zoom-level', '', () => setZoom(1));
-  const larger = button('btn btn-icon', '+', () => setZoom(scale + 0.1));
-  larger.setAttribute('aria-label', 'Larger text');
+  const larger = iconButton(plusIcon(), 'Larger text', () => setZoom(scale + 0.1));
   root.append(smaller, reset, larger);
   function draw() {
     const percent = `${Math.round(scale * 100)}%`;
