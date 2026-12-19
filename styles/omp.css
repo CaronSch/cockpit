@@ -247,12 +247,6 @@
   flex: none;
 }
 
-/* The window's head names the project, its hover card the whole path; only the phone, with no
-   such head, shows the directory here (phone.css). */
-.omp-info > .omp-cwd {
-  display: none;
-}
-
 /* Readings, not controls: one line of plain faint text. */
 .omp-info > .chip:not(.omp-badge-error) {
   padding: 0;

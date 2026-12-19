@@ -10,7 +10,7 @@ import { agoPrecise } from '../timeline/time.js';
 /** @param {() => boolean} shown */
 export function createInfoBar(shown) {
   const root = el('div', 'omp-info');
-  const cwd = el('span', 'chip omp-cwd');
+  const cwd = el('span', 'chip omp-meter omp-cwd');
   const progress = el('span', 'chip omp-progress');
   const bar = el('progress');
   bar.setAttribute('aria-label', 'Tasks done');

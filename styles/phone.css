@@ -294,15 +294,6 @@ body:has(.phone.is-edge-dragging) {
   font-size: inherit;
 }
 
-.phone .omp-info > .omp-cwd {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-.phone .omp-info > .omp-cwd:not(:last-child)::after {
-  content: '·';
-}
-
 .phone .omp-info > .omp-meter:not([hidden], :empty) ~ .omp-meter:not([hidden], :empty)::before {
   margin-inline-end: var(--space-1);
 }
