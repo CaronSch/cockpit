@@ -3,7 +3,7 @@ import { getDaemon, useScopedDaemon } from './daemon/client.js';
 import { unlockPhone } from './phone-lock.js';
 import { el } from './ui/dom.js';
 import { openContextMenu } from './ui/context-menu.js';
-import { arrowDownIcon, arrowUpIcon, bellIcon, recapIcon } from './ui/icons.js';
+import { arrowDownIcon, arrowUpIcon, backIcon, bellIcon, moreIcon, plusIcon, recapIcon } from './ui/icons.js';
 import { createPhoneNotify, pushSupported, tappedConversation } from './sessions/phone-notify.js';
 import { showConversation } from './sessions/running.js';
 import { WIDGETS } from './widgets/registry.js';
@@ -39,6 +39,9 @@ const SCREEN = { get: () => EMPTY, subscribe: () => () => {} };
 const noop = () => {};
 
 const notify = pushSupported() ? createPhoneNotify({ daemon, onOpen: (tapped) => showTapped(tapped), onChange: () => drawNotify() }) : null;
+backBtn.append(backIcon());
+newBtn.append(plusIcon());
+moreBtn.append(moreIcon());
 notifyBtn.append(bellIcon());
 
 /** @type {Partial<Record<ConnectionStatus, string>>} */

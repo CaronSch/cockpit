@@ -128,7 +128,6 @@ body:has(.phone.is-edge-dragging) {
   border: 0;
   border-radius: 50%;
   color: var(--color-text);
-  font: 400 26px / 1 var(--font-ui);
   cursor: pointer;
 }
 
@@ -147,10 +146,6 @@ body:has(.phone.is-edge-dragging) {
   backdrop-filter: blur(20px) saturate(1.6);
 }
 
-.phone-back {
-  padding-right: 2px;
-}
-
 .phone-bar :is(button, select):active {
   opacity: 0.55;
 }
@@ -164,9 +159,14 @@ body:has(.phone.is-edge-dragging) {
   color: var(--color-accent-ink);
 }
 
-.phone-notify .stroke-icon {
+:is(.phone-back, .phone-more, .phone-notify) .stroke-icon {
   width: 20px;
   height: 20px;
+}
+
+.phone-new .stroke-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .phone-notify[aria-pressed='false'] {

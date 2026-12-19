@@ -1,5 +1,5 @@
 /** The agent pane. */
-import { button, el } from '../ui/dom.js';
+import { button, el, iconButton } from '../ui/dom.js';
 import { showImage } from '../ui/image-viewer.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { DaemonError, getDaemon } from '../daemon/client.js';
@@ -12,7 +12,7 @@ import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { copyIcon, historyIcon, mirrorIcon, sparkleIcon } from '../ui/icons.js';
+import { arrowDownIcon, arrowUpIcon, copyIcon, historyIcon, mirrorIcon, sparkleIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -487,13 +487,13 @@ function createPane(body, ctx, daemon) {
     const info = createInfoBar(() => ctx.shown);
     const stopBtn = button('btn btn-quiet omp-stop', 'Stop', () => void stop());
     const navKey = MAC ? 'Meta' : 'Control';
-    const navButton = (/** @type {string} */ arrow, /** @type {string} */ label, /** @type {'previous' | 'next'} */ to) => {
-      const b = button('btn btn-quiet omp-nav-btn', arrow, () => follow.toResponse(to));
-      b.setAttribute('aria-label', label);
+    const navButton = (/** @type {SVGElement} */ arrow, /** @type {string} */ label, /** @type {'previous' | 'next'} */ to) => {
+      const b = iconButton(arrow, label, () => follow.toResponse(to));
+      b.classList.add('omp-nav-btn');
       b.setAttribute('aria-keyshortcuts', `${navKey}+Arrow${to === 'previous' ? 'Up' : 'Down'}`);
       return b;
     };
-    ctx.headActions.replaceChildren(navButton('↑', 'Previous response', 'previous'), navButton('↓', 'Next response', 'next'), stopBtn);
+    ctx.headActions.replaceChildren(navButton(arrowUpIcon(), 'Previous response', 'previous'), navButton(arrowDownIcon(), 'Next response', 'next'), stopBtn);
 
     const strip = el('div', 'omp-strip');
     const loginStrip = el('div', 'omp-strip omp-login');
