@@ -35,7 +35,7 @@ body {
   -webkit-touch-callout: none;
 }
 
-.phone .phone-view :is(input, textarea) {
+.phone .phone-view :is(input, textarea, .omp-draft-marks) {
   font-size: max(16px, var(--text-base));
 }
 
