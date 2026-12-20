@@ -33,7 +33,8 @@ import runs from './runs.js';
  *   one that shows them (`same`), else fills a `blank` one, else opens a tab beside it.
  * - `dragWidget` lets the user drop a new window as from the palette; `into` shows it in a window
  *   of `type` dropped on.
- * - `setUnread` lights the border and tab dot; `setActivity` the icon; `setLabel` names what it
+ * - `setUnread` lights the border and tab dot; `setActivity` the icon; `setDraft` puts a pencil by
+ *   the title and tab name while the user has something there unsent; `setLabel` names what it
  *   shows; `setCrumb` puts a quiet prefix before it in the head (the project), in the type's place.
  * - `headActions` holds the window's own controls in its head (they never drag it); `headInfo`,
  *   where the host has one (the phone), takes the window's readings under its title.
@@ -53,6 +54,7 @@ import runs from './runs.js';
  *   dragWidget(type: string, params: LeafParams, event: PointerEvent, options?: { label?: string, into?: boolean, onEnd?: (result: DragEndResult) => void }): void,
  *   setUnread(unread: boolean): void,
  *   setActivity(activity: WindowActivity): void,
+ *   setDraft(draft: boolean): void,
  *   setLabel(text: string | null): void,
  *   setCrumb(text: string | null): void,
  *   readonly headActions: HTMLElement,

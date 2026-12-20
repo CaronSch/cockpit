@@ -125,6 +125,7 @@ function mount(type, params) {
     dragWidget: noop,
     setUnread: noop,
     setActivity: noop,
+    setDraft: noop,
     setLabel(text) {
       label.textContent = text ?? untitled();
     },

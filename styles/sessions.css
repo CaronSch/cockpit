@@ -168,6 +168,18 @@
   white-space: nowrap;
 }
 
+.sessions-draft {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.sessions-draft svg {
+  width: 11px;
+  height: 11px;
+}
+
 .sessions-meta {
   display: flex;
   align-items: center;

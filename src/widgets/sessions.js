@@ -1,6 +1,7 @@
 /** omp conversations, one list, sortable and narrowed to a directory. */
 import { button, el } from '../ui/dom.js';
-import { archiveIcon, chevronIcon, filterIcon, listIcon, mailIcon, mailOpenIcon, openIcon, recapIcon, sortIcon, starIcon, unarchiveIcon } from '../ui/icons.js';
+import { archiveIcon, chevronIcon, filterIcon, listIcon, mailIcon, mailOpenIcon, openIcon, pencilIcon, recapIcon, sortIcon, starIcon, unarchiveIcon } from '../ui/icons.js';
+import { hasDraft, onDrafts } from '../omp/drafts.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { getDaemon } from '../daemon/client.js';
 import { SORT_KEYS, directoryCounts, displayTitle, isSortKey, naturalDir, relativeTime, sortSessions } from '../sessions/order.js';
@@ -366,6 +367,12 @@ function createSessionsWindow(body, ctx, daemon) {
     top.append(el('span', 'sessions-dir', project(c.cwd)));
     const work = workOf(c);
     if (work) top.append(el('span', 'sessions-work', `${work} running`));
+    // Drafts are this browser's, so the phone's list would not show the Mac's.
+    if (!phone && hasDraft(c.key)) {
+      const draft = el('span', 'sessions-draft');
+      draft.append(pencilIcon(), 'Draft');
+      top.append(draft);
+    }
     const said = state && state !== 'idle' ? state : unread ? 'done' : null;
     if (said) top.append(el('span', `sessions-state is-${said}`, STATE_LABELS[said]));
     else top.append(el('span', 'sessions-time', relativeTime(c.modifiedAt, now).replace(/ ago$/, '')));
@@ -526,7 +533,7 @@ function createSessionsWindow(body, ctx, daemon) {
       }
       if (several && isCollapsed(g)) return;
       live.add(c.key);
-      const signature = JSON.stringify([nameOf(c), c.firstPrompt, project(c.cwd), relativeTime(c.modifiedAt, now), showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file)]);
+      const signature = JSON.stringify([nameOf(c), c.firstPrompt, project(c.cwd), relativeTime(c.modifiedAt, now), showArchived(), isUnread(c), isPinned(c), stateOf(c), workOf(c), sessions.some((s) => s.file === c.file), hasDraft(c.key)]);
       let entry = rows.get(c.key);
       if (!entry || entry.signature !== signature) {
         const node = renderRow(c, now);
@@ -701,6 +708,7 @@ function createSessionsWindow(body, ctx, daemon) {
   if (!phone) widths.observe(root);
 
   const offUnread = daemon.onUnread(scheduleDraw);
+  const offDrafts = onDrafts(scheduleDraw);
   const offPins = daemon.onPins(scheduleDraw);
   const offSessions = daemon.onSessions(scheduleDraw);
   const offActivity = daemon.onActivity(scheduleDraw);
@@ -858,6 +866,7 @@ function createSessionsWindow(body, ctx, daemon) {
       requestSeq++;
       offSessions();
       offUnread();
+      offDrafts();
       offPins();
       offStatus();
       offActivity();
