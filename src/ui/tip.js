@@ -13,6 +13,8 @@ let lastPointer = 'mouse';
 function place() {
   if (!card || !anchor) return;
   const at = anchor.getBoundingClientRect();
+  // Measured from the left edge: left where the last card sat, it wraps to the room remaining there and is placed by that size.
+  card.style.left = '0';
   const size = card.getBoundingClientRect();
   const above = at.top - size.height - GAP >= EDGE;
   card.style.top = `${above ? at.top - size.height - GAP : at.bottom + GAP}px`;
