@@ -381,8 +381,11 @@ let dialogCount = 0;
 function dialog(request) {
   const id = `ui-${++dialogCount}`;
   out({ type: 'extension_ui_request', id, ...request });
+  if (request.method === 'form') forms.add(id);
   return new Promise((resolve) => dialogs.set(id, resolve));
 }
+/** Open `form` dialogs: a message from the user closes them, as it closes omp's `ask`. */
+const forms = new Set();
 
 function abortedReply() {
   const aborted = { role: 'assistant', content: [], provider: model.provider, model: model.id, usage, stopReason: 'aborted', errorMessage: 'Interrupted by user', timestamp: Date.now() };
@@ -403,6 +406,10 @@ const ASK_FORM =
 async function askTool() {
   const toolCallId = startTool('ask', { html: ASK_FORM }, 'Choosing a database');
   const reply = await dialog({ method: 'form', html: ASK_FORM });
+  if (reply.interrupted) {
+    endTool(toolCallId, 'ask', { content: [{ type: 'text', text: 'Ask interrupted by message' }], details: {} }, true);
+    return { error: 'interrupted by your message' };
+  }
   if (reply.cancelled) {
     endTool(toolCallId, 'ask', { content: [{ type: 'text', text: 'Ask tool was cancelled by the user' }], details: {} }, true);
     return null;
@@ -662,6 +669,7 @@ lines.on('line', (line) => {
     case 'extension_ui_response':
       dialogs.get(cmd.id)?.(cmd);
       dialogs.delete(cmd.id);
+      forms.delete(cmd.id);
       return;
     case 'set_host_tools':
       hostTools.clear();
@@ -812,6 +820,15 @@ lines.on('line', (line) => {
       ok(id, type);
       if (turn && cmd.streamingBehavior) {
         held.push({ text: cmd.message, queue: cmd.streamingBehavior === 'followUp' ? 'followUp' : 'steering' });
+        // As omp's `ask` does: the user's message closes an open question, and its answers are lost.
+        if (cmd.streamingBehavior !== 'followUp') {
+          for (const dialogId of forms) {
+            out({ type: 'extension_ui_request', id: `ui-cancel-${dialogId}`, method: 'cancel', targetId: dialogId });
+            dialogs.get(dialogId)?.({ interrupted: true });
+            dialogs.delete(dialogId);
+          }
+          forms.clear();
+        }
         return sayQueue();
       }
       return void runTurn(id, cmd.message);
