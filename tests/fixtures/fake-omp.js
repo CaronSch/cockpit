@@ -538,7 +538,7 @@ async function runPrompt(id, text, stopped) {
     }
     const steered = takeSteers();
     const heard = steered.length ? `\n\nAnd I read: ${steered.join(' / ')}` : '';
-    streamAssistant('error' in asked ? `I could not read your answer: ${asked.error}` : `You picked **${asked.answer}**.${heard}`);
+    streamAssistant('error' in asked ? `I could not read your answer: ${asked.error}.${heard}` : `You picked **${asked.answer}**.${heard}`);
   } else if (/approve/.test(text)) {
     const answer = await dialog({ method: 'confirm', title: 'Allow this command?', message: 'rm -rf build' });
     streamAssistant(answer.cancelled ? 'Approval cancelled.' : answer.confirmed ? 'Approved: going ahead.' : 'Denied: not running it.');
