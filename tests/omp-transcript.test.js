@@ -240,11 +240,12 @@ describe('an answer to the agent’s question', () => {
     assert.deepEqual(answers(state), [['cancelled', []]]);
   });
 
-  test('takes in the note sent with the answers, which stays a message where nothing was answered just before it', () => {
+  test('takes in the note sent after the answers, even past the reply to them, but not past another message', () => {
     const said = (/** @type {string} */ id, /** @type {string} */ text) =>
       frame({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }], attribution: 'user', timestamp: 3 }, messageId: id });
     const state = run([
       ...askResult('c5', { text: 'User answers: {}', details: { answers: [{ name: 'db', question: 'Which database?', answer: 'SQLite' }] } }),
+      frame({ type: 'message_end', message: assistant([{ type: 'text', text: 'SQLite it is.' }]), messageId: 'a-c5' }),
       said('n1', answerNote('Keep it in one file')),
       frame({ type: 'message_end', message: assistant([{ type: 'text', text: 'Noted.' }]), messageId: 'a-n1' }),
       said('n2', answerNote('Late')),

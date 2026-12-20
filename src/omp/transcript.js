@@ -576,9 +576,10 @@ function askAnswer(state, callId, details, text, isError) {
   if (item.kind === 'answer') touch(Object.assign(item, { answers, outcome }));
 }
 
-/** The answer a message follows with nothing said between them, if any. @param {Transcript} state @param {Item} item */
+/** The answer a message follows with no other message of the user's between them, if any. @param {Transcript} state @param {Item} item */
 function answerBefore(state, item) {
-  const before = state.items.slice(0, state.items.indexOf(item)).findLast((i) => i.kind === 'user' || i.kind === 'assistant' || i.kind === 'answer');
+  // The note goes after the answers, so the agent may have replied to them before it arrives.
+  const before = state.items.slice(0, state.items.indexOf(item)).findLast((i) => i.kind === 'user' || i.kind === 'answer');
   return before?.kind === 'answer' && before.outcome === 'answered' ? before : null;
 }
 
