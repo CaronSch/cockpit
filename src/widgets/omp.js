@@ -664,6 +664,7 @@ function createPane(body, ctx, daemon) {
       editorSeen = 0;
       unsubscribe = daemon.subscribe(id, (event) => {
         applyEvent(target, event);
+        if (target === state) sendHeldNote();
         if (target !== state && event.kind === 'session' && event.meta.status !== 'starting') {
           Object.assign(state, target);
           target = state;
@@ -1296,6 +1297,12 @@ function createPane(body, ctx, daemon) {
     const questions = new Map();
     /** Dialogs this window answered that omp has not yet closed. @type {Set<string>} */
     const answered = new Set();
+    /**
+     * A note typed with an answer, held until omp hands the agent the answers: omp closes a question that a message
+     * reaches first, so the note would arrive and the answers be lost.
+     * @type {{ tool: string | null, message: string, taken: { restore(): void } } | null}
+     */
+    let heldNote = null;
     /** The question the message box answers. */
     const asked = () => state.dialogs.find((d) => d.method === 'form') ?? null;
     /** @param {Dialog} dialog */
@@ -1310,9 +1317,29 @@ function createPane(body, ctx, daemon) {
       answered.add(dialog.id);
       daemon.respondUi(/** @type {string} */ (session), { type: 'extension_ui_response', id: dialog.id, ...payload }).catch((err) => {
         answered.delete(dialog.id);
+        heldNote?.taken.restore();
+        heldNote = null;
         addNote(state, 'error', 'dialog', errorMessage(err));
         schedule();
       });
+    }
+
+    /** Sends the held note once the agent has the answers: its `ask` has a result, or the turn is over. */
+    function sendHeldNote() {
+      if (!heldNote || !session) return;
+      const ask = heldNote.tool === null ? undefined : state.tools.get(heldNote.tool);
+      if (state.streaming && (ask?.status === 'pending' || ask?.status === 'running')) return;
+      const { message, taken } = heldNote;
+      heldNote = null;
+      daemon
+        .prompt(session, answerNote(message), state.streaming ? 'steer' : null, false)
+        .catch((err) => ({ ok: /** @type {const} */ (false), error: errorMessage(err) }))
+        .then((res) => {
+          if (res.ok) return;
+          taken.restore();
+          addNote(state, 'error', 'answer', `Your answers were sent, your note was not (${res.error}). It is back in the message box.`);
+          schedule();
+        });
     }
 
     async function submitAnswer() {
@@ -1325,16 +1352,9 @@ function createPane(body, ctx, daemon) {
       if (!state.dialogs.includes(dialog)) return;
       const outgoing = composer.compose({ withCards: true });
       if (outgoing.message) {
-        const taken = outgoing.take();
+        const ask = [...state.tools.values()].findLast((run) => run.name === 'ask' && (run.status === 'pending' || run.status === 'running'));
+        heldNote = { tool: ask?.id ?? null, message: outgoing.message, taken: outgoing.take() };
         hideSuggestions();
-        // Before the answer: omp holds a steer while its question waits and hands it to the agent right after the answers.
-        const res = await daemon.prompt(session, answerNote(outgoing.message), state.streaming ? 'steer' : null, false).catch((err) => ({ ok: /** @type {const} */ (false), error: errorMessage(err) }));
-        if (!res.ok) {
-          answered.delete(dialog.id);
-          taken.restore();
-          addNote(state, 'error', 'answer', `Nothing sent: the agent did not take your note (${res.error}).`);
-          return schedule();
-        }
       }
       answerDialog(dialog, { data });
     }
