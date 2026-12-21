@@ -34,6 +34,8 @@ export function mirrorArgs(target, sessionDir, conversation) {
     // The user's agent instructions can hold credentials.
     '--no-context-files', '--no-rules', '--no-skills',
     '--no-title', '--offline', '--auto-approve',
+    // Else omp leaves ~ for a temp dir, and reads beside a conversation in ~ find the wrong files.
+    '--allow-home',
     '--session-dir', sessionDir, '--session-id', sessionId,
     '--append-system-prompt', SYSTEM_PROMPT,
   ];
