@@ -2717,7 +2717,8 @@
   color: var(--color-text-faint);
 }
 
-.omp-compose-tools > .omp-mirror {
+.omp-compose-tools > .omp-mirror,
+.omp-compose-tools > .omp-optimize {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -2730,12 +2731,21 @@
   color: var(--color-text);
 }
 
-.omp-compose-tools > .omp-mirror .stroke-icon {
+.omp-compose-tools > .omp-mirror .stroke-icon,
+.omp-compose-tools > .omp-optimize .stroke-icon {
   width: 14px;
   height: 14px;
 }
 
 .omp-compose-tools > .omp-mirror[aria-pressed='true'] .stroke-icon {
+  color: var(--color-accent);
+}
+
+.omp-compose-tools > .omp-optimize[aria-busy='true'] {
+  color: var(--color-text);
+}
+
+.omp-compose-tools > .omp-optimize[aria-busy='true'] .stroke-icon {
   color: var(--color-accent);
 }
 

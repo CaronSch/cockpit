@@ -39,6 +39,7 @@ import { createForker, loadForks } from './forks.js';
 import { inherited } from '../src/omp/fork-family.js';
 import { nameFork } from './fork-title.js';
 import { suggestReply } from './reply-suggestion.js';
+import { createPromptOptimizer } from './prompt-optimizer.js';
 import { loadPhoneLock } from './phone-lock.js';
 import { loadPhoneTls } from './phone-tls.js';
 import { loadPush } from './push.js';
@@ -74,6 +75,7 @@ const ghOption = values.gh ?? process.env.COCKPIT_GH ?? 'gh';
 const ghPath = ghOption.includes('/') ? resolve(ghOption) : ghOption;
 const agyOption = values.agy ?? process.env.COCKPIT_AGY ?? (Bun.which('agy') ? 'agy' : join(homedir(), '.local', 'bin', 'agy'));
 const agyPath = agyOption.includes('/') ? ((await Bun.file(resolve(agyOption)).exists()) ? resolve(agyOption) : null) : Bun.which(agyOption);
+const uvPath = Bun.which('uv') ?? ((await Bun.file(join(homedir(), '.local', 'bin', 'uv')).exists()) ? join(homedir(), '.local', 'bin', 'uv') : null);
 const tailscaleOption = values.tailscale ?? process.env.COCKPIT_TAILSCALE ?? 'tailscale';
 const tailscalePath = tailscaleOption.includes('/') ? resolve(tailscaleOption) : tailscaleOption;
 const remotePort = Number(values['remote-port'] ?? process.env.COCKPIT_REMOTE_PORT ?? port);
@@ -351,6 +353,7 @@ const daemon = createDaemon({
   terminals,
   asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),
   suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
+  optimizePrompt: createPromptOptimizer({ runHelper, uvPath }),
   restart,
   updates,
   risks,
