@@ -3,6 +3,7 @@ import { button, el } from './dom.js';
 import { readPref, writePref } from './prefs.js';
 import { createAtom } from '../state/atom.js';
 
+// index.html's head script reads this key before the first paint: renaming it here alone brings back the flash of Midnight on reload.
 const SCHEME_KEY = 'cockpit.scheme';
 
 const SCHEMES = /** @type {const} */ ([
