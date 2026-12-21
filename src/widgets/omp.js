@@ -604,7 +604,7 @@ function createPane(body, ctx, daemon) {
       const speed = matchMedia('(prefers-reduced-motion: reduce)').matches ? Infinity : Math.max(1, Math.ceil(way.morph.steps / MORPH_FRAMES));
       return new Promise((arrived) => {
         const step = () => {
-          if (morphing !== way || !optimizing || closed) return arrived();
+          if (morphing !== way || !optimizing || optimizing.run.signal.aborted || closed) return arrived();
           way.step = Math.min(way.morph.steps, way.step + speed);
           composer.show((optimizing.shown = way.morph.at(way.step)));
           if (way.step < way.morph.steps) return frame.draw(step);
@@ -615,41 +615,37 @@ function createPane(body, ctx, daemon) {
       });
     }
 
-    function startOptimize() {
+    async function startOptimize() {
       const run = new AbortController();
       const current = (optimizing = { run, original: draft.value, shown: draft.value });
       const unchanged = { text: current.original, improved: false };
       draft.readOnly = true;
-      composer.root.classList.add('is-optimizing');
+      draft.focus();
       drawOptimize();
-      daemon
-        .optimizePrompt(current.original, run.signal, (candidate) => void (run.signal.aborted || morphTo(candidate)))
-        .then(
-          (result) => {
-            if (!result.improved) addNote(state, 'info', 'optimize', 'Optimize found no clearer version of this draft.');
-            return result.improved ? result : unchanged;
-          },
-          (err) => {
-            if (!run.signal.aborted) addNote(state, 'error', 'optimize', `Not optimized: ${errorMessage(err)}`);
-            return unchanged;
-          },
-        )
-        .then(async (end) => {
-          if (!run.signal.aborted) await morphTo(end.text);
-          if (optimizing !== current) return;
-          optimizing = morphing = null;
-          draft.readOnly = false;
-          composer.root.classList.remove('is-optimizing');
-          if (closed) return;
-          // The exact text, not the animation's last frame; and nothing over text someone else put there.
-          if (draft.value === current.shown) {
-            composer.setText(end.text);
-            optimized = end.improved ? { before: current.original, after: draft.value } : null;
-          }
-          drawOptimize();
-          schedule();
-        });
+      let end = unchanged;
+      try {
+        const result = await daemon.optimizePrompt(current.original, run.signal, (candidate) => void morphTo(candidate));
+        if (result.improved) end = result;
+        else addNote(state, 'info', 'optimize', 'Optimize found no clearer version of this draft.');
+      } catch (err) {
+        if (!run.signal.aborted) addNote(state, 'error', 'optimize', `Not optimized: ${errorMessage(err)}`);
+      }
+      if (!run.signal.aborted) await morphTo(end.text);
+      if (run.signal.aborted) end = unchanged;
+      optimizing = morphing = null;
+      draft.readOnly = false;
+      if (closed) return;
+      // The exact text, not the animation's last frame; and nothing over text someone else put there.
+      if (draft.value === current.shown) {
+        composer.setText(end.text);
+        optimized = end.improved ? { before: current.original, after: draft.value } : null;
+      }
+      drawOptimize();
+      schedule();
     }
+
+    /** The draft as the user wrote it, while Optimize shows its search in the box. */
+    const typedDraft = () => (optimizing?.shown === draft.value ? optimizing.original : draft.value);
 
     /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from, else the latest choice in any conversation. */
     function mirrorOn() {
@@ -840,9 +836,7 @@ function createPane(body, ctx, daemon) {
     function keepDraft() {
       const key = draftKey();
       if (!key) return;
-      const kept = composer.kept;
-      const text = rewind ? rewind.draft : optimizing?.shown === kept.text ? optimizing.original : kept.text;
-      writeDraft(key, { ...kept, text });
+      writeDraft(key, { ...composer.kept, text: rewind ? rewind.draft : typedDraft() });
     }
     const kept = draftKey();
     if (kept) composer.load(readDraft(kept));
@@ -885,7 +879,7 @@ function createPane(body, ctx, daemon) {
       if (state.streaming || agy()) return;
       const point = rewindPoint(state.items, key);
       if (!point) return;
-      rewind = { key, point, draft: rewind?.draft ?? draft.value };
+      rewind = { key, point, draft: rewind?.draft ?? typedDraft() };
       composer.setText(point.text);
       hideSuggestions();
       draft.focus();
@@ -978,7 +972,8 @@ function createPane(body, ctx, daemon) {
     function takeBack(text) {
       void rpc({ type: 'remove_queued_message', message: text, queue: 'followUp' }).then((res) => {
         if (!res?.success || !res.data?.removed) return;
-        composer.setText(draft.value ? `${text}\n\n${draft.value}` : text);
+        const typed = typedDraft();
+        composer.setText(typed ? `${text}\n\n${typed}` : text);
         draft.focus();
       });
     }
@@ -1107,7 +1102,7 @@ function createPane(body, ctx, daemon) {
       if (!res?.stopped) return;
       const texts = res.restored.map((t) => (isContinueDirective(t) ? '.' : t));
       if (texts.length) {
-        composer.setText([...texts, draft.value].filter(Boolean).join('\n\n'));
+        composer.setText([...texts, typedDraft()].filter(Boolean).join('\n\n'));
         draft.focus();
       }
     }
@@ -1182,7 +1177,7 @@ function createPane(body, ctx, daemon) {
         draft.focus();
         return;
       }
-      startOptimize();
+      void startOptimize();
     });
     /** omp's providers to sign in to, the ones it is signed in to marked. @param {HTMLElement} anchor */
     const openSignIn = (anchor) =>
@@ -1320,13 +1315,14 @@ function createPane(body, ctx, daemon) {
     const history = createPromptHistory(() => sentPrompts(state.items, state.waiting));
     draft.addEventListener('input', updateSuggestions);
     draft.addEventListener('keydown', (e) => {
-      if (e.isComposing || suggestions.key(e)) return;
-      if (e.key === 'Enter' && asked()) return;
-      if (e.key === 'Enter' && e.altKey && !(e.shiftKey || e.metaKey || e.ctrlKey) && !optimizeBtn.hidden) {
+      if (e.isComposing) return;
+      if (e.key === 'Enter' && e.altKey && !(e.shiftKey || e.metaKey || e.ctrlKey) && !optimizeBtn.hidden && !asked()) {
         e.preventDefault();
-        if (!optimizeBtn.disabled) optimizeBtn.click();
+        optimizeBtn.click();
         return;
       }
+      if (suggestions.key(e)) return;
+      if (e.key === 'Enter' && asked()) return;
       // The draft is the search's until it ends: Esc stops it, and nothing sends or replaces what it shows.
       if (optimizing) {
         if (e.key === 'Escape') optimizing.run.abort();
@@ -1784,6 +1780,7 @@ function createPane(body, ctx, daemon) {
         }
       }
       drawOptimize();
+      drawHint();
       node.classList.toggle('is-agy', agy());
       const known = meta()?.harness ?? asleep?.harness;
       if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
@@ -1793,24 +1790,30 @@ function createPane(body, ctx, daemon) {
     function drawComposer() {
       composer.root.classList.toggle('is-waking', waking !== null);
       const hints = coarse.matches ? '' : agy() ? '. @ files, # pull requests, / commands' : '. @ files, # pull requests, / commands, ! shell';
-      const steerKey = MAC ? '⌘↵' : 'Ctrl+↵';
       const busy = agy()
         ? `Antigravity is working…${coarse.matches ? '' : ' (Esc stops)'}`
         : coarse.matches
           ? 'Queue a message for when it’s done'
           : 'Queue a message for when it’s done · Esc stops';
       const asking = asked();
+      // A question's form takes the box: the search gives it back as the user wrote it.
+      if (asking && optimizing) optimizing.run.abort();
       const seconds = typeof asking?.timeout === 'number' ? Math.round(asking.timeout / 1000) : null;
       composer.setAnswer(asking && { waits: seconds === null ? null : `Sends the preselected answers after ${seconds} s` });
       draft.placeholder = asking ? 'Add a note to your answer…' : state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
-      const optimizeKey = daemon.settings()?.promptOptimizer && !coarse.matches ? ` · ${MAC ? '⌥↵' : 'Alt+↵'} optimize` : '';
-      composer.setHint(!state.streaming ? `↵ send · ⇧↵ new line${optimizeKey}` : agy() ? '' : `↵ queue · ${steerKey} send now`);
+      drawHint();
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
         updateSuggestions();
         draft.focus();
       }
+    }
+
+    /** What Enter does, and the Optimize key while its chip shows. */
+    function drawHint() {
+      const optimizeKey = optimizeBtn.hidden ? '' : ` · ${MAC ? '⌥↵' : 'Alt+↵'} optimize`;
+      composer.setHint(!state.streaming ? `↵ send · ⇧↵ new line${optimizeKey}` : agy() ? '' : `↵ queue · ${MAC ? '⌘↵' : 'Ctrl+↵'} send now`);
     }
 
     function fillCarried() {

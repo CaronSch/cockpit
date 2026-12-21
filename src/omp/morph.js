@@ -17,18 +17,15 @@ export function morph(from, to) {
     steps,
     /** @param {number} step */
     at(step) {
-      let left = Math.max(0, Math.min(step, steps));
+      let left = step;
       let text = '';
       for (const s of segments) {
         if (s.from === s.to) {
           text += s.from;
           continue;
         }
-        const cost = s.from.length + s.to.length;
-        if (left >= cost) text += s.to;
-        else if (left < s.from.length) text += s.from.slice(0, s.from.length - left);
-        else text += s.to.slice(0, left - s.from.length);
-        left = Math.max(0, left - cost);
+        text += left < s.from.length ? s.from.slice(0, s.from.length - left) : s.to.slice(0, left - s.from.length);
+        left = Math.max(0, left - s.from.length - s.to.length);
       }
       return text;
     },

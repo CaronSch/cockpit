@@ -2830,7 +2830,7 @@
   caret-color: var(--color-text);
 }
 
-.omp-composer.is-optimizing .omp-draft {
+.omp-draft[readonly] {
   caret-color: transparent;
 }
 

@@ -731,7 +731,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               },
               cancel: () => stop.abort(),
             });
-            return new Response(body, { headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } });
+            return new Response(body, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson' } });
           }),
         }),
         '/api/history/archive': api({
