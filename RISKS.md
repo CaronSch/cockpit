@@ -141,6 +141,11 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
   overlay.** An account a selector cannot name (no email) is not ordered; two policies naming one
   account stop omp, so an order is tried on a test omp first. Sign: orders refused or ignored.
   *Response:* re-read `auth/policy.ts`, `auth/rank.ts`, `usage-report.ts`; update `accounts.js`.
+- **A conversation's account leans on `priority`, `reclaimAbovePct` and `get_logout_accounts`'
+  `active`** (`pickPolicies`, `src/ui/account-menu.js`): omp keeps a session on its account across
+  restarts, so a pick takes it over only by reclaim; the chip reads where it runs from `active`.
+  Sign: a pick that never takes over, no account ever shown in use. *Response:* re-read
+  `auth/select.ts` (`automaticPinWouldBeEvicted`), `auth/affinity.ts`, `helpers/logout.ts`.
 
 ## When `gh` is upgraded past 2.103.3, or Cursor changes Bugbot
 

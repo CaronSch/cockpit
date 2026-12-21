@@ -25,7 +25,7 @@ export const GROUPS = [
   { id: 'workspaces', label: 'Workspaces', detail: 'Window layouts, their settings and where conversations started.' },
   { id: 'settings', label: 'Cockpit settings', detail: 'Daemon preferences, connector choices, account order and nicknames, dismissed risk notices, and your improvement catalog and answers to its hints.' },
   { id: 'agent', label: 'Agent setup', detail: 'omp and Claude settings, instructions, skills, commands, agents and extensions. May contain secrets or run code.' },
-  { id: 'metadata', label: 'Conversation details', detail: 'Pins, unread marks, forks, recaps, plans, comments, side questions, reviews, problems and stats.' },
+  { id: 'metadata', label: 'Conversation details', detail: 'Pins, unread marks, forks, recaps, plans, comments, side questions, reviews, problems, account picks and stats.' },
   { id: 'automation', label: 'Automation', detail: 'Scheduled prompts and past runs, and Bugbot watches. These can send messages to agents.' },
   { id: 'browser', label: 'This browser', detail: 'Unsent drafts and preferences from this browser profile.' },
 ];
@@ -34,7 +34,7 @@ const ROOTS = /** @type {const} */ (['state', 'agent', 'sessions', 'claude']);
 const STATE = new Map([
   ['workspaces.json', 'workspaces'], ['origins.json', 'workspaces'],
   ['settings.json', 'settings'], ['connectors.json', 'settings'], ['accounts.json', 'settings'], ['risks-seen.json', 'settings'], ['improvements.json', 'settings'],
-  ['pins.json', 'metadata'], ['unread.json', 'metadata'], ['forks.json', 'metadata'],
+  ['pins.json', 'metadata'], ['unread.json', 'metadata'], ['forks.json', 'metadata'], ['account-picks.json', 'metadata'],
   ['recaps.json', 'metadata'], ['problems.json', 'metadata'], ['stats.json', 'metadata'],
   ['schedule.json', 'automation'], ['bugbot.json', 'automation'],
 ]);
