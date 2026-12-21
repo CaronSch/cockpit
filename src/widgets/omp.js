@@ -1826,7 +1826,8 @@ function createPane(body, ctx, daemon) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let coldTimer;
     function drawCold() {
-      const at = coldAfterMs === null || agy() ? null : coldAt(state, coldAfterMs);
+      // The phone shows one conversation at a time, so dimming it marks nothing apart and only makes it harder to read.
+      const at = coldAfterMs === null || agy() || body.closest('.phone') ? null : coldAt(state, coldAfterMs);
       const wait = at === null ? null : at - Date.now();
       node.classList.toggle('is-cold', wait !== null && wait <= 0);
       clearTimeout(coldTimer);
