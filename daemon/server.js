@@ -712,12 +712,12 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           },
         }),
         '/api/optimize-prompt': viewing({
-          POST: async (req) => {
+          POST: transfer(async (req) => {
             const { text } = (await readJson(req)) ?? {};
             if (typeof text !== 'string' || !text.trim() || text.length > MAX_DRAFT_CHARS) throw new Refused(400, `expected { text: string } of at most ${MAX_DRAFT_CHARS} characters`);
             if (!settings.all().promptOptimizer) throw new Refused(409, 'Optimize is off in Settings');
             return json(await optimizePrompt(text, req.signal));
-          },
+          }),
         }),
         '/api/history/archive': api({
           POST: async (req) => {

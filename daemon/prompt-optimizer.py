@@ -11,21 +11,13 @@ sys.stdout = sys.stderr
 
 
 def ask(kind, text):
-    protocol.write(json.dumps({"ask": kind, "text": text}) + "\n")
-    protocol.flush()
-    reply = json.loads(sys.stdin.readline())
-    if "error" in reply:
-        raise RuntimeError(reply["error"])
-    return reply
+    print(json.dumps({"ask": kind, "text": text}), file=protocol, flush=True)
+    return json.loads(sys.stdin.readline())
 
 
 def evaluate(candidate):
     reply = ask("judge", candidate)
     return reply["score"], {"Feedback": reply["feedback"]}
-
-
-def reflect(prompt):
-    return ask("reflect", prompt if isinstance(prompt, str) else json.dumps(prompt))["text"]
 
 
 job = json.loads(sys.stdin.readline())
@@ -35,9 +27,8 @@ result = optimize_anything(
     objective=job["objective"],
     background=job["background"],
     config=GEPAConfig(
-        engine=EngineConfig(max_metric_calls=job["maxEvals"], parallel=False, display_progress_bar=False),
-        reflection=ReflectionConfig(reflection_lm=reflect),
+        engine=EngineConfig(max_metric_calls=job["maxEvals"], parallel=False),
+        reflection=ReflectionConfig(reflection_lm=lambda prompt: ask("reflect", prompt)["text"]),
     ),
 )
-protocol.write(json.dumps({"done": result.best_candidate, "improved": result.best_idx != 0}) + "\n")
-protocol.flush()
+print(json.dumps({"done": result.best_candidate, "improved": result.best_idx != 0}), file=protocol, flush=True)

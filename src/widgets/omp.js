@@ -1102,6 +1102,7 @@ function createPane(body, ctx, daemon) {
     });
     optimizeBtn.addEventListener('click', () => {
       if (optimizing) return optimizing.abort();
+      hideSuggestions();
       if (optimized) {
         composer.setText(optimized.before);
         draft.focus();
@@ -1117,6 +1118,7 @@ function createPane(body, ctx, daemon) {
             if (draft.value !== text) addNote(state, 'info', 'optimize', 'Optimize finished after the draft changed, so your draft was kept.');
             else if (!result.improved) addNote(state, 'info', 'optimize', 'Optimize found no clearer version of this draft.');
             else {
+              hideSuggestions();
               composer.setText(result.text);
               optimized = { before: text, after: draft.value };
             }
@@ -1124,7 +1126,8 @@ function createPane(body, ctx, daemon) {
           (err) => run.signal.aborted || addNote(state, 'error', 'optimize', `Not optimized: ${errorMessage(err)}`),
         )
         .finally(() => {
-          if (optimizing === run) optimizing = null;
+          optimizing = null;
+          if (closed) return;
           drawOptimize();
           schedule();
         });
@@ -1891,6 +1894,7 @@ function createPane(body, ctx, daemon) {
       recapTarget: () => ({ id: ompId(), journal: file, name: conversationName(state) ?? params().name ?? null, cwd: cwd() || null }),
       destroy() {
         closed = true;
+        optimizing?.abort();
         unsubscribe();
         lines.destroy();
         info.destroy();

@@ -1,5 +1,6 @@
 /** Optimize: rewrites a prompt draft with GEPA, whose judge and reflection calls a small model answers through omp. */
 import { join } from 'node:path';
+import { createFrameDecoder } from './frame-decoder.js';
 import { defuseMentions, restoreMentions } from '../src/omp/defuse-mentions.js';
 /** @import { RunModelHelper } from './model-helper.js' */
 
@@ -37,17 +38,6 @@ function parseGrade(answer) {
   return { score: Math.min(Math.max(Number(score[1]) / 10, 0), 1), feedback };
 }
 
-/** @param {ReadableStream<Uint8Array>} stream */
-async function* lines(stream) {
-  const decoder = new TextDecoder();
-  let rest = '';
-  for await (const chunk of stream) {
-    const parts = (rest + decoder.decode(chunk, { stream: true })).split('\n');
-    rest = parts.pop() ?? '';
-    yield* parts.filter((line) => line.trim());
-  }
-}
-
 /** @param {{ runHelper: RunModelHelper, uvPath: string | null }} options @returns {OptimizePrompt} */
 export function createPromptOptimizer({ runHelper, uvPath }) {
   return async function optimizePrompt(draft, signal) {
@@ -79,21 +69,30 @@ export function createPromptOptimizer({ runHelper, uvPath }) {
       proc.stdin.flush();
     };
     send({ draft, objective: OBJECTIVE, background: BACKGROUND, maxEvals: MAX_EVALS });
+    const decoder = createFrameDecoder();
     /** @type {Optimized | null} */
     let result = null;
-    for await (const line of lines(proc.stdout)) {
-      const message = JSON.parse(line);
-      if (typeof message.done === 'string') {
-        result = { text: message.done.trim(), improved: message.improved === true };
-        continue;
+    /** @param {ReturnType<typeof decoder.push>} frames */
+    const answer = async (frames) => {
+      for (const decoded of frames) {
+        if (!decoded.ok) throw new Error(`GEPA wrote an unreadable line: ${decoded.line.slice(0, 200)}`);
+        const message = decoded.frame;
+        if (typeof message.done === 'string') result = { text: message.done.trim(), improved: message.improved === true };
+        else send(await (message.ask === 'judge' ? judge(String(message.text)) : reflect(String(message.text))));
       }
-      const reply = await (message.ask === 'judge' ? judge(String(message.text)) : reflect(String(message.text))).catch((/** @type {unknown} */ err) => ({
-        error: err instanceof Error ? err.message : String(err),
-      }));
-      if (proc.exitCode === null && !signal.aborted) send(reply);
+    };
+    /** A failed model call stops the driver: GEPA would otherwise take a failed rewrite as no better one. @type {unknown} */
+    let failure = null;
+    try {
+      for await (const chunk of proc.stdout) await answer(decoder.push(chunk));
+      await answer(decoder.end());
+    } catch (err) {
+      failure = err;
+      proc.kill();
     }
     const code = await proc.exited;
     if (signal.aborted) throw new Error('Optimize was stopped');
+    if (failure) throw failure;
     if (proc.signalCode) throw new Error(`Optimize took longer than ${RUN_TIMEOUT_MS / 1000} s`);
     if (code !== 0 || !result) throw new Error((await errors).trim().split('\n').at(-1) || `GEPA exited with ${code}`);
     return result;

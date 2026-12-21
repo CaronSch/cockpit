@@ -2625,6 +2625,19 @@
   align-items: center;
   gap: 2px;
   min-width: 0;
+  container-type: inline-size;
+}
+
+@container (max-width: 340px) {
+  .omp-compose-tools > :is(.omp-mirror, .omp-optimize) > span {
+    display: none;
+  }
+}
+
+@container (max-width: 260px) {
+  .omp-compose-hint {
+    display: none;
+  }
 }
 
 /* Its first button's icon lines up with the draft's text. */
