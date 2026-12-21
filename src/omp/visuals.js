@@ -95,7 +95,7 @@ async function keep(key, svg) {
 }
 
 /** A chart's series colours, in the order Vega deals them: the scheme's accent first, then hues apart from it. */
-const SERIES = ['--color-accent', '--color-family-2', '--color-warn', '--color-family-4', '--color-ok', '--color-family-3', '--color-family-5', '--color-danger', '--color-family-6'];
+const SERIES = ['--color-accent', '--color-family-2', '--color-warn', '--color-family-4', '--color-ok', '--color-family-3', '--color-family-5', '--color-danger', '--color-family-6', '--color-text-faint'];
 
 /** @typedef {ReturnType<typeof schemeColours>} Colours */
 /** The page's colour scheme as hex, which Mermaid and Vega take where CSS would not reach. */
