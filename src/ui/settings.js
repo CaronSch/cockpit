@@ -5,6 +5,7 @@ import { openPhoneSetup, remoteText } from './phone-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
 import { zoomControl } from './zoom.js';
+import { schemeControl } from './scheme.js';
 import { readPref, writePref } from './prefs.js';
 import { errorMessage } from './format.js';
 import { openModelPicker, shortModelName } from './model-picker.js';
@@ -290,6 +291,8 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
   });
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   const zoom = actionRow('Text size', `Also ${mod}+ and ${mod}− anywhere; ${mod}0 resets`, zoomControl()).row;
+  const colours = actionRow('Colours', 'How Cockpit looks in this browser', schemeControl()).row;
+  colours.classList.add('settings-scheme');
 
   /** @param {() => void} fn */
   const leave = (fn) => () => {
@@ -322,7 +325,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     const browserRows = [...SETTINGS.map((s) => switchRow(s.label, s.detail, now[s.key], (on) => setSetting(s.key, on)).row), notificationsRow(notifier)];
     if (!atDaemon) {
       live = null;
-      body.replaceChildren(section('This browser', zoom, ...browserRows), el('p', 'config-detail', 'The daemon’s settings show once it answers.'));
+      body.replaceChildren(section('This browser', colours, zoom, ...browserRows), el('p', 'config-detail', 'The daemon’s settings show once it answers.'));
       return;
     }
     const switches = DAEMON_SETTINGS.map((setting) => {
@@ -345,7 +348,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     };
     live.mirror.show(atDaemon);
     body.replaceChildren(
-      section('This browser', zoom, ...browserRows),
+      section('This browser', colours, zoom, ...browserRows),
       section('Agents & daemon', ...switches, pullHostsRow(daemon, atDaemon.pullHosts)),
       section('Prompt mirroring', ...live.mirror.rows),
       section('Agents’ browser', live.browser.root),
