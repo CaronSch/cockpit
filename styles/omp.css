@@ -871,7 +871,7 @@
 }
 
 :is(.omp-rewind-btn, .md-table-copy, .md-code-copy):hover {
-  background: color-mix(in oklch, var(--color-surface-raised), white 6%);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-text) 6%);
   color: var(--color-text);
 }
 

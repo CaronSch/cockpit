@@ -4,6 +4,7 @@ import { button, el } from '../ui/dom.js';
 import { expandIcon } from '../ui/icons.js';
 import { fillViewer, panZoom, showLive } from '../ui/image-viewer.js';
 import { openContextMenu } from '../ui/context-menu.js';
+import { hexColor, onScheme } from '../ui/scheme.js';
 import { renderCode } from './code-copy.js';
 import { safeSpec } from './chart-spec.js';
 import { copyReport } from './table-copy.js';
@@ -93,21 +94,45 @@ async function keep(key, svg) {
   };
 }
 
-const INK = { text: '#fafafb', dim: '#bdbdc1', faint: '#85858b', line: '#2e2e31', grid: 'rgba(255, 255, 255, 0.07)' };
-const SURFACE = { window: '#151517', raised: '#1f1f22', edge: '#3c3c42' };
-const PALETTE = ['#818cf8', '#22d3ee', '#fbbf24', '#f472b6', '#34d399', '#a78bfa', '#fb923c', '#38bdf8', '#a3e635', '#fb7185'];
-const EDGE = '#5d6080';
-/** @param {string} size */
-const mermaidCss = (size) => `
+/** A chart's series colours, in the order Vega deals them: the scheme's accent first, then hues apart from it. */
+const SERIES = ['--color-accent', '--color-family-2', '--color-warn', '--color-family-4', '--color-ok', '--color-family-3', '--color-family-5', '--color-danger', '--color-family-6', '--color-text-faint'];
+
+/** @typedef {ReturnType<typeof schemeColours>} Colours */
+/** The page's colour scheme as hex, which Mermaid and Vega take where CSS would not reach. */
+function schemeColours() {
+  /** @param {string} token @param {string} into @param {number} percent */
+  const mix = (token, into, percent) => hexColor(`color-mix(in oklch, var(${token}), ${into} ${percent}%)`);
+  return {
+    ink: {
+      text: hexColor('var(--color-text)'),
+      dim: hexColor('var(--color-text-dim)'),
+      faint: hexColor('var(--color-text-faint)'),
+      line: mix('--color-surface', 'var(--color-text)', 12),
+      grid: mix('--color-text', 'transparent', 93),
+    },
+    surface: {
+      window: hexColor('var(--color-surface)'),
+      raised: hexColor('var(--color-surface-raised)'),
+      edge: mix('--color-surface', 'var(--color-text)', 22),
+    },
+    edge: mix('--color-text-faint', 'var(--color-accent)', 30),
+    note: mix('--color-surface-raised', 'var(--color-accent)', 12),
+    noteEdge: mix('--color-surface', 'var(--color-accent)', 40),
+    cluster: mix('--color-text', 'transparent', 98),
+    category: SERIES.map((token) => hexColor(`var(${token})`)),
+  };
+}
+/** @param {string} size @param {Colours} c */
+const mermaidCss = (size, c) => `
   .node rect, .node polygon, .node path, .node circle, .node ellipse, .cluster rect, .actor, .note, .labelBox { filter: none !important; }
   .node rect, .cluster rect, .actor, .note, .labelBox { rx: 8px; ry: 8px; }
   .node .label text, .nodeLabel, text.actor > tspan { font-weight: 500; }
   text.actor, text.actor > tspan, .messageText, .noteText, .noteText > tspan, .labelText, .loopText { font-size: ${size} !important; }
   .flowchart-link, .messageLine0, .messageLine1 { stroke-width: 1.25px; }
-  .edgeLabel text, .edgeLabel tspan, .messageText { fill: ${INK.dim} !important; }
+  .edgeLabel text, .edgeLabel tspan, .messageText { fill: ${c.ink.dim} !important; }
   .cluster rect { stroke-dasharray: 4 3; }
-  .cluster-label text, .cluster-label tspan { fill: ${INK.faint} !important; }
-  marker path, .arrowheadPath { fill: ${EDGE} !important; stroke: none !important; }
+  .cluster-label text, .cluster-label tspan { fill: ${c.ink.faint} !important; }
+  marker path, .arrowheadPath { fill: ${c.edge} !important; stroke: none !important; }
 `;
 const font = () => getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim() || 'monospace';
 function textSize() {
@@ -137,7 +162,8 @@ function refusal(uri) {
 // Settings a diagram's own directives and front matter may not change, beside those Mermaid locks itself (its `secure` list, which this one joins).
 const MERMAID_LOCKED = ['theme', 'themeVariables', 'themeCSS', 'fontFamily', 'altFontFamily', 'htmlLabels', 'flowchart', 'sequence'];
 
-function mermaidConfig() {
+/** @param {Colours} c */
+function mermaidConfig(c) {
   const size = textSize();
   return {
     startOnLoad: false,
@@ -150,40 +176,40 @@ function mermaidConfig() {
       fontSize: size,
       fontFamily: font(),
       background: 'transparent',
-      primaryColor: SURFACE.raised,
-      primaryBorderColor: SURFACE.edge,
-      primaryTextColor: INK.text,
-      secondaryColor: SURFACE.window,
-      secondaryBorderColor: SURFACE.edge,
-      secondaryTextColor: INK.text,
-      tertiaryColor: SURFACE.window,
-      tertiaryBorderColor: SURFACE.edge,
-      tertiaryTextColor: INK.text,
-      mainBkg: SURFACE.raised,
-      nodeBorder: SURFACE.edge,
-      textColor: INK.text,
-      titleColor: INK.text,
-      lineColor: EDGE,
-      clusterBkg: 'rgba(255, 255, 255, 0.02)',
-      clusterBorder: SURFACE.edge,
-      edgeLabelBackground: SURFACE.window,
-      actorBkg: SURFACE.raised,
-      actorBorder: SURFACE.edge,
-      actorTextColor: INK.text,
-      actorLineColor: INK.line,
-      signalColor: EDGE,
-      signalTextColor: INK.dim,
-      labelBoxBkgColor: SURFACE.raised,
-      labelBoxBorderColor: SURFACE.edge,
-      labelTextColor: INK.text,
-      loopTextColor: INK.dim,
-      noteBkgColor: '#23243a',
-      noteBorderColor: '#3f4275',
-      noteTextColor: INK.text,
-      activationBkgColor: SURFACE.raised,
-      activationBorderColor: SURFACE.edge,
+      primaryColor: c.surface.raised,
+      primaryBorderColor: c.surface.edge,
+      primaryTextColor: c.ink.text,
+      secondaryColor: c.surface.window,
+      secondaryBorderColor: c.surface.edge,
+      secondaryTextColor: c.ink.text,
+      tertiaryColor: c.surface.window,
+      tertiaryBorderColor: c.surface.edge,
+      tertiaryTextColor: c.ink.text,
+      mainBkg: c.surface.raised,
+      nodeBorder: c.surface.edge,
+      textColor: c.ink.text,
+      titleColor: c.ink.text,
+      lineColor: c.edge,
+      clusterBkg: c.cluster,
+      clusterBorder: c.surface.edge,
+      edgeLabelBackground: c.surface.window,
+      actorBkg: c.surface.raised,
+      actorBorder: c.surface.edge,
+      actorTextColor: c.ink.text,
+      actorLineColor: c.ink.line,
+      signalColor: c.edge,
+      signalTextColor: c.ink.dim,
+      labelBoxBkgColor: c.surface.raised,
+      labelBoxBorderColor: c.surface.edge,
+      labelTextColor: c.ink.text,
+      loopTextColor: c.ink.dim,
+      noteBkgColor: c.note,
+      noteBorderColor: c.noteEdge,
+      noteTextColor: c.ink.text,
+      activationBkgColor: c.surface.raised,
+      activationBorderColor: c.surface.edge,
     },
-    themeCSS: mermaidCss(size),
+    themeCSS: mermaidCss(size, c),
     htmlLabels: false,
     flowchart: { useMaxWidth: false, htmlLabels: false, curve: 'basis', wrappingWidth: 200, nodeSpacing: 28, rankSpacing: 40, padding: 12 },
     sequence: {
@@ -203,19 +229,21 @@ function mermaidConfig() {
   };
 }
 
-let mermaidReady = false;
+/** @type {Looks | null} Looks Mermaid was last given. */
+let mermaidLooks = null;
 let mermaidCount = 0;
 let mermaidTurn = Promise.resolve();
 /** @param {string} source @returns {Promise<string>} */
 async function drawMermaid(source) {
   await load(SCRIPTS.mermaid);
   const mermaid = /** @type {any} */ (window).mermaid;
-  if (!mermaidReady) {
-    mermaid.initialize(looks().mermaid);
-    mermaidReady = true;
-  }
+  const now = looks();
   const id = `md-mermaid-${++mermaidCount}`;
-  const drawn = mermaidTurn.then(() => mermaid.render(id, source));
+  const drawn = mermaidTurn.then(() => {
+    if (mermaidLooks !== now) mermaid.initialize(now.mermaid);
+    mermaidLooks = now;
+    return mermaid.render(id, source);
+  });
   mermaidTurn = drawn.catch(() => {});
   try {
     return (await drawn).svg;
@@ -282,35 +310,36 @@ function ownPaintRenderer(vega) {
   };
 }
 
-const vegaConfig = () => ({
+/** @param {Colours} c */
+const vegaConfig = (c) => ({
   background: null,
   font: font(),
   view: { stroke: null, continuousWidth: 560, continuousHeight: 260 },
-  range: { category: PALETTE },
-  title: { color: INK.text, subtitleColor: INK.dim, anchor: 'start', fontSize: 13, fontWeight: 600, offset: 14 },
+  range: { category: c.category },
+  title: { color: c.ink.text, subtitleColor: c.ink.dim, anchor: 'start', fontSize: 13, fontWeight: 600, offset: 14 },
   axis: {
     domain: false,
     ticks: false,
-    gridColor: INK.grid,
-    labelColor: INK.faint,
+    gridColor: c.ink.grid,
+    labelColor: c.ink.faint,
     labelFontSize: 11,
     labelPadding: 6,
-    titleColor: INK.dim,
+    titleColor: c.ink.dim,
     titleFontSize: 11,
     titleFontWeight: 500,
     titlePadding: 10,
   },
-  axisX: { grid: false, domain: true, domainColor: INK.line },
+  axisX: { grid: false, domain: true, domainColor: c.ink.line },
   axisBand: { grid: false },
-  legend: { labelColor: INK.dim, labelFontSize: 11, titleColor: INK.faint, titleFontSize: 11, titleFontWeight: 500, symbolType: 'circle', symbolSize: 60, symbolStrokeWidth: 0 },
-  header: { labelColor: INK.dim, titleColor: INK.dim },
+  legend: { labelColor: c.ink.dim, labelFontSize: 11, titleColor: c.ink.faint, titleFontSize: 11, titleFontWeight: 500, symbolType: 'circle', symbolSize: 60, symbolStrokeWidth: 0 },
+  header: { labelColor: c.ink.dim, titleColor: c.ink.dim },
   line: { strokeWidth: 2, strokeCap: 'round', strokeJoin: 'round', interpolate: 'monotone' },
   point: { filled: true, size: 24 },
   bar: { cornerRadiusEnd: 3 },
   area: { fillOpacity: 0.18, line: true, interpolate: 'monotone' },
-  arc: { stroke: SURFACE.window, strokeWidth: 2 },
-  text: { color: INK.text },
-  rule: { color: INK.faint },
+  arc: { stroke: c.surface.window, strokeWidth: 2 },
+  text: { color: c.ink.text },
+  rule: { color: c.ink.faint },
 });
 
 /**
@@ -323,7 +352,7 @@ async function vegaView(source, dataFiles, live) {
   const spec = unstackLogScales(JSON.parse(source));
   const added = live ? liveSpec(spec, live.large) : null;
   const { vega, vegaLite } = await vegaLibs();
-  const config = vegaConfig();
+  const config = looks().vega;
   const compiled = safeSpec(vegaLite.compile(spec, { config: live ? { ...config, mark: { tooltip: true } } : config }).spec);
   const loader = vega.loader();
   /** @type {string[]} */
@@ -370,15 +399,25 @@ async function drawVegaLite(source, dataFiles) {
   }
 }
 
-/** @type {{ mermaid: object, key: string } | null} */
+/** @typedef {{ colours: Colours, mermaid: object, vega: object, key: string }} Looks */
+/** @type {Looks | null} */
 let settings = null;
 function looks() {
   if (!settings) {
-    const mermaid = mermaidConfig();
-    settings = { mermaid, key: hash(JSON.stringify([mermaid, vegaConfig()])) };
+    const colours = schemeColours();
+    const mermaid = mermaidConfig(colours);
+    const vega = vegaConfig(colours);
+    settings = { colours, mermaid, vega, key: hash(JSON.stringify([mermaid, vega])) };
   }
   return settings;
 }
+
+/** @type {WeakMap<Element, () => void>} How each drawn card draws itself again. */
+const redraws = new WeakMap();
+onScheme(() => {
+  settings = null;
+  for (const card of document.querySelectorAll('.md-visual-block')) redraws.get(card)?.();
+});
 
 /** @param {string} text */
 function hash(text) {
@@ -481,6 +520,8 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', name);
   card.append(box);
+  /** @type {Promise<any> | null} The live chart pointing first mounts, which a redraw finalizes. */
+  let live = null;
   /** @param {string} svg */
   const show = (svg) => {
     const view = box.attachShadow({ mode: 'open' });
@@ -492,7 +533,7 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
     expand.setAttribute('aria-label', `Show this ${kind} larger`);
     expand.append(expandIcon());
     card.append(saveControl(svg, kind), expand);
-    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void mountChart(view, source, dataFiles, false), { once: true });
+    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void (live = mountChart(view, source, dataFiles, false)), { once: true });
     else {
       const drawing = view.querySelector('svg');
       if (drawing) traceDiagram(drawing);
@@ -524,6 +565,10 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   };
   const at = drawingKey(lang, source, dataFiles);
   const draw = () => void drawing(at, lang, source, dataFiles).then(show, failed);
+  redraws.set(card, () => {
+    void live?.then((chart) => chart.finalize(), () => {});
+    card.replaceWith(renderVisual(lang, source, { dataFiles }));
+  });
   if (drawings.has(at.key)) draw();
   else whenNear(card, draw);
   return card;
@@ -574,7 +619,7 @@ async function pngOf(svg) {
     canvas.width = Math.ceil(width * PNG_SCALE);
     canvas.height = Math.ceil(height * PNG_SCALE);
     const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-    ctx.fillStyle = SURFACE.window;
+    ctx.fillStyle = looks().colours.surface.window;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return await new Promise((resolve, reject) => canvas.toBlob((png) => (png ? resolve(png) : reject(new Error('could not draw the image'))), 'image/png'));
