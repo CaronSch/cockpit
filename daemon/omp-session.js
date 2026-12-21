@@ -126,7 +126,8 @@ export function launchOmp({ id, cwd, resume, fork, ompPath, emit, now = Date.now
     const from = resume ? ['--resume', resume] : fork ? ['--fork', fork] : thinking ? ['--thinking', thinking] : [];
     const configs = [OMP_OVERLAY, ...overlays.map((o) => o.file)].flatMap((file) => ['--config', file]);
     const packages = [RESEARCH, ...extensions].flatMap((dir) => ['-e', dir]);
-    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', ...configs, ...packages, '--append-system-prompt', appendSystemPrompt, ...from], {
+    // Started in ~, omp moves itself to a temp dir; the window shows ~, so its shell and tools stay there.
+    child = Bun.spawn([ompPath, '--mode', 'rpc-ui', '--allow-home', ...configs, ...packages, '--append-system-prompt', appendSystemPrompt, ...from], {
       cwd,
       env: { ...process.env, ...env },
       stdin: 'pipe',
