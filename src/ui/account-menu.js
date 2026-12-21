@@ -132,7 +132,7 @@ export function drawAccountChip(btn, choice, drawn) {
     : used
       ? `, chosen by omp`
       : '';
-  btn.setAttribute('aria-label', `Account: ${name}${said}`);
+  btn.setAttribute('aria-label', `${picked ? 'Preferred account' : 'Account'}: ${name}${said}`);
   btn.classList.toggle('is-picked', Boolean(picked));
   return key;
 }
@@ -232,7 +232,7 @@ export function openAccountMenu(anchor, { daemon, cache, current, pick, watch, o
     const order = routable.map((a) => accountName(provider, a));
     const autoAbout = provider.mode === 'fallback' ? `In the Accounts order: ${order.join(', then ')}` : 'omp spreads conversations across the accounts';
     const head = el('div', 'account-menu-head');
-    head.append(el('span', 'account-menu-title', 'Account for this conversation'), el('span', 'account-menu-provider', providerName(provider.id)));
+    head.append(el('span', 'account-menu-title', 'Preferred account'), el('span', 'account-menu-provider', providerName(provider.id)));
     const auto = item('Auto', [el('span', 'account-menu-sub', autoAbout)], null, choice.picked === null);
     auto.classList.add('is-auto');
     items = [
@@ -269,7 +269,13 @@ export function openAccountMenu(anchor, { daemon, cache, current, pick, watch, o
             'account-menu-note is-moved',
             `omp moved this conversation to ${accountName(provider, moved)}${picked.state ? `: ${accountName(provider, picked)} is ${stateWhy(picked.state)}` : ''}. It moves back once ${accountName(provider, picked)} has room.`,
           )
-        : el('p', 'account-menu-note', choice.switching ? 'Switches at the next message.' : 'Applies from the next message. Switching reads the conversation again once, without the cache.');
+        : el(
+            'p',
+            'account-menu-note',
+            choice.switching
+              ? 'Switches at the next message.'
+              : 'omp moves the conversation off the preferred account when it runs low or out, and back once it has room. Switching reads the conversation again once, without the cache.',
+          );
     const manage = button('account-menu-manage', 'Manage accounts', () => {
       close();
       openAccounts(daemon);
