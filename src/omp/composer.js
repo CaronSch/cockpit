@@ -381,6 +381,12 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
       draft.value = text;
       changed();
     },
+    /** Shows text in the draft without taking it as the user's: a rewrite while Optimize tries it. @param {string} text */
+    show(text) {
+      draft.value = text;
+      paintMarks(marks, text, shell);
+      fit();
+    },
     /** @param {number} start @param {number} end @param {string} text */
     replace(start, end, text) {
       draft.setRangeText(text, start, end, 'end');

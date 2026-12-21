@@ -44,6 +44,7 @@ import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
 import { inherited, relatives } from '../omp/fork-family.js';
 import { readDraft, writeDraft } from '../omp/drafts.js';
+import { morph } from '../omp/morph.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
 import { readPref, writePref } from '../ui/prefs.js';
@@ -548,6 +549,8 @@ function createPane(body, ctx, daemon) {
         else if (card.path) ctx.openTab('file', { path: card.path, line: null });
       },
       onChange: () => {
+        // Something other than Optimize put new text in the draft: that text wins over the search.
+        if (optimizing && draft.value !== optimizing.shown) optimizing.run.abort();
         keepDraft();
         drawOptimize();
       },
@@ -564,11 +567,18 @@ function createPane(body, ctx, daemon) {
     const optimizeLabel = el('span', '', 'Optimize');
     optimizeBtn.append(wandIcon(), optimizeLabel);
     optimizeBtn.hidden = true;
+    optimizeBtn.setAttribute('aria-keyshortcuts', 'Alt+Enter');
     composer.tools.append(modelBtn, mirrorBtn, optimizeBtn);
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
     let mirrorClick = null;
-    /** Optimize's run under way; a second click stops it. @type {AbortController | null} */
+    /**
+     * Optimize's run under way (a second click stops it): the draft as the user wrote it, and the text
+     * the draft shows of the search meanwhile.
+     * @type {{ run: AbortController, original: string, shown: string } | null}
+     */
     let optimizing = null;
+    /** The draft's way to the rewrite it shows next. @type {{ morph: ReturnType<typeof morph>, step: number } | null} */
+    let morphing = null;
     /** The draft before Optimize replaced it, while the draft is still Optimize's. @type {{ before: string, after: string } | null} */
     let optimized = null;
 
@@ -579,6 +589,66 @@ function createPane(body, ctx, daemon) {
       optimizeBtn.setAttribute('aria-label', optimizing ? 'Stop optimizing' : optimized ? 'Undo the optimized draft' : 'Optimize this draft with GEPA');
       optimizeBtn.setAttribute('aria-busy', String(optimizing !== null));
       optimizeBtn.disabled = !optimizing && !optimized && !draft.value.trim();
+    }
+
+    /** About a second from one rewrite to the next, however much of it changes. */
+    const MORPH_FRAMES = 60;
+    /**
+     * Erases and types the draft, word by word, into `text`; resolves once it shows it, or a later
+     * rewrite or the run's end takes over.
+     * @param {string} text @returns {Promise<void>}
+     */
+    function morphTo(text) {
+      const way = { morph: morph(draft.value, text), step: 0 };
+      morphing = way;
+      const speed = matchMedia('(prefers-reduced-motion: reduce)').matches ? Infinity : Math.max(1, Math.ceil(way.morph.steps / MORPH_FRAMES));
+      return new Promise((arrived) => {
+        const step = () => {
+          if (morphing !== way || !optimizing || closed) return arrived();
+          way.step = Math.min(way.morph.steps, way.step + speed);
+          composer.show((optimizing.shown = way.morph.at(way.step)));
+          if (way.step < way.morph.steps) return frame.draw(step);
+          morphing = null;
+          arrived();
+        };
+        frame.draw(step);
+      });
+    }
+
+    function startOptimize() {
+      const run = new AbortController();
+      const current = (optimizing = { run, original: draft.value, shown: draft.value });
+      const unchanged = { text: current.original, improved: false };
+      draft.readOnly = true;
+      composer.root.classList.add('is-optimizing');
+      drawOptimize();
+      daemon
+        .optimizePrompt(current.original, run.signal, (candidate) => void (run.signal.aborted || morphTo(candidate)))
+        .then(
+          (result) => {
+            if (!result.improved) addNote(state, 'info', 'optimize', 'Optimize found no clearer version of this draft.');
+            return result.improved ? result : unchanged;
+          },
+          (err) => {
+            if (!run.signal.aborted) addNote(state, 'error', 'optimize', `Not optimized: ${errorMessage(err)}`);
+            return unchanged;
+          },
+        )
+        .then(async (end) => {
+          if (!run.signal.aborted) await morphTo(end.text);
+          if (optimizing !== current) return;
+          optimizing = morphing = null;
+          draft.readOnly = false;
+          composer.root.classList.remove('is-optimizing');
+          if (closed) return;
+          // The exact text, not the animation's last frame; and nothing over text someone else put there.
+          if (draft.value === current.shown) {
+            composer.setText(end.text);
+            optimized = end.improved ? { before: current.original, after: draft.value } : null;
+          }
+          drawOptimize();
+          schedule();
+        });
     }
 
     /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from, else the latest choice in any conversation. */
@@ -769,7 +839,10 @@ function createPane(body, ctx, daemon) {
     const draftKey = () => conversationKey({ sessionFile: file, session: session ?? started.session });
     function keepDraft() {
       const key = draftKey();
-      if (key) writeDraft(key, rewind ? { ...composer.kept, text: rewind.draft } : composer.kept);
+      if (!key) return;
+      const kept = composer.kept;
+      const text = rewind ? rewind.draft : optimizing?.shown === kept.text ? optimizing.original : kept.text;
+      writeDraft(key, { ...kept, text });
     }
     const kept = draftKey();
     if (kept) composer.load(readDraft(kept));
@@ -915,6 +988,7 @@ function createPane(body, ctx, daemon) {
 
     /** @param {boolean} [now] while the agent works, give it this now (a steer) rather than once the turn ends */
     async function send(now = false) {
+      if (optimizing) return;
       const refused = agy() && !afreshCommand(draft.value) ? agyRefusal(draft.value, state.streaming, state.dialogs.length > 0) : null;
       if (refused) {
         hideSuggestions();
@@ -1101,36 +1175,14 @@ function createPane(body, ctx, daemon) {
       );
     });
     optimizeBtn.addEventListener('click', () => {
-      if (optimizing) return optimizing.abort();
+      if (optimizing) return optimizing.run.abort();
       hideSuggestions();
       if (optimized) {
         composer.setText(optimized.before);
         draft.focus();
         return;
       }
-      const text = draft.value;
-      const run = (optimizing = new AbortController());
-      drawOptimize();
-      daemon
-        .optimizePrompt(text, run.signal)
-        .then(
-          (result) => {
-            if (draft.value !== text) addNote(state, 'info', 'optimize', 'Optimize finished after the draft changed, so your draft was kept.');
-            else if (!result.improved) addNote(state, 'info', 'optimize', 'Optimize found no clearer version of this draft.');
-            else {
-              hideSuggestions();
-              composer.setText(result.text);
-              optimized = { before: text, after: draft.value };
-            }
-          },
-          (err) => run.signal.aborted || addNote(state, 'error', 'optimize', `Not optimized: ${errorMessage(err)}`),
-        )
-        .finally(() => {
-          optimizing = null;
-          if (closed) return;
-          drawOptimize();
-          schedule();
-        });
+      startOptimize();
     });
     /** omp's providers to sign in to, the ones it is signed in to marked. @param {HTMLElement} anchor */
     const openSignIn = (anchor) =>
@@ -1270,6 +1322,17 @@ function createPane(body, ctx, daemon) {
     draft.addEventListener('keydown', (e) => {
       if (e.isComposing || suggestions.key(e)) return;
       if (e.key === 'Enter' && asked()) return;
+      if (e.key === 'Enter' && e.altKey && !(e.shiftKey || e.metaKey || e.ctrlKey) && !optimizeBtn.hidden) {
+        e.preventDefault();
+        if (!optimizeBtn.disabled) optimizeBtn.click();
+        return;
+      }
+      // The draft is the search's until it ends: Esc stops it, and nothing sends or replaces what it shows.
+      if (optimizing) {
+        if (e.key === 'Escape') optimizing.run.abort();
+        if (e.key === 'Enter' || e.key === 'Tab') e.preventDefault();
+        return;
+      }
       const plain = !(e.shiftKey || e.altKey || e.metaKey || e.ctrlKey);
       const offer = e.key === 'Tab' && plain && !draft.value ? offered() : null;
       if (offer) {
@@ -1329,7 +1392,7 @@ function createPane(body, ctx, daemon) {
       if (dialog && !answered.has(dialog.id)) answerDialog(dialog, { cancelled: true });
     });
     sendBtn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
+      if (e.button !== 0 || sendBtn.disabled || optimizing || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
       const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
       const outgoing = prompt !== null ? composer.compose({ withCards: true, draft: () => prompt }) : composer.compose({ withCards: !isCommand(draft.value) });
       const line = outgoing.message.replace(/\s+/g, ' ').trim();
@@ -1740,7 +1803,8 @@ function createPane(body, ctx, daemon) {
       const seconds = typeof asking?.timeout === 'number' ? Math.round(asking.timeout / 1000) : null;
       composer.setAnswer(asking && { waits: seconds === null ? null : `Sends the preselected answers after ${seconds} s` });
       draft.placeholder = asking ? 'Add a note to your answer…' : state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
-      composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
+      const optimizeKey = daemon.settings()?.promptOptimizer && !coarse.matches ? ` · ${MAC ? '⌥↵' : 'Alt+↵'} optimize` : '';
+      composer.setHint(!state.streaming ? `↵ send · ⇧↵ new line${optimizeKey}` : agy() ? '' : `↵ queue · ${steerKey} send now`);
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
@@ -1894,7 +1958,7 @@ function createPane(body, ctx, daemon) {
       recapTarget: () => ({ id: ompId(), journal: file, name: conversationName(state) ?? params().name ?? null, cwd: cwd() || null }),
       destroy() {
         closed = true;
-        optimizing?.abort();
+        optimizing?.run.abort();
         unsubscribe();
         lines.destroy();
         info.destroy();

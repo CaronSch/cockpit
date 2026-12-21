@@ -92,7 +92,7 @@ export class DaemonError extends Error {
  *   dismissAsk(): Promise<void>,
  *   askSeen(): Promise<void>,
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
- *   optimizePrompt(text: string, signal: AbortSignal): Promise<Optimized>,
+ *   optimizePrompt(text: string, signal: AbortSignal, tried: (candidate: string) => void): Promise<Optimized>,
  *   conversation(file: string): Promise<Conversation>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
  *   watchSubagent(file: string, fn: () => void): () => void,
@@ -1035,7 +1035,24 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       const body = await request('/api/reply-suggestion', { method: 'POST', body: JSON.stringify({ prompts, reply }) });
       return body.text;
     },
-    optimizePrompt: (text, signal) => request('/api/optimize-prompt', { method: 'POST', body: JSON.stringify({ text }), signal }),
+    async optimizePrompt(text, signal, tried) {
+      const res = await doFetch('/api/optimize-prompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal });
+      if (!res.ok || !res.body) return check(res, await readJson(res));
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error('the daemon stopped before Optimize finished');
+        const lines = (rest + value).split('\n');
+        rest = lines.pop() ?? '';
+        for (const line of lines) {
+          const said = JSON.parse(line);
+          if (typeof said.candidate === 'string') tried(said.candidate);
+          else if (said.result) return said.result;
+          else throw new Error(said.error ?? 'the daemon answered Optimize with nothing readable');
+        }
+      }
+    },
     conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}`),
     subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
     watchSubagent(file, fn) {
