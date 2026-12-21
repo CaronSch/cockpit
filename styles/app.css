@@ -666,7 +666,8 @@ input[type='radio'],
   padding: 7px 0;
 }
 
-.settings-hosts {
+.settings-hosts,
+.settings-scheme {
   flex-direction: column;
   align-items: stretch;
 }
@@ -697,11 +698,6 @@ input[type='radio'],
 .zoom-level {
   min-width: 4.5em;
   font-variant-numeric: tabular-nums;
-}
-
-.settings-scheme {
-  flex-direction: column;
-  align-items: stretch;
 }
 
 .scheme-picker {

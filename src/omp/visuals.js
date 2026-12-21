@@ -94,8 +94,8 @@ async function keep(key, svg) {
   };
 }
 
-const DARK_CATEGORIES = ['#818cf8', '#22d3ee', '#fbbf24', '#f472b6', '#34d399', '#a78bfa', '#fb923c', '#38bdf8', '#a3e635', '#fb7185'];
-const LIGHT_CATEGORIES = ['#4f46e5', '#0891b2', '#d97706', '#db2777', '#059669', '#7c3aed', '#ea580c', '#0284c7', '#65a30d', '#e11d48'];
+/** A chart's series colours, in the order Vega deals them: the scheme's accent first, then hues apart from it. */
+const SERIES = ['--color-accent', '--color-family-2', '--color-warn', '--color-family-4', '--color-ok', '--color-family-3', '--color-family-5', '--color-danger', '--color-family-6'];
 
 /** @typedef {ReturnType<typeof schemeColours>} Colours */
 /** The page's colour scheme as hex, which Mermaid and Vega take where CSS would not reach. */
@@ -119,7 +119,7 @@ function schemeColours() {
     note: mix('--color-surface-raised', 'var(--color-accent)', 12),
     noteEdge: mix('--color-surface', 'var(--color-accent)', 40),
     cluster: mix('--color-text', 'transparent', 98),
-    category: getComputedStyle(document.documentElement).colorScheme === 'light' ? LIGHT_CATEGORIES : DARK_CATEGORIES,
+    category: SERIES.map((token) => hexColor(`var(${token})`)),
   };
 }
 /** @param {string} size @param {Colours} c */
@@ -520,6 +520,8 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', name);
   card.append(box);
+  /** @type {Promise<any> | null} The live chart pointing first mounts, which a redraw finalizes. */
+  let live = null;
   /** @param {string} svg */
   const show = (svg) => {
     const view = box.attachShadow({ mode: 'open' });
@@ -531,7 +533,7 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
     expand.setAttribute('aria-label', `Show this ${kind} larger`);
     expand.append(expandIcon());
     card.append(saveControl(svg, kind), expand);
-    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void mountChart(view, source, dataFiles, false), { once: true });
+    if (lang === 'vega-lite') box.addEventListener('pointerenter', () => void (live = mountChart(view, source, dataFiles, false)), { once: true });
     else {
       const drawing = view.querySelector('svg');
       if (drawing) traceDiagram(drawing);
@@ -563,7 +565,10 @@ export function renderVisual(lang, source, { dataFiles = false } = {}) {
   };
   const at = drawingKey(lang, source, dataFiles);
   const draw = () => void drawing(at, lang, source, dataFiles).then(show, failed);
-  redraws.set(card, () => card.replaceWith(renderVisual(lang, source, { dataFiles })));
+  redraws.set(card, () => {
+    void live?.then((chart) => chart.finalize(), () => {});
+    card.replaceWith(renderVisual(lang, source, { dataFiles }));
+  });
   if (drawings.has(at.key)) draw();
   else whenNear(card, draw);
   return card;

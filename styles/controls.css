@@ -606,7 +606,7 @@ button.chip:hover:enabled {
 }
 
 .model-star.is-on {
-  color: light-dark(oklch(66% 0.15 75), oklch(82% 0.15 85));
+  color: var(--color-warn);
 }
 
 .model-star-icon {

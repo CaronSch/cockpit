@@ -7,7 +7,6 @@
   color-scheme: dark;
 
   --color-bg: oklch(10% 0.003 286);
-  --color-deck: oklch(10% 0.003 286);
   --color-surface: oklch(15% 0.004 286);
   --color-surface-raised: oklch(19.5% 0.005 286);
   --color-inset: oklch(12.5% 0.003 286);
@@ -48,7 +47,6 @@
 /* The palette before 2026-12-17's darker one: a step lighter, as on the landing page. */
 [data-scheme='dusk'] {
   --color-bg: oklch(15% 0.004 286);
-  --color-deck: oklch(15% 0.004 286);
   --color-surface: oklch(19.5% 0.004 286);
   --color-surface-raised: oklch(24% 0.005 286);
   --color-inset: oklch(16.5% 0.004 286);
@@ -59,7 +57,6 @@
 
 [data-scheme='ocean'] {
   --color-bg: oklch(17% 0.035 252);
-  --color-deck: oklch(17% 0.035 252);
   --color-surface: oklch(21.5% 0.04 252);
   --color-surface-raised: oklch(26% 0.045 252);
   --color-inset: oklch(18.5% 0.036 252);
@@ -80,7 +77,6 @@
 
 [data-scheme='ember'] {
   --color-bg: oklch(16% 0.018 45);
-  --color-deck: oklch(16% 0.018 45);
   --color-surface: oklch(20.5% 0.022 45);
   --color-surface-raised: oklch(25% 0.026 45);
   --color-inset: oklch(17.5% 0.019 45);
@@ -103,7 +99,6 @@
   color-scheme: light;
 
   --color-bg: oklch(94.5% 0.005 286);
-  --color-deck: oklch(94.5% 0.005 286);
   --color-surface: oklch(99.5% 0.001 286);
   --color-surface-raised: oklch(100% 0 0);
   --color-inset: oklch(97% 0.003 286);
@@ -114,7 +109,6 @@
   --color-line-strong: oklch(0% 0 0 / 0.15);
   --color-hairline: oklch(0% 0 0 / 0.1);
   --color-line-focus: oklch(0% 0 0 / 0.32);
-  --color-glass-edge: oklch(0% 0 0 / 0.08);
 
   --color-text: oklch(21% 0.01 286);
   --color-text-dim: oklch(39% 0.012 286);
@@ -140,6 +134,7 @@
 
 :root,
 [data-scheme] {
+  --color-deck: var(--color-bg);
   --color-accent-glow: color-mix(in oklch, var(--color-accent) 16%, transparent);
   --color-selection: color-mix(in oklch, var(--color-accent) 32%, transparent);
   /* Glass: what floats over content that should show through it, blurred (the phone's bars). */

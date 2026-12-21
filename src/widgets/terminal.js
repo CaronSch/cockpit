@@ -104,7 +104,7 @@ function appTheme() {
     brightBlue: ansi.blue,
     brightMagenta: ansi.magenta,
     brightCyan: ansi.cyan,
-    brightWhite: light ? token('--color-text-faint') : token('--color-text'),
+    brightWhite: light ? hexColor('color-mix(in oklch, var(--color-text-faint) 30%, var(--color-surface))') : token('--color-text'),
   };
 }
 
