@@ -91,7 +91,8 @@ const ownPolicies = (provider, order) => order.map((account, i) => ({ provider, 
 /**
  * A conversation's policies: each picked account ahead of its provider's order, and taking the conversation back from
  * the account omp pinned it to (omp keeps a session on its account across restarts) while above `reclaimAbovePct`.
- * omp still moves off a picked account at its limit, reserve or the end of its five-hour window.
+ * omp still moves a conversation off a picked account at its limit or reserve, and passes it over, without moving off
+ * it, while its five-hour window is nearly used.
  * @param {Record<string, ProviderChoice>} providers the order in force, or none when omp refused it
  * @param {ReadonlyArray<readonly [string, AccountSelector]>} picked
  * @param {unknown[]} kept the user's own policies
