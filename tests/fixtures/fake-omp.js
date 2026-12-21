@@ -42,6 +42,10 @@ const PROVIDERS = [
   { id: 'perplexity', name: 'Perplexity (Pro/Max)' },
   { id: 'amazon-bedrock', name: 'Amazon Bedrock', key: true, accounts: [{ credentialId: 4, type: 'api_key', label: 'AWS access key' }] },
 ];
+/** Each account's five-hour use by credential id, as `usage --json` reports it. @type {Record<number, number>} */
+const FIVE_HOUR_USED = { 1: 0.42, 2: 0.93, 3: 0.12 };
+/** omp's default reserve: an account this close to its limit is passed over while another has room. */
+const RESERVE = 0.1;
 const args = process.argv.slice(2);
 if (args[0] === 'usage' && args.includes('--json')) {
   const hours = (/** @type {number} */ h) => Date.now() + h * 3_600_000;
@@ -51,9 +55,9 @@ if (args[0] === 'usage' && args.includes('--json')) {
   console.log(
     JSON.stringify({
       reports: [
-        report('anthropic', { credentialId: 1, email: 'ada@example.com', orgName: 'Example', subscriptionPlan: 'Max 20x' }, [limit('5-hour', '5h', 0.42, hours(2.3)), limit('Weekly', '7d', 0.68, hours(70))]),
-        report('anthropic', { credentialId: 2, email: 'ops@example.com', orgName: 'Example', subscriptionPlan: 'Max 5x' }, [limit('5-hour', '5h', 0.93, hours(0.8)), limit('Weekly', '7d', 0.37, hours(110))]),
-        report('openai-codex', { credentialId: 3, email: 'ada@example.com', planType: 'pro' }, [limit('5-hour', '5h', 0.12, hours(4.1)), limit('Weekly', '7d', 0.4, hours(96))]),
+        report('anthropic', { credentialId: 1, email: 'ada@example.com', orgName: 'Example', subscriptionPlan: 'Max 20x' }, [limit('5-hour', '5h', FIVE_HOUR_USED[1], hours(2.3)), limit('Weekly', '7d', 0.68, hours(70))]),
+        report('anthropic', { credentialId: 2, email: 'ops@example.com', orgName: 'Example', subscriptionPlan: 'Max 5x' }, [limit('5-hour', '5h', FIVE_HOUR_USED[2], hours(0.8)), limit('Weekly', '7d', 0.37, hours(110))]),
+        report('openai-codex', { credentialId: 3, email: 'ada@example.com', planType: 'pro' }, [limit('5-hour', '5h', FIVE_HOUR_USED[3], hours(4.1)), limit('Weekly', '7d', 0.4, hours(96))]),
       ],
       accountsWithoutUsage: [],
     }),
@@ -156,6 +160,29 @@ if (args.includes('-p')) {
 }
 /** @param {string} flag */
 const option = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
+/** The `auth.accountPolicies` of every `--config` overlay, as omp merges them. @type {Array<{ provider?: string, account?: { email?: string }, priority?: number }>} */
+const accountPolicies = args.flatMap((arg, i) => {
+  if (arg !== '--config') return [];
+  try {
+    const policies = /** @type {any} */ (Bun.YAML.parse(readFileSync(args[i + 1], 'utf8')))?.auth?.accountPolicies;
+    return Array.isArray(policies) ? policies : [];
+  } catch {
+    return [];
+  }
+});
+/**
+ * The account a session lands on: the highest-priority policy's with room above the reserve, else the first with room.
+ * @param {string} provider @param {Array<{ credentialId: number, label: string }>} accounts
+ */
+function sessionAccount(provider, accounts) {
+  const roomy = accounts.filter((a) => 1 - (FIVE_HOUR_USED[a.credentialId] ?? 0) > RESERVE);
+  const ranked = accountPolicies.filter((p) => p.provider === provider).toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  for (const policy of ranked) {
+    const found = roomy.find((a) => a.label === policy.account?.email);
+    if (found) return found;
+  }
+  return roomy[0] ?? accounts[0];
+}
 const resumed = option('--resume');
 const forkedFrom = option('--fork');
 
@@ -767,10 +794,11 @@ lines.on('line', (line) => {
           ...PROVIDERS.map((p) => ({ id: p.id, name: p.name, available: true, authenticated: Boolean(p.accounts) })),
         ],
       });
-    case 'get_logout_accounts':
-      return ok(id, type, {
-        accounts: (PROVIDERS.find((p) => p.id === cmd.providerId)?.accounts ?? []).map((a) => ({ provider: cmd.providerId, type: 'oauth', ...a })),
-      });
+    case 'get_logout_accounts': {
+      const accounts = PROVIDERS.find((p) => p.id === cmd.providerId)?.accounts ?? [];
+      const using = sessionAccount(cmd.providerId, accounts);
+      return ok(id, type, { accounts: accounts.map((a) => ({ provider: cmd.providerId, type: 'oauth', ...a, active: a === using })) });
+    }
     case 'bash': {
       // omp answers only when the command finishes.
       const result = { exitCode: 0, cancelled: false, workingDir: process.cwd(), output: 'hi\n', truncated: false, totalLines: 2, totalBytes: 3, outputLines: 2, outputBytes: 3 };

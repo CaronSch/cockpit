@@ -22,6 +22,7 @@ import { setPullHosts } from '../github/pr-refs.js';
 /** @import { StatsReport } from '../../daemon/stats.js' */
 /** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
 /** @import { AccountsMode, AccountsView } from '../../daemon/accounts.js' */
+/** @import { AccountPicks, AllAccountPicks } from '../../daemon/account-picks.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
 /** @import { BackupExport, BackupGroup, BackupPreview } from '../../daemon/backup.js' */
@@ -135,7 +136,10 @@ export class DaemonError extends Error {
  *   renameAccount(key: string, name: string): Promise<void>,
  *   removeAccount(provider: string, credentialId: number): Promise<{ warning: string | null }>,
  *   onAccounts(fn: () => void): () => void,
- *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null, harness?: Harness }): Promise<SessionMeta>,
+ *   accountPicks(): AllAccountPicks,
+ *   onAccountPicks(fn: () => void): () => void,
+ *   pickAccount(ompId: string, provider: string, key: string | null): Promise<void>,
+ *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null, harness?: Harness, accounts?: AccountPicks | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
  *   prompt(session: string, message: string, behavior?: PromptBehavior | null, mirror?: string | false): Promise<PromptResult>,
@@ -408,6 +412,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     mirror = next;
     for (const fn of mirrorListeners) fn();
   };
+  /** @type {AllAccountPicks} */
+  let accountPicks = {};
+  /** @type {Set<() => void>} */
+  const accountPicksListeners = new Set();
+  /** @param {AllAccountPicks} next */
+  const setAccountPicks = (next) => {
+    accountPicks = next;
+    for (const fn of accountPicksListeners) fn();
+  };
   /** @type {LoginState | null} */
   let login = null;
   /** @type {Set<() => void>} */
@@ -593,6 +606,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setProblems(hello.problems);
     setTelegram(hello.telegram);
     setMirror(hello.mirror);
+    setAccountPicks(hello.accountPicks ?? {});
     setLogin(hello.login);
     activities = new Map(Object.entries(hello.activity));
     activityChanged();
@@ -640,6 +654,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return setTelegram(view);
     }
     if (event.kind === 'mirror') return setMirror(event.mirror);
+    if (event.kind === 'account-picks') return setAccountPicks(event.picks);
     if (event.kind === 'connectors') return connectorListeners.forEach((fn) => fn());
     if (event.kind === 'accounts') return accountListeners.forEach((fn) => fn());
     if (event.kind === 'login') return setLogin(event.login);
@@ -1202,8 +1217,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       accountListeners.add(fn);
       return () => accountListeners.delete(fn);
     },
-    async createSession({ cwd, resume, fork, prompt, workspace, harness }) {
-      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness }) });
+    accountPicks: () => accountPicks,
+    onAccountPicks(fn) {
+      accountPicksListeners.add(fn);
+      return () => accountPicksListeners.delete(fn);
+    },
+    async pickAccount(ompId, provider, key) {
+      await request(`/api/account-picks/${encodeURIComponent(ompId)}`, { method: 'PUT', body: JSON.stringify({ provider, key }) });
+    },
+    async createSession({ cwd, resume, fork, prompt, workspace, harness, accounts }) {
+      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness, accounts }) });
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
         sessionsChanged();

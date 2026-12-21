@@ -1,5 +1,6 @@
 /** Accounts: each provider's accounts, balanced or in fallback order, for the Accounts window (src/ui/accounts.js). */
 import { Refused } from './refused.js';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ const RETRY_MS = 60_000;
 const MAX_NICKNAME = 40;
 /** omp's default reserve (`retry.usageReservePct`). */
 const RESERVE = 0.1;
+const RESERVE_PCT = RESERVE * 100;
 /** How far through its five-hour window omp ranks an account behind cooler ones (rank.ts). */
 const HOT = 0.85;
 /** Identity fields as omp's `matchesAuthAccountSelector` compares them. */
@@ -27,6 +29,8 @@ const SELECTOR_FIELDS = /** @type {const} */ (['email', 'accountId', 'projectId'
 /** @typedef {{ id: string, name: string, mode: AccountsMode, accounts: AccountView[] }} ProviderAccounts */
 /** @typedef {{ providers: ProviderAccounts[], errors: string[] }} AccountsView */
 /** @typedef {Omit<AccountView, 'nickname' | 'next'> & { provider: string, identity: AccountSelector | null, selector: AccountSelector | null }} ListedAccount */
+/** @typedef {{ provider: string, account: AccountSelector, priority: number, reclaimAbovePct?: number }} OwnPolicy */
+/** @import { AccountPicks } from './account-picks.js' */
 
 /** @param {unknown} value @returns {value is string} */
 const text = (value) => typeof value === 'string' && value.length > 0;
@@ -55,14 +59,60 @@ const matches = (selector, identity) => SELECTOR_FIELDS.every((f) => selector[f]
 const accountKey = (provider, selector, credentialId) =>
   selector ? [provider, ...SELECTOR_FIELDS.filter((f) => selector[f]).map((f) => `${f}:${selector[f]}`)].join('|') : `${provider}|credential:${credentialId}`;
 
-/** @param {Record<string, ProviderChoice>} providers @param {unknown[]} kept */
+/** @param {AccountSelector} a @param {AccountSelector} b */
+const sameSelector = (a, b) => SELECTOR_FIELDS.every((f) => a[f] === b[f]);
+
+/** The selector an account key names, if the key is one `accountKey` made from a selector. @param {string} provider @param {string} key @returns {AccountSelector | null} */
+export function selectorOfKey(provider, key) {
+  const [head, ...fields] = key.split('|');
+  if (head !== provider || !fields.length) return null;
+  /** @type {Record<string, string>} */
+  const selector = {};
+  for (const field of fields) {
+    const at = field.indexOf(':');
+    const name = field.slice(0, at);
+    if (at < 1 || !SELECTOR_FIELDS.some((f) => f === name)) return null;
+    selector[name] = field.slice(at + 1);
+  }
+  const parsed = selectorOf(selector);
+  return parsed && accountKey(provider, parsed, 0) === key ? parsed : null;
+}
+
+/** @param {Record<string, ProviderChoice>} providers @param {unknown[]} kept @returns {unknown[]} */
 export function accountPolicies(providers, kept = []) {
   const fallback = Object.entries(providers).filter(([, choice]) => choice.mode === 'fallback' && choice.order.length);
   const ours = new Set(fallback.map(([provider]) => provider));
-  return [
-    ...kept.filter((policy) => !ours.has(/** @type {any} */ (policy)?.provider)),
-    ...fallback.flatMap(([provider, { order }]) => order.map((account, i) => ({ provider, account, priority: (order.length - i) * 10 }))),
-  ];
+  return [...kept.filter((policy) => !ours.has(/** @type {any} */ (policy)?.provider)), ...fallback.flatMap(([provider, { order }]) => ownPolicies(provider, order))];
+}
+
+/** @param {string} provider @param {AccountSelector[]} order @returns {OwnPolicy[]} */
+const ownPolicies = (provider, order) => order.map((account, i) => ({ provider, account, priority: (order.length - i) * 10 }));
+
+/**
+ * A conversation's policies: each picked account ahead of its provider's order, and taking the conversation back from
+ * the account omp pinned it to (omp keeps a session on its account across restarts) while above `reclaimAbovePct`.
+ * omp still moves a conversation off a picked account at its limit or reserve, and passes it over, without moving off
+ * it, while its five-hour window is nearly used.
+ * @param {Record<string, ProviderChoice>} providers the order in force, or none when omp refused it
+ * @param {ReadonlyArray<readonly [string, AccountSelector]>} picked
+ * @param {unknown[]} kept the user's own policies
+ * @param {number} reservePct omp's `retry.usageReservePct`, which `reclaimAbovePct` must exceed
+ * @returns {unknown[]}
+ */
+export function pickPolicies(providers, picked, kept, reservePct) {
+  const reclaim = Math.floor(reservePct) + 1;
+  const pickedProviders = new Set(picked.map(([provider]) => provider));
+  const rest = accountPolicies(
+    Object.fromEntries(Object.entries(providers).filter(([provider]) => !pickedProviders.has(provider))),
+    kept.filter((policy) => !pickedProviders.has(/** @type {any} */ (policy)?.provider)),
+  );
+  const own = picked.flatMap(([provider, selector]) => {
+    const choice = providers[provider];
+    const after = choice?.mode === 'fallback' ? choice.order.filter((s) => !sameSelector(s, selector)) : [];
+    const [first, ...others] = ownPolicies(provider, [selector, ...after]);
+    return [reclaim <= 100 ? { ...first, reclaimAbovePct: reclaim } : first, ...others];
+  });
+  return [...rest, ...own];
 }
 
 /**
@@ -210,6 +260,8 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
   });
   const overlayFile = join(dir, 'omp.yml');
   let written = '';
+  /** Picked overlays already on disk, by file. @type {Map<string, string>} */
+  const pickedWritten = new Map();
   /** @type {Set<string>} */
   let known = new Set();
   /** @type {Array<{ provider: string, identity: AccountSelector }>} */
@@ -235,14 +287,47 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
     return run;
   };
 
+  /** The user's omp config, untrusted. @returns {any} */
+  function ompConfig() {
+    try {
+      return Bun.YAML.parse(readFileSync(join(agentDir, 'config.yml'), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
   /** @returns {unknown[]} */
   function ompPolicies() {
-    try {
-      const config = /** @type {any} */ (Bun.YAML.parse(readFileSync(join(agentDir, 'config.yml'), 'utf8')));
-      return Array.isArray(config?.auth?.accountPolicies) ? config.auth.accountPolicies : [];
-    } catch {
-      return [];
-    }
+    const policies = ompConfig()?.auth?.accountPolicies;
+    return Array.isArray(policies) ? policies : [];
+  }
+
+  /** @returns {number} */
+  function reservePct() {
+    const pct = ompConfig()?.retry?.usageReservePct;
+    return typeof pct === 'number' && Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : RESERVE_PCT;
+  }
+
+  /** A picked account Cockpit can still name: once listed, only one it listed under that key (a new sign-in can make two match). @param {string} provider @param {string} key */
+  const pickable = (provider, key) => (known.size && !known.has(key) ? null : selectorOfKey(provider, key));
+
+  /** @param {AccountPicks} picks @returns {string | null} */
+  function pickedText(picks) {
+    const picked = Object.entries(picks).flatMap(([provider, key]) => {
+      const selector = key === null ? null : pickable(provider, key);
+      return selector ? [/** @type {const} */ ([provider, selector])] : [];
+    });
+    if (!picked.length) return null;
+    const policies = pickPolicies(active() ? store.get().providers : {}, picked, ompPolicies(), reservePct());
+    return [`# Cockpit's account order with one conversation's picks (daemon/accounts.js), over the user's omp config.`, Bun.YAML.stringify({ auth: { accountPolicies: policies } }, null, 2), ''].join('\n');
+  }
+
+  /** @param {string} text */
+  async function ompStartsWith(text) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const at = join(dir, 'candidate.yml');
+    writeFileSync(at, text, { mode: 0o600 });
+    await withRpc(ompPath, (send) => send({ type: 'get_state' }), at);
   }
 
   /** @param {Record<string, ProviderChoice>} providers */
@@ -327,14 +412,22 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
   /** @param {ListedAccount[]} accounts @param {string} provider @returns {AccountSelector[]} */
   const selectorsOf = (accounts, provider) => accounts.flatMap((a) => (a.provider === provider && a.selector ? [a.selector] : []));
 
+  /** @returns {{ file: string, text: string } | null} */
+  function overlay() {
+    const body = active();
+    if (!body) return null;
+    if (written !== body) {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      writeFileSync(overlayFile, body, { mode: 0o600 });
+      written = body;
+    }
+    return { file: overlayFile, text: body };
+  }
+
   /** @param {Record<string, ProviderChoice>} providers */
   async function ompStarts(providers) {
     const candidate = overlayText(providers);
-    if (!candidate) return;
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const at = join(dir, 'candidate.yml');
-    writeFileSync(at, candidate, { mode: 0o600 });
-    await withRpc(ompPath, (send) => send({ type: 'get_state' }), at);
+    if (candidate) await ompStartsWith(candidate);
   }
 
   /** @param {Record<string, ProviderChoice>} providers */
@@ -493,17 +586,31 @@ export async function loadAccounts({ file, dir, ompPath, agentDir }) {
         return { warning: text(result?.signOutError) ? `Signed out here, but ${provider} did not confirm: ${result.signOutError}` : null };
       }),
 
-    /** @returns {{ file: string, text: string } | null} */
-    overlay() {
-      const body = active();
-      if (!body) return null;
-      if (written !== body) {
+    overlay,
+
+    /** The overlay a conversation launches with: the account order with its picks first, or the order alone. @param {AccountPicks} picks @returns {{ file: string, text: string } | null} */
+    pickOverlay(picks) {
+      const body = pickedText(picks);
+      if (!body) return overlay();
+      const file = join(dir, `picked-${createHash('sha256').update(body).digest('hex').slice(0, 16)}.yml`);
+      if (pickedWritten.get(file) !== body) {
         mkdirSync(dir, { recursive: true, mode: 0o700 });
-        writeFileSync(overlayFile, body, { mode: 0o600 });
-        written = body;
+        writeFileSync(file, body, { mode: 0o600 });
+        pickedWritten.set(file, body);
       }
-      return { file: overlayFile, text: body };
+      return { file, text: body };
     },
+
+    /** Refuses an account a conversation cannot prefer: unknown, unnamed by a selector, or one omp will not start with. @param {string} provider @param {string} key */
+    checkPick: (provider, key) =>
+      serial(async () => {
+        if (!known.has(key)) await list();
+        const body = known.has(key) ? pickedText({ [provider]: key }) : null;
+        if (!body) throw new Refused(404, `${provider} has no account ${key} that a conversation can prefer`);
+        await ompStartsWith(body).catch((err) => {
+          throw new Refused(400, `omp would not start preferring this account: ${reason(err)}`);
+        });
+      }),
   };
 }
 

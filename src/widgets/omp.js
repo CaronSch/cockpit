@@ -11,6 +11,7 @@ import { afreshCommand, answerNote, btwQuestion, composeSideQuestion, forkPrompt
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
+import { accountsCache, choicesFor, drawAccountChip, openAccountMenu } from '../ui/account-menu.js';
 import { openContextMenu } from '../ui/context-menu.js';
 import { arrowDownIcon, arrowUpIcon, copyIcon, historyIcon, mirrorIcon, sparkleIcon, wandIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
@@ -63,7 +64,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /**
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
  */
-/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror'} News */
+/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'accounts'} News */
 /** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
 const SEEN_EVERY_MS = 60_000;
@@ -194,6 +195,8 @@ function createPane(body, ctx, daemon) {
     daemon.onPlans(() => heard('plan')),
     daemon.onAnnotations(() => heard('annotations')),
     daemon.onMirror(() => heard('mirror')),
+    daemon.onAccountPicks(() => heard('accounts')),
+    accountsCache(daemon).subscribe(() => heard('accounts')),
     daemon.onSettings(() => heard('mirror')),
   ];
 
@@ -560,6 +563,18 @@ function createPane(body, ctx, daemon) {
     const modelBtn = button('btn btn-quiet omp-model');
     modelBtn.setAttribute('aria-haspopup', 'dialog');
     let modelChipKey = '';
+    const accountBtn = button('btn btn-quiet omp-account');
+    accountBtn.setAttribute('aria-haspopup', 'menu');
+    accountBtn.hidden = true;
+    let accountChipKey = '';
+    const accounts = accountsCache(daemon);
+    /** Which account omp last said this window's session is on. @type {{ session: string, provider: string, key: string | null } | null} */
+    let inUse = null;
+    let readingInUse = false;
+    /** @type {Set<() => void>} */
+    const inUseHeard = new Set();
+    /** The picks this window last drew, and the session that still runs with picks made since. @type {{ picks: string | null, switchingIn: string | null }} */
+    const accountsSeen = { picks: null, switchingIn: null };
     const mirrorBtn = button('btn btn-quiet omp-mirror');
     mirrorBtn.append(mirrorIcon(), el('span', '', 'Mirror'));
     mirrorBtn.hidden = true;
@@ -568,7 +583,7 @@ function createPane(body, ctx, daemon) {
     optimizeBtn.append(wandIcon(), optimizeLabel);
     optimizeBtn.hidden = true;
     optimizeBtn.setAttribute('aria-keyshortcuts', 'Alt+Enter');
-    composer.tools.append(modelBtn, mirrorBtn, optimizeBtn);
+    composer.tools.append(modelBtn, accountBtn, mirrorBtn, optimizeBtn);
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
     let mirrorClick = null;
     /**
@@ -654,6 +669,71 @@ function createPane(body, ctx, daemon) {
       const id = ompId();
       return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? Object.values(daemon.mirror()).at(-1) ?? false;
     }
+    /** This conversation's account picks: its own, else those of the conversation it was forked from. */
+    function accountPicks() {
+      const id = ompId();
+      return (id === null ? undefined : inherited(daemon.forks(), daemon.accountPicks(), id)) ?? {};
+    }
+
+    /**
+     * The account chip's state, or null when the model's provider offers no choice. A pick runs from the next launch,
+     * so the session already running is marked switching rather than read as omp falling back.
+     * @returns {import('../ui/account-menu.js').AccountChoice | null}
+     */
+    function accountChoice() {
+      const view = accounts.view();
+      const provider = agy() ? null : state.session.model?.provider;
+      const choices = view && provider && ompId() !== null ? choicesFor(view, provider) : null;
+      if (!choices) return null;
+      const picks = accountPicks();
+      const said = JSON.stringify(picks);
+      if (accountsSeen.picks !== null && accountsSeen.picks !== said) {
+        accountsSeen.switchingIn = session;
+        inUse = null;
+      }
+      accountsSeen.picks = said;
+      const picked = picks[choices.id] ?? null;
+      return {
+        provider: choices,
+        picked: picked !== null && choices.accounts.some((a) => a.key === picked && a.routable) ? picked : null,
+        inUse: inUse && inUse.session === session && inUse.provider === choices.id ? inUse.key : null,
+        switching: session !== null && accountsSeen.switchingIn === session,
+      };
+    }
+
+    /** Asks the running omp which account the conversation is on; never wakes it. */
+    function readInUse() {
+      const choice = accountChoice();
+      const at = session;
+      if (!choice || !at || !ready() || readingInUse) return;
+      const provider = choice.provider.id;
+      readingInUse = true;
+      daemon
+        .rpc(at, { type: 'get_logout_accounts', providerId: provider })
+        .then(
+          (res) => {
+            const listed = res.success && Array.isArray(res.data?.accounts) ? res.data.accounts : [];
+            const active = listed.find((/** @type {any} */ a) => a?.active === true && a?.type === 'oauth');
+            const key = active ? (choice.provider.accounts.find((a) => a.credentialId === active.credentialId)?.key ?? null) : null;
+            inUse = { session: at, provider, key };
+            schedule('toolbar');
+            for (const fn of inUseHeard) fn();
+          },
+          () => {},
+        )
+        .finally(() => {
+          readingInUse = false;
+        });
+    }
+
+    /** @param {string | null} key */
+    async function pickAccount(key) {
+      const choice = accountChoice();
+      const id = ompId();
+      if (!choice || id === null) return;
+      await daemon.pickAccount(id, choice.provider.id, key);
+    }
+
     /** @param {string} what @param {unknown} err */
     const noteFailed = (what, err) => {
       addNote(state, 'error', 'annotation', `Could not ${what} the annotation: ${errorMessage(err)}`);
@@ -760,7 +840,10 @@ function createPane(body, ctx, daemon) {
         else if (reading()) readLive = awaitedAfter(readLive, event);
         if (live && !daemon.replayed(event) && target === state) {
           const signal = signalOf(event);
-          if (signal?.kind === 'turnEnd' && signal.handsBack) suggestNext();
+          if (signal?.kind === 'turnEnd' && signal.handsBack) {
+            suggestNext();
+            readInUse();
+          }
         }
         schedule();
       });
@@ -799,7 +882,17 @@ function createPane(body, ctx, daemon) {
         await loading;
         const own = meta();
         const running = own && isRunning(own) ? own.id : holding(file);
-        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp' })).id;
+        // A conversation without messages is replaced, not resumed: its account picks come along.
+        const carried = accountPicks();
+        const id =
+          running ??
+          (
+            await daemon.createSession(
+              file && saved()
+                ? { cwd: cwd() || '~', resume: file }
+                : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp', ...(Object.keys(carried).length ? { accounts: carried } : {}) },
+            )
+          ).id;
         if (id !== session) followSession(id);
         await untilReady(daemon, id);
         return id;
@@ -1153,6 +1246,19 @@ function createPane(body, ctx, daemon) {
       };
     }
     modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, agy() ? null : () => openSignIn(modelBtn)));
+    accountBtn.addEventListener('click', () =>
+      openAccountMenu(accountBtn, {
+        daemon,
+        cache: accounts,
+        current: accountChoice,
+        pick: pickAccount,
+        watch: (fn) => {
+          inUseHeard.add(fn);
+          return () => inUseHeard.delete(fn);
+        },
+        onOpen: readInUse,
+      }),
+    );
     // Each prompt carries the toggle as shown, so a click counts at once; keeping it is only for other windows and later.
     mirrorBtn.addEventListener('click', () => {
       const on = !mirrorOn();
@@ -1770,6 +1876,13 @@ function createPane(body, ctx, daemon) {
         modelBtn.replaceChildren(...(chipProvider ? [providerIcon(chipProvider)] : []), el('span', 'omp-model-name', chipName), ...(chipEffort ? [el('span', 'omp-model-effort', chipEffort)] : []));
         modelBtn.setAttribute('aria-label', `Model: ${chipName}${chipEffort ? `, effort ${chipEffort}` : ''}`);
       }
+      if (!agy()) accounts.ensure();
+      const account = accountChoice();
+      accountBtn.hidden = account === null;
+      if (account) {
+        accountChipKey = drawAccountChip(accountBtn, account, accountChipKey);
+        if (live && inUse?.session !== session) readInUse();
+      }
       // A saved conversation whose id is not known yet (still loading, or waking) keeps what Mirror showed, rather than flicker.
       const target = daemon.settings()?.mirrorModel;
       if (ompId() !== null || (file === null && !saved())) {
@@ -1864,6 +1977,7 @@ function createPane(body, ctx, daemon) {
         case 'improvements':
           return fresh() ? 'transcript' : null;
         case 'mirror':
+        case 'accounts':
           return 'toolbar';
       }
     }

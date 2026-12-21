@@ -2730,6 +2730,49 @@
   color: var(--color-text-faint);
 }
 
+/* Account chip (ui/account-menu.js): the account this conversation prefers, and where omp moved it. */
+.omp-compose-tools > .omp-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 40ch;
+  overflow: hidden;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.omp-compose-tools > .omp-account .stroke-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.omp-compose-tools > .omp-account.is-picked .stroke-icon {
+  color: var(--color-accent);
+}
+
+.omp-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.omp-account-note {
+  flex: none;
+  color: var(--color-text-faint);
+}
+
+.omp-account-note.is-moved {
+  color: var(--color-warn);
+}
+
+@container (max-width: 340px) {
+  .omp-account-note {
+    display: none;
+  }
+}
+
 .omp-compose-tools > .omp-mirror,
 .omp-compose-tools > .omp-optimize {
   display: inline-flex;

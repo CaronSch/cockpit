@@ -6,6 +6,8 @@ import { readConversation } from './history.js';
 import { Refused } from './refused.js';
 import { READ_COMMANDS, SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
+import { isAccountPicks } from './account-picks.js';
+import { inherited } from '../src/omp/fork-family.js';
 import { isSettingsPatch } from './settings.js';
 import { MAX_DRAFT_CHARS } from './prompt-optimizer.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
@@ -52,6 +54,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Problems } from './problems.js' */
 /** @import { Telegram, TelegramView } from './telegram.js' */
 /** @import { MirrorChoices, MirrorStore } from './mirror.js' */
+/** @import { AccountPicks, AccountPicksStore, AllAccountPicks } from './account-picks.js' */
 /** @import { DecisionReviews } from './decisions.js' */
 /** @import { Plan, Plans } from './plans.js' */
 /** @import { Annotation, Annotations } from './annotations.js' */
@@ -324,11 +327,11 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, optimizePrompt: OptimizePrompt, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, accountPicks: AccountPicksStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, optimizePrompt: OptimizePrompt, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /** @param {DaemonOptions} options */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, optimizePrompt, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, accountPicks, setup, remote, phoneLock, push, terminals, asks, suggestReply, optimizePrompt, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -367,7 +370,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), accountPicks: phone ? {} : accountPicks.all(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -408,6 +411,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
                 scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) => data({ kind: 'scratchpad', id, ...pad })),
                 telegram.subscribe((/** @type {TelegramView} */ view) => data({ kind: 'telegram', ...view })),
                 accounts.subscribe(() => data({ kind: 'accounts' })),
+                accountPicks.subscribe((/** @type {AllAccountPicks} */ picks) => data({ kind: 'account-picks', picks })),
                 setup.login.subscribe((/** @type {LoginState | null} */ login) => data({ kind: 'login', login })),
                 improvements.subscribe((/** @type {ImprovementsView} */ view) => data({ kind: 'improvements', ...view })),
                 terminals.subscribe((/** @type {TerminalInfo[]} */ all) => data({ kind: 'terminals', terminals: all })),
@@ -787,6 +791,16 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
+        '/api/account-picks/:id': api({
+          PUT: async (req) => {
+            const id = ompIdOf(req);
+            const { provider, key } = (await readJson(req)) ?? {};
+            if (typeof provider !== 'string' || !isAccountPicks({ [provider]: key })) throw new Refused(400, 'expected { provider: string, key: string | null }');
+            if (key !== null) await accounts.checkPick(provider, key);
+            await accountPicks.choose(id, provider, key, inherited(forks.all(), accountPicks.all(), id) ?? {});
+            return noContent();
+          },
+        }),
         '/api/decisions/:id': api({ GET: async (req) => json({ reviews: await decisions.reviews(ompIdOf(req)) }) }),
         '/api/asides/:id': api({ GET: async (req) => json({ asides: await asides.list(ompIdOf(req)) }) }),
         '/api/recaps/:id': api({
@@ -1021,6 +1035,10 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               if (body?.resume != null && body?.fork != null) throw new Refused(400, 'resume and fork cannot be combined');
               if (body?.prompt != null && (body?.fork == null || typeof body.prompt !== 'string')) throw new Refused(400, 'a prompt goes with a fork, as a string');
               if (body?.harness != null && body.harness !== 'omp' && body.harness !== 'agy') throw new Refused(400, "harness is 'omp' or 'agy'");
+              // A conversation without messages is replaced rather than resumed, so the picks shown for it come along.
+              if (body?.accounts != null && (body?.resume != null || body?.fork != null || !isAccountPicks(body.accounts))) throw new Refused(400, 'accounts, { provider: key | null }, go with a new conversation only');
+              /** @type {AccountPicks | null} */
+              const picked = body?.accounts != null && Object.keys(body.accounts).length ? body.accounts : null;
               const resume = body?.resume == null ? null : await existingPath(body.resume, 'file', 'resume');
               const fork = body?.fork == null ? null : await existingPath(body.fork, 'file', 'fork');
               if (fork && hub.harnessOf(fork) === 'agy') throw new Refused(409, 'an Antigravity conversation cannot be forked');
@@ -1028,8 +1046,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               const running = resume && hub.writing(resume);
               if (running) return json({ session: running });
               const workspace = typeof body?.workspace === 'string' && workspaces.all().some((w) => w.id === body.workspace) ? body.workspace : null;
-              const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume, fork: null, harness: body?.harness ?? 'omp' });
+              const session = fork ? await forker.fork({ cwd, file: fork, prompt: body?.prompt ?? null }) : hub.create({ cwd, resume, fork: null, harness: body?.harness ?? 'omp', accounts: picked });
               if (workspace && !resume) origins.expect(session.id, workspace);
+              if (picked) accountPicks.expect(session.id, picked);
               return json({ session }, 201);
             },
           },
