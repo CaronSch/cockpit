@@ -5,7 +5,7 @@ import { setPullHosts } from '../github/pr-refs.js';
 /** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorChoices, MirrorModel } from '../../daemon/mirror.js' */
-/** @import { Optimized } from '../../daemon/prompt-optimizer.js' */
+/** @import { OptimizePrompt } from '../../daemon/prompt-optimizer.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -92,7 +92,7 @@ export class DaemonError extends Error {
  *   dismissAsk(): Promise<void>,
  *   askSeen(): Promise<void>,
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
- *   optimizePrompt(text: string, signal: AbortSignal): Promise<Optimized>,
+ *   optimizePrompt: OptimizePrompt,
  *   conversation(file: string): Promise<Conversation>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
  *   watchSubagent(file: string, fn: () => void): () => void,
@@ -1035,7 +1035,24 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       const body = await request('/api/reply-suggestion', { method: 'POST', body: JSON.stringify({ prompts, reply }) });
       return body.text;
     },
-    optimizePrompt: (text, signal) => request('/api/optimize-prompt', { method: 'POST', body: JSON.stringify({ text }), signal }),
+    async optimizePrompt(text, signal, tried) {
+      const res = await doFetch('/api/optimize-prompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal });
+      if (!res.ok || !res.body) return check(res, await readJson(res));
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error('the daemon stopped before Optimize finished');
+        const lines = (rest + value).split('\n');
+        rest = lines.pop() ?? '';
+        for (const line of lines) {
+          const said = JSON.parse(line);
+          if (typeof said.candidate === 'string') tried(said.candidate);
+          else if (said.result) return said.result;
+          else throw new Error(said.error ?? 'the daemon answered Optimize with nothing readable');
+        }
+      }
+    },
     conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}`),
     subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
     watchSubagent(file, fn) {

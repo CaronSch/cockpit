@@ -28,7 +28,10 @@ const JUDGE_SYSTEM_PROMPT =
 const REFLECT_SYSTEM_PROMPT = 'You improve the messages users send their coding agents. Follow the instructions in the message exactly.';
 
 /** @typedef {{ text: string, improved: boolean }} Optimized */
-/** @typedef {(draft: string, signal: AbortSignal) => Promise<Optimized>} OptimizePrompt */
+/**
+ * `tried` hears each rewrite as GEPA scores it, so the user can watch the search.
+ * @typedef {(draft: string, signal: AbortSignal, tried: (candidate: string) => void) => Promise<Optimized>} OptimizePrompt
+ */
 
 /** @param {string} answer */
 function parseGrade(answer) {
@@ -40,11 +43,12 @@ function parseGrade(answer) {
 
 /** @param {{ runHelper: RunModelHelper, uvPath: string | null }} options @returns {OptimizePrompt} */
 export function createPromptOptimizer({ runHelper, uvPath }) {
-  return async function optimizePrompt(draft, signal) {
+  return async function optimizePrompt(draft, signal, tried) {
     if (!uvPath) throw new Error('Optimize runs GEPA with uv, which is not installed: see docs.astral.sh/uv');
     /** omp reads a file for every `@path` in a prompt, so the draft's mentions are defused for each call and restored in rewrites. */
-    const judge = async (/** @type {string} */ candidate) =>
-      parseGrade(
+    const judge = async (/** @type {string} */ candidate) => {
+      if (candidate !== draft) tried(candidate.trim());
+      return parseGrade(
         await runHelper('prompt-optimizer', defuseMentions(`The user's draft:\n\n${draft}\n\nThe rewrite:\n\n${candidate}`), {
           systemPrompt: JUDGE_SYSTEM_PROMPT,
           timeoutMs: CALL_TIMEOUT_MS,
@@ -52,6 +56,7 @@ export function createPromptOptimizer({ runHelper, uvPath }) {
           signal,
         }),
       );
+    };
     const reflect = async (/** @type {string} */ prompt) => ({
       text: restoreMentions(await runHelper('prompt-optimizer', defuseMentions(prompt), { systemPrompt: REFLECT_SYSTEM_PROMPT, timeoutMs: CALL_TIMEOUT_MS, subject: 'rewrite', signal })),
     });

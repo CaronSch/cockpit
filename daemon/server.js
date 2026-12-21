@@ -716,7 +716,22 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const { text } = (await readJson(req)) ?? {};
             if (typeof text !== 'string' || !text.trim() || text.length > MAX_DRAFT_CHARS) throw new Refused(400, `expected { text: string } of at most ${MAX_DRAFT_CHARS} characters`);
             if (!settings.all().promptOptimizer) throw new Refused(409, 'Optimize is off in Settings');
-            return json(await optimizePrompt(text, req.signal));
+            // One JSON line per rewrite GEPA tries, then `result` or `error`: the window shows the search as it goes.
+            const stop = new AbortController();
+            const signal = AbortSignal.any([req.signal, stop.signal]);
+            const body = new ReadableStream({
+              start(controller) {
+                const write = (/** @type {object} */ line) => signal.aborted || controller.enqueue(`${JSON.stringify(line)}\n`);
+                optimizePrompt(text, signal, (candidate) => write({ candidate }))
+                  .then(
+                    (result) => write({ result }),
+                    (err) => write({ error: err instanceof Error ? err.message : String(err) }),
+                  )
+                  .finally(() => signal.aborted || controller.close());
+              },
+              cancel: () => stop.abort(),
+            });
+            return new Response(body, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson' } });
           }),
         }),
         '/api/history/archive': api({

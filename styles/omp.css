@@ -2628,7 +2628,7 @@
   container-type: inline-size;
 }
 
-@container (max-width: 340px) {
+@container (max-width: 420px) {
   .omp-compose-tools > :is(.omp-mirror, .omp-optimize) > span {
     display: none;
   }
@@ -2828,6 +2828,10 @@
   background: transparent;
   color: transparent;
   caret-color: var(--color-text);
+}
+
+.omp-draft[readonly] {
+  caret-color: transparent;
 }
 
 .omp-draft::selection {
