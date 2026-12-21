@@ -9,7 +9,7 @@ const ASK_GUARD = join(import.meta.dir, 'ask-guard.js');
 /** A name no MCP source defines: `--only-mcp` with it loads no server. */
 const NO_MCP_SERVER = 'cockpit-no-mcp-server';
 
-export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask', 'model-rates', 'improvements']);
+export const HELPER_FEATURES = /** @type {const} */ (['recaps', 'reply-suggestions', 'decision-reviews', 'fork-titles', 'connector-suggestions', 'spotlight-ask', 'model-rates', 'improvements', 'prompt-optimizer']);
 /** @typedef {typeof HELPER_FEATURES[number]} HelperFeature */
 /** @typedef {Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cost' | 'requests', number>} UsageTotals */
 /** @typedef {Record<string, Partial<Record<HelperFeature, Record<string, UsageTotals>>>>} HelperDays */

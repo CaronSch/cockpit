@@ -37,6 +37,7 @@ import { askRecap, loadRecaps } from '../daemon/recaps.js';
 import { loadModelRates } from '../daemon/model-rates.js';
 import { askAgent, createAsks } from '../daemon/ask.js';
 import { suggestReply } from '../daemon/reply-suggestion.js';
+import { createPromptOptimizer } from '../daemon/prompt-optimizer.js';
 import { createSetup } from '../daemon/setup.js';
 import { APPEND_SYSTEM_PROMPT } from '../daemon/omp-session.js';
 import { createTerminals } from '../daemon/terminals.js';
@@ -263,6 +264,7 @@ beforeAll(async () => {
     terminals,
     asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),
     suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
+    optimizePrompt: createPromptOptimizer({ runHelper, uvPath: null }),
     restart: () => restarts++,
     updates: createUpdates({ root: cwd, restart: () => restarts++ }),
     risks: await loadRisks(

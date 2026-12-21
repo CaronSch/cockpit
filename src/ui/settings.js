@@ -23,7 +23,7 @@ const SETTINGS = [
   { key: 'animatedSelection', label: 'Animated selection', detail: 'Highlight whole words as you drag over a reply', initial: true },
 ];
 
-/** @typedef {'idleCompaction' | 'decisionReview' | 'improvementHints' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
+/** @typedef {'idleCompaction' | 'decisionReview' | 'improvementHints' | 'promptOptimizer' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
 /** @typedef {{ key: DaemonSwitch, label: string, detail: string }} DaemonSetting */
 
 /** @type {readonly DaemonSetting[]} */
@@ -34,6 +34,11 @@ const DAEMON_SETTINGS = [
     key: 'improvementHints',
     label: 'Improvement hints',
     detail: 'Once a day, a small model reads your usage counts, recent conversation openings and agent setup, and suggests one change to try on a new conversation',
+  },
+  {
+    key: 'promptOptimizer',
+    label: 'Optimize prompts',
+    detail: 'An Optimize button under each message box rewrites your draft with GEPA: a small model scores rewrites against what you wrote and keeps the clearest. Needs uv',
   },
   { key: 'plans', label: 'Plans', detail: 'Agents keep a plan you can follow for a large task' },
   { key: 'adhd', label: 'I have ADHD', detail: 'Replies lead with the next step: numbered, short, no preamble' },

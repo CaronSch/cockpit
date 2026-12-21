@@ -12,7 +12,7 @@ import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { arrowDownIcon, arrowUpIcon, copyIcon, historyIcon, mirrorIcon, sparkleIcon } from '../ui/icons.js';
+import { arrowDownIcon, arrowUpIcon, copyIcon, historyIcon, mirrorIcon, sparkleIcon, wandIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -547,7 +547,10 @@ function createPane(body, ctx, daemon) {
         if (card.preview) showImage(card.preview, card.name);
         else if (card.path) ctx.openTab('file', { path: card.path, line: null });
       },
-      onChange: () => keepDraft(),
+      onChange: () => {
+        keepDraft();
+        drawOptimize();
+      },
       onAnnotation: (id, comment) => void (comment === null ? notes.remove(id) : notes.update(id, { comment })),
     });
     const { draft, sendBtn } = composer;
@@ -557,9 +560,26 @@ function createPane(body, ctx, daemon) {
     const mirrorBtn = button('btn btn-quiet omp-mirror');
     mirrorBtn.append(mirrorIcon(), el('span', '', 'Mirror'));
     mirrorBtn.hidden = true;
-    composer.tools.append(modelBtn, mirrorBtn);
+    const optimizeBtn = button('btn btn-quiet omp-optimize');
+    const optimizeLabel = el('span', '', 'Optimize');
+    optimizeBtn.append(wandIcon(), optimizeLabel);
+    optimizeBtn.hidden = true;
+    composer.tools.append(modelBtn, mirrorBtn, optimizeBtn);
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
     let mirrorClick = null;
+    /** Optimize's run under way; a second click stops it. @type {AbortController | null} */
+    let optimizing = null;
+    /** The draft before Optimize replaced it, while the draft is still Optimize's. @type {{ before: string, after: string } | null} */
+    let optimized = null;
+
+    function drawOptimize() {
+      optimizeBtn.hidden = !daemon.settings()?.promptOptimizer;
+      if (optimized && draft.value !== optimized.after) optimized = null;
+      optimizeLabel.textContent = optimizing ? 'Optimizing…' : optimized ? 'Undo' : 'Optimize';
+      optimizeBtn.setAttribute('aria-label', optimizing ? 'Stop optimizing' : optimized ? 'Undo the optimized draft' : 'Optimize this draft with GEPA');
+      optimizeBtn.setAttribute('aria-busy', String(optimizing !== null));
+      optimizeBtn.disabled = !optimizing && !optimized && !draft.value.trim();
+    }
 
     /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from, else the latest choice in any conversation. */
     function mirrorOn() {
@@ -1079,6 +1099,38 @@ function createPane(body, ctx, daemon) {
           schedule();
         },
       );
+    });
+    optimizeBtn.addEventListener('click', () => {
+      if (optimizing) return optimizing.abort();
+      hideSuggestions();
+      if (optimized) {
+        composer.setText(optimized.before);
+        draft.focus();
+        return;
+      }
+      const text = draft.value;
+      const run = (optimizing = new AbortController());
+      drawOptimize();
+      daemon
+        .optimizePrompt(text, run.signal)
+        .then(
+          (result) => {
+            if (draft.value !== text) addNote(state, 'info', 'optimize', 'Optimize finished after the draft changed, so your draft was kept.');
+            else if (!result.improved) addNote(state, 'info', 'optimize', 'Optimize found no clearer version of this draft.');
+            else {
+              hideSuggestions();
+              composer.setText(result.text);
+              optimized = { before: text, after: draft.value };
+            }
+          },
+          (err) => run.signal.aborted || addNote(state, 'error', 'optimize', `Not optimized: ${errorMessage(err)}`),
+        )
+        .finally(() => {
+          optimizing = null;
+          if (closed) return;
+          drawOptimize();
+          schedule();
+        });
     });
     /** omp's providers to sign in to, the ones it is signed in to marked. @param {HTMLElement} anchor */
     const openSignIn = (anchor) =>
@@ -1668,6 +1720,7 @@ function createPane(body, ctx, daemon) {
           mirrorBtn.setAttribute('aria-pressed', String(mirrorOn()));
         }
       }
+      drawOptimize();
       node.classList.toggle('is-agy', agy());
       const known = meta()?.harness ?? asleep?.harness;
       if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
@@ -1841,6 +1894,7 @@ function createPane(body, ctx, daemon) {
       recapTarget: () => ({ id: ompId(), journal: file, name: conversationName(state) ?? params().name ?? null, cwd: cwd() || null }),
       destroy() {
         closed = true;
+        optimizing?.abort();
         unsubscribe();
         lines.destroy();
         info.destroy();

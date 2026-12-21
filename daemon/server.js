@@ -7,6 +7,7 @@ import { Refused } from './refused.js';
 import { READ_COMMANDS, SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
 import { isSettingsPatch } from './settings.js';
+import { MAX_DRAFT_CHARS } from './prompt-optimizer.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
 import { findWikiTarget } from './vaults.js';
 import { GithubError } from './github.js';
@@ -33,6 +34,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @typedef {ReturnType<typeof import('./history.js').createHistory>} History */
 /** @import { Asks, AskState } from './ask.js' */
 /** @typedef {(prompts: string[], reply: string) => Promise<string | null>} SuggestReply */
+/** @import { OptimizePrompt } from './prompt-optimizer.js' */
 /** @typedef {ReturnType<typeof import('./scratchpad.js').createScratchpads>} Scratchpads */
 /** @typedef {ReturnType<typeof import('./attachments.js').createAttachments>} Attachments */
 /** @import { Workspaces } from './workspace.js' */
@@ -156,6 +158,7 @@ const PHONE_ROUTES = new Set([
   '/api/annotations/:id',
   '/api/annotations/:id/:annotation',
   '/api/reply-suggestion',
+  '/api/optimize-prompt',
   '/api/attachments',
   '/api/sessions',
   '/api/sessions/:id',
@@ -321,11 +324,11 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, optimizePrompt: OptimizePrompt, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /** @param {DaemonOptions} options */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, setup, remote, phoneLock, push, terminals, asks, suggestReply, optimizePrompt, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -707,6 +710,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             }
             return json({ text: await suggestReply(prompts, reply) });
           },
+        }),
+        '/api/optimize-prompt': viewing({
+          POST: transfer(async (req) => {
+            const { text } = (await readJson(req)) ?? {};
+            if (typeof text !== 'string' || !text.trim() || text.length > MAX_DRAFT_CHARS) throw new Refused(400, `expected { text: string } of at most ${MAX_DRAFT_CHARS} characters`);
+            if (!settings.all().promptOptimizer) throw new Refused(409, 'Optimize is off in Settings');
+            return json(await optimizePrompt(text, req.signal));
+          }),
         }),
         '/api/history/archive': api({
           POST: async (req) => {
