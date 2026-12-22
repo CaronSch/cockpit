@@ -34,10 +34,8 @@ async function safeTarget(roots, path, current) {
 /** @param {string} path @param {any} data */
 function pause(path, data) {
   if (path === 'state/settings.json') {
-    // An older backup's `remote` would turn phones back on when settings load.
-    delete data.settings.remote;
-    data.settings.phones = false;
-    data.settings.computers = false;
+    // Switches an older Cockpit kept: no device gets in through a restore.
+    for (const key of ['remote', 'phones', 'computers']) delete data.settings[key];
     data.settings.phoneUnlockMinutes = DEFAULT_UNLOCK_MINUTES;
     data.settings.computerUnlockMinutes = DEFAULT_UNLOCK_MINUTES;
   }

@@ -7,6 +7,9 @@ import { loadStateFile } from './state-file.js';
 
 const VERSION = 1;
 const TICKET_MS = 10 * 60_000;
+/** A ticket with less left is replaced when Add a device asks again, so its link never dies while shown. */
+const TICKET_REUSE_MS = 2 * 60_000;
+const LAST_USED_EVERY_MS = 60_000;
 const CHALLENGE_MS = 2 * 60_000;
 /** Covers a device waking from sleep and reconnecting. */
 const VIEW_GRACE_MS = 2 * 60_000;
@@ -16,13 +19,15 @@ export const UNLOCK_COOKIE = 'ac_unlock';
 
 /** @typedef {{ rpId: string, origin: string }} Site */
 /** @typedef {'phone' | 'computer'} DeviceKind */
-/** @typedef {{ id: string, rpId: string, key: string, kind: DeviceKind }} Passkey */
-/** @typedef {{ streams: number, used: number, asked: number, kind: DeviceKind }} Page */
+/** `name` is the enrolling device's Tailscale name; dates are ISO, null in records kept before they were. @typedef {{ id: string, rpId: string, key: string, kind: DeviceKind, name: string, added: string | null, lastUsed: string | null }} Passkey */
+/** What Settings lists of a passkey. @typedef {Pick<Passkey, 'id' | 'kind' | 'name' | 'added' | 'lastUsed'>} Device */
+/** @typedef {{ streams: number, used: number, asked: number, kind: DeviceKind, passkey: string }} Page */
+/** @typedef {{ value: string, until: number }} Ticket */
 
 /** @type {readonly DeviceKind[]} */
 export const DEVICE_KINDS = Object.freeze(['phone', 'computer']);
-/** The switch letting a kind in, and how long its passkey answer keeps writes unlocked. @type {Readonly<Record<DeviceKind, { on: 'phones' | 'computers', minutes: 'phoneUnlockMinutes' | 'computerUnlockMinutes' }>>} */
-const ACCESS = Object.freeze({ phone: { on: 'phones', minutes: 'phoneUnlockMinutes' }, computer: { on: 'computers', minutes: 'computerUnlockMinutes' } });
+/** How long a kind's passkey answer keeps writes unlocked. @type {Readonly<Record<DeviceKind, 'phoneUnlockMinutes' | 'computerUnlockMinutes'>>} */
+const WINDOW = Object.freeze({ phone: 'phoneUnlockMinutes', computer: 'computerUnlockMinutes' });
 
 /** @param {unknown} kind @returns {kind is DeviceKind} */
 export const isDeviceKind = (kind) => DEVICE_KINDS.includes(/** @type {DeviceKind} */ (kind));
@@ -32,26 +37,47 @@ const sha256 = (/** @type {string | Uint8Array} */ data) => createHash('sha256')
 const fromB64u = (/** @type {unknown} */ value) => (typeof value === 'string' ? Buffer.from(value, 'base64url') : Buffer.alloc(0));
 const same = (/** @type {Buffer} */ a, /** @type {Buffer} */ b) => a.length === b.length && timingSafeEqual(a, b);
 
-/** Passkeys kept before computers had them carry no kind: they are phones'. @param {any} data @returns {Passkey[] | null} */
+const optional = (/** @type {unknown} */ value) => value === undefined || value === null || typeof value === 'string';
+
+/** Passkeys kept before computers had them carry no kind: they are phones'; before the device list, no name or dates. @param {any} data @returns {Passkey[] | null} */
 function readPasskeys(data) {
   if (data?.version !== VERSION || !Array.isArray(data.passkeys)) return null;
-  const valid = data.passkeys.every((/** @type {any} */ p) => ['id', 'rpId', 'key'].every((field) => typeof p?.[field] === 'string') && (p.kind === undefined || isDeviceKind(p.kind)));
-  return valid ? data.passkeys.map((/** @type {any} */ p) => ({ id: p.id, rpId: p.rpId, key: p.key, kind: p.kind ?? 'phone' })) : null;
+  const valid = data.passkeys.every(
+    (/** @type {any} */ p) => ['id', 'rpId', 'key'].every((field) => typeof p?.[field] === 'string') && (p.kind === undefined || isDeviceKind(p.kind)) && optional(p.name) && optional(p.added) && optional(p.lastUsed),
+  );
+  if (!valid) return null;
+  return data.passkeys.map((/** @type {any} */ p) => {
+    const kind = p.kind ?? 'phone';
+    return { id: p.id, rpId: p.rpId, key: p.key, kind, name: p.name || kind, added: p.added ?? null, lastUsed: p.lastUsed ?? null };
+  });
 }
 
 /**
- * @param {{ file: string, settings: { all: () => Pick<DaemonSettings, 'phones' | 'computers' | 'phoneUnlockMinutes' | 'computerUnlockMinutes'> }, now?: () => number }} options
+ * @param {{ file: string, settings: { all: () => Pick<DaemonSettings, 'phoneUnlockMinutes' | 'computerUnlockMinutes'> }, now?: () => number }} options
  */
 export async function loadDeviceLock({ file, settings, now = Date.now }) {
   const store = await loadStateFile({ file, what: 'a passkey file', initial: /** @type {Passkey[]} */ ([]), read: readPasskeys, write: (passkeys) => ({ version: VERSION, passkeys }) });
-  /** One outstanding enrolment ticket per kind. @type {Map<DeviceKind, { value: string, until: number }>} */
+  /** One outstanding enrolment ticket per kind. @type {Map<DeviceKind, Ticket>} */
   const tickets = new Map();
+  /** Told when the kept passkeys or the tickets change. @type {Set<() => void>} */
+  const listeners = new Set();
+  const changed = () => {
+    for (const fn of listeners) fn();
+  };
+  /** @param {Passkey[]} passkeys */
+  const keep = async (passkeys) => {
+    await store.set(passkeys);
+    changed();
+  };
+  /** @param {DeviceKind} kind */
+  const liveTicket = (kind) => {
+    const ticket = tickets.get(kind);
+    return ticket && ticket.until > now() ? ticket : null;
+  };
   /** @type {Map<string, number>} */
   const challenges = new Map();
-  /** Settings are read each time so a switch turned off or minutes shortened hold at once. @type {Map<string, Page>} */
+  /** Minutes are read each time so shortening them holds at once. @type {Map<string, Page>} */
   const unlocks = new Map();
-  /** @param {DeviceKind} kind */
-  const allowed = (kind) => settings.all()[ACCESS[kind].on];
 
   /**
    * Navigations are refused: the cookie would ride along on a URL typed into another tab.
@@ -61,7 +87,7 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
     if (req.headers.get('sec-fetch-mode') === 'navigate') return null;
     const id = parseCookies(req.headers.get('cookie')).get(UNLOCK_COOKIE) ?? '';
     const page = unlocks.get(id);
-    if (page && allowed(page.kind) && (page.streams > 0 || now() - page.used < VIEW_GRACE_MS)) return page;
+    if (page && (page.streams > 0 || now() - page.used < VIEW_GRACE_MS)) return page;
     unlocks.delete(id);
     return null;
   }
@@ -96,11 +122,25 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
   }
 
   return {
-    /** @param {DeviceKind} kind */
+    /** @param {DeviceKind} kind @returns {Ticket} */
     ticket(kind) {
       let ticket = tickets.get(kind);
-      if (!ticket || ticket.until <= now()) tickets.set(kind, (ticket = { value: randomBytes(NONCE_BYTES).toString('base64url'), until: now() + TICKET_MS }));
-      return ticket.value;
+      if (ticket && ticket.until - now() > TICKET_REUSE_MS) return ticket;
+      tickets.set(kind, (ticket = { value: randomBytes(NONCE_BYTES).toString('base64url'), until: now() + TICKET_MS }));
+      changed();
+      return ticket;
+    },
+    liveTicket,
+    /** Whether the Tailscale listener has anyone to serve: a kept passkey, or one being added. */
+    wanted: () => store.get().length > 0 || DEVICE_KINDS.some((kind) => liveTicket(kind) !== null),
+    /** Whether a computer may open the workbench: one is kept, or being added. */
+    admitsComputers: () => store.get().some((p) => p.kind === 'computer') || liveTicket('computer') !== null,
+    /** @returns {Device[]} */
+    devices: () => store.get().map(({ id, kind, name, added, lastUsed }) => ({ id, kind, name, added, lastUsed })),
+    /** @param {() => void} fn */
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
     },
     challenge() {
       const at = now();
@@ -111,8 +151,8 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
     },
     /** @param {string} rpId */
     passkeys: (rpId) => store.get().flatMap((p) => (p.rpId === rpId ? [p.id] : [])),
-    /** @param {Site} site @param {any} body */
-    async register(site, body) {
+    /** @param {Site} site @param {any} body @param {string | null} [name] the enrolling device's Tailscale name */
+    async register(site, body, name) {
       const given = fromB64u(body?.ticket);
       const kind = DEVICE_KINDS.find((k) => {
         const ticket = tickets.get(k);
@@ -128,25 +168,34 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       }
       tickets.delete(kind);
       /** @type {Passkey} */
-      const passkey = { id: id.toString('base64url'), rpId: site.rpId, key: key.toString('base64url'), kind };
-      await store.set([...store.get().filter((p) => p.id !== passkey.id), passkey]);
+      const passkey = { id: id.toString('base64url'), rpId: site.rpId, key: key.toString('base64url'), kind, name: name || kind, added: new Date(now()).toISOString(), lastUsed: null };
+      await keep([...store.get().filter((p) => p.id !== passkey.id), passkey]);
       return true;
     },
     /** @param {Site} site @param {any} credential */
     async unlock(site, credential) {
       const passkey = await answered(site, credential, UNLOCK);
-      if (!passkey || !allowed(passkey.kind)) return null;
+      if (!passkey) return null;
       const at = now();
       for (const [key, page] of unlocks) if (page.streams === 0 && at - page.used >= VIEW_GRACE_MS) unlocks.delete(key);
       const id = randomBytes(NONCE_BYTES).toString('base64url');
-      unlocks.set(id, { streams: 0, used: at, asked: at, kind: passkey.kind });
+      unlocks.set(id, { streams: 0, used: at, asked: at, kind: passkey.kind, passkey: passkey.id });
+      if (passkey.lastUsed === null || at - Date.parse(passkey.lastUsed) >= LAST_USED_EVERY_MS) {
+        const lastUsed = new Date(at).toISOString();
+        await store.set(store.get().map((p) => (p.id === passkey.id ? { ...p, lastUsed } : p)));
+      }
       return id;
     },
-    /** Drops the tickets so one left in browser history makes no passkey. */
-    async forget() {
-      unlocks.clear();
+    /**
+     * Its open pages find themselves locked at their next request. Outstanding tickets go too, so one left in a lost device's browser history makes no passkey.
+     * @param {string} id @returns {Promise<boolean>}
+     */
+    async remove(id) {
+      if (!store.get().some((p) => p.id === id)) return false;
+      for (const [key, page] of unlocks) if (page.passkey === id) unlocks.delete(key);
       tickets.clear();
-      await store.set([]);
+      await keep(store.get().filter((p) => p.id !== id));
+      return true;
     },
     /** @param {Request} req @param {Site | null} site @param {boolean} viewing @returns {Promise<Refusal | null>} */
     async check(req, site, viewing) {
@@ -154,7 +203,7 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       if (!site || !page) return { status: 401, error: 'locked: unlock with your passkey', locked: true };
       const at = now();
       page.used = at;
-      if (req.method === 'GET' || req.method === 'HEAD' || viewing || at - page.asked < settings.all()[ACCESS[page.kind].minutes] * 60_000) return null;
+      if (req.method === 'GET' || req.method === 'HEAD' || viewing || at - page.asked < settings.all()[WINDOW[page.kind]] * 60_000) return null;
       /** @type {any} */
       let credential = null;
       try {
@@ -168,8 +217,10 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       page.asked = at;
       return null;
     },
-    /** The kind of device whose passkey unlocked the requesting page, while its switch is on. @param {Request} req @returns {DeviceKind | null} */
+    /** The kind of device whose passkey unlocked the requesting page. @param {Request} req @returns {DeviceKind | null} */
     kindOf: (req) => pageOf(req)?.kind ?? null,
+    /** The passkey that unlocked the requesting page. @param {Request} req @returns {string | null} */
+    passkeyOf: (req) => pageOf(req)?.passkey ?? null,
     /** @param {Request} req @returns {() => void} */
     streaming(req) {
       const page = pageOf(req);

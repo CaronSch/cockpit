@@ -9,6 +9,7 @@
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @import { Aside } from './asides.js' */
 /** @import { RecapState, Recaps } from './recaps.js' */
+/** @import { Device } from './device-lock.js' */
 /** @import { AskState } from './ask.js' */
 /** @import { ModelRateBook } from './model-rates.js' */
 /** @import { Plan } from './plans.js' */
@@ -104,13 +105,14 @@
 /** @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity */
 /** @typedef {{ kind: 'activity', session: string, activity: SessionActivity | null }} ActivityEvent */
 
-/** @typedef {{ state: 'off' | 'starting' | 'on' | 'error', error: string | null }} RemoteState */
+/** `devices` counts the kept passkeys, so a page hears one added or removed. @typedef {{ state: 'off' | 'starting' | 'on' | 'error', error: string | null, devices: number }} RemoteState */
 /** @typedef {{ kind: 'remote' } & RemoteState} RemoteEvent */
 /**
- * `url` is the listener's origin; a sign-in is there only while its kind is let in.
- * @typedef {RemoteState & { url: string | null, login: string | null, fingerprint: string | null, passkeys: number, phone: SignIn | null, computer: SignIn | null }} RemoteInfo
+ * `url` is the listener's origin; `list` the kept devices, told even while the listener is down.
+ * @typedef {RemoteState & { url: string | null, login: string | null, fingerprint: string | null, list: Device[] }} RemoteInfo
  */
-/** A link with the token and a one-time enrolment ticket, and its QR code. @typedef {{ link: string, qr: string }} SignIn */
+/** A link with the token and a one-time enrolment ticket, its QR code, and when the ticket runs out (ISO). @typedef {{ link: string, qr: string, until: string }} SignIn */
+/** What Add a device shows: `signIn` is null while the listener is not up. @typedef {RemoteInfo & { signIn: SignIn | null }} Enrolment */
 /** @typedef {{ address: string, name: string, online: boolean }} TaildropDevice */
 
 /**

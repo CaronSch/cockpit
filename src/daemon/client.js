@@ -2,7 +2,8 @@
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
 import { setPullHosts } from '../github/pr-refs.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, Enrolment, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { DeviceKind } from '../../daemon/device-lock.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorChoices, MirrorModel } from '../../daemon/mirror.js' */
 /** @import { OptimizePrompt } from '../../daemon/prompt-optimizer.js' */
@@ -215,11 +216,12 @@ export class DaemonError extends Error {
  *   remote(): RemoteState | null,
  *   onRemote(fn: () => void): () => void,
  *   remoteInfo(): Promise<RemoteInfo>,
+ *   enrol(kind: DeviceKind): Promise<Enrolment>,
+ *   removeDevice(id: string): Promise<void>,
  *   tailnetDevices(): Promise<TaildropDevice[]>,
  *   sendCertificate(to: string): Promise<void>,
  *   sendSignIn(to: string): Promise<void>,
  *   renewCertificate(): Promise<void>,
- *   forgetPasskeys(): Promise<void>,
  *   pushKey(): Promise<string>,
  *   subscribePush(subscription: Subscription): Promise<void>,
  *   unsubscribePush(endpoint: string): Promise<void>,
@@ -661,7 +663,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     if (event.kind === 'connectors') return connectorListeners.forEach((fn) => fn());
     if (event.kind === 'accounts') return accountListeners.forEach((fn) => fn());
     if (event.kind === 'login') return setLogin(event.login);
-    if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
+    if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error, devices: event.devices });
     if (event.kind === 'update') return setUpdate(event.update);
     if (event.kind === 'risks') return setRisks(event.risks);
     if (event.kind === 'improvements') return setImprovements({ hints: event.hints, catalog: event.catalog });
@@ -1384,7 +1386,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return () => remoteListeners.delete(fn);
     },
     remoteInfo: () => request('/api/remote'),
-    tailnetDevices: async () => (await request('/api/remote/devices')).devices,
+    enrol: (kind) => request('/api/remote/enrol', { method: 'POST', body: JSON.stringify({ kind }) }),
+    async removeDevice(id) {
+      await request(`/api/remote/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    tailnetDevices: async () => (await request('/api/remote/taildrop')).devices,
     async sendCertificate(to) {
       await request('/api/remote/certificate', { method: 'POST', body: JSON.stringify({ to }) });
     },
@@ -1393,9 +1399,6 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async renewCertificate() {
       await request('/api/remote/certificate/renew', { method: 'POST' });
-    },
-    async forgetPasskeys() {
-      await request('/api/remote/passkeys', { method: 'DELETE' });
     },
     pushKey: async () => (await request('/api/push')).key,
     async subscribePush(subscription) {

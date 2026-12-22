@@ -33,18 +33,19 @@ omp in cmux, then telemetry.
   URL, then an HttpOnly SameSite=Strict cookie.
 - **CSP** (`daemon/server.js`): script only from the daemon, nothing fetched but fonts, so a
   renderer's slip cannot send what a page reads.
-- **Remote gate** (`daemon/remote.js`, opt-in: `phones`, `computers`): binds the Tailscale IPv4
-  too, never `0.0.0.0`; `tailscale whois` first, answering only an untagged device of the owner
-  (failed or slow refuses), as other tailnet users reach the port; then the same guard with tailnet
-  names, `https://` origins, a `Secure` cookie.
+- **Remote gate** (`daemon/remote.js`; the opt-in is adding a device of a kind; it listens only
+  while one is kept or being added): binds the Tailscale IPv4 too, never `0.0.0.0`; `tailscale
+  whois` first, answering only an untagged device of the owner (failed or slow refuses), as other
+  tailnet users reach the port; then the same guard with tailnet names, `https://` origins, a
+  `Secure` cookie.
 - **Device lock** (`daemon/device-lock.js`), else a stolen device drives this computer: every API
-  request but the passkey's needs the page's passkey unlock (never honoured on a navigation), which
-  counts only while its kind's switch is on; every write a passkey answer unless within its kind's
+  request but the passkey's needs the page's passkey unlock (never honoured on a navigation), ended
+  by removing that device; every write a passkey answer unless within its kind's
   `phoneUnlockMinutes`/`computerUnlockMinutes`; a passkey only with a one-time ticket of its kind.
 - A phone's page reaches only `PHONE_ROUTES` (images via `/api/file`); a computer's, the workbench
   but `LOCAL_ONLY_ROUTES` (remote access, backups, Telegram setup); the workbench page only while
-  `computers` is on; tailnet writes to those four settings get 403; a route out of reach answers as
-  unknown. Restore only trusted backups: agent config runs code.
+  a computer is kept or being added; tailnet writes to both window settings get 403; a route out
+  of reach answers as unknown. Restore only trusted backups: agent config runs code.
 - A Telegram chat links only by its agent's one-time `/link` code, sent or allowed by the user.
 - Every agent shown was launched by the daemon. An unknown event kind is shown as unrecognised,
   never dropped: telemetry that loses events lies.

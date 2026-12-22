@@ -310,13 +310,13 @@ hub.subscribe((event) => {
   else if (event.kind === 'frame' && event.frame.type === 'message_end' && /auth\.accountPolicies\[\d+\]/.test(event.frame.message?.errorMessage ?? '')) void refreshAccounts(true);
 });
 // `daemon` exists by the time remote access is switched on.
-const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, remoteTls, lock: deviceLock, serve: (listener) => daemon.serve(listener) });
+const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, remoteTls, lock: deviceLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
   if (state.state === 'on') console.log(`Remote access: ${info.url} (only ${info.login}'s devices)`);
   else if (state.state === 'error') console.error(`[daemon] Remote access: ${state.error}`);
 });
-const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread, settings }).catch(unreadable);
+const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread }).catch(unreadable);
 const terminals = createTerminals();
 const agentsAtWork = () => Object.values(hub.activity()).some((a) => (a.working && !a.asking) || a.work > 0);
 const updates = createUpdates({ root: ROOT, restart, busy: agentsAtWork });
