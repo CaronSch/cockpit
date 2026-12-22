@@ -95,7 +95,9 @@ test('age backup verifies before writing, moves a project without changing histo
     const memory = join(dest.agent, 'memories/shared');
     const copies = await Promise.all((await readdir(memory)).map(name => Bun.file(join(memory, name)).text()));
     assert.deepEqual(copies.sort(), ['incoming', 'local']);
-    assert.equal((await Bun.file(join(dest.state, 'settings.json')).json()).settings.remote, false);
+    const restoredSettings = (await Bun.file(join(dest.state, 'settings.json')).json()).settings;
+    assert.deepEqual([restoredSettings.phones, restoredSettings.computers, restoredSettings.phoneUnlockMinutes, restoredSettings.computerUnlockMinutes], [false, false, 60, 60], 'a backup never turns remote access on, nor lengthens its windows');
+    assert.equal('remote' in restoredSettings, false, 'nor leaves the old switch for the migration to read');
     const schedule = await loadSchedule({file:join(dest.state, 'schedule.json'), now:()=>100, archivedFrom:async () => false, deliver:async () => { throw new Error('must not run'); }});
     try {
       const imported = schedule.view().tasks.find(t => t.id === 'job');

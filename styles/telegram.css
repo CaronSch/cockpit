@@ -1,9 +1,9 @@
-/* Phone and Telegram setup (ui/phone-setup.js, ui/telegram-setup.js). */
-.phone-setup {
+/* Remote access and Telegram setup (ui/device-setup.js, ui/telegram-setup.js). */
+.device-setup {
   width: min(480px, calc(100vw - 32px));
 }
 
-.phone-setup .dialog-body {
+.device-setup .dialog-body {
   display: flex;
   flex-direction: column;
   align-items: start;
@@ -11,35 +11,35 @@
   padding: var(--space-4);
 }
 
-.phone-setup .dialog-body p {
+.device-setup .dialog-body p {
   margin: 0;
 }
 
-.phone-setup-steps,
-.phone-setup-send {
+.device-setup-steps,
+.device-setup-send {
   display: contents;
 }
 
-.phone-setup-step {
+.device-setup-step {
   margin: var(--space-2) 0 0;
   font-size: var(--text-base);
   font-weight: 600;
 }
 
-.phone-setup-detail {
+.device-setup-detail {
   color: var(--color-text-dim);
   font-size: var(--text-sm);
 }
 
-.phone-setup-state.is-error {
+.device-setup-state.is-error {
   color: var(--color-danger);
 }
 
-.phone-setup-warning {
+.device-setup-warning {
   color: var(--color-text);
 }
 
-.phone-setup-qr {
+.device-setup-qr {
   width: 12rem;
   height: 12rem;
   padding: 8px;
@@ -47,21 +47,33 @@
   background: white;
 }
 
-.phone-setup-url,
-.phone-setup-fingerprint {
+.device-setup-url,
+.device-setup-fingerprint {
   overflow-wrap: anywhere;
   user-select: all;
 }
 
-.phone-setup-fingerprint {
+.device-setup-fingerprint {
   font-family: var(--font-code);
   font-size: var(--text-sm);
 }
 
-.phone-setup-devices {
+.device-setup-devices,
+.device-setup-kinds {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+.device-setup-devices {
+  align-self: stretch;
+}
+
+.device-setup-link {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
 }
 
 .telegram [hidden] {

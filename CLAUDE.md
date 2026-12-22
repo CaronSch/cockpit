@@ -21,8 +21,8 @@ omp in cmux, then telemetry.
 - Nothing remote is fetched for a reply, form or chart. A journal is held by at most one omp. omp
   fixes prompt, env and tools at start: a setting reaches a running conversation by sleeping it
   once idle.
-- Owner's choices: Stats, Connectors, Accounts, Settings, Phone, Telegram setup are dialogs; no
-  `title` tooltips; phone pushes only after five idle minutes on the Mac.
+- Owner's choices: Stats, Connectors, Accounts, Settings, Add a device, Telegram setup are
+  dialogs; no `title` tooltips; phone pushes only after five idle minutes on the Mac.
 
 ## Invariants
 
@@ -33,16 +33,18 @@ omp in cmux, then telemetry.
   URL, then an HttpOnly SameSite=Strict cookie.
 - **CSP** (`daemon/server.js`): script only from the daemon, nothing fetched but fonts, so a
   renderer's slip cannot send what a page reads.
-- **Phone gate** (`daemon/remote.js`, opt-in): binds the Tailscale IPv4 too, never `0.0.0.0`;
-  `tailscale whois` first, answering only an untagged device of the Mac's owner (failed or slow
-  refuses), as other tailnet users reach the port; then the same guard with tailnet names,
-  `https://` origins, a `Secure` cookie.
-- **Phone lock** (`daemon/phone-lock.js`), else a stolen phone drives the Mac: every API request
-  but the passkey's needs the page's passkey unlock (never honoured on a navigation); every write a
-  passkey answer unless within `phoneUnlockMinutes`; a passkey only with the QR's one-time ticket.
-- The phone listener serves only `PHONE_ROUTES` (images via `/api/file`); passkeys, certificates,
-  Settings, Telegram setup, files, terminals and backups are the Mac's alone. Restore only trusted
-  backups: agent config runs code.
+- **Remote gate** (`daemon/remote.js`, opt-in: `phones`, `computers`): binds the Tailscale IPv4
+  too, never `0.0.0.0`; `tailscale whois` first, answering only an untagged device of the owner
+  (failed or slow refuses), as other tailnet users reach the port; then the same guard with tailnet
+  names, `https://` origins, a `Secure` cookie.
+- **Device lock** (`daemon/device-lock.js`), else a stolen device drives this computer: every API
+  request but the passkey's needs the page's passkey unlock (never honoured on a navigation), which
+  counts only while its kind's switch is on; every write a passkey answer unless within its kind's
+  `phoneUnlockMinutes`/`computerUnlockMinutes`; a passkey only with a one-time ticket of its kind.
+- A phone's page reaches only `PHONE_ROUTES` (images via `/api/file`); a computer's, the workbench
+  but `LOCAL_ONLY_ROUTES` (remote access, backups, Telegram setup); the workbench page only while
+  `computers` is on; tailnet writes to those four settings get 403; a route out of reach answers as
+  unknown. Restore only trusted backups: agent config runs code.
 - A Telegram chat links only by its agent's one-time `/link` code, sent or allowed by the user.
 - Every agent shown was launched by the daemon. An unknown event kind is shown as unrecognised,
   never dropped: telemetry that loses events lies.
@@ -97,7 +99,7 @@ Above: only what code cannot tell, updated with the change. Below: generated.
 
 ### Modules (`src/` browser, `daemon/` local daemon; each file opens with what it is for)
 
-- `src/` app (Cockpit controller), main, passkey, phone-lock, phone
+- `src/` app (Cockpit controller), device-lock, main, passkey, phone
 - `src/agy/` transcript
 - `src/backup/` contents
 - `src/daemon/` client (Browser side of the daemon connection)
@@ -112,10 +114,10 @@ Above: only what code cannot tell, updated with the change. Below: generated.
 - `src/state/` atom (Tiny observable cell)
 - `src/stats/` charts, derive, spend-chart
 - `src/timeline/` scheduled-window, time
-- `src/ui/` account-menu, accounts, autosize, click-focus (Click-to-focus, as in a terminal), connectors, context-menu, dialog, directory-form, dom, format, frame (One animation frame for every window that draws), full-name, hover-card, hover-menu, icons, image-viewer, indent, login, long-press, marks-layer, model-picker, orbit (A light going round an element's outline while something it stands for is at work), palette, phone-setup, picker, prefs, recap-card, risk-notice, scheme, settings, spotlight, stats, telegram-setup, tip, update-notice, window-link, word-snap (Grows a selection out to whole words once it spans more than one, as Google Docs does), workspace-switcher, zoom
+- `src/ui/` account-menu, accounts, autosize, click-focus (Click-to-focus, as in a terminal), connectors, context-menu, device-setup, dialog, directory-form, dom, format, frame (One animation frame for every window that draws), full-name, hover-card, hover-menu, icons, image-viewer, indent, login, long-press, marks-layer, model-picker, orbit (A light going round an element's outline while something it stands for is at work), palette, picker, prefs, recap-card, risk-notice, scheme, settings, spotlight, stats, telegram-setup, tip, update-notice, window-link, word-snap (Grows a selection out to whole words once it spans more than one, as Google Docs does), workspace-switcher, zoom
 - `src/widgets/` backup, file, github, omp, plan, registry, runs, scheduled, scratchpad, sessions, setup, shell, subagent, terminal, timeline
 - `src/workspace/` model, shown
-- `daemon/` account-picks, accounts, adhd ("I have ADHD" mode), agy-session, annotations, asides (Side questions asked with `/btw`), ask-guard, ask, attachments, backup-archive, backup-files, backup-paths, backup-restore, backup, browser, bugbot, clock (The daemon's clock for event and unread-mark stamps), connector-usage, connectors, conversation (A conversation read from its journal), decisions, deliver (Sends a message to a conversation from outside its agent window), files, fork-title, forks, frame-decoder, github, guard (Request guard), history (Past conversations, read from their journals), hub (The daemon's omp sessions and the single ordered event log the browser replays), idle-compaction, improvement-seed, improvements, main, mirror, model-helper (Runs Cockpit's one-shot omp helpers without a journal), model-rates, omp-catalog, omp-paths (Paths as omp's file tools take them), omp-session (One omp process in RPC mode), origins (Which workspace each conversation was started in), phone-lock, phone-tls, pins, plans, problems, projects (The project a directory belongs to), prompt-optimizer, push, qr, recaps, refused, remote, reply-suggestion, restart, risks, schedule, scratchpad, search, server (HTTP face of the daemon), settings, setup, sleep (When the daemon puts a session to sleep), state-file (A value the daemon keeps in one small JSON file in the state directory), stats-journals, stats, subagents, telegram-bot, telegram-user, telegram, terminals, token, ui-files (The files that make up the browser UI and a version that changes whenever any of them…), unread, updates, vaults (Obsidian vaults, for resolving wiki links), version, wire (Wire contract between the daemon and the browser), workspace
+- `daemon/` account-picks, accounts, adhd ("I have ADHD" mode), agy-session, annotations, asides (Side questions asked with `/btw`), ask-guard, ask, attachments, backup-archive, backup-files, backup-paths, backup-restore, backup, browser, bugbot, clock (The daemon's clock for event and unread-mark stamps), connector-usage, connectors, conversation (A conversation read from its journal), decisions, deliver (Sends a message to a conversation from outside its agent window), device-lock, files, fork-title, forks, frame-decoder, github, guard (Request guard), history (Past conversations, read from their journals), hub (The daemon's omp sessions and the single ordered event log the browser replays), idle-compaction, improvement-seed, improvements, main, mirror, model-helper (Runs Cockpit's one-shot omp helpers without a journal), model-rates, omp-catalog, omp-paths (Paths as omp's file tools take them), omp-session (One omp process in RPC mode), origins (Which workspace each conversation was started in), pins, plans, problems, projects (The project a directory belongs to), prompt-optimizer, push, qr, recaps, refused, remote-tls, remote, reply-suggestion, restart, risks, schedule, scratchpad, search, server (HTTP face of the daemon), settings, setup, sleep (When the daemon puts a session to sleep), state-file (A value the daemon keeps in one small JSON file in the state directory), stats-journals, stats, subagents, telegram-bot, telegram-user, telegram, terminals, token, ui-files (The files that make up the browser UI and a version that changes whenever any of them…), unread, updates, vaults (Obsidian vaults, for resolving wiki links), version, wire (Wire contract between the daemon and the browser), workspace
 - `daemon/memory/` project-memory
 - `daemon/research/` gatherer-guard
 - `daemon/research/skills/cockpit-research/` quote-check

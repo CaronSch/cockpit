@@ -192,7 +192,7 @@ export async function loadPush({ file, hub, unread, settings }) {
 
   async function flush() {
     const due = [...waiting].filter(([, w]) => w.dueAt <= Date.now());
-    const sending = settings.all().remote && state.get().subscriptions.length > 0;
+    const sending = settings.all().phones && state.get().subscriptions.length > 0;
     const idle = sending && due.length > 0 ? await macIdleMs() : null;
     const awayIn = idle === null ? 0 : Math.max(0, AWAY_MS - idle);
     const marks = unread.all();

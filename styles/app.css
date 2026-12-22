@@ -841,7 +841,7 @@ input[type='radio']:checked {
   margin: 0 0 var(--space-1);
 }
 
-.config-phone-panel,
+.config-remote-panel,
 .config-memory-import {
   display: flex;
   flex-direction: column;
@@ -850,7 +850,7 @@ input[type='radio']:checked {
   padding-bottom: var(--space-2);
 }
 
-.config-phone-panel p,
+.config-remote-panel p,
 .config-memory-import p {
   margin: 0;
 }
@@ -859,18 +859,18 @@ input[type='radio']:checked {
   align-self: stretch;
 }
 
-.config-phone-panel.is-error .config-phone-state {
+.config-remote-panel.is-error .config-remote-state {
   color: var(--color-danger);
 }
 
-.config-phone-unlock {
+.config-remote-unlock {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-sm);
 }
 
-.config-phone-minutes {
+.config-remote-minutes {
   width: 5em;
   height: 26px;
 }
@@ -1516,4 +1516,41 @@ input[type='radio']:checked {
   background: var(--color-danger);
   color: var(--color-accent-ink);
   font-weight: 600;
+}
+
+/* A remote page's lock screen (src/device-lock.js), on the phone's page and the workbench. */
+.device-lock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin: auto;
+  padding: var(--space-4) var(--space-3);
+  max-width: 28rem;
+  text-align: center;
+}
+
+.device-lock-title {
+  margin: 0;
+  font: 600 var(--text-base) / 1.3 var(--font-ui);
+}
+
+.device-lock-detail,
+.device-lock-error {
+  margin: 0;
+  color: var(--color-text-dim);
+  font-size: var(--text-sm);
+}
+
+.device-lock-error {
+  color: var(--color-danger);
+}
+
+.device-lock-error:empty {
+  display: none;
+}
+
+.device-lock-go {
+  min-height: 44px;
+  padding-inline: var(--space-4);
 }

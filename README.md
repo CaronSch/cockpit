@@ -1,9 +1,9 @@
 # Cockpit
 
 A modular, in-browser workbench for [omp](https://omp.sh) coding agents: agents, sessions, notes,
-pull requests, files and terminals are windows you split, stack and arrange, on the Mac or your
-phone. **[Live demo](https://caronsch.github.io/cockpit-www/)** (a recorded session, nothing to
-install).
+pull requests, files and terminals are windows you split, stack and arrange, on your computer,
+your phone or another computer of yours. **[Live demo](https://caronsch.github.io/cockpit-www/)**
+(a recorded session, nothing to install).
 
 ![Cockpit: an agent window beside a file and its scheduled runs](docs/screenshot.png)
 
@@ -57,23 +57,31 @@ WantedBy=default.target
 Then `systemctl --user enable --now cockpit`, and `sudo loginctl enable-linger $USER` to start it
 before anyone logs in. Its output, sign-in link included: `journalctl --user -u cockpit`.
 
-## Phone
+## Phones and other computers
 
-Sign the Mac and an Android phone in to [Tailscale](https://tailscale.com) with the same account
-(MagicDNS on), and on the phone turn on **Always-on VPN** and **Block connections without VPN** for
-it. Then **Settings → Phone access** walks the phone through installing this Mac's certificate and
-a sign-in QR code, which makes a passkey; its fingerprint or face then unlocks Cockpit and confirms
-each send. Only your own Tailscale devices get in, while the Mac is awake and the daemon runs.
+Over [Tailscale](https://tailscale.com), signed in with the same account on this computer and the
+device (MagicDNS on), **Settings → Remote access** lets in **Phones** (a page made for the phone)
+and, separately, **Computers** (this whole workbench, terminals included). **Add a device** then
+walks it through two steps: install this computer's certificate (sent with Taildrop; its
+fingerprint is shown), then sign in, which makes a passkey there. Only your own Tailscale devices
+get in, while this computer is awake and the daemon runs.
 
-- **Never go past a certificate warning on the phone**: **New certificate** in the phone setup
-  makes another.
-- Lost the phone? **Forget passkeys** in the phone setup.
-- The bell above the phone's sessions turns on notifications, sent once the Mac has been idle five
-  minutes, through Google's push service, encrypted: Google sees when, not what.
+- **A phone** (Android): turn on **Always-on VPN** and **Block connections without VPN** for
+  Tailscale first, install the certificate from its Settings, then scan the QR code in Chrome; its
+  fingerprint or face unlocks Cockpit and confirms each send.
+- **A computer**: trust the certificate for websites (a Mac's keychain, Windows' Trusted Root
+  store), then open the sign-in link (copy it, scan it, or send it with Taildrop as
+  `cockpit-sign-in.html`) within ten minutes; Touch ID or Windows Hello unlocks Cockpit and
+  confirms each send. Remote access, backups and Telegram are set up on this computer only.
+- Each kind's switch and how long a passkey answer lasts are set on this computer only.
+- **Never go past a certificate warning**: **New certificate** in Add a device makes another.
+- Lost a device? **Forget every device** under Settings → Remote access.
+- The bell above the phone's sessions turns on notifications, sent once this computer has been
+  idle five minutes, through Google's push service, encrypted: Google sees when, not what.
 
 ## Backup and restore
 
-**Settings → Backup & Restore** on the Mac. Keep the passphrase (**there is no reset**) and a copy
+**Settings → Backup & Restore** on this computer. Keep the passphrase (**there is no reset**) and a copy
 of the `.tar.gz.age` file off this machine. A backup holds omp journals, notes, attachments,
 layouts, memory and agent setup; not your code, sign-ins or phone keys. **Only restore your own
 backups**: agent settings can run code. Stop other omp instances first; restore verifies the

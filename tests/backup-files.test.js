@@ -57,7 +57,7 @@ test('a portable inventory finds all memory trees and both archives without walk
       const root = roots[/** @type {keyof typeof roots} */ (prefix)];
       await put(join(root, ...parts));
     }
-    for (const path of ['token', 'phone-passkeys.json', 'push.json', 'phone-tls.json', 'restart.json', 'scratchpads/note.md.1.tmp', 'memory/stray.md', 'memory/-Users-test-A.cleanup/MEMORY.md', 'memory/-Users-test-A.before-cleanup-2026-12-16T160000/MEMORY.md']) await put(join(roots.state, path));
+    for (const path of ['token', 'phone-passkeys.json', 'passkeys.json', 'push.json', 'phone-tls.json', 'remote-tls.json', 'restart.json', 'scratchpads/note.md.1.tmp', 'memory/stray.md', 'memory/-Users-test-A.cleanup/MEMORY.md', 'memory/-Users-test-A.before-cleanup-2026-12-16T160000/MEMORY.md']) await put(join(roots.state, path));
     for (const path of ['agent.db', 'secrets.yml', 'sessions/-wrong/other.jsonl', 'extensions/tool/.env', 'extensions/tool/node_modules/lib/index.js']) await put(join(roots.agent, path));
     await put(join(roots.claude, 'projects/-Users-test-A/unrelated.jsonl'));
     await put(join(roots.sessions, '-A/.one.jsonl.lock.os'));
@@ -89,7 +89,7 @@ test('an archive cannot select a new root, escape a tree, alias a filename or ov
     'agent/auth.json', 'agent/agent.db', 'agent/skills/tool/.env.local', 'agent/extensions/x/credentials.json',
     'agent/skills/tool/.git/config', 'agent/skills/tool/key.pem', 'agent/skills/tool/node_modules/x/main.js',
     'claude/projects/project/history.jsonl', 'claude/projects/project/other/memory/MEMORY.md',
-    'state/token', 'state/phone-tls.json', 'state/restart.json', 'state/archive/token', 'state/archive/sessions',
+    'state/token', 'state/phone-tls.json', 'state/remote-tls.json', 'state/passkeys.json', 'state/restart.json', 'state/archive/token', 'state/archive/sessions',
   ]) assert.throws(() => destination(roots, path), /backup path/, path);
 });
 

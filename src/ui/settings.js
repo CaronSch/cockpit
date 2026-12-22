@@ -1,7 +1,8 @@
 /** App-wide settings, in the Settings dialog the top bar's gear opens. */
 import { button, el, iconButton, switchRow } from './dom.js';
 import { gearIcon, crossIcon } from './icons.js';
-import { openPhoneSetup, remoteText } from './phone-setup.js';
+import { openDeviceSetup, remoteText } from './device-setup.js';
+import { onOwnScreen } from '../device-lock.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
 import { zoomControl } from './zoom.js';
@@ -135,39 +136,87 @@ function pullHostsRow(daemon, hosts) {
   return root;
 }
 
-/** @param {DaemonClient} daemon @param {() => void} [setUp] */
-export function phoneAccess(daemon, setUp = () => openPhoneSetup(daemon)) {
-  const root = el('div', 'config-phone');
-  const { row, box } = switchRow('Phone access', 'Use your agents from your phone, over Tailscale', false, (on, box) => {
-    daemon.changeSettings({ remote: on }).then(
-      () => on && setUp(),
-      () => (box.checked = !on),
-    );
-  });
-  const panel = el('div', 'config-phone-panel');
-  const stateLine = el('p', 'config-detail config-phone-state');
-  const minutes = el('input', 'field config-phone-minutes');
+const OWN_SCREEN_ONLY = 'Only on the screen of the computer running Cockpit.';
+
+/** A section's controls that only this computer's own screen may use, as the daemon refuses them from the tailnet. @param {string} name @param {...Node} rows */
+const localOnly = (name, ...rows) => (onOwnScreen() ? rows : [actionRow(name, OWN_SCREEN_ONLY).row]);
+
+/** @param {string} label @param {'phoneUnlockMinutes' | 'computerUnlockMinutes'} key @param {DaemonClient} daemon @param {() => void} redraw */
+function unlockMinutes(label, key, daemon, redraw) {
+  const minutes = el('input', 'field config-remote-minutes');
   minutes.type = 'number';
   minutes.min = '0';
   minutes.step = '1';
-  minutes.addEventListener('change', () => daemon.changeSettings({ phoneUnlockMinutes: Number(minutes.value) }).catch(show));
-  const unlockRow = el('label', 'config-phone-unlock');
-  unlockRow.append(el('span', '', 'Fingerprint or face lasts'), minutes, el('span', '', 'minutes'));
+  minutes.addEventListener('change', () => daemon.changeSettings({ [key]: Number(minutes.value) }).catch(redraw));
+  const row = el('label', 'config-remote-unlock');
+  row.append(el('span', '', label), minutes, el('span', '', 'minutes'));
+  /** @param {number} value */
+  const show = (value) => {
+    if (document.activeElement !== minutes) minutes.value = String(value);
+  };
+  return { row, show };
+}
+
+/** Forgets every device at once: their passkeys, phones' notifications and linked Telegram chats. @param {DaemonClient} daemon */
+function forgetDevices(daemon) {
+  const forget = button('btn', 'Forget every device');
+  const { row, detail } = actionRow('Lost a device?', '', forget);
+  const about = () => {
+    const chats = daemon.telegram()?.links.length ?? 0;
+    const unlinked = chats === 0 ? '' : chats === 1 ? ', and the linked Telegram chat is unlinked (relink it from its agent)' : `, and the ${chats} linked Telegram chats are unlinked (relink each from its agent)`;
+    return `Forget every passkey: no phone or computer opens Cockpit until it is added again, and phones get no notifications${unlinked}.`;
+  };
+  detail.textContent = about();
+  forget.addEventListener('click', () => {
+    forget.disabled = true;
+    daemon.forgetPasskeys().then(
+      () => (detail.textContent = 'Forgotten: add each device again to let it in.'),
+      (err) => (detail.textContent = `Not forgotten: ${errorMessage(err)}`),
+    ).finally(() => (forget.disabled = false));
+  });
+  return row;
+}
+
+/** @param {DaemonClient} daemon @param {() => void} [addDevice] */
+export function remoteAccess(daemon, addDevice = () => openDeviceSetup(daemon)) {
+  const root = el('div', 'config-remote');
+  /** @param {'phones' | 'computers'} key @param {string} label @param {string} detail */
+  const toggle = (key, label, detail) =>
+    switchRow(label, detail, false, (on, box) => {
+      daemon.changeSettings({ [key]: on }).then(
+        () => on && addDevice(),
+        () => (box.checked = !on),
+      );
+    }).box;
+  const phones = toggle('phones', 'Phones', 'Use your agents from your phone, over Tailscale');
+  const computers = toggle('computers', 'Computers', 'This whole workbench, terminals included, on your other computers, over Tailscale');
+  const panel = el('div', 'config-remote-panel');
+  const stateLine = el('p', 'config-detail config-remote-state');
+  const phoneMinutes = unlockMinutes('A phone’s fingerprint or face lasts', 'phoneUnlockMinutes', daemon, show);
+  const computerMinutes = unlockMinutes('A computer’s passkey lasts', 'computerUnlockMinutes', daemon, show);
   panel.append(
     stateLine,
-    unlockRow,
-    el('p', 'config-detail', 'How long the phone sends without asking again; 0 asks before every send.'),
-    button('btn', 'Set up a phone', setUp),
+    phoneMinutes.row,
+    computerMinutes.row,
+    el('p', 'config-detail', 'How long a device sends without asking again; 0 asks before every send.'),
+    button('btn', 'Add a device', addDevice),
+    forgetDevices(daemon),
   );
-  root.append(row, panel);
+  root.append(/** @type {HTMLElement} */ (phones.parentElement), /** @type {HTMLElement} */ (computers.parentElement), panel);
   function show() {
     const all = daemon.settings();
     const remote = daemon.remote();
-    box.checked = all?.remote ?? false;
-    panel.hidden = !box.checked;
+    phones.checked = all?.phones ?? false;
+    computers.checked = all?.computers ?? false;
+    panel.hidden = !phones.checked && !computers.checked;
+    phoneMinutes.row.hidden = !phones.checked;
+    computerMinutes.row.hidden = !computers.checked;
     stateLine.textContent = remoteText(remote);
     panel.classList.toggle('is-error', remote?.state === 'error');
-    if (document.activeElement !== minutes) minutes.value = String(all?.phoneUnlockMinutes ?? 0);
+    if (all) {
+      phoneMinutes.show(all.phoneUnlockMinutes);
+      computerMinutes.show(all.computerUnlockMinutes);
+    }
   }
   show();
   return { root, show };
@@ -302,7 +351,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
 
   /** @type {Map<DaemonSwitch, HTMLInputElement>} */
   const daemonBoxes = new Map();
-  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, phone: ReturnType<typeof phoneAccess>, telegram: () => void, mirror: ReturnType<typeof mirrorChoice> } | null} */
+  /** The parts that follow the daemon, while its settings are shown. @type {{ browser: ReturnType<typeof browserChoice>, memory: ReturnType<typeof memoryChoice>, remote: ReturnType<typeof remoteAccess> | null, telegram: () => void, mirror: ReturnType<typeof mirrorChoice> } | null} */
   let live = null;
 
   function telegramRow() {
@@ -342,7 +391,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
         dialog.close();
         openAgent({ cwd: '~', prompt });
       }),
-      phone: phoneAccess(daemon, leave(() => openPhoneSetup(daemon))),
+      remote: onOwnScreen() ? remoteAccess(daemon, leave(() => openDeviceSetup(daemon))) : null,
       telegram: telegram.draw,
       mirror: mirrorChoice(daemon),
     };
@@ -353,8 +402,9 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
       section('Prompt mirroring', ...live.mirror.rows),
       section('Agents’ browser', live.browser.root),
       section('Memory', live.memory.root),
-      section('Phone & Telegram', live.phone.root, telegram.row),
-      ...(openBackup ? [section('Backup & Restore', actionRow('Backups', 'Download an encrypted backup, or restore one on this Mac', button('btn', 'Open', leave(openBackup))).row)] : []),
+      section('Remote access', ...localOnly('Phones and computers', ...(live.remote ? [live.remote.root] : []))),
+      section('Telegram', ...localOnly('Telegram', telegram.row)),
+      ...(openBackup ? [section('Backup & Restore', ...localOnly('Backups', actionRow('Backups', 'Download an encrypted backup, or restore one on this computer', button('btn', 'Open', leave(openBackup))).row))] : []),
     );
   }
 
@@ -366,9 +416,9 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
     live.browser.show(atDaemon.browser);
     live.memory.show(atDaemon.memory);
     live.mirror.show(atDaemon);
-    live.phone.show();
+    live.remote?.show();
   });
   daemon.onTelegram(() => dialog.open && live?.telegram());
-  daemon.onRemote(() => dialog.open && live?.phone.show());
+  daemon.onRemote(() => dialog.open && live?.remote?.show());
   return { root };
 }

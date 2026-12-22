@@ -40,8 +40,8 @@ import { inherited } from '../src/omp/fork-family.js';
 import { nameFork } from './fork-title.js';
 import { suggestReply } from './reply-suggestion.js';
 import { createPromptOptimizer } from './prompt-optimizer.js';
-import { loadPhoneLock } from './phone-lock.js';
-import { loadPhoneTls } from './phone-tls.js';
+import { loadDeviceLock } from './device-lock.js';
+import { loadRemoteTls } from './remote-tls.js';
 import { loadPush } from './push.js';
 import { isSettingsPatch, loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
@@ -63,7 +63,7 @@ import { cockpitVersion } from './version.js';
 import { createBackups } from './backup.js';
 import { BackupRefused } from './backup-files.js';
 import { recover } from './backup-restore.js';
-import { trackStateFiles } from './state-file.js';
+import { moveStateFile, trackStateFiles } from './state-file.js';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -108,8 +108,10 @@ const pins = await loadPins({ file: join(stateDir, 'pins.json') }).catch(unreada
 const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'), legacyDir: join(stateDir, 'workspaces') }).catch(unreadable);
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
 const settings = await loadSettings({ file: join(stateDir, 'settings.json'), firstRun }).catch(unreadable);
-const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
-const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
+await moveStateFile(join(stateDir, 'phone-tls.json'), join(stateDir, 'remote-tls.json')).catch(unreadable);
+await moveStateFile(join(stateDir, 'phone-passkeys.json'), join(stateDir, 'passkeys.json')).catch(unreadable);
+const remoteTls = await loadRemoteTls({ file: join(stateDir, 'remote-tls.json') }).catch(unreadable);
+const deviceLock = await loadDeviceLock({ file: join(stateDir, 'passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');
 const agyPlace = { root: join(roots.state, 'agy', 'sessions'), archive: join(roots.state, 'archive', 'agy') };
 const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace] });
@@ -307,12 +309,12 @@ hub.subscribe((event) => {
   else if (event.kind === 'session' && event.meta.status === 'failed') void refreshAccounts(true);
   else if (event.kind === 'frame' && event.frame.type === 'message_end' && /auth\.accountPolicies\[\d+\]/.test(event.frame.message?.errorMessage ?? '')) void refreshAccounts(true);
 });
-// `daemon` exists by the time Phone access is switched on.
-const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, lock: phoneLock, serve: (listener) => daemon.serve(listener) });
+// `daemon` exists by the time remote access is switched on.
+const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, remoteTls, lock: deviceLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
-  if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);
-  else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
+  if (state.state === 'on') console.log(`Remote access: ${info.url} (only ${info.login}'s devices)`);
+  else if (state.state === 'error') console.error(`[daemon] Remote access: ${state.error}`);
 });
 const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread, settings }).catch(unreadable);
 const terminals = createTerminals();
@@ -372,7 +374,7 @@ const daemon = createDaemon({
   accountPicks,
   setup,
   remote,
-  phoneLock,
+  deviceLock,
   push,
   terminals,
   asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),

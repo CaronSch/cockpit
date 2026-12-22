@@ -1,26 +1,30 @@
 import { describe, test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UNLOCK_COOKIE, loadPhoneLock } from '../daemon/phone-lock.js';
+import { UNLOCK_COOKIE, loadDeviceLock } from '../daemon/device-lock.js';
+import { moveStateFile } from '../daemon/state-file.js';
 import { PASSKEY_HEADER, UNLOCK, writePurpose } from '../src/passkey.js';
 import { fakePasskey } from './fixtures/fake-passkey.js';
 
 const SITE = { rpId: 'mac.example.ts.net', origin: 'https://mac.example.ts.net:4777' };
 const utf8 = new TextEncoder();
 
-/** @param {{ minutes?: number }} [options] */
-async function lockWithPasskey({ minutes = 0 } = {}) {
+/** @param {Partial<{ phones: boolean, computers: boolean, phoneUnlockMinutes: number, computerUnlockMinutes: number }>} [given] */
+const access = (given) => ({ phones: true, computers: false, phoneUnlockMinutes: 0, computerUnlockMinutes: 0, ...given });
+
+/** @param {{ minutes?: number, kind?: 'phone' | 'computer' }} [options] */
+async function lockWithPasskey({ minutes = 0, kind = 'phone' } = {}) {
   const clock = { now: Date.parse('2026-12-12T09:00:00Z') };
-  const config = { phoneUnlockMinutes: minutes };
-  const lock = await loadPhoneLock({
-    file: join(await mkdtemp(join(tmpdir(), 'phone-lock-')), 'phone-passkeys.json'),
+  const config = access({ phones: kind === 'phone', computers: kind === 'computer', phoneUnlockMinutes: minutes, computerUnlockMinutes: minutes });
+  const lock = await loadDeviceLock({
+    file: join(await mkdtemp(join(tmpdir(), 'device-lock-')), 'passkeys.json'),
     settings: { all: () => /** @type {any} */ (config) },
     now: () => clock.now,
   });
   const passkey = fakePasskey(SITE);
-  assert.equal(await lock.register(SITE, passkey.register(lock.ticket())), true);
+  assert.equal(await lock.register(SITE, passkey.register(lock.ticket(kind))), true);
   return { lock, passkey, clock, config };
 }
 
@@ -42,9 +46,9 @@ function request(path, { method = 'GET', unlock, body, passkey } = {}) {
 
 describe('registering the phone’s passkey', () => {
   test('only with the QR code’s ticket, once', async () => {
-    const lock = await loadPhoneLock({ file: join(await mkdtemp(join(tmpdir(), 'phone-lock-')), 'phone-passkeys.json'), settings: { all: () => /** @type {any} */ ({ phoneUnlockMinutes: 0 }) } });
+    const lock = await loadDeviceLock({ file: join(await mkdtemp(join(tmpdir(), 'device-lock-')), 'passkeys.json'), settings: { all: () => access() } });
     const passkey = fakePasskey(SITE);
-    const ticket = lock.ticket();
+    const ticket = lock.ticket('phone');
     assert.equal(await lock.register(SITE, passkey.register('not-the-ticket')), false, 'the token alone registers nothing');
     assert.equal(await lock.register(SITE, passkey.register(ticket)), true);
     assert.deepEqual(lock.passkeys(SITE.rpId), [passkey.id]);
@@ -70,7 +74,7 @@ describe('unlocking the page', () => {
   test('forgotten, the passkey opens nothing, pages it unlocked are locked, and a ticket not yet used makes no passkey', async () => {
     const setup = await lockWithPasskey();
     const id = await unlock(setup);
-    const ticket = setup.lock.ticket();
+    const ticket = setup.lock.ticket('phone');
     await setup.lock.forget();
     assert.equal((await setup.lock.check(request('/api/config', { unlock: id }), SITE, false))?.locked, true);
     assert.equal(await setup.lock.unlock(SITE, await setup.passkey.answer(setup.lock.challenge(), UNLOCK)), null);
@@ -139,5 +143,70 @@ describe('the phone listener’s requests', () => {
     assert.equal(await read(), null, 'the phone waking within two minutes');
     clock.now += 120_000;
     assert.equal((await read())?.locked, true, 'two minutes without the page');
+  });
+});
+
+describe('phones and computers', () => {
+  test('a ticket makes a passkey of its own kind, and the page it unlocks is that kind’s', async () => {
+    const config = access({ computers: true });
+    const lock = await loadDeviceLock({ file: join(await mkdtemp(join(tmpdir(), 'device-lock-')), 'passkeys.json'), settings: { all: () => config } });
+    const phone = fakePasskey(SITE);
+    const computer = fakePasskey(SITE);
+    const forPhone = lock.ticket('phone');
+    assert.equal(await lock.register(SITE, computer.register(lock.ticket('computer'))), true);
+    assert.equal(lock.ticket('phone'), forPhone, 'one ticket outstanding per kind: making a computer’s leaves the phone’s');
+    assert.equal(await lock.register(SITE, phone.register(forPhone)), true);
+    const phonePage = await lock.unlock(SITE, await phone.answer(lock.challenge(), UNLOCK));
+    const computerPage = await lock.unlock(SITE, await computer.answer(lock.challenge(), UNLOCK));
+    assert.ok(phonePage && computerPage);
+    assert.equal(lock.kindOf(request('/api/config', { unlock: phonePage })), 'phone');
+    assert.equal(lock.kindOf(request('/api/config', { unlock: computerPage })), 'computer');
+  });
+
+  test('a page counts only while its kind is let in, and a passkey of a kind not let in unlocks nothing', async () => {
+    const setup = await lockWithPasskey({ kind: 'computer' });
+    const { lock, passkey, config } = setup;
+    const id = await unlock(setup);
+    config.computers = false;
+    assert.equal((await lock.check(request('/api/config', { unlock: id }), SITE, false))?.locked, true);
+    assert.equal(lock.kindOf(request('/api/config', { unlock: id })), null);
+    assert.equal(await lock.unlock(SITE, await passkey.answer(lock.challenge(), UNLOCK)), null, 'phones on, computers off');
+    config.computers = true;
+    assert.equal((await lock.check(request('/api/config', { unlock: id }), SITE, false))?.locked, true, 'turned off, its pages stay locked');
+  });
+
+  test('each kind’s writes stay unlocked for its own minutes', async () => {
+    const setup = await lockWithPasskey({ kind: 'computer', minutes: 5 });
+    const { lock, clock, config } = setup;
+    const id = await unlock(setup);
+    lock.streaming(request('/api/stream', { unlock: id }));
+    const write = () => lock.check(request('/api/sessions/abc/rpc', { method: 'POST', unlock: id, body: '{}' }), SITE, false);
+    config.phoneUnlockMinutes = 0;
+    clock.now += 60_000;
+    assert.equal(await write(), null, 'the phones’ minutes do not bind a computer');
+    config.computerUnlockMinutes = 0;
+    assert.equal((await write())?.confirm, true);
+  });
+
+  test('passkeys kept under the old file name move to the new one, and those kept before kinds existed are phones’', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'device-lock-'));
+    const old = join(dir, 'phone-passkeys.json');
+    const file = join(dir, 'passkeys.json');
+    const passkey = fakePasskey(SITE);
+    const { key } = passkey.register('');
+    await writeFile(old, JSON.stringify({ version: 1, passkeys: [{ id: passkey.id, rpId: SITE.rpId, key }] }));
+    await moveStateFile(old, file);
+    assert.equal(await Bun.file(old).exists(), false);
+    const config = access({ phones: false, computers: true });
+    const lock = await loadDeviceLock({ file, settings: { all: () => config } });
+    assert.deepEqual(lock.passkeys(SITE.rpId), [passkey.id]);
+    assert.equal(await lock.unlock(SITE, await passkey.answer(lock.challenge(), UNLOCK)), null, 'a phone’s, so not let in with computers alone');
+    config.phones = true;
+    const id = await lock.unlock(SITE, await passkey.answer(lock.challenge(), UNLOCK));
+    assert.equal(lock.kindOf(request('/api/config', { unlock: id ?? '' })), 'phone');
+    await writeFile(old, '{"version":1,"passkeys":[]}');
+    await moveStateFile(old, file);
+    assert.equal(await Bun.file(old).exists(), true, 'never over a file already under the new name');
+    assert.deepEqual((await loadDeviceLock({ file, settings: { all: () => config } })).passkeys(SITE.rpId), [passkey.id]);
   });
 });

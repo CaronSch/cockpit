@@ -149,6 +149,8 @@ export class DaemonError extends Error {
  *   respondUi(session: string, response: Record<string, unknown>): Promise<void>,
  *   listFiles(dir: string): Promise<DirListing>,
  *   textFile(path: string): Promise<TextFile>,
+ *   fetchText(url: string): Promise<string>,
+ *   fetchBlob(url: string): Promise<Blob>,
  *   wikiTarget(target: string, from: string): Promise<{ path: string }>,
  *   saveTextFile(path: string, text: string, base: string): Promise<{ ok: true, file: TextFile } | { ok: false, current: TextFile }>,
  *   onUiChange(fn: (outdated: boolean) => void): () => void,
@@ -213,8 +215,9 @@ export class DaemonError extends Error {
  *   remote(): RemoteState | null,
  *   onRemote(fn: () => void): () => void,
  *   remoteInfo(): Promise<RemoteInfo>,
- *   phoneDevices(): Promise<TaildropDevice[]>,
+ *   tailnetDevices(): Promise<TaildropDevice[]>,
  *   sendCertificate(to: string): Promise<void>,
+ *   sendSignIn(to: string): Promise<void>,
  *   renewCertificate(): Promise<void>,
  *   forgetPasskeys(): Promise<void>,
  *   pushKey(): Promise<string>,
@@ -1251,6 +1254,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     listFiles: (dir) => request(`/api/files?dir=${encodeURIComponent(dir)}`),
     textFile: (path) => request(`/api/text?path=${encodeURIComponent(path)}`),
+    async fetchText(url) {
+      const res = await doFetch(url);
+      if (!res.ok) throw new DaemonError(res.status, `the daemon answered ${res.status}`);
+      return res.text();
+    },
+    async fetchBlob(url) {
+      const res = await doFetch(url);
+      if (!res.ok) throw new DaemonError(res.status, `the daemon answered ${res.status}`);
+      return res.blob();
+    },
     wikiTarget: (target, from) => request(`/api/wiki?${new URLSearchParams({ target, from })}`),
     async saveTextFile(path, text, base) {
       const result = await save('/api/text', { path, text, base }, false);
@@ -1371,9 +1384,12 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return () => remoteListeners.delete(fn);
     },
     remoteInfo: () => request('/api/remote'),
-    phoneDevices: async () => (await request('/api/remote/devices')).devices,
+    tailnetDevices: async () => (await request('/api/remote/devices')).devices,
     async sendCertificate(to) {
       await request('/api/remote/certificate', { method: 'POST', body: JSON.stringify({ to }) });
+    },
+    async sendSignIn(to) {
+      await request('/api/remote/sign-in', { method: 'POST', body: JSON.stringify({ to }) });
     },
     async renewCertificate() {
       await request('/api/remote/certificate/renew', { method: 'POST' });
@@ -1433,8 +1449,8 @@ let shared = null;
 
 export const getDaemon = () => (shared ??= createDaemonClient());
 
-/** @param {Partial<ClientEnv>} env */
-export function useScopedDaemon(env) {
+/** A page that must unlock first opens its connection with the locked `fetch`; the phone's follows only what it shows. @param {Partial<ClientEnv>} env @param {{ scoped?: boolean }} [options] */
+export function useDaemon(env, options) {
   if (shared) throw new Error('the page’s daemon connection is already open');
-  shared = createDaemonClient(env, { scoped: true });
+  shared = createDaemonClient(env, options);
 }
