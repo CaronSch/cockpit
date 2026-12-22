@@ -1,10 +1,10 @@
 /** Tab strips of stacked windows. */
 import { listStacks } from '../layout/grid-model.js';
 import { button, el } from '../ui/dom.js';
-import { crossIcon } from '../ui/icons.js';
+import { crossIcon, pencilIcon } from '../ui/icons.js';
 /** @import { Stack, Tree } from '../layout/grid-model.js' */
 /** @import { WindowActivity } from '../widgets/registry.js' */
-/** @typedef {{ icon: () => SVGElement, name: string, unread: boolean, activity: WindowActivity }} TabFace */
+/** @typedef {{ icon: () => SVGElement, name: string, unread: boolean, activity: WindowActivity, draft: boolean }} TabFace */
 
 /** @param {string} id */
 export const tabId = (id) => `tab-${id}`;
@@ -38,11 +38,15 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
     tab.setAttribute('aria-controls', panelId(id));
     const icon = el('span', 'widget-tab-icon');
     icon.append(describe(id).icon());
+    const draft = el('span', 'widget-tab-draft');
+    draft.append(pencilIcon());
+    draft.setAttribute('role', 'img');
+    draft.setAttribute('aria-label', 'Unsent draft');
     const dot = el('span', 'widget-tab-dot');
     const close = el('span', 'widget-tab-close');
     close.append(crossIcon());
     for (const part of [dot, close]) part.setAttribute('aria-hidden', 'true');
-    tab.append(icon, el('span', 'widget-tab-name'), dot, close);
+    tab.append(icon, el('span', 'widget-tab-name'), draft, dot, close);
     return tab;
   }
 
@@ -53,6 +57,7 @@ export function createTabStrips({ frameElement, frameElements, describe }) {
     if (name.textContent !== face.name) name.textContent = face.name;
     if (tab.dataset.unread !== String(face.unread)) tab.dataset.unread = String(face.unread);
     writeAttr(tab, 'data-activity', face.activity);
+    writeAttr(tab, 'data-draft', face.draft ? 'true' : null);
     writeAttr(tab, 'aria-selected', String(active));
     if (tab.tabIndex !== (active ? 0 : -1)) tab.tabIndex = active ? 0 : -1;
   }

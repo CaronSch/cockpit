@@ -48,6 +48,21 @@ function findQuote(texts, quote, occurrence) {
   return { start: from[start], end: [t, o + 1] };
 }
 
+/** @param {readonly Element[]} blocks @param {string} quote @param {number} occurrence @returns {Range | null} */
+function rangeIn(blocks, quote, occurrence) {
+  const nodes = textNodes(blocks);
+  const found = findQuote(
+    nodes.map((n) => n.data),
+    quote,
+    occurrence,
+  );
+  if (!found) return null;
+  const range = document.createRange();
+  range.setStart(nodes[found.start[0]], found.start[1]);
+  range.setEnd(nodes[found.end[0]], found.end[1]);
+  return range;
+}
+
 /** @type {Map<object, Array<{ kind: Annotation['kind'], range: Range }>>} */
 const windows = new Map();
 
@@ -145,6 +160,11 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
       const occurrence = matches(squeeze(nodes.map((n) => n.data)).chars, squeezed(quote)).indexOf(before);
       return occurrence === -1 ? null : { at, occurrence };
     },
+    /** Where `quote`, anchored so, is now: undefined while its reply is not drawn, null when the reply does not hold it. @param {Anchor} anchor @param {string} quote @returns {Range | null | undefined} */
+    find(anchor, quote) {
+      const blocks = blocksOf(transcript, anchor.at);
+      return blocks.length ? rangeIn(blocks, quote, anchor.occurrence) : undefined;
+    },
     /** @param {readonly Annotation[]} annotations */
     draw(annotations) {
       shown = [...annotations];
@@ -163,20 +183,7 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
           entry.blocks.every((b, i) => b === blocks[i]) &&
           (!entry.range || (entry.range.startContainer.isConnected && entry.range.endContainer.isConnected));
         if (!entry || !same) {
-          const nodes = textNodes(blocks);
-          const found = findQuote(
-            nodes.map((n) => n.data),
-            a.quote,
-            a.occurrence,
-          );
-          /** @type {Range | null} */
-          let range = null;
-          if (found) {
-            range = document.createRange();
-            range.setStart(nodes[found.start[0]], found.start[1]);
-            range.setEnd(nodes[found.end[0]], found.end[1]);
-          }
-          entry = { anchor, blocks, range };
+          entry = { anchor, blocks, range: rangeIn(blocks, a.quote, a.occurrence) };
           drawn.set(a.id, entry);
         }
         if (entry.range) marks.push({ kind: a.kind, range: entry.range });

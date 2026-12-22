@@ -23,7 +23,7 @@ import { createConnectors } from './ui/connectors.js';
 import { createAccounts } from './ui/accounts.js';
 import { conversationMatch } from './sessions/running.js';
 import { button, el, iconButton } from './ui/dom.js';
-import { crossIcon, gripIcon, guessIcon, plusIcon } from './ui/icons.js';
+import { crossIcon, gripIcon, guessIcon, pencilIcon, plusIcon } from './ui/icons.js';
 import { errorMessage } from './ui/format.js';
 import { getDaemon } from './daemon/client.js';
 import { openWorkspace } from './workspace/shown.js';
@@ -139,7 +139,12 @@ export async function createApp(root) {
     sep.setAttribute('aria-hidden', 'true');
     const label = el('span', 'widget-label');
     crumb.hidden = sep.hidden = label.hidden = true;
-    heading.append(type, ' ', crumb, sep, ' ', label);
+    const draftMark = el('span', 'widget-draft');
+    draftMark.append(pencilIcon());
+    draftMark.setAttribute('role', 'img');
+    draftMark.setAttribute('aria-label', 'Unsent draft');
+    draftMark.hidden = true;
+    heading.append(type, ' ', crumb, sep, ' ', label, draftMark);
     // Only with a label, so the head never ends in "cockpit /".
     const drawCrumb = () => {
       const both = Boolean(crumb.textContent && label.textContent);
@@ -165,7 +170,7 @@ export async function createApp(root) {
     body.id = panelId(leaf.id);
     frameEl.append(head, body);
     /** @type {TabFace} */
-    const face = { icon: def?.icon ?? guessIcon, name: title, unread: false, activity: null };
+    const face = { icon: def?.icon ?? guessIcon, name: title, unread: false, activity: null, draft: false };
     faces.set(leaf.id, face);
 
     /** @type {WidgetContext} */
@@ -201,6 +206,12 @@ export async function createApp(root) {
         face.activity = activity;
         if (activity) icon.dataset.activity = activity;
         else delete icon.dataset.activity;
+        redrawTabs();
+      },
+      setDraft(/** @type {boolean} */ draft) {
+        if (face.draft === draft) return;
+        face.draft = draft;
+        draftMark.hidden = !draft;
         redrawTabs();
       },
       setLabel(/** @type {string | null} */ text) {
@@ -284,7 +295,7 @@ export async function createApp(root) {
   const strips = createTabStrips({
     frameElement: (id) => renderer.frameElement(id),
     frameElements: () => renderer.frameElements(),
-    describe: (id) => faces.get(id) ?? { icon: guessIcon, name: id, unread: false, activity: null },
+    describe: (id) => faces.get(id) ?? { icon: guessIcon, name: id, unread: false, activity: null, draft: false },
   });
   /** @type {Tree} */
   let shownTree = null;

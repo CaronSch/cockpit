@@ -44,7 +44,7 @@ import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
 import { inherited, relatives } from '../omp/fork-family.js';
-import { readDraft, writeDraft } from '../omp/drafts.js';
+import { hasDraft, holds, readDraft, writeDraft } from '../omp/drafts.js';
 import { morph } from '../omp/morph.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
@@ -292,6 +292,7 @@ function createPane(body, ctx, daemon) {
       view = null;
       ctx.setUnread(false);
       ctx.setActivity(null);
+      ctx.setDraft(false);
     }
     if (!view && !ctx.shown) return drawFace(p);
     ctx.setLabel(p.name);
@@ -348,6 +349,8 @@ function createPane(body, ctx, daemon) {
     ctx.setCrumb(p.session || p.sessionFile ? project(p.cwd ?? awake?.cwd ?? null) : null);
     ctx.setUnread(daemon.unreadSince(id) !== null);
     ctx.setActivity(activityOf(awake));
+    const key = conversationKey({ sessionFile: p.sessionFile ?? null, session: p.session ?? null });
+    ctx.setDraft(key !== null && hasDraft(key));
   }
 
   /** @param {string} cwd */
@@ -779,6 +782,7 @@ function createPane(body, ctx, daemon) {
       // omp's `btw`: answered from the session's context, never added to it. Antigravity has none.
       ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
       canAsk: () => !agy(),
+      onDraft: () => keepDraft(),
     });
     const marks = attachAnnotationMarks({ transcript, onOpen: (annotation, range) => selectionPopup.open(annotation, range) });
     dock.append(follow.jumpWrap, dialogs, ...lines.roots, suggestions.root, quoteDock, composer.root);
@@ -926,13 +930,36 @@ function createPane(body, ctx, daemon) {
     let rewind = null;
 
     const draftKey = () => conversationKey({ sessionFile: file, session: session ?? started.session });
+    /** A kept comment or question whose reply is not drawn yet: the draft's until it is back by its quote. @type {import('../omp/selection-popup.js').Pending | null} */
+    let unplaced = null;
     function keepDraft() {
       const key = draftKey();
-      if (!key) return;
-      writeDraft(key, { ...composer.kept, text: rewind ? rewind.draft : typedDraft() });
+      const kept = { ...composer.kept, text: rewind ? rewind.draft : typedDraft(), pending: selectionPopup.pending() ?? unplaced };
+      if (key) writeDraft(key, kept);
+      ctx.setDraft(holds(kept) || selectionPopup.drafted());
     }
     const kept = draftKey();
-    if (kept) composer.load(readDraft(kept));
+    if (kept) {
+      const saved = readDraft(kept);
+      unplaced = saved.pending;
+      composer.load(saved);
+    }
+    keepDraft();
+    /** Reopens the kept comment or question once its reply is drawn; a reply that is gone or no longer holds its quote (or another box open) turns it into a card in the message box rather than losing it. */
+    function placeUnsent() {
+      const saved = unplaced;
+      if (!saved) return;
+      let range = marks.find(saved, saved.quote);
+      if (range === undefined) {
+        // Undrawn is not gone: a long transcript draws back to front over frames, and a closed fold builds its body when opened. Gone is the conversation holding later items but not the reply (a rewind took it).
+        const at = state.items.flatMap((i) => ('at' in i && typeof i.at === 'number' ? [i.at] : []));
+        if (at.includes(saved.at) || !at.some((t) => t > saved.at)) return;
+        range = null;
+      }
+      unplaced = null;
+      if (!range || !selectionPopup.restore(saved, range)) composer.addComment(saved.quote, saved.text.trim(), null);
+      keepDraft();
+    }
 
     const rewindBar = el('div', 'omp-rewind-bar');
     rewindBar.setAttribute('role', 'status');
@@ -1599,6 +1626,12 @@ function createPane(body, ctx, daemon) {
     workingEl.setAttribute('role', 'status');
 
     function clearDrawn() {
+      // A box by a quote in what is redrawn would close with it: kept unplaced, it comes back by the new copy.
+      const kept = selectionPopup.pending();
+      if (kept) {
+        unplaced = kept;
+        selectionPopup.close();
+      }
       for (const entry of drawn.values()) entry.node.remove();
       drawn.clear();
       follow.watch(null);
@@ -1764,6 +1797,7 @@ function createPane(body, ctx, daemon) {
       const annotations = daemon.annotations(ompId());
       drawnAnnotations = annotations;
       marks.draw(annotations ?? []);
+      placeUnsent();
     }
 
     function drawDialogs() {
@@ -2000,7 +2034,7 @@ function createPane(body, ctx, daemon) {
         if (reported && reported !== file) {
           const before = draftKey();
           file = reported;
-          if (before && before !== draftKey()) writeDraft(before, { text: '', cards: [] });
+          if (before && before !== draftKey()) writeDraft(before, { text: '', cards: [], pending: null });
           keepDraft();
           ctx.setParams({ sessionFile: reported });
         }

@@ -1200,6 +1200,28 @@ input[type='radio']:checked {
   display: block;
 }
 
+/* Something of the user's unsent in the window: text in its message box, or a comment begun on a reply. */
+.widget-tab-draft,
+.widget-title > .widget-draft {
+  flex: none;
+  color: var(--color-text-dim);
+}
+
+.widget-tab-draft {
+  display: none;
+}
+
+.widget-tab[data-draft='true'] .widget-tab-draft,
+.widget-title > .widget-draft:not([hidden]) {
+  display: flex;
+  align-items: center;
+}
+
+:is(.widget-tab-draft, .widget-draft) svg {
+  width: 11px;
+  height: 11px;
+}
+
 .widget-tab-close {
   position: absolute;
   top: 50%;
@@ -1226,6 +1248,11 @@ input[type='radio']:checked {
 
 .widget-tab:is(:hover, :focus-visible) .widget-tab-dot {
   visibility: hidden;
+}
+
+/* Not `visibility`, which would drop "Unsent draft" from the focused tab's name. */
+.widget-tab:is(:hover, :focus-visible) .widget-tab-draft {
+  opacity: 0;
 }
 
 /* Five or more: a resting tab drops its icon unless its agent works or asks, so names keep the room. */
