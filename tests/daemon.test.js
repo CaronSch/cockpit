@@ -607,7 +607,8 @@ describe('Remote access', () => {
         { address: '100.64.0.2', name: 'phone', online: true },
         { address: '100.64.0.3', name: 'tablet', online: false },
       ]);
-      for (const to of ['100.64.0.3', '100.64.0.9']) assert.equal((await send(to)).status, 400, `${to}: offline, or not the owner’s`);
+      assert.equal((await send('100.64.0.3')).status, 409, 'offline');
+      assert.equal((await send('100.64.0.9')).status, 400, 'not the owner’s');
       const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: (await unlockDevice()).cookie };
       assert.equal((await call({ ...tailnet, path: '/api/remote/taildrop' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
       const inventory = { method: 'POST', path: '/api/backup/inventory', body: { browser: {} } };
@@ -993,7 +994,7 @@ describe('Remote access', () => {
       const info = (await call({ method: 'POST', path: '/api/remote/enrol', body: { kind: 'computer' } })).json;
       assert.equal(info.signIn.link, `${info.url}/?token=${TOKEN}&enrol=${deviceLock.liveTicket('computer')?.value}`);
       assert.match(info.signIn.qr, /^<svg/);
-      assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.3' } })).status, 400, 'offline');
+      assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.3' } })).status, 409, 'offline');
       assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } })).status, 204);
       const page = await readFile(join(taildrop, '100.64.0.2', 'cockpit-sign-in.html'), 'utf8');
       const href = Bun.escapeHTML(info.signIn.link);
