@@ -3,8 +3,8 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { loadStateFile } from './state-file.js';
 /** @import { KeyObject } from 'node:crypto' */
 
-/** Renewing means installing a new CA on every device. */
-const VALID_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+/** Renewing means installing a new CA on every device, but Apple refuses a TLS server certificate valid for over 825 days, even under a CA the user trusts. */
+const VALID_MS = 800 * 24 * 60 * 60 * 1000;
 const RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
 /** For a device whose clock runs behind. */
 const BACKDATE_MS = 24 * 60 * 60 * 1000;

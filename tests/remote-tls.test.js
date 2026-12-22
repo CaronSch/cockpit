@@ -38,6 +38,11 @@ describe('the phone’s certificates', () => {
     assert.match(ca, new RegExp(`Permitted:\\s+IP:${ADDRESS.replaceAll('.', '\\.')}/255\\.255\\.255\\.255\\s+DNS:${NAME.replaceAll('.', '\\.')}\\s`), 'one address, one name');
   });
 
+  test('the server certificate is valid for at most 825 days, past which Apple devices refuse it', () => {
+    const cert = new X509Certificate(issueRemoteTls(ADDRESS, NAME).cert);
+    assert.ok(Date.parse(cert.validTo) - Date.parse(cert.validFrom) <= 825 * 24 * 60 * 60 * 1000, `${cert.validFrom} to ${cert.validTo}`);
+  });
+
   test('stored owner-only, with the server’s private key and never the CA’s', async () => {
     const file = join(await scratch(), 'remote-tls.json');
     const kept = await (await loadRemoteTls({ file })).for(ADDRESS, NAME);
