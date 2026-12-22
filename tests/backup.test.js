@@ -42,7 +42,7 @@ test('age backup verifies before writing, moves a project without changing histo
     await Bun.write(join(src.agent, 'archive/sessions/-project/old.jsonl.gz'), gzipSync(journal));
     await Bun.write(join(src.agent, 'memories/shared/topic.md'), 'incoming');
     await Bun.write(join(src.state, 'scratchpads/note.md'), 'from the backup');
-    await Bun.write(join(src.state, 'settings.json'), JSON.stringify({version:1, settings:{remote:true,phoneUnlockMinutes:30}}));
+    await Bun.write(join(src.state, 'settings.json'), JSON.stringify({version:1, settings:{remote:true,phones:true,computers:true,phoneUnlockMinutes:30}}));
     await Bun.write(join(src.state, 'schedule.json'), JSON.stringify({version:1, tasks:[task]}));
     await Bun.write(join(dest.state, 'scratchpads/note.md'), 'keep me');
     await Bun.write(join(dest.state, 'token'), 'never replace me');
@@ -96,8 +96,8 @@ test('age backup verifies before writing, moves a project without changing histo
     const copies = await Promise.all((await readdir(memory)).map(name => Bun.file(join(memory, name)).text()));
     assert.deepEqual(copies.sort(), ['incoming', 'local']);
     const restoredSettings = (await Bun.file(join(dest.state, 'settings.json')).json()).settings;
-    assert.deepEqual([restoredSettings.phones, restoredSettings.computers, restoredSettings.phoneUnlockMinutes, restoredSettings.computerUnlockMinutes], [false, false, 60, 60], 'a backup never turns remote access on, nor lengthens its windows');
-    assert.equal('remote' in restoredSettings, false, 'nor leaves the old switch for the migration to read');
+    assert.deepEqual([restoredSettings.phoneUnlockMinutes, restoredSettings.computerUnlockMinutes], [60, 60], 'a backup never lengthens the windows');
+    assert.deepEqual(['remote', 'phones', 'computers'].filter((key) => key in restoredSettings), [], 'nor keeps the old switches');
     const schedule = await loadSchedule({file:join(dest.state, 'schedule.json'), now:()=>100, archivedFrom:async () => false, deliver:async () => { throw new Error('must not run'); }});
     try {
       const imported = schedule.view().tasks.find(t => t.id === 'job');

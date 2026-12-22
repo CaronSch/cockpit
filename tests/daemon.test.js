@@ -107,6 +107,8 @@ let restarts = 0;
 /** @type {DaemonOptions} */
 let daemonOptions;
 let tailscaleStatus = '';
+/** The device lock's clock runs ahead by this much, so a test can let enrolment tickets run out. */
+const lockClock = { ahead: 0 };
 let port = 0;
 let cwd = '';
 
@@ -220,12 +222,11 @@ beforeAll(async () => {
   setup = createSetup({ ompPath: FAKE_OMP, ghPath: FAKE_GH, tailscalePath: FAKE_TAILSCALE, env: { ...process.env, FAKE_OMP_AUTH: join(cwd, 'fake-omp-auth') } });
   tailscaleStatus = join(cwd, 'tailscale-status.json');
   await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));
-  deviceLock = await loadDeviceLock({ file: join(cwd, 'state', 'passkeys.json'), settings });
+  deviceLock = await loadDeviceLock({ file: join(cwd, 'state', 'passkeys.json'), settings, now: () => Date.now() + lockClock.ahead });
   remote = createRemoteAccess({
     tailscale: FAKE_TAILSCALE,
     port: 0,
     token: TOKEN,
-    settings,
     remoteTls: await loadRemoteTls({ file: join(cwd, 'state', 'remote-tls.json') }),
     lock: deviceLock,
     serve: (listener) => daemon.serve(listener),
@@ -262,7 +263,7 @@ beforeAll(async () => {
     setup,
     remote,
     deviceLock,
-    push: await loadPush({ file: join(cwd, 'state', 'push.json'), hub, unread, settings }),
+    push: await loadPush({ file: join(cwd, 'state', 'push.json'), hub, unread }),
     terminals,
     asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),
     suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
@@ -508,10 +509,27 @@ describe('Remote access', () => {
       });
       socket.on('error', reject);
     });
-  /** @param {boolean} on @param {boolean} [computers] */
+  /**
+   * On: Add a device was opened, for a phone and, with `computers`, for a computer, which brings the listener up.
+   * Off: every device removed, and any ticket left to run out.
+   * @param {boolean} on @param {boolean} [computers]
+   */
   async function switchRemote(on, computers = false) {
-    assert.equal((await call({ method: 'PUT', path: '/api/settings', body: { phones: on, computers } })).status, 200);
+    if (!on) {
+      for (const { id } of (await call({ path: '/api/remote' })).json.list) assert.equal((await call({ method: 'DELETE', path: `/api/remote/devices/${id}` })).status, 204);
+      lockClock.ahead += 11 * 60_000;
+      await reaches(remote, 'off');
+    }
+    for (const kind of !on ? [] : computers ? ['phone', 'computer'] : ['phone']) {
+      const res = await call({ method: 'POST', path: '/api/remote/enrol', body: { kind } });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.state, 'on', kind);
+    }
     await remote.settled();
+  }
+  /** Add a device opened for these kinds only. @param {...('phone' | 'computer')} kinds */
+  async function adding(...kinds) {
+    for (const kind of kinds) assert.equal((await call({ method: 'POST', path: '/api/remote/enrol', body: { kind } })).json.state, 'on', kind);
   }
   /** @param {{ minutes?: number, kind?: 'phone' | 'computer' }} [options] */
   async function unlockDevice({ minutes = 5, kind = 'phone' } = {}) {
@@ -520,29 +538,29 @@ describe('Remote access', () => {
     const passkey = fakePasskey({ rpId: 'mac.example.ts.net', origin: `https://mac.example.ts.net:${rp}` });
     const at = { daemon: rp, name: 'mac.example.ts.net', secure: true };
     const challenge = async () => /** @type {string} */ ((await call({ ...at, path: '/api/device/challenge' })).json.challenge);
-    assert.equal((await call({ ...at, method: 'POST', path: '/api/device/passkey', body: passkey.register(deviceLock.ticket(kind)) })).status, 201);
+    assert.equal((await call({ ...at, method: 'POST', path: '/api/device/passkey', body: passkey.register(deviceLock.ticket(kind).value) })).status, 201);
     const res = await call({ ...at, method: 'POST', path: '/api/device/unlock', body: await passkey.answer(await challenge(), UNLOCK) });
     assert.equal(res.status, 200);
     const unlock = /** @type {string} */ (res.headers.get('set-cookie')?.match(/^ac_unlock=([^;]+); HttpOnly; Secure; SameSite=Strict; Path=\/$/)?.[1]);
     assert.ok(unlock, 'the unlock is an HttpOnly, Secure, strict cookie');
     return { unlock, cookie: { cookie: `ac_token=${TOKEN}; ac_unlock=${unlock}` }, passkey, challenge };
   }
-  /** @param {{ env?: Record<string, string>, whoisTimeoutMs?: number, tailscale?: string }} [options] */
-  async function phoneDaemon({ env = {}, whoisTimeoutMs, tailscale = FAKE_TAILSCALE } = {}) {
+  /** @param {{ env?: Record<string, string>, whoisTimeoutMs?: number, tailscale?: string, now?: () => number, checkEveryMs?: number }} [options] */
+  async function phoneDaemon({ env = {}, whoisTimeoutMs, tailscale = FAKE_TAILSCALE, now, checkEveryMs } = {}) {
     const stateDir = await mkdtemp(join(cwd, 'phone-state-'));
     const own = await loadSettings({ file: join(stateDir, 'settings.json') });
-    await own.set({ phones: true });
-    const ownLock = await loadDeviceLock({ file: join(stateDir, 'passkeys.json'), settings: own });
+    const ownLock = await loadDeviceLock({ file: join(stateDir, 'passkeys.json'), settings: own, ...(now ? { now } : {}) });
+    ownLock.ticket('phone');
     const access = createRemoteAccess({
       tailscale,
       port: 0,
       token: TOKEN,
-      settings: own,
       remoteTls: await loadRemoteTls({ file: join(stateDir, 'remote-tls.json') }),
       lock: ownLock,
       serve: (listener) => app.serve(listener),
       env: { ...process.env, ...env },
       ...(whoisTimeoutMs ? { whoisTimeoutMs } : {}),
+      ...(checkEveryMs ? { checkEveryMs } : {}),
     });
     const app = createDaemon({ ...daemonOptions, settings: own, remote: access, deviceLock: ownLock, root: phoneRoot });
     await access.settled();
@@ -551,27 +569,26 @@ describe('Remote access', () => {
   }
 
   test('off by default: Config hears it is off, with no address', async () => {
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, fingerprint: null, passkeys: 0, phone: null, computer: null });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, devices: 0, url: null, login: null, fingerprint: null, list: [] });
     const { events } = await readStream({ done: (events) => events.some((e) => e.kind === 'hello') });
     const hello = events.find((e) => e.kind === 'hello');
-    assert.deepEqual(hello?.kind === 'hello' && hello.remote, { state: 'off', error: null });
+    assert.deepEqual(hello?.kind === 'hello' && hello.remote, { state: 'off', error: null, devices: 0 });
   });
 
-  test('switched on from the Mac, the tailnet listener comes up over HTTPS; Config gets its URL, owner and sign-in QR code', async () => {
+  test('Add a device brings the tailnet listener up over HTTPS; Config gets its URL, owner and a sign-in QR code of that kind', async () => {
     const stream = await openStream();
-    await switchRemote(true);
     try {
-      const info = (await call({ path: '/api/remote' })).json;
+      const info = (await call({ method: 'POST', path: '/api/remote/enrol', body: { kind: 'phone' } })).json;
       assert.equal(info.state, 'on');
       assert.equal(info.error, null);
       assert.match(info.url, /^https:\/\/mac\.example\.ts\.net:\d+$/, 'at the Mac’s MagicDNS name, which its passkey needs');
       assert.equal(info.login, 'owner@example.com');
-      assert.match(info.phone.qr, /^<svg/);
-      assert.equal(info.phone.link, `${info.url}/phone?token=${TOKEN}&enrol=${deviceLock.ticket('phone')}`);
-      assert.equal(info.computer, null, 'no computer sign-in while computers are not let in');
+      assert.match(info.signIn.qr, /^<svg/);
+      assert.equal(info.signIn.link, `${info.url}/phone?token=${TOKEN}&enrol=${deviceLock.liveTicket('phone')?.value}`);
+      assert.equal((await call({ method: 'POST', path: '/api/remote/enrol', body: { kind: 'tablet' } })).status, 400);
       const { events } = await stream.until((events) => events.some((e) => e.kind === 'remote' && e.state === 'on'));
       const told = events.flatMap((e) => (e.kind === 'remote' ? [e] : []));
-      assert.deepEqual(told, [{ kind: 'remote', state: 'starting', error: null }, { kind: 'remote', state: 'on', error: null }], 'no address, no token');
+      assert.deepEqual(told, [{ kind: 'remote', state: 'starting', error: null, devices: 0 }, { kind: 'remote', state: 'on', error: null, devices: 0 }], 'no address, no token');
       assert.equal((await call({ daemon: remotePort(), name: 'mac.example.ts.net', secure: true, path: '/api/device/challenge' })).status, 200);
     } finally {
       await switchRemote(false);
@@ -585,14 +602,14 @@ describe('Remote access', () => {
     assert.equal((await send('100.64.0.2')).status, 409, 'not while Phone access is off');
     await switchRemote(true);
     try {
-      const { devices } = (await call({ path: '/api/remote/devices' })).json;
+      const { devices } = (await call({ path: '/api/remote/taildrop' })).json;
       assert.deepEqual(devices, [
         { address: '100.64.0.2', name: 'phone', online: true },
         { address: '100.64.0.3', name: 'tablet', online: false },
       ]);
       for (const to of ['100.64.0.3', '100.64.0.9']) assert.equal((await send(to)).status, 400, `${to}: offline, or not the owner’s`);
       const tailnet = { daemon: remotePort(), name: 'mac', secure: true, headers: (await unlockDevice()).cookie };
-      assert.equal((await call({ ...tailnet, path: '/api/remote/devices' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
+      assert.equal((await call({ ...tailnet, path: '/api/remote/taildrop' })).status, 404, 'the Mac sends it; the tailnet cannot ask');
       const inventory = { method: 'POST', path: '/api/backup/inventory', body: { browser: {} } };
       assert.equal((await call({ ...inventory, ...tailnet })).status, 404, 'even an unlocked phone cannot access backups');
       assert.equal((await call({ ...inventory, auth: false })).status, 401);
@@ -684,9 +701,7 @@ describe('Remote access', () => {
       const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true };
       const headers = (await unlockDevice()).cookie;
       assert.equal((await call({ ...at, path: '/api/remote', headers })).status, 404);
-      assert.equal((await call({ ...at, method: 'DELETE', path: '/api/remote/passkeys', headers })).status, 404);
-      assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body: { phones: false }, headers })).status, 404);
-      assert.equal(settings.all().phones, true);
+      assert.equal((await call({ ...at, method: 'DELETE', path: '/api/remote/devices', headers })).status, 404);
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body: { phoneUnlockMinutes: 60 }, headers })).status, 404, 'the phone cannot lengthen what its passkey unlocks');
       assert.equal(settings.all().phoneUnlockMinutes, 5);
       const home = await call({ ...at, path: '/', auth: false });
@@ -819,10 +834,12 @@ describe('Remote access', () => {
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/push', body: subscription, headers })).status, 204, 'handing one kept over again does not');
       const stream = await openStream({ daemon: at.daemon, secure: true, unlock });
       const ended = assert.rejects(stream.until(() => false));
-      assert.equal((await call({ method: 'DELETE', path: '/api/remote/passkeys' })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: `/api/remote/devices/${passkey.id}` })).status, 204);
       await ended;
+      // The last device gone, the listener is down: Add a device brings it back.
+      await adding('computer');
       const after = { ...at, daemon: remotePort() };
-      assert.equal((await call({ ...after, path: '/api/sessions', headers })).json.locked, true, 'forgotten on the Mac, the phone is locked out');
+      assert.equal((await call({ ...after, path: '/api/sessions', headers })).json.locked, true, 'removed on the Mac, the phone is locked out');
       assert.deepEqual((await call({ ...after, path: '/api/device/challenge' })).json.passkeys, []);
     } finally {
       await switchRemote(false);
@@ -850,9 +867,9 @@ describe('Remote access', () => {
   });
 
   test('a computer’s page reaches the workbench’s routes, never what changes who gets in, and sets no remote access setting', async () => {
-    await switchRemote(false, true);
+    await adding('computer');
     try {
-      const { unlock, cookie: headers } = await unlockDevice({ kind: 'computer' });
+      const { unlock, cookie: headers, passkey } = await unlockDevice({ kind: 'computer' });
       const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true, headers };
       const shell = await call({ ...at, method: 'POST', path: '/api/terminals', body: { cwd, cols: 80, rows: 24 } });
       assert.equal(shell.status, 201, 'a terminal: the whole workbench');
@@ -864,11 +881,11 @@ describe('Remote access', () => {
       /** @type {Array<{ method?: string, path: string, body?: unknown }>} */
       const localOnly = [
         { path: '/api/remote' },
-        { path: '/api/remote/devices' },
+        { path: '/api/remote/taildrop' }, { method: 'POST', path: '/api/remote/enrol', body: { kind: 'computer' } }, { method: 'DELETE', path: '/api/remote/devices/x' },
         { method: 'POST', path: '/api/remote/certificate', body: { to: '100.64.0.2' } },
         { method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } },
         { method: 'POST', path: '/api/remote/certificate/renew' },
-        { method: 'DELETE', path: '/api/remote/passkeys' },
+        { method: 'DELETE', path: `/api/remote/devices/${passkey.id}` },
         { method: 'POST', path: '/api/backup/inventory', body: { browser: {} } },
         { path: '/api/backup/download/x' },
         { method: 'POST', path: '/api/telegram/bot', body: { token: `123456:${'T'.repeat(35)}` } },
@@ -879,10 +896,10 @@ describe('Remote access', () => {
         assert.equal(res.status, 404, `${method} ${path}`);
         assert.equal(res.json.error, 'no such route', `${method} ${path}`);
       }
-      for (const patch of [{ phones: true }, { computers: false }, { phoneUnlockMinutes: 600 }, { computerUnlockMinutes: 600 }, { plans: false, computerUnlockMinutes: 600 }]) {
+      for (const patch of [{ phoneUnlockMinutes: 600 }, { computerUnlockMinutes: 600 }, { plans: false, computerUnlockMinutes: 600 }]) {
         assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body: patch })).status, 403, JSON.stringify(patch));
       }
-      assert.deepEqual([settings.all().phones, settings.all().computers, settings.all().computerUnlockMinutes, settings.all().plans], [false, true, 5, true]);
+      assert.deepEqual([settings.all().computerUnlockMinutes, settings.all().plans], [5, true]);
       assert.equal((await call({ ...at, method: 'PUT', path: '/api/settings', body: { plans: false } })).status, 200, 'other settings are the workbench’s');
       assert.equal(settings.all().plans, false);
       assert.equal((await call({ method: 'PUT', path: '/api/settings', body: { plans: true } })).status, 200);
@@ -892,29 +909,70 @@ describe('Remote access', () => {
     }
   });
 
-  test('a page is refused while its kind is not let in, though the other kind keeps the listener up', async () => {
+  test('removing one device locks only the pages it unlocked and drops the push subscriptions made from them; removing the last takes the listener down', async () => {
+    const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+    const subscriptions = async () => (await Bun.file(join(cwd, 'state', 'push.json')).json()).subscriptions.map((/** @type {{ endpoint: string }} */ s) => s.endpoint).sort();
     await switchRemote(true, true);
     try {
-      const phone = (await unlockDevice()).cookie;
-      const computer = (await unlockDevice({ kind: 'computer' })).cookie;
-      await switchRemote(false, true);
+      const phone = await unlockDevice();
+      const computer = await unlockDevice({ kind: 'computer' });
       const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true };
-      assert.equal((await call({ ...at, path: '/api/sessions', headers: phone })).json.locked, true, 'phones off');
-      assert.equal((await call({ ...at, path: '/api/sessions', headers: computer })).status, 200);
-      await switchRemote(true, true);
-      await switchRemote(true, false);
+      for (const [name, headers] of /** @type {const} */ ([['phone', phone.cookie], ['computer', computer.cookie]])) {
+        assert.equal((await call({ ...at, method: 'PUT', path: '/api/push', body: { endpoint: `https://push.example/${name}`, ...keys }, headers })).status, 204, name);
+      }
+      assert.equal((await call({ method: 'PUT', path: '/api/push', body: { endpoint: 'https://push.example/unknown', ...keys } })).status, 204);
+      const { list } = (await call({ path: '/api/remote' })).json;
+      assert.deepEqual(
+        list.map((/** @type {any} */ d) => [d.id, d.kind, d.name, typeof d.added, typeof d.lastUsed]),
+        [[phone.passkey.id, 'phone', 'owner-device', 'string', 'string'], [computer.passkey.id, 'computer', 'owner-device', 'string', 'string']],
+        'named as Tailscale names the enrolling device',
+      );
+      assert.equal((await call({ method: 'DELETE', path: `/api/remote/devices/${phone.passkey.id}` })).status, 204);
+      assert.equal((await call({ method: 'DELETE', path: `/api/remote/devices/${phone.passkey.id}` })).status, 404);
+      await remote.settled();
       const now = { ...at, daemon: remotePort() };
-      assert.equal((await call({ ...now, path: '/api/sessions', headers: computer })).json.locked, true, 'computers off');
-      assert.equal((await call({ ...now, path: '/api/workspaces', headers: computer })).json.locked, true);
-      assert.equal((await call({ ...now, path: '/', auth: false })).headers.get('location'), '/phone');
-      assert.equal((await call({ ...now, path: '/index.html', auth: false })).status, 404, 'the workbench’s page is not served');
+      assert.equal((await call({ ...now, path: '/api/sessions', headers: phone.cookie })).json.locked, true, 'the removed phone’s page');
+      assert.equal((await call({ ...now, path: '/api/sessions', headers: computer.cookie })).status, 200, 'the computer’s page');
+      assert.deepEqual(await subscriptions(), ['https://push.example/computer'], 'the phone’s subscription, and one of no known device, dropped');
+      assert.deepEqual((await call({ path: '/api/remote' })).json.list.map((/** @type {any} */ d) => d.id), [computer.passkey.id]);
+      assert.equal((await call({ ...now, path: '/index.html', auth: false })).status, 200, 'a computer kept: the workbench');
+      assert.equal((await call({ method: 'DELETE', path: `/api/remote/devices/${computer.passkey.id}` })).status, 204);
+      await remote.settled();
+      assert.equal(remote.state().state, 'off', 'nobody left to serve');
+      await assert.rejects(fetch(`https://127.0.0.1:${now.daemon}/phone`, { tls: { rejectUnauthorized: false } }));
+    } finally {
+      await switchRemote(false);
+    }
+  });
+
+  test('the listener is down with no device and no ticket, and goes down again when a ticket runs out unused', async () => {
+    const clock = { now: Date.now() };
+    const phone = await phoneDaemon({ now: () => clock.now, checkEveryMs: 50 });
+    try {
+      assert.equal((await call({ daemon: phone.port, name: 'mac.example.ts.net', secure: true, path: '/phone', auth: false })).status, 200, 'up while a phone is being added');
+      clock.now += 11 * 60_000;
+      await reaches(phone.access, 'off');
+      await assert.rejects(fetch(`https://127.0.0.1:${phone.port}/phone`, { tls: { rejectUnauthorized: false } }));
+    } finally {
+      await phone.access.stop();
+    }
+  });
+
+  test('the workbench’s page is not served on the tailnet while no computer is kept or being added', async () => {
+    await switchRemote(true);
+    try {
+      const at = { daemon: remotePort(), name: 'mac.example.ts.net', secure: true, auth: false };
+      assert.equal((await call({ ...at, path: '/index.html' })).status, 404);
+      assert.equal((await call({ ...at, path: '/' })).headers.get('location'), '/phone');
+      await adding('computer');
+      assert.equal((await call({ ...at, path: '/index.html' })).status, 200, 'a computer being added signs in there');
     } finally {
       await switchRemote(false);
     }
   });
 
   test('a computer’s writes stay unlocked for the computers’ minutes, not the phones’', async () => {
-    await switchRemote(false, true);
+    await adding('computer');
     try {
       const { cookie: headers } = await unlockDevice({ kind: 'computer', minutes: 0 });
       await settings.set({ phoneUnlockMinutes: 60 });
@@ -930,21 +988,20 @@ describe('Remote access', () => {
 
   test('the computer’s sign-in link is shown and sent from this computer only, as a page linking to it with the token and a ticket for a computer', async () => {
     const taildrop = join(cwd, 'taildrop');
-    await switchRemote(false, true);
+    assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } })).status, 409, 'not before Add a device asked for a computer');
     try {
-      const info = (await call({ path: '/api/remote' })).json;
-      assert.equal(info.phone, null);
-      assert.equal(info.computer.link, `${info.url}/?token=${TOKEN}&enrol=${deviceLock.ticket('computer')}`);
-      assert.match(info.computer.qr, /^<svg/);
+      const info = (await call({ method: 'POST', path: '/api/remote/enrol', body: { kind: 'computer' } })).json;
+      assert.equal(info.signIn.link, `${info.url}/?token=${TOKEN}&enrol=${deviceLock.liveTicket('computer')?.value}`);
+      assert.match(info.signIn.qr, /^<svg/);
       assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.3' } })).status, 400, 'offline');
       assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } })).status, 204);
       const page = await readFile(join(taildrop, '100.64.0.2', 'cockpit-sign-in.html'), 'utf8');
-      const href = Bun.escapeHTML(info.computer.link);
+      const href = Bun.escapeHTML(info.signIn.link);
       assert.ok(page.includes(`content="0; url=${href}"`) && page.includes(`<a href="${href}">`), page);
     } finally {
       await switchRemote(false);
     }
-    assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } })).status, 409, 'not while computers are not let in');
+    assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } })).status, 409, 'nor once its ticket is gone');
   });
 
   test('the phone’s page can be installed: its manifest and the icons it names are served without the token', async () => {
@@ -1032,7 +1089,7 @@ describe('Remote access', () => {
     await switchRemote(false);
     await ended;
     await assert.rejects(fetch(`https://127.0.0.1:${rp}/phone`, { tls: { rejectUnauthorized: false } }));
-    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, url: null, login: null, fingerprint: null, passkeys: 0, phone: null, computer: null });
+    assert.deepEqual((await call({ path: '/api/remote' })).json, { state: 'off', error: null, devices: 0, url: null, login: null, fingerprint: null, list: [] });
   });
 
   test('Tailscale stopping takes the listener down, with the reason; running again brings it back', async () => {
@@ -1046,11 +1103,10 @@ describe('Remote access', () => {
         state: 'error',
         error: 'Tailscale is not connected (Stopped)',
         url: null,
+        devices: 0,
         login: null,
         fingerprint: null,
-        passkeys: 0,
-        phone: null,
-        computer: null,
+        list: [],
       });
       await assert.rejects(fetch(`https://127.0.0.1:${before}/phone`, { tls: { rejectUnauthorized: false } }));
       await writeFile(tailscaleStatus, JSON.stringify(RUNNING_TAILSCALE));

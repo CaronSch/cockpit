@@ -841,7 +841,7 @@ input[type='radio']:checked {
   margin: 0 0 var(--space-1);
 }
 
-.config-remote-panel,
+.config-remote,
 .config-memory-import {
   display: flex;
   flex-direction: column;
@@ -850,17 +850,20 @@ input[type='radio']:checked {
   padding-bottom: var(--space-2);
 }
 
-.config-remote-panel p,
+.config-remote p,
 .config-memory-import p {
   margin: 0;
 }
 
-.config-memory-import > .config-setting {
+.config-remote-devices {
   align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.config-remote-panel.is-error .config-remote-state {
-  color: var(--color-danger);
+.config-memory-import > .config-setting {
+  align-self: stretch;
 }
 
 .config-remote-unlock {

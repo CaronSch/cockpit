@@ -13,7 +13,7 @@ import { MAX_DRAFT_CHARS } from './prompt-optimizer.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
 import { findWikiTarget } from './vaults.js';
 import { GithubError } from './github.js';
-import { UNLOCK_COOKIE } from './device-lock.js';
+import { UNLOCK_COOKIE, isDeviceKind } from './device-lock.js';
 import { isSubscription } from './push.js';
 import { createSubagents } from './subagents.js';
 import { BackupRefused } from './backup-files.js';
@@ -484,7 +484,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
   /** @param {Request} req @param {string} pathname @param {boolean} remote */
   async function serveStatic(req, pathname, remote) {
-    const workbench = !remote || settings.all().computers;
+    const workbench = !remote || deviceLock.admitsComputers();
     let decoded;
     try {
       decoded = decodeURIComponent(pathname === '/' ? '/index.html' : pathname === '/phone' ? '/phone.html' : pathname);
@@ -851,7 +851,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           },
         }),
         '/api/remote': api({ GET: () => json(remote.info()) }),
-        '/api/remote/devices': api({ GET: async () => json({ devices: await remote.devices() }) }),
+        '/api/remote/enrol': api({
+          POST: async (req) => {
+            const kind = (await readJson(req))?.kind;
+            if (!isDeviceKind(kind)) throw new Refused(400, "expected { kind: 'phone' | 'computer' }");
+            return json(await remote.enrol(kind));
+          },
+        }),
+        '/api/remote/taildrop': api({ GET: async () => json({ devices: await remote.targets() }) }),
         '/api/remote/certificate': api({
           POST: async (req) => {
             const to = (await readJson(req))?.to;
@@ -874,13 +881,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        '/api/remote/passkeys': api({
-          DELETE: async () => {
-            await deviceLock.forget();
-            await push.forgetAll();
-            // A Telegram chat linked on the phone prompts agents without its passkey.
+        '/api/remote/devices/:id': api({
+          DELETE: async (req) => {
+            const id = req.params.id;
+            if (!(await deviceLock.remove(id))) throw new Refused(404, 'no such device');
+            await push.forgetDevice(id);
+            // A linked chat prompts agents without any passkey, and links do not say which device set them up.
             await telegram.forgetLinks();
-            // An open phone page holds its stream: cut every connection so it finds itself locked.
+            // An open page holds its stream: cut every connection so the removed device's finds itself locked.
             await remote.reopen();
             return noContent();
           },
@@ -896,8 +904,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         ),
         '/api/device/passkey': api(
           {
-            POST: async (req) => {
-              if (!(await deviceLock.register(deviceSite(), await readJson(req)))) throw new Refused(403, 'passkey refused: open a new sign-in link from Settings → Remote access on the computer running Cockpit');
+            POST: async (req, srv) => {
+              if (!(await deviceLock.register(deviceSite(), await readJson(req), await remote.peerName(req, srv)))) throw new Refused(403, 'passkey refused: open a new sign-in link from Settings → Remote access on the computer running Cockpit');
               return json({}, 201);
             },
           },
@@ -922,7 +930,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               const { endpoint, p256dh, auth } = (await readJson(req)) ?? {};
               const subscription = { endpoint, p256dh, auth };
               if (!isSubscription(subscription)) throw new Refused(400, 'expected { endpoint: an https URL, p256dh: a P-256 public key, auth: 16 bytes }, keys in base64url');
-              await push.subscribe(subscription);
+              await push.subscribe(subscription, deviceLock.passkeyOf(req));
               return noContent();
             },
             DELETE: async (req) => {
@@ -1446,7 +1454,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           if (req.method !== 'GET' && req.method !== 'HEAD') return text('method not allowed', 405);
           const url = new URL(req.url);
           if (url.searchParams.has('token')) return bootstrap(url, listener.tls !== null);
-          if (listener.remote && url.pathname === '/' && !settings.all().computers) return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
+          if (listener.remote && url.pathname === '/' && !deviceLock.admitsComputers()) return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
           return serveStatic(req, url.pathname, listener.remote);
         }),
       ),

@@ -60,11 +60,12 @@ before anyone logs in. Its output, sign-in link included: `journalctl --user -u 
 ## Phones and other computers
 
 Over [Tailscale](https://tailscale.com), signed in with the same account on this computer and the
-device (MagicDNS on), **Settings → Remote access** lets in **Phones** (a page made for the phone)
-and, separately, **Computers** (this whole workbench, terminals included). **Add a device** then
-walks it through two steps: install this computer's certificate (sent with Taildrop; its
-fingerprint is shown), then sign in, which makes a passkey there. Only your own Tailscale devices
-get in, while this computer is awake and the daemon runs.
+device (MagicDNS on), **Settings → Remote access → Add a device** lets in a phone (a page made for
+it) or a computer (this whole workbench, terminals included). Nothing listens on Tailscale until
+you add one, and nothing once the last is removed. Adding walks the device through two steps:
+install this computer's certificate (sent with Taildrop; its fingerprint is shown), then sign in,
+which makes a passkey there. Only your own Tailscale devices get in, while this computer is awake
+and the daemon runs.
 
 - **A phone** (Android): turn on **Always-on VPN** and **Block connections without VPN** for
   Tailscale first, install the certificate from its Settings, then scan the QR code in Chrome; its
@@ -73,9 +74,11 @@ get in, while this computer is awake and the daemon runs.
   store), then open the sign-in link (copy it, scan it, or send it with Taildrop as
   `cockpit-sign-in.html`) within ten minutes; Touch ID or Windows Hello unlocks Cockpit and
   confirms each send. Remote access, backups and Telegram are set up on this computer only.
-- Each kind's switch and how long a passkey answer lasts are set on this computer only.
+- Settings lists each device added, with when it was added and last used. How long a passkey
+  answer lasts is set per kind, on this computer only.
 - **Never go past a certificate warning**: **New certificate** in Add a device makes another.
-- Lost a device? **Forget every device** under Settings → Remote access.
+- Lost a device? **Remove** it under Settings → Remote access: its open pages lock, its
+  notifications stop, and linked Telegram chats are unlinked.
 - The bell above the phone's sessions turns on notifications, sent once this computer has been
   idle five minutes, through Google's push service, encrypted: Google sees when, not what.
 

@@ -1,16 +1,13 @@
-/** Add a device: a popup over the workbench that takes in a phone or a computer while its kind is let in, in two steps. */
+/** Add a device: a popup over the workbench that takes in a phone or a computer, in two steps; asking for one starts the Tailscale listener. */
 import { button, el } from './dom.js';
 import { dialogFrame } from './dialog.js';
 import { errorMessage } from './format.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { RemoteInfo, RemoteState, SignIn, TaildropDevice } from '../../daemon/wire.js' */
+/** @import { RemoteInfo, SignIn, TaildropDevice } from '../../daemon/wire.js' */
 /** @import { DeviceKind } from '../../daemon/device-lock.js' */
 
-/** @param {RemoteState | null} remote */
-export const remoteText = (remote) => (remote?.state === 'on' ? 'On' : remote?.state === 'error' ? (remote.error ?? 'Remote access failed') : 'Starting…');
-
-/** @type {Readonly<Record<DeviceKind, 'phones' | 'computers'>>} */
-const SWITCH = { phone: 'phones', computer: 'computers' };
+/** Asks for a new ticket this long before the shown one runs out: the daemon replaces one with less left. */
+const RENEW_BEFORE_MS = 2 * 60_000 - 5_000;
 
 /** @type {HTMLDialogElement | null} */
 let shown = null;
@@ -19,82 +16,51 @@ let shown = null;
 export function openDeviceSetup(daemon) {
   if (shown) return;
   const { dialog, body } = dialogFrame('Add a device', { className: 'device-setup' });
-  const stateLine = el('p', 'device-setup-state');
+  const failed = el('p', 'device-setup-state is-error');
   const pick = el('div', 'device-setup-kinds');
   const steps = el('div', 'device-setup-steps');
   /** @type {Record<DeviceKind, HTMLButtonElement>} */
   const kinds = {
-    phone: button('btn', 'A phone', () => choose('phone')),
-    computer: button('btn', 'A computer', () => choose('computer')),
+    phone: button('btn', 'A phone', () => ask('phone')),
+    computer: button('btn', 'A computer', () => ask('computer')),
   };
   pick.append(kinds.phone, kinds.computer);
-  const off = el('p', 'device-setup-detail');
-  body.append(el('p', 'device-setup-detail', 'Which device? Both need Tailscale, signed in as you.'), pick, off, stateLine, steps);
+  body.append(el('p', 'device-setup-detail', 'Which device? Both need Tailscale, signed in as you.'), pick, failed, steps);
+  failed.hidden = true;
 
-  /** @type {DeviceKind | null} */
-  let kind = null;
-  let seenOn = false;
-  let asked = false;
   let asking = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let renew;
 
-  /** @param {DeviceKind} next */
-  function choose(next) {
-    kind = next;
-    asked = false;
-    show();
-  }
-
-  function show() {
-    const all = daemon.settings();
-    const on = Boolean(all?.phones || all?.computers);
-    if (on) seenOn = true;
-    else if (seenOn) return dialog.close();
-    for (const k of /** @type {DeviceKind[]} */ (['phone', 'computer'])) {
-      kinds[k].disabled = !all?.[SWITCH[k]];
-      kinds[k].classList.toggle('btn-accent', kind === k);
-    }
-    if (kind && !all?.[SWITCH[kind]]) kind = null;
-    const notLetIn = all?.phones ? (all.computers ? null : 'Computers') : 'Phones';
-    off.textContent = notLetIn ? `${notLetIn} are off in Settings → Remote access.` : '';
-    off.hidden = !notLetIn;
-    const remote = daemon.remote();
-    stateLine.textContent = remoteText(remote);
-    stateLine.hidden = remote?.state === 'on';
-    stateLine.classList.toggle('is-error', remote?.state === 'error');
-    if (!kind || remote?.state !== 'on') {
-      asked = false;
-      asking++;
-      steps.replaceChildren();
-      return;
-    }
-    if (asked) return;
-    asked = true;
+  /** Issues the kind's ticket, which starts the Tailscale listener if nothing kept it up; asked again before it runs out. @param {DeviceKind} kind */
+  function ask(kind) {
+    clearTimeout(renew);
+    for (const k of /** @type {DeviceKind[]} */ (['phone', 'computer'])) kinds[k].classList.toggle('btn-accent', kind === k);
     const mine = ++asking;
-    const chosen = kind;
-    daemon
-      .remoteInfo()
-      .then((info) => {
-        const signIn = info[chosen];
-        if (mine !== asking || info.state !== 'on' || info.url === null || info.login === null || info.fingerprint === null || signIn === null) return;
-        steps.replaceChildren(...(chosen === 'phone' ? phoneSteps(daemon, info, signIn) : computerSteps(daemon, info, signIn)));
-      })
-      .catch(() => {
-        if (mine === asking) asked = false;
-      });
+    /** @param {string} why */
+    const fail = (why) => {
+      failed.textContent = why;
+      failed.hidden = false;
+      steps.replaceChildren();
+    };
+    daemon.enrol(kind).then((enrolment) => {
+      if (mine !== asking) return;
+      const { signIn } = enrolment;
+      if (!signIn) return fail(enrolment.error ?? 'Remote access did not start');
+      failed.hidden = true;
+      renew = setTimeout(() => ask(kind), Math.max(0, Date.parse(signIn.until) - Date.now() - RENEW_BEFORE_MS));
+      steps.replaceChildren(...(kind === 'phone' ? phoneSteps(daemon, enrolment, signIn) : computerSteps(daemon, enrolment, signIn)));
+    }, (err) => mine === asking && fail(errorMessage(err)));
   }
 
-  const offSettings = daemon.onSettings(show);
-  const offRemote = daemon.onRemote(show);
   dialog.addEventListener('close', () => {
-    offSettings();
-    offRemote();
+    clearTimeout(renew);
     dialog.remove();
     shown = null;
   });
   document.body.append(dialog);
   shown = dialog;
-  show();
-  if (shown === dialog) dialog.showModal();
+  dialog.showModal();
 }
 
 /** @param {string} svg */

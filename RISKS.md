@@ -238,23 +238,23 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 
 ## When the phone is lost or stolen
 
-- **The screen lock stands in for the fingerprint.** *Response:* **Forget every device**, remove the
-  phone from the tailnet.
+- **The screen lock stands in for the fingerprint.** *Response:* **Remove** it under Settings →
+  Remote access, and from the tailnet.
 - **An open page keeps reading** new events and, for two minutes, the phone routes. *Response:*
   none; the screen lock guards it.
-- **A linked Telegram chat is outside the passkey.** **Forget every device** unlinks every chat.
+- **A linked Telegram chat is outside the passkey.** Removing any device unlinks every chat.
 - **Notifications show agents' questions on the lock screen.** *Response:* a neutral text if that
   matters more.
 - **Viewing writes pass without the passkey** (`view`, `daemon/server.js`: read marks, reply
   suggestions, waking a known journal); none sends an agent anything. *Response:* keep it so.
 
-## When a computer is let in (Settings → Remote access → Computers)
+## When a computer is added (Settings → Remote access → Add a device)
 
 - **A computer's passkey, within its window, reaches terminals:** a stolen, unlocked computer is a
-  shell as the owner until `computerUnlockMinutes` ends or the devices are forgotten, and its open
-  page reads every conversation meanwhile. Sign: none here; a computer of the owner's lost or left
-  unlocked. *Response:* **Forget every device** and remove it from the tailnet; keep the computers'
-  window short, and add only computers that lock their screen.
+  shell as the owner until `computerUnlockMinutes` ends or it is removed, and its open page reads
+  every conversation meanwhile. Sign: none here; a computer of the owner's lost or left unlocked
+  (its last use shows in Settings). *Response:* **Remove** it and take it off the tailnet; keep the
+  computers' window short, and add only computers that lock their screen.
 
 ## When the Mac restarts while away from it
 
