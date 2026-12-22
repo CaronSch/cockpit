@@ -22,5 +22,5 @@ const res = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { co
 );
 if (!res.ok) fail(`The daemon at ${origin} refused to restart: ${res.status} ${await res.text()}`);
 console.log(
-  `The daemon at ${origin} restarts in a moment, ending every agent it runs, and wakes those it cuts short (this one too) once it is back. Its output goes to ${join(stateDir, 'daemon.log')}.`,
+  `The daemon at ${origin} restarts in a moment, ending every agent it runs, and wakes those it cuts short (this one too) once it is back. Its output goes to ${join(stateDir, 'daemon.log')} (under systemd: journalctl --user -u cockpit).`,
 );
