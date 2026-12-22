@@ -147,12 +147,8 @@ function deviceButtons(daemon, sender, row, said, before) {
   daemon.tailnetDevices().then(
     (devices) => {
       if (devices.length === 0) said.textContent = 'Tailscale lists none of your devices to send it to: sign the device in to Tailscale as you.';
-      for (const device of devices) {
-        const send = sender(device, said);
-        send.disabled = !device.online;
-        if (!device.online) send.title = 'Offline in Tailscale: open the Tailscale app on it';
-        row.insertBefore(send, before);
-      }
+      // Listed once, so never greyed out: the daemon checks the device is online when sending.
+      for (const device of devices) row.insertBefore(sender(device, said), before);
     },
     (err) => (said.textContent = errorMessage(err)),
   );

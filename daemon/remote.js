@@ -248,9 +248,9 @@ export function createRemoteAccess({ tailscale, port, token, remoteTls, lock, se
 
   /** @param {string} address @param {string} name @param {Uint8Array} bytes @param {string} what */
   async function send(address, name, bytes, what) {
-    if (!(await fileTargets(tailscale, env)).some((device) => device.address === address && device.online)) {
-      throw new Refused(400, `${address} is not one of your devices online in Tailscale`);
-    }
+    const device = (await fileTargets(tailscale, env)).find((target) => target.address === address);
+    if (!device) throw new Refused(400, `${address} is not one of your devices in Tailscale`);
+    if (!device.online) throw new Refused(409, `${device.name} is offline in Tailscale: wake it, open the Tailscale app on it, then send again`);
     const result = await run([tailscale, 'file', 'cp', '--name', name, '-', `${address}:`], env, SEND_TIMEOUT_MS, bytes);
     if (result?.timedOut) {
       throw new Refused(502, `The device did not take ${what} in 5 minutes: open the Tailscale app on it, pick a folder for received files if it asks, then send again`);
