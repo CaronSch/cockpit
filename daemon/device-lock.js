@@ -7,7 +7,7 @@ import { loadStateFile } from './state-file.js';
 
 const VERSION = 1;
 const TICKET_MS = 10 * 60_000;
-/** A ticket with less left is replaced when Add a device asks again, so its link never dies while shown. */
+/** A ticket with less left is replaced when Add a phone or Add a computer asks again, so its link never dies while shown. */
 const TICKET_REUSE_MS = 2 * 60_000;
 const LAST_USED_EVERY_MS = 60_000;
 const CHALLENGE_MS = 2 * 60_000;

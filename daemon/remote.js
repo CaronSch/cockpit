@@ -311,7 +311,7 @@ export function createRemoteAccess({ tailscale, port, token, remoteTls, lock, se
     async sendSignIn(address) {
       const ticket = lock.liveTicket('computer');
       const link = ticket && signInLink('computer', ticket.value);
-      if (!link) throw new Refused(409, 'Open Add a device for a computer first');
+      if (!link) throw new Refused(409, 'Open Add a computer first');
       const href = Bun.escapeHTML(link);
       const page = `<!doctype html>\n<meta charset="utf-8">\n<meta http-equiv="refresh" content="0; url=${href}">\n<title>Sign in to Cockpit</title>\n<p><a href="${href}">Sign in to Cockpit</a> within ten minutes of when it was sent.</p>\n`;
       await send(address, SIGN_IN_NAME, new TextEncoder().encode(page), 'the sign-in link');

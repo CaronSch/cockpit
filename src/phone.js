@@ -47,7 +47,7 @@ notifyBtn.append(bellIcon());
 /** @type {Partial<Record<ConnectionStatus, string>>} */
 const STATUS_TEXT = {
   down: 'Can’t reach the computer running Cockpit',
-  unauthorized: 'On the computer running Cockpit, open Settings → Remote access → Add a device and scan its QR code',
+  unauthorized: 'On the computer running Cockpit, open Settings → Remote access → Add a phone and scan its QR code',
 };
 
 /** @type {LeafParams} */
