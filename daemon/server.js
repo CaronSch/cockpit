@@ -532,7 +532,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       if (backups.restoring()) return json({ error: 'Restoring backup. Reconnecting shortly.' }, 503);
       const needs = listener.remote ? (typeof device === 'function' ? await device(req) : device) : 'open';
       if (needs !== 'open') {
-        const refused = await deviceLock.check(req, remote.site(), needs === 'view');
+        const refused = await deviceLock.check(req, remote.site(), srv.requestIP(req)?.address ?? '', needs === 'view');
         if (refused) return json(refused, refused.status);
       }
       const handler = typeof methods === 'function' ? methods : methods[req.method];
@@ -895,9 +895,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }),
         '/api/device/challenge': api(
           {
-            GET: () => {
+            GET: (req, srv) => {
               const site = deviceSite();
-              return json({ challenge: deviceLock.challenge(), rpId: site.rpId, passkeys: deviceLock.passkeys(site.rpId) });
+              return json({ challenge: deviceLock.challenge(), rpId: site.rpId, passkeys: deviceLock.passkeys(site.rpId, srv.requestIP(req)?.address ?? '') });
             },
           },
           'open',
@@ -913,8 +913,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         ),
         '/api/device/unlock': api(
           {
-            POST: async (req) => {
-              const unlock = await deviceLock.unlock(deviceSite(), await readJson(req));
+            POST: async (req, srv) => {
+              const unlock = await deviceLock.unlock(deviceSite(), srv.requestIP(req)?.address ?? '', await readJson(req));
               if (!unlock) throw new Refused(403, 'passkey refused');
               const res = json({});
               res.headers.append('set-cookie', `${UNLOCK_COOKIE}=${unlock}; HttpOnly; Secure; SameSite=Strict; Path=/`);
