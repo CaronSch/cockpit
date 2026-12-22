@@ -1035,7 +1035,7 @@
   position: relative;
 }
 
-/* An assumption the agent did not check (omp's [INFERENCE] tag): a question mark on a faint disc, its word sliding out on hover. */
+/* An assumption the agent did not check (omp's [INFERENCE] tag): a question mark on a faint disc, its card saying so on hover. */
 .md-unverified {
   display: inline-flex;
   align-items: center;
