@@ -853,12 +853,12 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/remote': api({ GET: () => json(remote.info()) }),
         '/api/remote/enrol': api({
           POST: async (req) => {
-            const kind = (await readJson(req))?.kind;
-            if (!isDeviceKind(kind)) throw new Refused(400, "expected { kind: 'phone' | 'computer' }");
-            return json(await remote.enrol(kind));
+            const { kind, address } = (await readJson(req)) ?? {};
+            if (!isDeviceKind(kind) || typeof address !== 'string') throw new Refused(400, "expected { kind: 'phone' | 'computer', address: string }");
+            return json(await remote.enrol(kind, address));
           },
         }),
-        '/api/remote/taildrop': api({ GET: async () => json({ devices: await remote.targets() }) }),
+        '/api/remote/tailnet': api({ GET: async () => json({ devices: await remote.devices() }) }),
         '/api/remote/certificate': api({
           POST: async (req) => {
             const to = (await readJson(req))?.to;
@@ -905,7 +905,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/device/passkey': api(
           {
             POST: async (req, srv) => {
-              if (!(await deviceLock.register(deviceSite(), await readJson(req), await remote.peerName(req, srv)))) throw new Refused(403, 'passkey refused: open a new sign-in link from Settings → Remote access on the computer running Cockpit');
+              if (!(await deviceLock.register(deviceSite(), await readJson(req), srv.requestIP(req)?.address ?? ''))) throw new Refused(403, 'passkey refused: open a new sign-in link from Settings → Remote access on the computer running Cockpit');
               return json({}, 201);
             },
           },

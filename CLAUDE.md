@@ -21,7 +21,7 @@ omp in cmux, then telemetry.
 - Nothing remote is fetched for a reply, form or chart. A journal is held by at most one omp. omp
   fixes prompt, env and tools at start: a setting reaches a running conversation by sleeping it
   once idle.
-- Owner's choices: Stats, Connectors, Accounts, Settings, Add a phone/computer, Telegram setup are
+- Owner's choices: Stats, Connectors, Accounts, Settings, Add a device, Telegram setup are
   dialogs; no `title` tooltips; phone pushes only after five idle minutes on the Mac.
 
 ## Invariants
@@ -41,7 +41,8 @@ omp in cmux, then telemetry.
 - **Device lock** (`daemon/device-lock.js`), else a stolen device drives this computer: every API
   request but the passkey's needs the page's passkey unlock (never honoured on a navigation), ended
   by removing that device; every write a passkey answer unless within its kind's
-  `phoneUnlockMinutes`/`computerUnlockMinutes`; a passkey only with a one-time ticket of its kind.
+  `phoneUnlockMinutes`/`computerUnlockMinutes`; a passkey only with a one-time ticket issued on
+  this computer for one tailnet device and kind, used from that device's address.
 - A phone's page reaches only `PHONE_ROUTES` (images via `/api/file`); a computer's, the workbench
   but `LOCAL_ONLY_ROUTES` (remote access, backups, Telegram setup); the workbench page only while
   a computer is kept or being added; tailnet writes to both window settings get 403; a route out
