@@ -12,23 +12,23 @@ export const remoteText = (remote) => (remote?.state === 'on' ? 'On' : remote?.s
 let shown = null;
 
 /** @param {DaemonClient} daemon */
-export function openPhoneSetup(daemon) {
+export function openDeviceSetup(daemon) {
   if (shown) return;
-  const { dialog, body } = dialogFrame('Set up your phone', { className: 'phone-setup' });
+  const { dialog, body } = dialogFrame('Set up your phone', { className: 'device-setup' });
   const before = el(
     'p',
-    'phone-setup-detail',
+    'device-setup-detail',
     'On the phone first: the Tailscale app, signed in as you, with Always-on VPN and Block connections without VPN turned on for it in Android’s VPN settings.',
   );
-  const stateLine = el('p', 'phone-setup-state');
-  const steps = el('div', 'phone-setup-steps');
+  const stateLine = el('p', 'device-setup-state');
+  const steps = el('div', 'device-setup-steps');
   body.append(before, stateLine, steps);
 
   let seenOn = false;
   let asked = false;
   let asking = 0;
   function show() {
-    const on = daemon.settings()?.remote ?? false;
+    const on = daemon.settings()?.phones ?? false;
     if (on) seenOn = true;
     else if (seenOn) return dialog.close();
     const remote = daemon.remote();
@@ -48,33 +48,33 @@ export function openPhoneSetup(daemon) {
       .remoteInfo()
       .then((info) => {
         if (mine !== asking || info.state !== 'on' || info.qr === null || info.url === null || info.login === null || info.fingerprint === null) return;
-        const qr = el('img', 'phone-setup-qr');
+        const qr = el('img', 'device-setup-qr');
         qr.src = qrSource(info.qr);
         qr.alt = 'QR code: scan it with your phone to sign in';
-        const print = el('p', 'phone-setup-fingerprint', info.fingerprint);
+        const print = el('p', 'device-setup-fingerprint', info.fingerprint);
         steps.replaceChildren(
-          el('h3', 'phone-setup-step', '1. Once: this Mac’s certificate'),
+          el('h3', 'device-setup-step', '1. Once: this Mac’s certificate'),
           el(
             'p',
-            'phone-setup-detail',
+            'device-setup-detail',
             'Send it to your phone over Tailscale. The first time, the phone’s Tailscale app asks for a folder to keep received files in: open it and pick or create one inside Downloads (Downloads itself is refused). The certificate waits until then.',
           ),
           sendCertificate(daemon, print),
           el(
             'p',
-            'phone-setup-detail',
-            'Then search the phone’s Settings for “CA certificate” and install cockpit-phone.crt from that folder. Under Trusted credentials → User, its SHA-256 fingerprint must read:',
+            'device-setup-detail',
+            'Then search the phone’s Settings for “CA certificate” and install cockpit-ca.crt from that folder. Under Trusted credentials → User, its SHA-256 fingerprint must read:',
           ),
           print,
-          el('h3', 'phone-setup-step', '2. Sign in'),
+          el('h3', 'device-setup-step', '2. Sign in'),
           qr,
-          el('p', 'phone-setup-url', info.url),
+          el('p', 'device-setup-url', info.url),
           el(
             'p',
-            'phone-setup-detail',
+            'device-setup-detail',
             `Scan it with the phone’s camera and open it in Chrome, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. In Chrome’s menu, Add to home screen → Install makes it an app. Only ${info.login}’s devices get in.`,
           ),
-          el('p', 'phone-setup-detail phone-setup-warning', 'A certificate warning when it opens means the phone lacks this Mac’s certificate: never go past it.'),
+          el('p', 'device-setup-detail device-setup-warning', 'A certificate warning when it opens means the phone lacks this Mac’s certificate: never go past it.'),
           forgetPasskeys(daemon, info.passkeys, qr),
         );
       })
@@ -102,9 +102,9 @@ const qrSource = (svg) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
 /** @param {DaemonClient} daemon @param {HTMLElement} print */
 function sendCertificate(daemon, print) {
-  const root = el('div', 'phone-setup-send');
-  const row = el('div', 'phone-setup-devices');
-  const said = el('p', 'phone-setup-detail');
+  const root = el('div', 'device-setup-send');
+  const row = el('div', 'device-setup-devices');
+  const said = el('p', 'device-setup-detail');
   root.append(row, said);
   /** @param {unknown} err */
   const fail = (err) => (said.textContent = errorMessage(err));
@@ -142,10 +142,10 @@ function sendCertificate(daemon, print) {
 
 /** @param {DaemonClient} daemon @param {number} count @param {HTMLImageElement} qr */
 function forgetPasskeys(daemon, count, qr) {
-  const root = el('div', 'phone-setup-passkeys');
+  const root = el('div', 'device-setup-passkeys');
   const chats = daemon.telegram()?.links.length ?? 0;
   const unlinked = chats === 0 ? '' : chats === 1 ? ', and Cockpit’s linked Telegram chat is unlinked (relink it from its agent)' : `, and Cockpit’s ${chats} linked Telegram chats are unlinked (relink each from its agent)`;
-  const line = el('p', 'phone-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, gets no notifications${unlinked}.`);
+  const line = el('p', 'device-setup-detail', count === 0 ? 'No phone has a passkey yet.' : `${count === 1 ? 'One passkey' : `${count} passkeys`} can unlock Cockpit. A phone lost? Forget them: it opens nothing any more, gets no notifications${unlinked}.`);
   root.append(line);
   if (count > 0) {
     const forget = button('btn', 'Forget passkeys', () => {
@@ -161,7 +161,7 @@ function forgetPasskeys(daemon, count, qr) {
             qr.src = qrSource(info.qr);
             qr.hidden = false;
           } catch {
-            qr.replaceWith(el('p', 'phone-setup-detail', 'Reopen Set up a phone for a new QR code.'));
+            qr.replaceWith(el('p', 'device-setup-detail', 'Reopen Set up a phone for a new QR code.'));
           }
         },
         (err) => {

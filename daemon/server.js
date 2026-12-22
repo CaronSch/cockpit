@@ -13,7 +13,7 @@ import { MAX_DRAFT_CHARS } from './prompt-optimizer.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
 import { findWikiTarget } from './vaults.js';
 import { GithubError } from './github.js';
-import { UNLOCK_COOKIE } from './phone-lock.js';
+import { UNLOCK_COOKIE } from './device-lock.js';
 import { isSubscription } from './push.js';
 import { createSubagents } from './subagents.js';
 import { BackupRefused } from './backup-files.js';
@@ -28,7 +28,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { BugbotWatch, ConversationTarget, DaemonConfig, LargeEvent, ProblemReport, ImprovementsView, RemoteState, RiskNotice, ScheduleView, Scratchpad, SessionActivity, SessionEvent, SubagentEvent, TerminalEvent, TerminalInfo, UpdateState } from './wire.js' */
 /** @import { Hub } from './hub.js' */
 /** @import { RemoteAccess } from './remote.js' */
-/** @import { PhoneLock } from './phone-lock.js' */
+/** @import { DeviceLock } from './device-lock.js' */
 /** @import { PushStore } from './push.js' */
 /** @import { Updates } from './updates.js' */
 /** @import { Risks } from './risks.js' */
@@ -73,7 +73,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
  * `admit` is remote.js's whois gate; `remote` serves only `PHONE_ROUTES`.
  * @typedef {{ hostname: string, port: number, hosts: readonly string[], admit: ((req: Request, server: Server<undefined>) => Promise<boolean>) | null, remote: boolean, tls: { cert: string, key: string } | null }} Listener
  */
-/** @typedef {'unlocked' | 'view' | 'open'} PhoneNeeds */
+/** @typedef {'unlocked' | 'view' | 'open'} DeviceNeeds */
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const HEARTBEAT_MS = 15_000;
@@ -178,9 +178,9 @@ const PHONE_ROUTES = new Set([
   '/api/github/repos',
   '/api/github/pulls',
   '/api/file',
-  '/api/phone/challenge',
-  '/api/phone/passkey',
-  '/api/phone/unlock',
+  '/api/device/challenge',
+  '/api/device/passkey',
+  '/api/device/unlock',
   '/api/push',
   '/api/*',
 ]);
@@ -327,11 +327,11 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, accountPicks: AccountPicksStore, setup: Setup, remote: RemoteAccess, phoneLock: PhoneLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, optimizePrompt: OptimizePrompt, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, accountPicks: AccountPicksStore, setup: Setup, remote: RemoteAccess, deviceLock: DeviceLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, optimizePrompt: OptimizePrompt, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /** @param {DaemonOptions} options */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, accountPicks, setup, remote, phoneLock, push, terminals, asks, suggestReply, optimizePrompt, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, accountPicks, setup, remote, deviceLock, push, terminals, asks, suggestReply, optimizePrompt, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -421,7 +421,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         /** @type {Map<string, () => void>} */
         const watches = new Map();
         streams.set(streamId, { write, watches });
-        const release = phoneLock.streaming(req);
+        const release = deviceLock.streaming(req);
         const heartbeat = setInterval(() => write(': ping\n\n'), HEARTBEAT_MS);
         stop = () => {
           clearInterval(heartbeat);
@@ -517,7 +517,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
     /**
      * @param {Partial<Record<string, Handler>> | Handler} methods
-     * @param {PhoneNeeds | ((req: Request) => Promise<PhoneNeeds>)} [phone]
+     * @param {DeviceNeeds | ((req: Request) => Promise<DeviceNeeds>)} [phone]
      * @returns {Handler}
      */
     const api = (methods, phone = 'unlocked') => async (req, srv) => {
@@ -526,7 +526,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       if (backups.restoring()) return json({ error: 'Restoring backup. Reconnecting shortly.' }, 503);
       const needs = listener.remote ? (typeof phone === 'function' ? await phone(req) : phone) : 'open';
       if (needs !== 'open') {
-        const refused = await phoneLock.check(req, remote.site(), needs === 'view');
+        const refused = await deviceLock.check(req, remote.site(), needs === 'view');
         if (refused) return json(refused, refused.status);
       }
       const handler = typeof methods === 'function' ? methods : methods[req.method];
@@ -539,21 +539,21 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     };
     /** @param {Partial<Record<string, Handler>>} methods */
     const viewing = (methods) => api(methods, 'view');
-    /** Resuming a known conversation counts as viewing; starting or forking needs the passkey. @param {Request} req @returns {Promise<PhoneNeeds>} */
+    /** Resuming a known conversation counts as viewing; starting or forking needs the passkey. @param {Request} req @returns {Promise<DeviceNeeds>} */
     const wakesOnly = async (req) => {
       if (req.method !== 'POST') return 'unlocked';
       const body = await req.clone().json().catch(() => null);
       if (typeof body?.resume !== 'string' || body.fork != null || body.prompt != null) return 'unlocked';
       return isConversation(resolvePath(body.resume.trim(), homedir())) ? 'view' : 'unlocked';
     };
-    /** @param {Request} req @returns {Promise<PhoneNeeds>} */
+    /** @param {Request} req @returns {Promise<DeviceNeeds>} */
     const readsOnly = async (req) => {
       const body = await req.clone().json().catch(() => null);
       return READ_COMMANDS.has(body?.type) ? 'view' : 'unlocked';
     };
-    /** A new push subscription needs the passkey (it hears every conversation). @param {Request} req @returns {Promise<PhoneNeeds>} */
+    /** A new push subscription needs the passkey (it hears every conversation). @param {Request} req @returns {Promise<DeviceNeeds>} */
     const resendsOnly = async (req) => (req.method === 'PUT' && push.kept(await req.clone().json().catch(() => null)) ? 'view' : 'unlocked');
-    const phoneSite = () => {
+    const deviceSite = () => {
       const site = listener.remote ? remote.site() : null;
       if (!site) throw new Refused(404, 'no such route');
       return site;
@@ -859,7 +859,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }),
         '/api/remote/passkeys': api({
           DELETE: async () => {
-            await phoneLock.forget();
+            await deviceLock.forget();
             await push.forgetAll();
             // A Telegram chat linked on the phone prompts agents without its passkey.
             await telegram.forgetLinks();
@@ -868,28 +868,28 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
-        '/api/phone/challenge': api(
+        '/api/device/challenge': api(
           {
             GET: () => {
-              const site = phoneSite();
-              return json({ challenge: phoneLock.challenge(), rpId: site.rpId, passkeys: phoneLock.passkeys(site.rpId) });
+              const site = deviceSite();
+              return json({ challenge: deviceLock.challenge(), rpId: site.rpId, passkeys: deviceLock.passkeys(site.rpId) });
             },
           },
           'open',
         ),
-        '/api/phone/passkey': api(
+        '/api/device/passkey': api(
           {
             POST: async (req) => {
-              if (!(await phoneLock.register(phoneSite(), await readJson(req)))) throw new Refused(403, 'passkey refused: scan the sign-in QR code on the Mac again');
+              if (!(await deviceLock.register(deviceSite(), await readJson(req)))) throw new Refused(403, 'passkey refused: scan the sign-in QR code on the Mac again');
               return json({}, 201);
             },
           },
           'open',
         ),
-        '/api/phone/unlock': api(
+        '/api/device/unlock': api(
           {
             POST: async (req) => {
-              const unlock = await phoneLock.unlock(phoneSite(), await readJson(req));
+              const unlock = await deviceLock.unlock(deviceSite(), await readJson(req));
               if (!unlock) throw new Refused(403, 'passkey refused');
               const res = json({});
               res.headers.append('set-cookie', `${UNLOCK_COOKIE}=${unlock}; HttpOnly; Secure; SameSite=Strict; Path=/`);

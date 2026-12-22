@@ -73,7 +73,7 @@ let shown = null;
 /** @param {DaemonClient} daemon @param {(params: LeafParams) => void} show */
 export function openTelegramSetup(daemon, show) {
   if (shown) return;
-  const { dialog, body } = dialogFrame('Telegram', { className: 'phone-setup telegram-setup' });
+  const { dialog, body } = dialogFrame('Telegram', { className: 'device-setup telegram-setup' });
   const root = el('div', 'setup telegram');
   const failure = () => {
     const p = el('p', 'telegram-error');

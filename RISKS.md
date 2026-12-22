@@ -231,8 +231,8 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 ## When the phone trusts the Mac's CA
 
 - **Android may not check its name constraints;** only that the CA key is never written
-  (`daemon/phone-tls.js`) limits it. *Response:* keep it so.
-- **The server key is on disk** (`phone-tls.json`, owner-only, beside the token anyway).
+  (`daemon/remote-tls.js`) limits it. *Response:* keep it so.
+- **The server key is on disk** (`remote-tls.json`, owner-only, beside the token anyway).
 - **A new tailnet address or name needs a new CA and passkey;** the old CA lingers. *Response:*
   remove it under Trusted credentials → User.
 

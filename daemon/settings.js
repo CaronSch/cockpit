@@ -10,7 +10,7 @@ const VERSION = 1;
 const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
 /**
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, promptOptimizer: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, remote: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null }} DaemonSettings
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, promptOptimizer: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, phones: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null }} DaemonSettings
  */
 
 /** A Git host other than GitHub whose pull request links show as such: `pattern` is a link with `{n}` for the number. @typedef {{ name: string, pattern: string }} PullHost */
@@ -34,7 +34,7 @@ const isModelPick = (value) =>
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, promptOptimizer: false, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, remote: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, promptOptimizer: false, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, phones: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null });
 
 const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
 
@@ -49,7 +49,7 @@ const VALID = Object.freeze({
   memory: (value) => MEMORY_STORES.includes(/** @type {MemoryStore} */ (value)),
   browser: (value) => BROWSER_CHOICES.includes(/** @type {BrowserChoice} */ (value)),
   setupDone: (value) => typeof value === 'boolean',
-  remote: (value) => typeof value === 'boolean',
+  phones: (value) => typeof value === 'boolean',
   phoneUnlockMinutes: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0 && /** @type {number} */ (value) <= MAX_PHONE_UNLOCK_MINUTES,
   riskNotice: (value) => typeof value === 'boolean',
   thinkingLevel: (value) => value === null || THINKING_LEVELS.includes(/** @type {string} */ (value)),
@@ -82,6 +82,11 @@ export async function loadSettings({ file, firstRun = false }) {
       const saved = { ...data?.settings };
       // Kept by Cockpit while a new conversation could start mirrored; dropped so those files still load.
       delete saved.mirrorNewConversations;
+      // `remote` was the phone switch before computers had one.
+      if ('remote' in saved) {
+        if (!('phones' in saved)) saved.phones = saved.remote;
+        delete saved.remote;
+      }
       return data?.version === VERSION && data.settings && isSettingsPatch(saved) ? { ...DEFAULT_SETTINGS, ...saved } : null;
     },
     write: (all) => ({ version: VERSION, settings: all }),

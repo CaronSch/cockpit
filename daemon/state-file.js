@@ -27,6 +27,11 @@ export function trackStateFiles(dir, conversations) {
   };
 }
 
+/** Moves a store kept under an older name to its new one, unless the new one exists. @param {string} from @param {string} to */
+export async function moveStateFile(from, to) {
+  if ((await Bun.file(from).exists()) && !(await Bun.file(to).exists())) await rename(from, to);
+}
+
 /** @template T @param {{ file: string, what: string, initial: T, read: (data: any) => T | null, write: (value: T) => object }} options */
 export async function loadStateFile({ file, what, initial, read, write }) {
   if (tracked && dirname(resolve(file)) === tracked) readers.set(resolve(file), read);

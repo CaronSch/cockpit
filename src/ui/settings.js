@@ -1,7 +1,7 @@
 /** App-wide settings, in the Settings dialog the top bar's gear opens. */
 import { button, el, iconButton, switchRow } from './dom.js';
 import { gearIcon, crossIcon } from './icons.js';
-import { openPhoneSetup, remoteText } from './phone-setup.js';
+import { openDeviceSetup, remoteText } from './device-setup.js';
 import { openTelegramSetup, telegramText } from './telegram-setup.js';
 import { createAtom } from '../state/atom.js';
 import { zoomControl } from './zoom.js';
@@ -136,10 +136,10 @@ function pullHostsRow(daemon, hosts) {
 }
 
 /** @param {DaemonClient} daemon @param {() => void} [setUp] */
-export function phoneAccess(daemon, setUp = () => openPhoneSetup(daemon)) {
+export function phoneAccess(daemon, setUp = () => openDeviceSetup(daemon)) {
   const root = el('div', 'config-phone');
   const { row, box } = switchRow('Phone access', 'Use your agents from your phone, over Tailscale', false, (on, box) => {
-    daemon.changeSettings({ remote: on }).then(
+    daemon.changeSettings({ phones: on }).then(
       () => on && setUp(),
       () => (box.checked = !on),
     );
@@ -163,7 +163,7 @@ export function phoneAccess(daemon, setUp = () => openPhoneSetup(daemon)) {
   function show() {
     const all = daemon.settings();
     const remote = daemon.remote();
-    box.checked = all?.remote ?? false;
+    box.checked = all?.phones ?? false;
     panel.hidden = !box.checked;
     stateLine.textContent = remoteText(remote);
     panel.classList.toggle('is-error', remote?.state === 'error');
@@ -342,7 +342,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
         dialog.close();
         openAgent({ cwd: '~', prompt });
       }),
-      phone: phoneAccess(daemon, leave(() => openPhoneSetup(daemon))),
+      phone: phoneAccess(daemon, leave(() => openDeviceSetup(daemon))),
       telegram: telegram.draw,
       mirror: mirrorChoice(daemon),
     };

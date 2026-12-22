@@ -33,7 +33,9 @@ async function safeTarget(roots, path, current) {
 /** @param {string} path @param {any} data */
 function pause(path, data) {
   if (path === 'state/settings.json') {
-    data.settings.remote = false;
+    // An older backup's `remote` would turn phones back on when settings load.
+    delete data.settings.remote;
+    data.settings.phones = false;
     data.settings.phoneUnlockMinutes = 0;
   }
   if (path === 'state/schedule.json') for (const task of data.tasks) {

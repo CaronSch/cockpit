@@ -1,20 +1,20 @@
 /** Phone access: serves the owner's tailnet devices the phone routes over HTTPS on the Mac's Tailscale IPv4, behind a whois gate. */
 import { Refused } from './refused.js';
 import { qrSvg } from './qr.js';
-import { certificateDer, fingerprint } from './phone-tls.js';
+import { certificateDer, fingerprint } from './remote-tls.js';
 /** @import { Server } from 'bun' */
 /** @import { Listener } from './server.js' */
 /** @import { RemoteInfo, RemoteState, TaildropDevice } from './wire.js' */
 /** @import { SettingsStore } from './settings.js' */
-/** @import { PhoneTlsStore } from './phone-tls.js' */
-/** @import { PhoneLock, Site } from './phone-lock.js' */
+/** @import { RemoteTlsStore } from './remote-tls.js' */
+/** @import { DeviceLock, Site } from './device-lock.js' */
 
 const HEALTH_CHECK_MS = 30_000;
 const WHOIS_TIMEOUT_MS = 2_000;
 const VERDICT_TTL_MS = 60_000;
 const STATUS_TIMEOUT_MS = 10_000;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-const CERTIFICATE_NAME = 'cockpit-phone.crt';
+const CERTIFICATE_NAME = 'cockpit-ca.crt';
 // Long: a phone with no folder picked for received files holds the send until one is picked in its Tailscale app.
 const SEND_TIMEOUT_MS = 5 * 60_000;
 
@@ -127,11 +127,11 @@ async function whois(tailscale, env, address, timeoutMs) {
 /**
  * @param {{
  *   tailscale: string, port: number, token: string, settings: Pick<SettingsStore, 'all' | 'subscribe'>,
- *   phoneTls: PhoneTlsStore, lock: Pick<PhoneLock, 'ticket' | 'passkeys'>, serve: (listener: Listener) => Server<undefined>, env?: Env, checkEveryMs?: number,
+ *   remoteTls: RemoteTlsStore, lock: Pick<DeviceLock, 'ticket' | 'passkeys'>, serve: (listener: Listener) => Server<undefined>, env?: Env, checkEveryMs?: number,
  *   whoisTimeoutMs?: number, now?: () => number,
  * }} options
  */
-export function createRemoteAccess({ tailscale, port, token, settings, phoneTls, lock, serve, env = process.env, checkEveryMs = HEALTH_CHECK_MS, whoisTimeoutMs = WHOIS_TIMEOUT_MS, now = Date.now }) {
+export function createRemoteAccess({ tailscale, port, token, settings, remoteTls, lock, serve, env = process.env, checkEveryMs = HEALTH_CHECK_MS, whoisTimeoutMs = WHOIS_TIMEOUT_MS, now = Date.now }) {
   let on = false;
   /** @type {RemoteState} */
   let state = { state: 'off', error: null };
@@ -191,7 +191,7 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
     if (!on) return;
     if (live && sameTailnet(live.tailnet, tailnet)) return setState('on');
     close();
-    const tls = await phoneTls.for(tailnet.ipv4, tailnet.dnsName);
+    const tls = await remoteTls.for(tailnet.ipv4, tailnet.dnsName);
     if (!on) return;
     try {
       live = { server: serve({ hostname: tailnet.ipv4, port, hosts: hostsOf(tailnet), admit, remote: true, tls: { cert: tls.cert, key: tls.key } }), tailnet, ca: tls.ca };
@@ -219,8 +219,8 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
     return queue;
   }
 
-  const unsubscribe = settings.subscribe((all) => void set(all.remote));
-  void set(settings.all().remote);
+  const unsubscribe = settings.subscribe((all) => void set(all.phones));
+  void set(settings.all().phones);
 
   return {
     /** @returns {RemoteState} */
@@ -249,7 +249,7 @@ export function createRemoteAccess({ tailscale, port, token, settings, phoneTls,
     },
     async renewCertificate() {
       if (!live) throw new Refused(409, 'Phone access is not on');
-      await phoneTls.renew();
+      await remoteTls.renew();
       await close();
       return recheck();
     },

@@ -1,6 +1,4 @@
-/**
- * The phone's lock: the phone listener answers only pages a passkey on the owner's phone unlocked.
- */
+/** The remote devices' lock: the Tailscale listener answers only pages a passkey on one of the owner's devices unlocked. */
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { NONCE_BYTES, PASSKEY_HEADER, UNLOCK, challengeFor, writePurpose } from '../src/passkey.js';
 import { parseCookies } from './guard.js';
@@ -10,7 +8,7 @@ import { loadStateFile } from './state-file.js';
 const VERSION = 1;
 const TICKET_MS = 10 * 60_000;
 const CHALLENGE_MS = 2 * 60_000;
-/** Covers a phone waking from sleep and reconnecting. */
+/** Covers a device waking from sleep and reconnecting. */
 const VIEW_GRACE_MS = 2 * 60_000;
 const PRESENT_AND_VERIFIED = 0x01 | 0x04;
 
@@ -34,8 +32,8 @@ function readPasskeys(data) {
 /**
  * @param {{ file: string, settings: Pick<SettingsStore, 'all'>, now?: () => number }} options
  */
-export async function loadPhoneLock({ file, settings, now = Date.now }) {
-  const store = await loadStateFile({ file, what: 'a phone passkey file', initial: /** @type {Passkey[]} */ ([]), read: readPasskeys, write: (passkeys) => ({ version: VERSION, passkeys }) });
+export async function loadDeviceLock({ file, settings, now = Date.now }) {
+  const store = await loadStateFile({ file, what: 'a passkey file', initial: /** @type {Passkey[]} */ ([]), read: readPasskeys, write: (passkeys) => ({ version: VERSION, passkeys }) });
   /** @type {{ value: string, until: number } | null} */
   let ticket = null;
   /** @type {Map<string, number>} */
@@ -162,4 +160,4 @@ export async function loadPhoneLock({ file, settings, now = Date.now }) {
   };
 }
 
-/** @typedef {Awaited<ReturnType<typeof loadPhoneLock>>} PhoneLock */
+/** @typedef {Awaited<ReturnType<typeof loadDeviceLock>>} DeviceLock */

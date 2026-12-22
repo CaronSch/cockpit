@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UNLOCK_COOKIE, loadPhoneLock } from '../daemon/phone-lock.js';
+import { UNLOCK_COOKIE, loadDeviceLock } from '../daemon/device-lock.js';
 import { PASSKEY_HEADER, UNLOCK, writePurpose } from '../src/passkey.js';
 import { fakePasskey } from './fixtures/fake-passkey.js';
 
@@ -14,8 +14,8 @@ const utf8 = new TextEncoder();
 async function lockWithPasskey({ minutes = 0 } = {}) {
   const clock = { now: Date.parse('2026-12-12T09:00:00Z') };
   const config = { phoneUnlockMinutes: minutes };
-  const lock = await loadPhoneLock({
-    file: join(await mkdtemp(join(tmpdir(), 'phone-lock-')), 'phone-passkeys.json'),
+  const lock = await loadDeviceLock({
+    file: join(await mkdtemp(join(tmpdir(), 'device-lock-')), 'passkeys.json'),
     settings: { all: () => /** @type {any} */ (config) },
     now: () => clock.now,
   });
@@ -42,7 +42,7 @@ function request(path, { method = 'GET', unlock, body, passkey } = {}) {
 
 describe('registering the phone’s passkey', () => {
   test('only with the QR code’s ticket, once', async () => {
-    const lock = await loadPhoneLock({ file: join(await mkdtemp(join(tmpdir(), 'phone-lock-')), 'phone-passkeys.json'), settings: { all: () => /** @type {any} */ ({ phoneUnlockMinutes: 0 }) } });
+    const lock = await loadDeviceLock({ file: join(await mkdtemp(join(tmpdir(), 'device-lock-')), 'passkeys.json'), settings: { all: () => /** @type {any} */ ({ phoneUnlockMinutes: 0 }) } });
     const passkey = fakePasskey(SITE);
     const ticket = lock.ticket();
     assert.equal(await lock.register(SITE, passkey.register('not-the-ticket')), false, 'the token alone registers nothing');

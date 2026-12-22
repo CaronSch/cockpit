@@ -1,4 +1,4 @@
-/** The phone page's lock (the daemon's side. */
+/** A remote page's lock: unlocks it with the device's passkey and confirms its writes (daemon/device-lock.js is the daemon's side). */
 import { DaemonError } from './daemon/client.js';
 import { PASSKEY_HEADER, UNLOCK, challengeFor, fromB64u, writePurpose } from './passkey.js';
 import { button, el } from './ui/dom.js';
@@ -33,7 +33,7 @@ const credentials = ({ passkeys }) => passkeys.map((id) => /** @type {const} */ 
 /** @param {string} purpose @param {Uint8Array} [body] */
 async function answer(purpose, body) {
   /** @type {Challenge} */
-  const given = await ask('/api/phone/challenge');
+  const given = await ask('/api/device/challenge');
   const credential = await navigator.credentials.get({
     publicKey: { challenge: await challengeFor(given.challenge, purpose, body), rpId: given.rpId, allowCredentials: credentials(given), userVerification: 'required', timeout: ASK_MS },
   });
@@ -57,7 +57,7 @@ async function register(given, ticket) {
   });
   if (!(credential instanceof PublicKeyCredential)) throw new Error('no passkey was made');
   const { id, response } = /** @type {RegistrationResponseJSON} */ (credential.toJSON());
-  await ask('/api/phone/passkey', { ticket, id, key: response.publicKey });
+  await ask('/api/device/passkey', { ticket, id, key: response.publicKey });
 }
 
 /** @type {ClientEnv['fetch']} */
@@ -82,20 +82,20 @@ async function lockedFetch(path, init = {}) {
 }
 
 /** @param {HTMLElement} view @returns {Promise<Partial<ClientEnv>>} */
-export function unlockPhone(view) {
+export function unlockDevice(view) {
   const params = new URLSearchParams(location.search);
   const ticket = params.get('enrol');
   if (ticket !== null) {
     params.delete('enrol');
     history.replaceState(history.state, '', `${location.pathname}${params.size ? `?${params}` : ''}`);
   }
-  const screen = el('section', 'phone-lock');
-  const detail = el('p', 'phone-lock-detail');
-  const error = el('p', 'phone-lock-error');
+  const screen = el('section', 'device-lock');
+  const detail = el('p', 'device-lock-detail');
+  const error = el('p', 'device-lock-error');
   error.setAttribute('role', 'alert');
-  const go = button('btn phone-lock-go', '');
+  const go = button('btn device-lock-go', '');
   go.hidden = true;
-  screen.append(el('h2', 'phone-lock-title', 'Cockpit is locked'), detail, go, error);
+  screen.append(el('h2', 'device-lock-title', 'Cockpit is locked'), detail, go, error);
   view.replaceChildren(screen);
 
   return new Promise((resolve) => {
@@ -123,7 +123,7 @@ export function unlockPhone(view) {
             made = true;
             go.textContent = 'Unlock';
           }
-          await ask('/api/phone/unlock', await answer(UNLOCK));
+          await ask('/api/device/unlock', await answer(UNLOCK));
           screen.remove();
           resolve({ fetch: lockedFetch });
         } catch (err) {
@@ -134,7 +134,7 @@ export function unlockPhone(view) {
       });
     };
     const attempt = () =>
-      ask('/api/phone/challenge').then(offer, (err) => {
+      ask('/api/device/challenge').then(offer, (err) => {
         if (!(err instanceof DaemonError)) {
           stop('Can’t reach the Mac: trying again…');
           return setTimeout(attempt, RETRY_MS);

@@ -1,6 +1,6 @@
 /** The phone page (`/phone`, phone.html). */
 import { getDaemon, useScopedDaemon } from './daemon/client.js';
-import { unlockPhone } from './phone-lock.js';
+import { unlockDevice } from './device-lock.js';
 import { el } from './ui/dom.js';
 import { openContextMenu } from './ui/context-menu.js';
 import { arrowDownIcon, arrowUpIcon, backIcon, bellIcon, moreIcon, plusIcon, recapIcon } from './ui/icons.js';
@@ -13,7 +13,7 @@ import { WIDGETS } from './widgets/registry.js';
 /** @import { ConnectionStatus } from './daemon/client.js' */
 /** @import { Tapped } from './sessions/phone-notify.js' */
 
-useScopedDaemon(await unlockPhone(/** @type {HTMLElement} */ (document.querySelector('.phone-view'))));
+useScopedDaemon(await unlockDevice(/** @type {HTMLElement} */ (document.querySelector('.phone-view'))));
 const daemon = getDaemon();
 
 /** @template {HTMLElement} T @param {string} selector @returns {T} */

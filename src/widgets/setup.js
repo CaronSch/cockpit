@@ -112,7 +112,7 @@ export default {
 
     let tailscaleOk = false;
     function drawPhone() {
-      phone.root.hidden = !(tailscaleOk || daemon.settings()?.remote === true);
+      phone.root.hidden = !(tailscaleOk || daemon.settings()?.phones === true);
       phone.show();
     }
 
