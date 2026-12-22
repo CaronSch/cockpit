@@ -883,6 +883,9 @@ function applyMessage(state, message, key, final, at = null) {
         if (final) endJobs(state, message.details?.jobs, false, delivered);
         return upsertNote(state, key, 'async-result', jobsSaid(message.details?.jobs), delivered, message.display === false);
       }
+      if (message.customType === 'async-notify') {
+        return upsertNote(state, key, 'async-notify', matchesSaid(message.details?.reports), withoutNotice(contentText(message.content)), message.display === false);
+      }
       return upsertNote(state, key, String(message.customType ?? role), '', contentText(message.content), message.display === false);
     case 'developer':
       return upsertNote(state, key, 'developer', '', contentText(message.content), false);
@@ -1112,6 +1115,16 @@ const jobsSaid = (jobs) =>
     .map((job) => {
       const id = String(job?.jobId ?? job?.id ?? 'a job');
       return typeof job?.status === 'string' && job.status !== 'completed' ? `${id} ${job.status}` : id;
+    })
+    .join(', ');
+
+/** Which background jobs printed a line they were watched for, and the last such line of each. @param {unknown} reports */
+const matchesSaid = (reports) =>
+  (Array.isArray(reports) ? reports : [])
+    .map((report) => {
+      const id = String(report?.id ?? 'a job');
+      const line = Array.isArray(report?.lines) ? report.lines.findLast((/** @type {unknown} */ l) => typeof l === 'string' && l.trim()) : undefined;
+      return line ? `${id} · ${line.trim()}` : id;
     })
     .join(', ');
 
