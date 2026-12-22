@@ -63,6 +63,10 @@ function createTimeline(body, ctx, daemon) {
   const editor = createEditor();
   root.append(track, status, editor.el);
   body.append(root);
+  const scope = button('btn btn-quiet', 'This workspace', () => ctx.setParams({ workspaceOnly: ctx.params.workspaceOnly !== true }));
+  ctx.headActions.append(scope);
+  /** Off where there is no workspace: the phone, or a browser not signed in. */
+  const workspaceOnly = () => ctx.workspace !== null && ctx.params.workspaceOnly === true;
 
   /** @type {PastSession[]} */
   let sessions = [];
@@ -107,7 +111,17 @@ function createTimeline(body, ctx, daemon) {
     draw();
   }
 
-  const listed = () => sortSessions(listConversations(sessions, daemon.sessions(), { directory: null }), 'active', 'asc');
+  function listed() {
+    const all = listConversations(sessions, daemon.sessions(), { directory: null });
+    if (!workspaceOnly()) return sortSessions(all, 'active', 'asc');
+    const origins = daemon.origins();
+    // Open in a window here counts too: resuming a conversation never moves it to this workspace.
+    const here = all.filter((c) => {
+      const id = ompIdOf(c);
+      return (id !== null && origins[id] === ctx.workspace) || links.windows.has(c.key);
+    });
+    return sortSessions(here, 'active', 'asc');
+  }
 
   /** @param {Listed} c */
   const nameOf = (c) => listedName(c, c.meta && daemon.activity(c.meta.id));
@@ -385,7 +399,9 @@ function createTimeline(body, ctx, daemon) {
       [scheduled, 'scheduled'],
     ].filter(([n]) => n);
     ctx.setLabel(counts.length ? counts.map(([n, what]) => `${n} ${what}`).join(' · ') : null);
-    if (editor.editing && !daemon.schedule().some((t) => t.id === editor.editing)) editor.close();
+    scope.hidden = ctx.workspace === null;
+    scope.setAttribute('aria-pressed', String(workspaceOnly()));
+    if (editor.editing && !futureNodes.has(editor.editing)) editor.close();
   }
 
   /** @param {EventTarget | null} target */
@@ -394,6 +410,8 @@ function createTimeline(body, ctx, daemon) {
   const isDismiss = (target) => Boolean(/** @type {Element} */ (target)?.closest?.('.timeline-dismiss'));
 
   let links = sessionLinks(ctx.screen.get());
+  const windowsKey = () => [ctx.workspace, ...links.windows.keys()].join('\n');
+  let drawnWindows = windowsKey();
   /** @type {{ hovered: HTMLElement | null, focused: HTMLElement | null }} */
   const pointing = { hovered: null, focused: null };
   function drawOutline() {
@@ -404,6 +422,9 @@ function createTimeline(body, ctx, daemon) {
   const offScreen = ctx.screen.subscribe((screen) => {
     links = sessionLinks(screen);
     drawOutline();
+    if (windowsKey() === drawnWindows) return;
+    drawnWindows = windowsKey();
+    if (workspaceOnly()) scheduleDraw();
   });
   root.addEventListener('pointerover', (event) => {
     const chip = chipAt(event.target);
@@ -704,6 +725,7 @@ function createTimeline(body, ctx, daemon) {
   const offSessions = daemon.onSessions(scheduleDraw);
   const offActivity = daemon.onActivity(scheduleDraw);
   const offUnread = daemon.onUnread(scheduleDraw);
+  const offOrigins = daemon.onOrigins(scheduleDraw);
   const offHistory = daemon.onHistory(() => void load());
   const offStatus = daemon.onStatus((s) => {
     if (s === 'open') void load();
@@ -716,6 +738,7 @@ function createTimeline(body, ctx, daemon) {
   void load();
 
   return {
+    paramsChanged: scheduleDraw,
     destroy() {
       requestSeq++;
       offSchedule();
@@ -723,6 +746,7 @@ function createTimeline(body, ctx, daemon) {
       offSessions();
       offActivity();
       offUnread();
+      offOrigins();
       offHistory();
       offStatus();
       offScreen();
@@ -732,6 +756,7 @@ function createTimeline(body, ctx, daemon) {
       drag?.cancel();
       editor.close();
       root.remove();
+      ctx.headActions.replaceChildren();
     },
   };
 }
