@@ -101,7 +101,8 @@ function renderInline(node, options) {
     case 'text':
       return renderText(node.text, options);
     case 'code': {
-      if (node.text === UNVERIFIED_TAG) return unverified();
+      const [tag] = node.text.matchAll(UNVERIFIED_TAG);
+      if (tag?.[0] === node.text) return unverified(tag[1]);
       const code = el('code', 'md-inline-code', node.text);
       const file = options.files && !options.inLink ? fileRefOf(node.text) : null;
       if (file) fileRef(code, file);
@@ -150,22 +151,36 @@ function renderInline(node, options) {
   }
 }
 
-/** omp's system prompt has agents tag an unverified assumption so; it reads as an icon that says so on hover. */
-const UNVERIFIED_TAG = '[INFERENCE]';
-function unverified() {
+/**
+ * omp's system prompt has agents tag an unverified assumption `[INFERENCE]`; it reads as an icon that says so on
+ * hover. Agents also qualify it (`[INFERENCE, untested on mainnet]`), and the qualifier joins the card. Upper case
+ * only, so `[INFERENCE_PROFILE]` and a prose `[inference]` stay text.
+ */
+// A dash separates only after a space, so `[INFERENCE-free: …]` (agents' word for checked) stays text. The
+// lookahead fails an unclosed tag at once: without it a run of spaces after one backtracks in n⁴, and files and
+// pull request bodies render through here too. Never anchor it with `$`, which brings that back.
+const UNVERIFIED_TAG = /\[INFERENCE(?=[^\]\n]*\])(?:(?:[,:;]|\s+[—–-]?)\s*([^\]\n]*?))?\s*\]/g;
+/** @param {string} [note] */
+function unverified(note) {
   const mark = el('span', 'md-unverified');
+  mark.role = 'img'; // a bare span's aria-label is not reliably read, and the note lives only there
   mark.append(guessIcon());
-  withTip(mark, 'Unverified: inferred, not checked');
+  withTip(mark, note ? `Unverified, not checked: ${note}` : 'Unverified: inferred, not checked');
   return mark;
 }
 
 /** @param {string} text @param {RenderOptions} options @returns {Node} */
 function renderText(text, options) {
   const fragment = document.createDocumentFragment();
-  text.split(UNVERIFIED_TAG).forEach((piece, i) => {
-    if (i) fragment.append(unverified());
-    if (piece) fragment.append(options.inLink ? piece : renderRefs(piece, options));
-  });
+  /** @param {string} piece */
+  const plain = (piece) => piece && fragment.append(options.inLink ? piece : renderRefs(piece, options));
+  let at = 0;
+  for (const tag of text.matchAll(UNVERIFIED_TAG)) {
+    plain(text.slice(at, tag.index));
+    fragment.append(unverified(tag[1]));
+    at = tag.index + tag[0].length;
+  }
+  plain(text.slice(at));
   return fragment;
 }
 
