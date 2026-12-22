@@ -1,6 +1,6 @@
 /** Diagrams and charts in agent replies. */
 import { getDaemon } from '../daemon/client.js';
-import { button, el } from '../ui/dom.js';
+import { button, download, el } from '../ui/dom.js';
 import { expandIcon } from '../ui/icons.js';
 import { fillViewer, panZoom, showLive } from '../ui/image-viewer.js';
 import { openContextMenu } from '../ui/context-menu.js';
@@ -588,16 +588,6 @@ function saveControl(svg, kind) {
     ]),
   );
   return save;
-}
-
-/** @param {Blob} blob @param {string} name */
-function download(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const a = el('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const PNG_SCALE = 2;

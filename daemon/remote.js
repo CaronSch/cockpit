@@ -1,4 +1,4 @@
-/** Phone access: serves the owner's tailnet devices the phone routes over HTTPS on the Mac's Tailscale IPv4, behind a whois gate. */
+/** Remote access: serves the owner's phones and computers over HTTPS on this computer's Tailscale IPv4, behind a whois gate. */
 import { Refused } from './refused.js';
 import { qrSvg } from './qr.js';
 import { certificateDer, fingerprint } from './remote-tls.js';
@@ -7,7 +7,7 @@ import { certificateDer, fingerprint } from './remote-tls.js';
 /** @import { RemoteInfo, RemoteState, TaildropDevice } from './wire.js' */
 /** @import { SettingsStore } from './settings.js' */
 /** @import { RemoteTlsStore } from './remote-tls.js' */
-/** @import { DeviceLock, Site } from './device-lock.js' */
+/** @import { DeviceKind, DeviceLock, Site } from './device-lock.js' */
 
 const HEALTH_CHECK_MS = 30_000;
 const WHOIS_TIMEOUT_MS = 2_000;
@@ -15,6 +15,7 @@ const VERDICT_TTL_MS = 60_000;
 const STATUS_TIMEOUT_MS = 10_000;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const CERTIFICATE_NAME = 'cockpit-ca.crt';
+const SIGN_IN_NAME = 'cockpit-sign-in.html';
 // Long: a phone with no folder picked for received files holds the send until one is picked in its Tailscale app.
 const SEND_TIMEOUT_MS = 5 * 60_000;
 
@@ -86,17 +87,17 @@ export async function readTailnet(tailscale, env) {
     throw new Error(`Tailscale is not connected (${reason})`);
   }
   const self = status.Self;
-  if (!Array.isArray(self?.TailscaleIPs)) throw new Error('Tailscale gave no address for this Mac');
+  if (!Array.isArray(self?.TailscaleIPs)) throw new Error('Tailscale gave no address for this computer');
   if (self.Tags !== undefined && self.Tags !== null && !(Array.isArray(self.Tags) && self.Tags.length === 0)) {
-    throw new Error('This Mac is a tagged Tailscale node: it has no owner whose devices could be let in');
+    throw new Error('This computer is a tagged Tailscale node: it has no owner whose devices could be let in');
   }
   const ipv4 = self.TailscaleIPs.find((/** @type {unknown} */ ip) => typeof ip === 'string' && IPV4.test(ip));
-  if (!ipv4) throw new Error('Tailscale gave this Mac no IPv4 address');
+  if (!ipv4) throw new Error('Tailscale gave this computer no IPv4 address');
   const login = status.User?.[String(self.UserID)]?.LoginName;
-  if (typeof login !== 'string' || !login) throw new Error('Tailscale names no owner for this Mac');
+  if (typeof login !== 'string' || !login) throw new Error('Tailscale names no owner for this computer');
   // Passkeys need a name (WebAuthn rpId), never an address.
   const dnsName = typeof self.DNSName === 'string' ? self.DNSName.replace(/\.$/, '') : '';
-  if (!dnsName || status.CurrentTailnet?.MagicDNSEnabled === false) throw new Error('Turn MagicDNS on in Tailscale: the phone’s passkey needs this Mac’s Tailscale name');
+  if (!dnsName || status.CurrentTailnet?.MagicDNSEnabled === false) throw new Error('Turn MagicDNS on in Tailscale: a device’s passkey needs this computer’s Tailscale name');
   return { ipv4, dnsName, login };
 }
 
@@ -219,8 +220,41 @@ export function createRemoteAccess({ tailscale, port, token, settings, remoteTls
     return queue;
   }
 
-  const unsubscribe = settings.subscribe((all) => void set(all.phones));
-  void set(settings.all().phones);
+  let before = settings.all();
+  const unsubscribe = settings.subscribe((all) => {
+    const dropped = (before.phones && !all.phones) || (before.computers && !all.computers);
+    before = all;
+    void set(all.phones || all.computers);
+    // An open page of a kind just turned off holds its stream: cut every connection so it finds itself locked.
+    if (dropped) void reopen();
+  });
+  void set(settings.all().phones || settings.all().computers);
+
+  const reopen = () =>
+    (queue = queue.then(async () => {
+      if (!live) return;
+      await close();
+      setState('starting');
+      return check();
+    }));
+
+  /** @param {string} address @param {string} name @param {Uint8Array} bytes @param {string} what */
+  async function send(address, name, bytes, what) {
+    if (!(await fileTargets(tailscale, env)).some((device) => device.address === address && device.online)) {
+      throw new Refused(400, `${address} is not one of your devices online in Tailscale`);
+    }
+    const result = await run([tailscale, 'file', 'cp', '--name', name, '-', `${address}:`], env, SEND_TIMEOUT_MS, bytes);
+    if (result?.timedOut) {
+      throw new Refused(502, `The device did not take ${what} in 5 minutes: open the Tailscale app on it, pick a folder for received files if it asks, then send again`);
+    }
+    if (!result || result.code !== 0) throw new Refused(502, `Tailscale could not send ${what}: ${said(result)}`);
+  }
+
+  /** @param {DeviceKind} kind @param {string} origin */
+  function signIn(kind, origin) {
+    const link = `${origin}${kind === 'phone' ? '/phone' : '/'}?token=${token}&enrol=${lock.ticket(kind)}`;
+    return { link, qr: qrSvg(link) };
+  }
 
   return {
     /** @returns {RemoteState} */
@@ -230,25 +264,30 @@ export function createRemoteAccess({ tailscale, port, token, settings, remoteTls
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    /** @returns {RemoteInfo} */
+    /** Each sign-in link carries the token and its kind's enrolment ticket, so only this computer's own screen is told it. @returns {RemoteInfo} */
     info() {
-      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, qr: null, fingerprint: null, passkeys: 0 };
+      if (state.state !== 'on' || !live) return { ...state, url: null, login: null, fingerprint: null, passkeys: 0, phone: null, computer: null };
       const { dnsName, login } = live.tailnet;
-      const url = `https://${dnsName}:${live.server.port}/phone`;
-      return { ...state, url, login, qr: qrSvg(`${url}?token=${token}&enrol=${lock.ticket()}`), fingerprint: fingerprint(live.ca), passkeys: lock.passkeys(dnsName).length };
+      const url = `https://${dnsName}:${live.server.port}`;
+      const { phones, computers } = settings.all();
+      return {
+        ...state,
+        url,
+        login,
+        fingerprint: fingerprint(live.ca),
+        passkeys: lock.passkeys(dnsName).length,
+        phone: phones ? signIn('phone', url) : null,
+        computer: computers ? signIn('computer', url) : null,
+      };
     },
     /** @returns {Site | null} */
     site() {
       if (!live) return null;
       return { rpId: live.tailnet.dnsName, origin: new URL(`https://${live.tailnet.dnsName}:${live.server.port}`).origin };
     },
-    async reopen() {
-      if (!live) return;
-      await close();
-      return recheck();
-    },
+    reopen,
     async renewCertificate() {
-      if (!live) throw new Refused(409, 'Phone access is not on');
+      if (!live) throw new Refused(409, 'Remote access is not on');
       await remoteTls.renew();
       await close();
       return recheck();
@@ -256,16 +295,15 @@ export function createRemoteAccess({ tailscale, port, token, settings, remoteTls
     devices: () => fileTargets(tailscale, env),
     /** Taildrop is end-to-end between the owner's devices, so nothing on the way can swap the CA. @param {string} address @returns {Promise<void>} */
     async sendCertificate(address) {
-      if (!live) throw new Refused(409, 'Phone access is not on');
-      const der = certificateDer(live.ca);
-      if (!(await fileTargets(tailscale, env)).some((device) => device.address === address && device.online)) {
-        throw new Refused(400, `${address} is not one of your devices online in Tailscale`);
-      }
-      const result = await run([tailscale, 'file', 'cp', '--name', CERTIFICATE_NAME, '-', `${address}:`], env, SEND_TIMEOUT_MS, der);
-      if (result?.timedOut) {
-        throw new Refused(502, 'The phone did not take the certificate in 5 minutes: open the Tailscale app on it, pick a folder for received files if it asks, then send again');
-      }
-      if (!result || result.code !== 0) throw new Refused(502, `Tailscale could not send the certificate: ${said(result)}`);
+      if (!live) throw new Refused(409, 'Remote access is not on');
+      await send(address, CERTIFICATE_NAME, certificateDer(live.ca), 'the certificate');
+    },
+    /** A page linking to the computer sign-in, for a computer that cannot scan the QR code; its ticket lasts ten minutes. @param {string} address @returns {Promise<void>} */
+    async sendSignIn(address) {
+      if (!live || !settings.all().computers) throw new Refused(409, 'Computers are not let in');
+      const href = Bun.escapeHTML(signIn('computer', `https://${live.tailnet.dnsName}:${live.server.port}`).link);
+      const page = `<!doctype html>\n<meta charset="utf-8">\n<meta http-equiv="refresh" content="0; url=${href}">\n<title>Sign in to Cockpit</title>\n<p><a href="${href}">Sign in to Cockpit</a> within ten minutes of when it was sent.</p>\n`;
+      await send(address, SIGN_IN_NAME, new TextEncoder().encode(page), 'the sign-in link');
     },
     settled: () => queue,
     stop() {

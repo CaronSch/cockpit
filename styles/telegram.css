@@ -58,10 +58,22 @@
   font-size: var(--text-sm);
 }
 
-.device-setup-devices {
+.device-setup-devices,
+.device-setup-kinds {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+.device-setup-devices {
+  align-self: stretch;
+}
+
+.device-setup-link {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
 }
 
 .telegram [hidden] {

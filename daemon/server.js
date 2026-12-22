@@ -8,7 +8,7 @@ import { READ_COMMANDS, SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
 import { isAccountPicks } from './account-picks.js';
 import { inherited } from '../src/omp/fork-family.js';
-import { isSettingsPatch } from './settings.js';
+import { ACCESS_SETTINGS, isSettingsPatch } from './settings.js';
 import { MAX_DRAFT_CHARS } from './prompt-optimizer.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
 import { findWikiTarget } from './vaults.js';
@@ -70,7 +70,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @typedef {(req: BunRequest, server: Server<undefined>) => Response | Promise<Response>} Handler */
 /**
- * `admit` is remote.js's whois gate; `remote` serves only `PHONE_ROUTES`.
+ * `admit` is remote.js's whois gate; `remote` serves no `LOCAL_ONLY_ROUTES`, and a phone's page only `PHONE_ROUTES`.
  * @typedef {{ hostname: string, port: number, hosts: readonly string[], admit: ((req: Request, server: Server<undefined>) => Promise<boolean>) | null, remote: boolean, tls: { cert: string, key: string } | null }} Listener
  */
 /** @typedef {'unlocked' | 'view' | 'open'} DeviceNeeds */
@@ -141,7 +141,7 @@ const EVICTING_WORKER = "self.addEventListener('install', () => self.skipWaiting
 /** Allowed the whole origin, so it replaces a worker registered for `/`. */
 const EVICTING_HEADERS = { ...BASE_HEADERS, 'content-type': 'text/javascript; charset=utf-8', 'service-worker-allowed': '/' };
 
-/** Only what the phone page uses, so an unlocked phone reaches no more of the Mac. */
+/** Only what the phone page uses, so an unlocked phone reaches no more of this computer. */
 const PHONE_ROUTES = new Set([
   '/api/stream',
   '/api/events/:seq',
@@ -184,6 +184,11 @@ const PHONE_ROUTES = new Set([
   '/api/push',
   '/api/*',
 ]);
+
+/** What changes who gets in, or how: never served on the tailnet, even to a computer's page. */
+const LOCAL_ONLY_ROUTES = Object.freeze(['/api/remote', '/api/backup', '/api/telegram']);
+/** @param {string} path */
+const isLocalOnly = (path) => LOCAL_ONLY_ROUTES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
 /** @type {WeakSet<Response>} */
 const builtJson = new WeakSet();
@@ -479,6 +484,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
   /** @param {Request} req @param {string} pathname @param {boolean} remote */
   async function serveStatic(req, pathname, remote) {
+    const workbench = !remote || settings.all().computers;
     let decoded;
     try {
       decoded = decodeURIComponent(pathname === '/' ? '/index.html' : pathname === '/phone' ? '/phone.html' : pathname);
@@ -489,7 +495,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     const vendor = Object.hasOwn(VENDOR_FILES, decoded.slice(1)) ? VENDOR_FILES[decoded.slice(1)] : undefined;
     const path = resolve(rootDir, vendor ?? `.${decoded}`);
     const page = pageFiles.includes(path);
-    const allowed = (vendor !== undefined || page || staticDirs.some((dir) => path.startsWith(dir + sep))) && !(remote && path === workbenchPage);
+    const allowed = (vendor !== undefined || page || staticDirs.some((dir) => path.startsWith(dir + sep))) && (workbench || path !== workbenchPage);
     const type = CONTENT_TYPES[extname(path)];
     const file = Bun.file(path);
     if (!allowed || !type || !(await file.exists())) return text('not found', 404);
@@ -517,14 +523,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
     /**
      * @param {Partial<Record<string, Handler>> | Handler} methods
-     * @param {DeviceNeeds | ((req: Request) => Promise<DeviceNeeds>)} [phone]
+     * @param {DeviceNeeds | ((req: Request) => Promise<DeviceNeeds>)} [device]
      * @returns {Handler}
      */
-    const api = (methods, phone = 'unlocked') => async (req, srv) => {
+    const api = (methods, device = 'unlocked') => async (req, srv) => {
       const verdict = checkApiRequest({ method: req.method, headers: req.headers, names: names(srv), scheme, token });
       if (!verdict.ok) return json({ error: verdict.error }, verdict.status);
       if (backups.restoring()) return json({ error: 'Restoring backup. Reconnecting shortly.' }, 503);
-      const needs = listener.remote ? (typeof phone === 'function' ? await phone(req) : phone) : 'open';
+      const needs = listener.remote ? (typeof device === 'function' ? await device(req) : device) : 'open';
       if (needs !== 'open') {
         const refused = await deviceLock.check(req, remote.site(), needs === 'view');
         if (refused) return json(refused, refused.status);
@@ -553,6 +559,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     };
     /** A new push subscription needs the passkey (it hears every conversation). @param {Request} req @returns {Promise<DeviceNeeds>} */
     const resendsOnly = async (req) => (req.method === 'PUT' && push.kept(await req.clone().json().catch(() => null)) ? 'view' : 'unlocked');
+    /** Pages not known to be a computer's are trimmed as a phone's are. @param {Request} req */
+    const phonePage = (req) => listener.remote && deviceLock.kindOf(req) !== 'computer';
     const deviceSite = () => {
       const site = listener.remote ? remote.site() : null;
       if (!site) throw new Refused(404, 'no such route');
@@ -565,7 +573,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       if (!admit) return handler;
       return /** @type {H} */ (
         async (/** @type {Request} */ req, /** @type {Server<undefined>} */ srv) =>
-          (await admit(req, srv)) ? handler(req, srv) : text('Forbidden: only the Mac owner’s own devices may connect.', 403)
+          (await admit(req, srv)) ? handler(req, srv) : text('Forbidden: only the owner’s own devices may connect.', 403)
       );
     };
     /** @template {(req: any, srv: Server<undefined>) => Response | Promise<Response>} H @param {H} handler @returns {H} */
@@ -577,15 +585,15 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             : handler(req, srv)
       );
 
-    /** @param {string} key */
-    const tally = (key) => {
+    /** @param {Request} req @param {string} key */
+    const tally = (req, key) => {
       stats.count(key);
-      if (listener.remote) stats.count(`phone:${key}`);
+      if (phonePage(req)) stats.count(`phone:${key}`);
     };
     /** @param {string} path @param {Handler} handler @returns {Handler} */
     const counted = (path, handler) => async (req, srv) => {
       const res = await handler(req, srv);
-      if (res.status < 400) tally(`${req.method} ${path}`);
+      if (res.status < 400) tally(req, `${req.method} ${path}`);
       return res;
     };
 
@@ -609,7 +617,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
     /** @type {Record<string, Handler>} */
     const routes = {
-        '/api/stream': api({ GET: (req, srv) => stream(req, srv, listener.remote) }),
+        '/api/stream': api({ GET: (req, srv) => stream(req, srv, phonePage(req)) }),
         '/api/events/:seq': api({
           GET: (req) => {
             const event = hub.event(Number(req.params.seq));
@@ -822,7 +830,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           GET: async (req) => json({ annotations: await annotations.list(ompIdOf(req)) }),
           POST: async (req) => {
             const annotation = await annotations.add(ompIdOf(req), await readJson(req));
-            tally(`annotation:${annotation.kind}`);
+            tally(req, `annotation:${annotation.kind}`);
             return json({ annotation }, 201);
           },
         }),
@@ -837,6 +845,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           PUT: async (req) => {
             const patch = await readJson(req);
             if (!isSettingsPatch(patch)) throw new Refused(400, "expected some of the daemon's settings (daemon/settings.js), each with a value it may take");
+            if (listener.remote && ACCESS_SETTINGS.some((key) => key in patch)) throw new Refused(403, 'remote access is set on the screen of the computer running Cockpit only');
             await settings.set(patch);
             return json(settings.all());
           },
@@ -848,6 +857,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const to = (await readJson(req))?.to;
             if (typeof to !== 'string') throw new Refused(400, 'expected { to: string }');
             await remote.sendCertificate(to);
+            return noContent();
+          },
+        }),
+        '/api/remote/sign-in': api({
+          POST: async (req) => {
+            const to = (await readJson(req))?.to;
+            if (typeof to !== 'string') throw new Refused(400, 'expected { to: string }');
+            await remote.sendSignIn(to);
             return noContent();
           },
         }),
@@ -880,7 +897,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/device/passkey': api(
           {
             POST: async (req) => {
-              if (!(await deviceLock.register(deviceSite(), await readJson(req)))) throw new Refused(403, 'passkey refused: scan the sign-in QR code on the Mac again');
+              if (!(await deviceLock.register(deviceSite(), await readJson(req)))) throw new Refused(403, 'passkey refused: open a new sign-in link from Settings → Remote access on the computer running Cockpit');
               return json({}, 201);
             },
           },
@@ -1080,7 +1097,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             }
             const result = await session.prompt(message, behavior);
             if (result.ok && mirrored !== null) void mirror.prompted(session.meta(), mirrored, hub.providerOf(session.meta().id));
-            tally(`rpc:${promptKind(message, behavior)}`);
+            tally(req, `rpc:${promptKind(message, behavior)}`);
             return json(result);
           },
         }),
@@ -1088,7 +1105,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           POST: async (req, srv) => {
             srv.timeout(req, 0);
             const result = await sessionOf(req).stop();
-            tally('rpc:abort_and_restore_queue');
+            tally(req, 'rpc:abort_and_restore_queue');
             return json(result);
           },
         }),
@@ -1118,7 +1135,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
               const patch = { model: { provider: command.provider, modelId: command.modelId } };
               if (isSettingsPatch(patch)) return settings.set(patch);
             }, () => {});
-            tally(`rpc:${commandKind(command)}`);
+            tally(req, `rpc:${commandKind(command)}`);
             return json({ id }, 202);
           },
         }, readsOnly),
@@ -1279,7 +1296,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/file': api({
           GET: async (req) => {
             const path = resolvePath(new URL(req.url).searchParams.get('path') ?? '', homedir());
-            const type = (listener.remote ? IMAGE_TYPES : LOCAL_FILE_TYPES)[extname(path).toLowerCase()];
+            const type = (phonePage(req) ? IMAGE_TYPES : LOCAL_FILE_TYPES)[extname(path).toLowerCase()];
             const file = Bun.file(path);
             if (!type || !(await file.exists())) throw new Refused(404, 'no such image or data file');
             return new Response(file, { headers: { ...FILE_HEADERS, 'content-type': type } });
@@ -1412,20 +1429,24 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/*': api(() => json({ error: 'no such route' }, 404)),
     };
 
-    const served = listener.remote ? Object.entries(routes).filter(([path]) => PHONE_ROUTES.has(path)) : Object.entries(routes);
+    const unknown = routes['/api/*'];
+    /** A computer's page reaches the rest; any other gets what an unknown route gets. @param {string} path @param {Handler} handler @returns {Handler} */
+    const reach = (path, handler) =>
+      !listener.remote || PHONE_ROUTES.has(path) ? handler : (req, srv) => (deviceLock.kindOf(req) === 'computer' ? handler(req, srv) : unknown(req, srv));
+    const served = listener.remote ? Object.entries(routes).filter(([path]) => !isLocalOnly(path)) : Object.entries(routes);
     return Bun.serve({
       hostname: listener.hostname,
       port: listener.port,
       ...(listener.tls ? { tls: listener.tls } : {}),
       maxRequestBodySize: MAX_BODY_BYTES,
-      routes: Object.fromEntries(served.map(([path, handler]) => [path, gated(evicting(counted(path, handler)))])),
+      routes: Object.fromEntries(served.map(([path, handler]) => [path, gated(evicting(counted(path, reach(path, handler))))])),
       fetch: gated(
         evicting(async (req, srv) => {
           if (!isAllowedHost(req.headers.get('host'), names(srv))) return text('unexpected Host header', 403);
           if (req.method !== 'GET' && req.method !== 'HEAD') return text('method not allowed', 405);
           const url = new URL(req.url);
           if (url.searchParams.has('token')) return bootstrap(url, listener.tls !== null);
-          if (listener.remote && url.pathname === '/') return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
+          if (listener.remote && url.pathname === '/' && !settings.all().computers) return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: '/phone' } });
           return serveStatic(req, url.pathname, listener.remote);
         }),
       ),

@@ -309,12 +309,12 @@ hub.subscribe((event) => {
   else if (event.kind === 'session' && event.meta.status === 'failed') void refreshAccounts(true);
   else if (event.kind === 'frame' && event.frame.type === 'message_end' && /auth\.accountPolicies\[\d+\]/.test(event.frame.message?.errorMessage ?? '')) void refreshAccounts(true);
 });
-// `daemon` exists by the time Phone access is switched on.
+// `daemon` exists by the time remote access is switched on.
 const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, remoteTls, lock: deviceLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
-  if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);
-  else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
+  if (state.state === 'on') console.log(`Remote access: ${info.url} (only ${info.login}'s devices)`);
+  else if (state.state === 'error') console.error(`[daemon] Remote access: ${state.error}`);
 });
 const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread, settings }).catch(unreadable);
 const terminals = createTerminals();

@@ -1,4 +1,4 @@
-/** QR codes, drawn as SVG: the sign-in code Phone access shows, written here so the daemon runs no third-party code. */
+/** QR codes, drawn as SVG: the sign-in codes remote access shows, written here so the daemon runs no third-party code. */
 
 /** Level L ECC codewords per block, by version (index 0 unused). */
 const ECC_PER_BLOCK = [

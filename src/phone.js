@@ -1,5 +1,5 @@
 /** The phone page (`/phone`, phone.html). */
-import { getDaemon, useScopedDaemon } from './daemon/client.js';
+import { getDaemon, useDaemon } from './daemon/client.js';
 import { unlockDevice } from './device-lock.js';
 import { el } from './ui/dom.js';
 import { openContextMenu } from './ui/context-menu.js';
@@ -13,7 +13,7 @@ import { WIDGETS } from './widgets/registry.js';
 /** @import { ConnectionStatus } from './daemon/client.js' */
 /** @import { Tapped } from './sessions/phone-notify.js' */
 
-useScopedDaemon(await unlockDevice(/** @type {HTMLElement} */ (document.querySelector('.phone-view'))));
+useDaemon(await unlockDevice(/** @type {HTMLElement} */ (document.querySelector('.phone-view')), 'phone'), { scoped: true });
 const daemon = getDaemon();
 
 /** @template {HTMLElement} T @param {string} selector @returns {T} */
@@ -46,8 +46,8 @@ notifyBtn.append(bellIcon());
 
 /** @type {Partial<Record<ConnectionStatus, string>>} */
 const STATUS_TEXT = {
-  down: 'Can’t reach the Mac',
-  unauthorized: 'Scan the QR code in Settings → Phone access on the Mac',
+  down: 'Can’t reach the computer running Cockpit',
+  unauthorized: 'On the computer running Cockpit, open Settings → Remote access → Add a device and scan its QR code',
 };
 
 /** @type {LeafParams} */

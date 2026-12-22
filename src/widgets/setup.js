@@ -3,7 +3,8 @@ import { button, el, setText } from '../ui/dom.js';
 import { checkCircleIcon } from '../ui/icons.js';
 import { errorMessage } from '../ui/format.js';
 import { createLogin } from '../ui/login.js';
-import { BROWSER_OPTIONS, MEMORY_OPTIONS, browserChoice, memoryChoice, phoneAccess } from '../ui/settings.js';
+import { BROWSER_OPTIONS, MEMORY_OPTIONS, browserChoice, memoryChoice, remoteAccess } from '../ui/settings.js';
+import { onOwnScreen } from '../device-lock.js';
 import { getDaemon } from '../daemon/client.js';
 import { backupAvailable } from './backup.js';
 /** @import { SetupCheck, SetupStatus } from '../../daemon/setup.js' */
@@ -87,9 +88,9 @@ export default {
 
     const gh = item('GitHub CLI');
     gh.todo.append(para('For pull request windows: install ', shell('gh'), ' from cli.github.com, then run ', shell('gh auth login'), '.'));
-    const phoneItem = item('Your phone');
-    phoneItem.todo.append(para('Install Tailscale on this Mac from tailscale.com, sign in, then Check again.'));
-    const phone = phoneAccess(daemon);
+    const phoneItem = item('Your phone and other computers');
+    phoneItem.todo.append(para('Install Tailscale on this computer from tailscale.com, sign in, then Check again.'));
+    const phone = remoteAccess(daemon);
     phone.root.hidden = true;
     phoneItem.root.querySelector('.setup-text')?.append(phone.root);
 
@@ -99,7 +100,7 @@ export default {
     const start = button('btn btn-accent', 'Start an agent', () => ctx.openTab('omp', {}));
     const foot = el('footer', 'setup-foot');
     foot.append(start);
-    if (backupAvailable) foot.append(button('btn btn-quiet', 'Restore a backup', () => ctx.openTab('backup', { restore: true })));
+    if (backupAvailable && onOwnScreen()) foot.append(button('btn btn-quiet', 'Restore a backup', () => ctx.openTab('backup', { restore: true })));
 
     root.append(
       head,
@@ -112,7 +113,8 @@ export default {
 
     let tailscaleOk = false;
     function drawPhone() {
-      phone.root.hidden = !(tailscaleOk || daemon.settings()?.phones === true);
+      const settings = daemon.settings();
+      phone.root.hidden = !onOwnScreen() || !(tailscaleOk || settings?.phones === true || settings?.computers === true);
       phone.show();
     }
 

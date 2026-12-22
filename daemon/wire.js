@@ -107,8 +107,10 @@
 /** @typedef {{ state: 'off' | 'starting' | 'on' | 'error', error: string | null }} RemoteState */
 /** @typedef {{ kind: 'remote' } & RemoteState} RemoteEvent */
 /**
- * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, fingerprint: string | null, passkeys: number }} RemoteInfo
+ * `url` is the listener's origin; a sign-in is there only while its kind is let in.
+ * @typedef {RemoteState & { url: string | null, login: string | null, fingerprint: string | null, passkeys: number, phone: SignIn | null, computer: SignIn | null }} RemoteInfo
  */
+/** A link with the token and a one-time enrolment ticket, and its QR code. @typedef {{ link: string, qr: string }} SignIn */
 /** @typedef {{ address: string, name: string, online: boolean }} TaildropDevice */
 
 /**

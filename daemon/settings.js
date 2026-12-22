@@ -10,7 +10,7 @@ const VERSION = 1;
 const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
 /**
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, promptOptimizer: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, phones: boolean, phoneUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null }} DaemonSettings
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, promptOptimizer: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, phones: boolean, computers: boolean, phoneUnlockMinutes: number, computerUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null }} DaemonSettings
  */
 
 /** A Git host other than GitHub whose pull request links show as such: `pattern` is a link with `{n}` for the number. @typedef {{ name: string, pattern: string }} PullHost */
@@ -33,10 +33,16 @@ const isModelPick = (value) =>
 
 const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
 
-/** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, promptOptimizer: false, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, phones: false, phoneUnlockMinutes: 0, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null });
+export const DEFAULT_UNLOCK_MINUTES = 60;
+const MAX_UNLOCK_MINUTES = 24 * 60;
+/** Who gets in from the tailnet and for how long: set only on this computer's own screen. */
+export const ACCESS_SETTINGS = Object.freeze(/** @type {const} */ (['phones', 'computers', 'phoneUnlockMinutes', 'computerUnlockMinutes']));
 
-const MAX_PHONE_UNLOCK_MINUTES = 24 * 60;
+/** @param {unknown} value */
+const unlockMinutes = (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0 && /** @type {number} */ (value) <= MAX_UNLOCK_MINUTES;
+
+/** @type {Readonly<DaemonSettings>} */
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, promptOptimizer: false, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, phones: false, computers: false, phoneUnlockMinutes: DEFAULT_UNLOCK_MINUTES, computerUnlockMinutes: DEFAULT_UNLOCK_MINUTES, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null });
 
 /** @type {Readonly<Record<keyof DaemonSettings, (value: unknown) => boolean>>} */
 const VALID = Object.freeze({
@@ -50,7 +56,9 @@ const VALID = Object.freeze({
   browser: (value) => BROWSER_CHOICES.includes(/** @type {BrowserChoice} */ (value)),
   setupDone: (value) => typeof value === 'boolean',
   phones: (value) => typeof value === 'boolean',
-  phoneUnlockMinutes: (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0 && /** @type {number} */ (value) <= MAX_PHONE_UNLOCK_MINUTES,
+  computers: (value) => typeof value === 'boolean',
+  phoneUnlockMinutes: unlockMinutes,
+  computerUnlockMinutes: unlockMinutes,
   riskNotice: (value) => typeof value === 'boolean',
   thinkingLevel: (value) => value === null || THINKING_LEVELS.includes(/** @type {string} */ (value)),
   model: (value) => value === null || isModelPick(value),

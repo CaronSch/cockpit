@@ -841,7 +841,7 @@ input[type='radio']:checked {
   margin: 0 0 var(--space-1);
 }
 
-.config-phone-panel,
+.config-remote-panel,
 .config-memory-import {
   display: flex;
   flex-direction: column;
@@ -850,7 +850,7 @@ input[type='radio']:checked {
   padding-bottom: var(--space-2);
 }
 
-.config-phone-panel p,
+.config-remote-panel p,
 .config-memory-import p {
   margin: 0;
 }
@@ -859,18 +859,18 @@ input[type='radio']:checked {
   align-self: stretch;
 }
 
-.config-phone-panel.is-error .config-phone-state {
+.config-remote-panel.is-error .config-remote-state {
   color: var(--color-danger);
 }
 
-.config-phone-unlock {
+.config-remote-unlock {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-sm);
 }
 
-.config-phone-minutes {
+.config-remote-minutes {
   width: 5em;
   height: 26px;
 }
