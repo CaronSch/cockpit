@@ -10,7 +10,7 @@ const VERSION = 1;
 const MEMORY_STORES = Object.freeze(['off', 'cockpit', 'claude']);
 
 /**
- * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, promptOptimizer: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, phones: boolean, computers: boolean, phoneUnlockMinutes: number, computerUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null }} DaemonSettings
+ * @typedef {{ idleCompaction: boolean, decisionReview: boolean, improvementHints: boolean, promptOptimizer: boolean, adhd: boolean, plans: boolean, memory: MemoryStore, browser: BrowserChoice, setupDone: boolean, phoneUnlockMinutes: number, computerUnlockMinutes: number, riskNotice: boolean, thinkingLevel: string | null, model: ModelPick | null, pullHosts: PullHost[], mirrorModel: MirrorPick | null }} DaemonSettings
  */
 
 /** A Git host other than GitHub whose pull request links show as such: `pattern` is a link with `{n}` for the number. @typedef {{ name: string, pattern: string }} PullHost */
@@ -35,14 +35,14 @@ const THINKING_LEVELS = Object.freeze(['off', 'minimal', 'low', 'medium', 'high'
 
 export const DEFAULT_UNLOCK_MINUTES = 60;
 const MAX_UNLOCK_MINUTES = 24 * 60;
-/** Who gets in from the tailnet and for how long: set only on this computer's own screen. */
-export const ACCESS_SETTINGS = Object.freeze(/** @type {const} */ (['phones', 'computers', 'phoneUnlockMinutes', 'computerUnlockMinutes']));
+/** How long a device's passkey answer lasts: set only on this computer's own screen. */
+export const ACCESS_SETTINGS = Object.freeze(/** @type {const} */ (['phoneUnlockMinutes', 'computerUnlockMinutes']));
 
 /** @param {unknown} value */
 const unlockMinutes = (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0 && /** @type {number} */ (value) <= MAX_UNLOCK_MINUTES;
 
 /** @type {Readonly<DaemonSettings>} */
-const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, promptOptimizer: false, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, phones: false, computers: false, phoneUnlockMinutes: DEFAULT_UNLOCK_MINUTES, computerUnlockMinutes: DEFAULT_UNLOCK_MINUTES, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null });
+const DEFAULT_SETTINGS = Object.freeze({ idleCompaction: true, decisionReview: false, improvementHints: true, promptOptimizer: false, adhd: false, plans: true, memory: /** @type {MemoryStore} */ ('off'), browser: 'isolated', setupDone: false, phoneUnlockMinutes: DEFAULT_UNLOCK_MINUTES, computerUnlockMinutes: DEFAULT_UNLOCK_MINUTES, riskNotice: false, thinkingLevel: null, model: null, pullHosts: [], mirrorModel: null });
 
 /** @type {Readonly<Record<keyof DaemonSettings, (value: unknown) => boolean>>} */
 const VALID = Object.freeze({
@@ -55,8 +55,6 @@ const VALID = Object.freeze({
   memory: (value) => MEMORY_STORES.includes(/** @type {MemoryStore} */ (value)),
   browser: (value) => BROWSER_CHOICES.includes(/** @type {BrowserChoice} */ (value)),
   setupDone: (value) => typeof value === 'boolean',
-  phones: (value) => typeof value === 'boolean',
-  computers: (value) => typeof value === 'boolean',
   phoneUnlockMinutes: unlockMinutes,
   computerUnlockMinutes: unlockMinutes,
   riskNotice: (value) => typeof value === 'boolean',
@@ -90,11 +88,8 @@ export async function loadSettings({ file, firstRun = false }) {
       const saved = { ...data?.settings };
       // Kept by Cockpit while a new conversation could start mirrored; dropped so those files still load.
       delete saved.mirrorNewConversations;
-      // `remote` was the phone switch before computers had one.
-      if ('remote' in saved) {
-        if (!('phones' in saved)) saved.phones = saved.remote;
-        delete saved.remote;
-      }
+      // Switches kept before adding a device was the opt-in.
+      for (const key of ['remote', 'phones', 'computers']) delete saved[key];
       return data?.version === VERSION && data.settings && isSettingsPatch(saved) ? { ...DEFAULT_SETTINGS, ...saved } : null;
     },
     write: (all) => ({ version: VERSION, settings: all }),

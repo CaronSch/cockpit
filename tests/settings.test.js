@@ -37,13 +37,15 @@ test('another Git host is kept only as a name and an https link with one {n}', (
   assert.equal(isSettingsPatch({ pullHosts: 'https://git.example.com/pulls/{n}' }), false);
 });
 
-test('the phone switch saved as `remote`, before computers had one, loads as `phones` and is never written back under its old name', async () => {
-  const file = join(dir, 'remote.json');
-  await Bun.write(file, JSON.stringify({ version: 1, settings: { remote: true, phoneUnlockMinutes: 30 } }));
-  const store = await loadSettings({ file });
-  assert.equal(store.all().phones, true);
-  assert.equal(store.all().phoneUnlockMinutes, 30);
-  await store.set({ plans: false });
-  assert.equal('remote' in (await Bun.file(file).json()).settings, false);
-  assert.equal(isSettingsPatch({ remote: true }), false, 'the API takes the new name only');
+test('the access switches kept before adding a device was the opt-in load fine and are dropped on the next save', async () => {
+  for (const old of [{ remote: true }, { phones: true, computers: true }]) {
+    const file = join(dir, `switches-${Object.keys(old).join('-')}.json`);
+    await Bun.write(file, JSON.stringify({ version: 1, settings: { ...old, phoneUnlockMinutes: 30 } }));
+    const store = await loadSettings({ file });
+    assert.equal(store.all().phoneUnlockMinutes, 30, JSON.stringify(old));
+    await store.set({ plans: false });
+    const saved = (await Bun.file(file).json()).settings;
+    assert.deepEqual(['remote', 'phones', 'computers'].filter((key) => key in saved), [], JSON.stringify(old));
+  }
+  assert.equal(isSettingsPatch({ phones: true }), false, 'nor does the API take them');
 });

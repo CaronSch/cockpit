@@ -113,8 +113,7 @@ export default {
 
     let tailscaleOk = false;
     function drawPhone() {
-      const settings = daemon.settings();
-      phone.root.hidden = !onOwnScreen() || !(tailscaleOk || settings?.phones === true || settings?.computers === true);
+      phone.root.hidden = !onOwnScreen() || !(tailscaleOk || (daemon.remote()?.devices ?? 0) > 0);
       phone.show();
     }
 

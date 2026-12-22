@@ -6,7 +6,6 @@ import { alertOf, alertText, signalOf, waitsOnUser } from '../src/omp/activity.j
 import { tildeHome } from '../src/ui/format.js';
 /** @import { Hub } from './hub.js' */
 /** @import { UnreadStore } from './unread.js' */
-/** @import { SettingsStore } from './settings.js' */
 
 const VERSION = 1;
 /** Lets a window being read read the event first. */
@@ -20,8 +19,9 @@ const RECORD_SIZE = 4096;
 const MAX_TEXT = 500;
 
 /** @typedef {{ endpoint: string, p256dh: string, auth: string }} Subscription */
+/** `passkey` unlocked the page that made it; subscriptions kept before devices were listed have none. @typedef {Subscription & { passkey?: string }} KeptSubscription */
 /** @typedef {{ tag: string, title: string, body: string, file: string | null, cwd: string, at: number }} PhoneNote */
-/** @typedef {{ vapid: JsonWebKey | null, subscriptions: Subscription[] }} PushState */
+/** @typedef {{ vapid: JsonWebKey | null, subscriptions: KeptSubscription[] }} PushState */
 
 const utf8 = new TextEncoder();
 /** @param {Uint8Array | ArrayBuffer} bytes */
@@ -48,7 +48,7 @@ const isVapidKey = (key) => key?.kty === 'EC' && key.crv === 'P-256' && isBase64
 
 /** @param {any} data @returns {PushState | null} */
 const readPushFile = (data) =>
-  data?.version === VERSION && (data.vapid === null || isVapidKey(data.vapid)) && Array.isArray(data.subscriptions) && data.subscriptions.every(isSubscription)
+  data?.version === VERSION && (data.vapid === null || isVapidKey(data.vapid)) && Array.isArray(data.subscriptions) && data.subscriptions.every((/** @type {any} */ s) => (s?.passkey === undefined || typeof s.passkey === 'string') && isSubscription(s))
     ? { vapid: data.vapid, subscriptions: data.subscriptions }
     : null;
 
@@ -116,10 +116,9 @@ const clip = (text) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}
 /**
  * @param {{
  *   file: string, hub: Pick<Hub, 'subscribe' | 'get' | 'activity'>, unread: Pick<UnreadStore, 'all' | 'subscribe' | 'awaited'>,
- *   settings: Pick<SettingsStore, 'all'>,
  * }} options
  */
-export async function loadPush({ file, hub, unread, settings }) {
+export async function loadPush({ file, hub, unread }) {
   const state = await loadStateFile({
     file,
     what: 'a push file',
@@ -192,7 +191,7 @@ export async function loadPush({ file, hub, unread, settings }) {
 
   async function flush() {
     const due = [...waiting].filter(([, w]) => w.dueAt <= Date.now());
-    const sending = settings.all().phones && state.get().subscriptions.length > 0;
+    const sending = state.get().subscriptions.length > 0;
     const idle = sending && due.length > 0 ? await macIdleMs() : null;
     const awayIn = idle === null ? 0 : Math.max(0, AWAY_MS - idle);
     const marks = unread.all();
@@ -247,13 +246,19 @@ export async function loadPush({ file, hub, unread, settings }) {
   return {
     key: async () => publicKeyOf(await vapid()),
     kept,
-    /** @param {Subscription} subscription */
-    subscribe(subscription) {
+    /** @param {Subscription} subscription @param {string | null} passkey the one that unlocked the page asking */
+    subscribe(subscription, passkey) {
       if (kept(subscription)) return Promise.resolve();
       const { subscriptions } = state.get();
-      return state.set({ ...state.get(), subscriptions: [...subscriptions.filter((s) => s.endpoint !== subscription.endpoint), subscription] });
+      const { endpoint, p256dh, auth } = subscription;
+      return state.set({ ...state.get(), subscriptions: [...subscriptions.filter((s) => s.endpoint !== endpoint), { endpoint, p256dh, auth, ...(passkey ? { passkey } : {}) }] });
     },
-    forgetAll: () => state.set({ ...state.get(), subscriptions: [] }),
+    /** Drops what a removed device's pages subscribed, and those whose device is unknown. @param {string} passkey */
+    forgetDevice(passkey) {
+      const { subscriptions } = state.get();
+      const rest = subscriptions.filter((s) => s.passkey !== undefined && s.passkey !== passkey);
+      return rest.length === subscriptions.length ? Promise.resolve() : state.set({ ...state.get(), subscriptions: rest });
+    },
     unsubscribe,
     /** @param {string} id @param {number} at */
     readOnPhone(id, at) {
