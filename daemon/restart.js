@@ -20,8 +20,15 @@ export async function noteInterrupted(stateDir, conversations) {
   await Bun.write(notesFile(stateDir), JSON.stringify({ version: 1, conversations }));
 }
 
+/**
+ * Whether systemd started this very process (agents inherit the variable, not the pid): the unit's
+ * Restart= then brings the next daemon up, and a detached one would die with the unit's processes.
+ */
+export const SUPERVISED = process.env.SYSTEMD_EXEC_PID === String(process.pid);
+
 /** @param {string} stateDir */
 export function startSuccessor(stateDir) {
+  if (SUPERVISED) return;
   // Owner-only: the successor prints the sign-in link, token included.
   const log = openSync(join(stateDir, 'daemon.log'), 'a', 0o600);
   fchmodSync(log, 0o600); // a pre-existing log keeps its own mode

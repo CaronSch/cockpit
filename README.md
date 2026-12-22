@@ -32,6 +32,31 @@ sign-in, the agents' browser and GitHub; then start an agent in a directory and 
 | `COCKPIT_OMP_SESSIONS` (omp's session files) | `~/.omp/agent/sessions` |
 | `--tailscale <path>` / `COCKPIT_TAILSCALE` | `tailscale` on `PATH` |
 
+### Start with the machine (Linux)
+
+A systemd user service starts the daemon at boot, restarts it if it crashes, and takes over its own
+restarts (`bun run restart`, Update). Save as `~/.config/systemd/user/cockpit.service`:
+
+```ini
+[Unit]
+Description=Cockpit
+
+[Service]
+WorkingDirectory=%h/cockpit
+# A user service starts with a bare PATH: list what agents need.
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+# bun itself, not `bun start`, so the daemon knows systemd restarts it.
+ExecStart=%h/.bun/bin/bun daemon/main.js
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+```
+
+Then `systemctl --user enable --now cockpit`, and `sudo loginctl enable-linger $USER` to start it
+before anyone logs in. Its output, sign-in link included: `journalctl --user -u cockpit`.
+
 ## Phone
 
 Sign the Mac and an Android phone in to [Tailscale](https://tailscale.com) with the same account

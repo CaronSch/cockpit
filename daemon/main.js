@@ -46,7 +46,7 @@ import { loadPush } from './push.js';
 import { isSettingsPatch, loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
-import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
+import { RESTART_AFTER_MS, SUPERVISED, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
 import { createUpdates } from './updates.js';
 import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
@@ -451,7 +451,7 @@ function restart() {
   setTimeout(async () => {
     const working = hub.list().flatMap((m) => (m.sessionFile && hub.working(m.id) ? [{ sessionFile: m.sessionFile, cwd: m.cwd }] : []));
     await noteInterrupted(stateDir, working).catch((err) => console.error('[daemon] could not note the agents the restart interrupts:', err));
-    console.log(`Restarting; the daemon's output goes to ${join(stateDir, 'daemon.log')} from now on`);
+    console.log(SUPERVISED ? 'Restarting through systemd' : `Restarting; the daemon's output goes to ${join(stateDir, 'daemon.log')} from now on`);
     await shutdown(true);
   }, RESTART_AFTER_MS);
 }
