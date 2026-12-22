@@ -67,9 +67,10 @@ install this computer's certificate (sent with Taildrop; its fingerprint is show
 which makes a passkey there. Only your own Tailscale devices get in, while this computer is awake
 and the daemon runs.
 
-- **A phone** (Android): turn on **Always-on VPN** and **Block connections without VPN** for
-  Tailscale first, install the certificate from its Settings, then scan the QR code in Chrome; its
-  fingerprint or face unlocks Cockpit and confirms each send.
+- **A phone**: keep Tailscale always on (iPhone: **VPN On Demand** in the Tailscale app; Android:
+  **Always-on VPN** and **Block connections without VPN**), install and trust the certificate
+  (iPhone: also Settings → General → About → **Certificate Trust Settings**), then scan the QR code
+  in Safari or Chrome; its fingerprint or face unlocks Cockpit and confirms each send.
 - **A computer**: trust the certificate for websites (a Mac's keychain, Windows' Trusted Root
   store), then open the sign-in link (copy it, scan it, or send it with Taildrop as
   `cockpit-sign-in.html`) within ten minutes; Touch ID or Windows Hello unlocks Cockpit and
@@ -80,7 +81,8 @@ and the daemon runs.
 - Lost a device? **Remove** it under Settings → Remote access: its open pages lock, its
   notifications stop, and linked Telegram chats are unlinked.
 - The bell above the phone's sessions turns on notifications, sent once this computer has been
-  idle five minutes, through Google's push service, encrypted: Google sees when, not what.
+  idle five minutes, through the browser's push service (Apple's or Google's), encrypted: it sees
+  when, not what.
 
 ## Backup and restore
 

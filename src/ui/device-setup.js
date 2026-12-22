@@ -83,19 +83,19 @@ function phoneSteps(daemon, info, signIn) {
     el(
       'p',
       'device-setup-detail',
-      'On the phone first: the Tailscale app, signed in as you, with Always-on VPN and Block connections without VPN turned on for it in Android’s VPN settings.',
+      'On the phone first: the Tailscale app, signed in as you and always on: on Android, Always-on VPN and Block connections without VPN for it in the VPN settings; on an iPhone, VPN On Demand in the Tailscale app.',
     ),
     el('h3', 'device-setup-step', '1. Once: this computer’s certificate'),
     el(
       'p',
       'device-setup-detail',
-      'Send it to your phone over Tailscale. The first time, the phone’s Tailscale app asks for a folder to keep received files in: open it and pick or create one inside Downloads (Downloads itself is refused). The certificate waits until then.',
+      'Send it to your phone over Tailscale. On an iPhone it lands in the Files app, under Tailscale. On Android, the Tailscale app first asks for a folder to keep received files in: pick or create one inside Downloads (Downloads itself is refused); the certificate waits until then.',
     ),
     sendCertificate(daemon, print),
     el(
       'p',
       'device-setup-detail',
-      'Then search the phone’s Settings for “CA certificate” and install cockpit-ca.crt from that folder. Under Trusted credentials → User, its SHA-256 fingerprint must read:',
+      'Then install cockpit-ca.crt. iPhone: open it in Files, install it in Settings → General → VPN & Device Management, then turn it on in Settings → General → About → Certificate Trust Settings. Android: search Settings for “CA certificate” and pick it from that folder. Its SHA-256 fingerprint must read:',
     ),
     print,
     el('h3', 'device-setup-step', '2. Sign in'),
@@ -104,7 +104,7 @@ function phoneSteps(daemon, info, signIn) {
     el(
       'p',
       'device-setup-detail',
-      `Scan it with the phone’s camera and open it in Chrome, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. In Chrome’s menu, Add to home screen → Install makes it an app. Only ${info.login}’s devices get in.`,
+      `Scan it with the phone’s camera and open it in Safari (iPhone) or Chrome (Android), within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. Share → Add to Home Screen (Safari) or Add to home screen → Install (Chrome) makes it an app. Only ${info.login}’s devices get in.`,
     ),
     el('p', 'device-setup-detail device-setup-warning', WARNING),
   ];
