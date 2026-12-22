@@ -112,7 +112,7 @@
  * @typedef {RemoteState & { url: string | null, login: string | null, fingerprint: string | null, list: Device[] }} RemoteInfo
  */
 /** A link with the token and a one-time enrolment ticket, its QR code, and when the ticket runs out (ISO). @typedef {{ link: string, qr: string, until: string }} SignIn */
-/** What Add a device shows: `signIn` is null while the listener is not up. @typedef {RemoteInfo & { signIn: SignIn | null }} Enrolment */
+/** What Add a phone or Add a computer shows: `signIn` is null while the listener is not up. @typedef {RemoteInfo & { signIn: SignIn | null }} Enrolment */
 /** @typedef {{ address: string, name: string, online: boolean }} TaildropDevice */
 
 /**

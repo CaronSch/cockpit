@@ -8,7 +8,8 @@ import { button, el } from './ui/dom.js';
 const ASK_MS = 110_000;
 const RETRY_MS = 1_500;
 const ES256 = -7;
-const ADD_A_DEVICE = 'on the computer running Cockpit, open Settings → Remote access → Add a device';
+/** @param {DeviceKind} kind */
+const addThis = (kind) => `on the computer running Cockpit, open Settings → Remote access → Add a ${kind}`;
 
 /** @param {unknown} err */
 function why(err) {
@@ -115,9 +116,9 @@ export function unlockDevice(view, kind) {
     };
     /** @param {Challenge} given */
     const offer = (given) => {
-      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: ${ADD_A_DEVICE} and open its sign-in link again.`);
+      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: ${addThis(kind)} and open its sign-in link again.`);
       let made = ticket === null;
-      if (made && given.passkeys.length === 0) return stop(`This ${kind} has no passkey for Cockpit yet: ${ADD_A_DEVICE} and open its sign-in link.`);
+      if (made && given.passkeys.length === 0) return stop(`This ${kind} has no passkey for Cockpit yet: ${addThis(kind)} and open its sign-in link.`);
       detail.textContent = made ? `Unlock Cockpit with ${unlocker}.` : `Make a passkey on this ${kind}: from now on, ${unlocker} unlocks Cockpit, and confirms what you send.`;
       go.textContent = made ? 'Unlock' : 'Make a passkey';
       go.hidden = false;
@@ -148,7 +149,7 @@ export function unlockDevice(view, kind) {
           stop('Can’t reach the computer running Cockpit: trying again…');
           return setTimeout(attempt, RETRY_MS);
         }
-        if (err.status !== 404) return stop(err.status === 401 ? `Signed out: ${ADD_A_DEVICE} and open its sign-in link.` : err.message);
+        if (err.status !== 404) return stop(err.status === 401 ? `Signed out: ${addThis(kind)} and open its sign-in link.` : err.message);
         screen.remove();
         resolve({});
       });

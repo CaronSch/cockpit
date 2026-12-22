@@ -866,6 +866,12 @@ input[type='radio']:checked {
   align-self: stretch;
 }
 
+.config-remote-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
 .config-remote-unlock {
   display: flex;
   align-items: center;

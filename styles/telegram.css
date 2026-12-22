@@ -58,14 +58,10 @@
   font-size: var(--text-sm);
 }
 
-.device-setup-devices,
-.device-setup-kinds {
+.device-setup-devices {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-}
-
-.device-setup-devices {
   align-self: stretch;
 }
 

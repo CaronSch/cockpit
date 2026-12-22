@@ -1,4 +1,4 @@
-/** Add a device: a popup over the workbench that takes in a phone or a computer, in two steps; asking for one starts the Tailscale listener. */
+/** Adding a phone or a computer: a popup over the workbench that takes one in, in two steps; opening it starts the Tailscale listener. */
 import { button, el } from './dom.js';
 import { dialogFrame } from './dialog.js';
 import { errorMessage } from './format.js';
@@ -12,30 +12,22 @@ const RENEW_BEFORE_MS = 2 * 60_000 - 5_000;
 /** @type {HTMLDialogElement | null} */
 let shown = null;
 
-/** @param {DaemonClient} daemon */
-export function openDeviceSetup(daemon) {
+/** @param {DaemonClient} daemon @param {DeviceKind} kind */
+export function openDeviceSetup(daemon, kind) {
   if (shown) return;
-  const { dialog, body } = dialogFrame('Add a device', { className: 'device-setup' });
+  const { dialog, body } = dialogFrame(kind === 'phone' ? 'Add a phone' : 'Add a computer', { className: 'device-setup' });
   const failed = el('p', 'device-setup-state is-error');
-  const pick = el('div', 'device-setup-kinds');
   const steps = el('div', 'device-setup-steps');
-  /** @type {Record<DeviceKind, HTMLButtonElement>} */
-  const kinds = {
-    phone: button('btn', 'A phone', () => ask('phone')),
-    computer: button('btn', 'A computer', () => ask('computer')),
-  };
-  pick.append(kinds.phone, kinds.computer);
-  body.append(el('p', 'device-setup-detail', 'Which device? Both need Tailscale, signed in as you.'), pick, failed, steps);
+  body.append(failed, steps);
   failed.hidden = true;
 
   let asking = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let renew;
 
-  /** Issues the kind's ticket, which starts the Tailscale listener if nothing kept it up; asked again before it runs out. @param {DeviceKind} kind */
-  function ask(kind) {
+  /** Issues the kind's ticket, which starts the Tailscale listener if nothing kept it up; asked again before it runs out. */
+  function ask() {
     clearTimeout(renew);
-    for (const k of /** @type {DeviceKind[]} */ (['phone', 'computer'])) kinds[k].classList.toggle('btn-accent', kind === k);
     const mine = ++asking;
     /** @param {string} why */
     const fail = (why) => {
@@ -48,7 +40,7 @@ export function openDeviceSetup(daemon) {
       const { signIn } = enrolment;
       if (!signIn) return fail(enrolment.error ?? 'Remote access did not start');
       failed.hidden = true;
-      renew = setTimeout(() => ask(kind), Math.max(0, Date.parse(signIn.until) - Date.now() - RENEW_BEFORE_MS));
+      renew = setTimeout(ask, Math.max(0, Date.parse(signIn.until) - Date.now() - RENEW_BEFORE_MS));
       steps.replaceChildren(...(kind === 'phone' ? phoneSteps(daemon, enrolment, signIn) : computerSteps(daemon, enrolment, signIn)));
     }, (err) => mine === asking && fail(errorMessage(err)));
   }
@@ -61,6 +53,7 @@ export function openDeviceSetup(daemon) {
   document.body.append(dialog);
   shown = dialog;
   dialog.showModal();
+  ask();
 }
 
 /** @param {string} svg */
@@ -130,7 +123,7 @@ function computerSteps(daemon, info, signIn) {
   const linkRow = el('div', 'device-setup-devices');
   linkRow.append(link, copy);
   return [
-    el('p', 'device-setup-detail', `This computer’s whole workbench opens there, terminals included: add only a computer of yours that locks its screen. Only ${info.login}’s devices get in.`),
+    el('p', 'device-setup-detail', `This computer’s whole workbench opens there, terminals included: add only a computer of yours that locks its screen, with Tailscale signed in as ${info.login}.`),
     el('h3', 'device-setup-step', '1. Once: this computer’s certificate'),
     el('p', 'device-setup-detail', 'Send it over Tailscale (it lands in Downloads), or copy cockpit-ca.crt across another way you trust.'),
     sendCertificate(daemon, print),

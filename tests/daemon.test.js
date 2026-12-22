@@ -510,7 +510,7 @@ describe('Remote access', () => {
       socket.on('error', reject);
     });
   /**
-   * On: Add a device was opened, for a phone and, with `computers`, for a computer, which brings the listener up.
+   * On: Add a phone was opened and, with `computers`, Add a computer, which brings the listener up.
    * Off: every device removed, and any ticket left to run out.
    * @param {boolean} on @param {boolean} [computers]
    */
@@ -527,7 +527,7 @@ describe('Remote access', () => {
     }
     await remote.settled();
   }
-  /** Add a device opened for these kinds only. @param {...('phone' | 'computer')} kinds */
+  /** Add a phone / Add a computer opened for these kinds only. @param {...('phone' | 'computer')} kinds */
   async function adding(...kinds) {
     for (const kind of kinds) assert.equal((await call({ method: 'POST', path: '/api/remote/enrol', body: { kind } })).json.state, 'on', kind);
   }
@@ -575,7 +575,7 @@ describe('Remote access', () => {
     assert.deepEqual(hello?.kind === 'hello' && hello.remote, { state: 'off', error: null, devices: 0 });
   });
 
-  test('Add a device brings the tailnet listener up over HTTPS; Config gets its URL, owner and a sign-in QR code of that kind', async () => {
+  test('adding a device brings the tailnet listener up over HTTPS; Config gets its URL, owner and a sign-in QR code of that kind', async () => {
     const stream = await openStream();
     try {
       const info = (await call({ method: 'POST', path: '/api/remote/enrol', body: { kind: 'phone' } })).json;
@@ -836,7 +836,7 @@ describe('Remote access', () => {
       const ended = assert.rejects(stream.until(() => false));
       assert.equal((await call({ method: 'DELETE', path: `/api/remote/devices/${passkey.id}` })).status, 204);
       await ended;
-      // The last device gone, the listener is down: Add a device brings it back.
+      // The last device gone, the listener is down: adding one brings it back.
       await adding('computer');
       const after = { ...at, daemon: remotePort() };
       assert.equal((await call({ ...after, path: '/api/sessions', headers })).json.locked, true, 'removed on the Mac, the phone is locked out');
@@ -988,7 +988,7 @@ describe('Remote access', () => {
 
   test('the computer’s sign-in link is shown and sent from this computer only, as a page linking to it with the token and a ticket for a computer', async () => {
     const taildrop = join(cwd, 'taildrop');
-    assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } })).status, 409, 'not before Add a device asked for a computer');
+    assert.equal((await call({ method: 'POST', path: '/api/remote/sign-in', body: { to: '100.64.0.2' } })).status, 409, 'not before Add a computer asked for a sign-in link');
     try {
       const info = (await call({ method: 'POST', path: '/api/remote/enrol', body: { kind: 'computer' } })).json;
       assert.equal(info.signIn.link, `${info.url}/?token=${TOKEN}&enrol=${deviceLock.liveTicket('computer')?.value}`);
