@@ -21,6 +21,7 @@ const FEATURES = {
   improvements: 'Improvement hints',
   'spotlight-ask': 'Spotlight Ask',
   'model-rates': 'Model price lookups',
+  'prompt-optimizer': 'Prompt optimizer',
   'cache-warm': 'Cache warming',
   compaction: 'Compaction',
   'auto-thinking': 'Auto thinking',

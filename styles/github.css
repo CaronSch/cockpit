@@ -129,11 +129,11 @@
 }
 
 .gh-state.is-draft {
-  color: oklch(80% 0.09 235);
+  color: var(--color-code);
 }
 
 .gh-state.is-merged {
-  color: oklch(72% 0.14 300);
+  color: var(--color-family-3);
 }
 
 .gh-state.is-closed {

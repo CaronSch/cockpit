@@ -11,16 +11,16 @@ import { errorMessage } from './format.js';
 /** Brand marks, drawn on a 16-unit grid; `fill` marks a solid shape rather than a line. @type {Record<string, { d: string, color: string, fill?: boolean }>} */
 const MARKS = {
   anthropic: { d: 'M8 1.75v12.5M1.75 8h12.5M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8', color: '#d97757' },
-  openai: { d: 'M8 2l5.2 3v6L8 14l-5.2-3V5zM8 5.5l2.2 1.25v2.5L8 10.5 5.8 9.25v-2.5z', color: '#e8e8e8' },
+  openai: { d: 'M8 2l5.2 3v6L8 14l-5.2-3V5zM8 5.5l2.2 1.25v2.5L8 10.5 5.8 9.25v-2.5z', color: 'var(--color-text)' },
   google: { d: 'M8 1.5C8.6 5.5 10.5 7.4 14.5 8 10.5 8.6 8.6 10.5 8 14.5 7.4 10.5 5.5 8.6 1.5 8 5.5 7.4 7.4 5.5 8 1.5z', color: '#6f9bff', fill: true },
-  xai: { d: 'M3 2.5l10 11M13 2.5L3 13.5', color: '#e8e8e8' },
+  xai: { d: 'M3 2.5l10 11M13 2.5L3 13.5', color: 'var(--color-text)' },
   deepseek: { d: 'M2 8.5c2.5-4.5 8.5-5 12-1.5-2 3.5-6.5 5.5-10 3.5M11 7h0', color: '#6b84ff' },
   mistral: { d: 'M2.5 13.5v-11h2.5L8 6l3-3.5h2.5v11M8 6v3', color: '#ff8a3d' },
   openrouter: { d: 'M1.5 8h4l3.5-4.5h4M5.5 8L9 12.5h4M11.25 1.75L13 3.5l-1.75 1.75M11.25 10.75L13 12.5l-1.75 1.75', color: '#a5b0ff' },
-  copilot: { d: 'M2.5 12V8.5a5.5 5 0 0 1 11 0V12c-1.5 1.25-3.5 1.75-5.5 1.75S4 13.25 2.5 12zM6 9v1.5M10 9v1.5', color: '#e8e8e8' },
-  ollama: { d: 'M5.5 5.5V2M10.5 5.5V2M3.5 14V9.5a4.5 4.5 0 0 1 9 0V14M6.5 9.5h0M9.5 9.5h0', color: '#e8e8e8' },
+  copilot: { d: 'M2.5 12V8.5a5.5 5 0 0 1 11 0V12c-1.5 1.25-3.5 1.75-5.5 1.75S4 13.25 2.5 12zM6 9v1.5M10 9v1.5', color: 'var(--color-text)' },
+  ollama: { d: 'M5.5 5.5V2M10.5 5.5V2M3.5 14V9.5a4.5 4.5 0 0 1 9 0V14M6.5 9.5h0M9.5 9.5h0', color: 'var(--color-text)' },
   kimi: { d: 'M11 2.25A6 6 0 1 0 13.75 11 5 5 0 0 1 11 2.25z', color: '#7ea6ff', fill: true },
-  zai: { d: 'M3.5 3.5h9l-9 9h9', color: '#e8e8e8' },
+  zai: { d: 'M3.5 3.5h9l-9 9h9', color: 'var(--color-text)' },
   amazon: { d: 'M2 9c3.5 2.75 8.5 2.75 12 0M11.25 8.25L14 9l-.75 2.75', color: '#ff9900' },
 };
 /** Which mark a provider id or omp's name for it wears: the first key it contains. */

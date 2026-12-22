@@ -11,9 +11,12 @@ const DEFAULT_STATUS = {
   Self: { TailscaleIPs: ['127.0.0.1', 'fd7a::1'], DNSName: 'mac.example.ts.net.', UserID: 1 },
   CurrentTailnet: { MagicDNSEnabled: true },
   User: { 1: { LoginName: 'owner@example.com', DisplayName: 'Owner' } },
+  Peer: {
+    phone: { TailscaleIPs: ['100.64.0.2', 'fd7a::2'], DNSName: 'phone.example.ts.net.', HostName: 'localhost', OS: 'iOS', Online: true, UserID: 1 },
+    tablet: { TailscaleIPs: ['100.64.0.3'], DNSName: 'tablet.example.ts.net.', HostName: 'Tablet', OS: 'android', Online: false, UserID: 1 },
+  },
 };
 const DEFAULT_PEERS = { '127.0.0.1': { login: 'owner@example.com' } };
-const FILE_TARGETS = process.env.FAKE_TAILSCALE_FILE_TARGETS ?? '100.64.0.2\tphone\n100.64.0.3\ttablet\toffline; last seen 5m0s ago\n';
 
 /** @param {string} message @returns {never} */
 function fail(message) {
@@ -32,11 +35,8 @@ if (args[0] === 'status' && args[1] === '--json') {
   const peer = peers[args[2]] ?? fail('peer not found');
   const node = { Name: `${peer.login.split('@')[0]}-device.example.ts.net.`, ...(peer.tags ? { Tags: peer.tags } : {}) };
   process.stdout.write(JSON.stringify({ Node: node, UserProfile: { LoginName: peer.login, DisplayName: peer.login.split('@')[0] } }));
-} else if (args[0] === 'file' && args[1] === 'cp' && args[2] === '--targets') {
-  process.stdout.write(FILE_TARGETS);
 } else if (args[0] === 'file' && args[1] === 'cp' && args[2] === '--name' && args[3] && args[4] === '-' && args[5]?.endsWith(':')) {
   const address = args[5].slice(0, -1);
-  if (!FILE_TARGETS.split('\n').some((line) => line.split('\t')[0] === address)) fail(`invalid target ${address}`);
   const dir = join(process.env.FAKE_TAILSCALE_FILES ?? fail('fake tailscale: FAKE_TAILSCALE_FILES is not set'), address);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, args[3]), Buffer.from(await Bun.stdin.arrayBuffer()));

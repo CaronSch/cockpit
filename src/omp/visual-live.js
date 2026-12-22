@@ -418,12 +418,12 @@ export function liveSheet() {
       .role-mark > .is-faded:not(.is-lit) { opacity: 0.12; }
       :is(.role-legend-symbol, .role-legend-label) > .is-faded { opacity: 0.35; }
       .is-pickable :is(.role-legend-symbol, .role-legend-label) > * { cursor: pointer; pointer-events: auto; }
-      .guide { position: absolute; width: 0; border-left: 1px dashed oklch(100% 0 0 / 0.35); pointer-events: none; }
+      .guide { position: absolute; width: 0; border-left: 1px dashed var(--color-line-focus); pointer-events: none; }
       .dot { position: absolute; width: 8px; height: 8px; translate: -50% -50%; border-radius: 50%; box-shadow: 0 0 0 2px var(--color-inset); pointer-events: none; }
       .value-card {
         inset: auto; margin: 0; padding: 8px 10px; min-width: 120px; max-width: 280px;
-        border: 1px solid oklch(100% 0 0 / 0.12); border-radius: 10px;
-        background: var(--color-surface-raised); box-shadow: 0 8px 24px -8px oklch(0% 0 0 / 0.7);
+        border: 1px solid var(--color-line-strong); border-radius: 10px;
+        background: var(--color-surface-raised); box-shadow: 0 8px 24px -8px var(--shadow-depth);
         color: var(--color-text-dim); font: 12px / 1.5 var(--font-ui); pointer-events: none;
       }
       .value-card-head { display: flex; align-items: center; gap: 6px; color: var(--color-text-faint); }

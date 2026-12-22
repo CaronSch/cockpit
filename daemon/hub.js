@@ -19,13 +19,15 @@ import { quietTurn } from '../src/omp/scheduled-runs.js';
 /** @import { LaunchWith, OmpSession, SessionEventBody } from './omp-session.js' */
 /** @import { IdleCompaction, IdleCompactionOptions } from './idle-compaction.js' */
 /** @import { UnreadStore } from './unread.js' */
+/** @import { AccountPicks } from './account-picks.js' */
 
 /** @typedef {OmpSession | AgySession} Session */
+/** Which conversation a launch is for: its id once omp reports it, the journal it resumes or forks, and the picks a new one starts with. @typedef {{ ompId: string | null, resume: string | null, fork: string | null, accounts: AccountPicks | null }} LaunchFor */
 
 /**
  * @typedef {{
  *   bootId: string,
- *   create(options: { cwd: string, resume: string | null, fork: string | null, harness?: Harness }): SessionMeta,
+ *   create(options: { cwd: string, resume: string | null, fork: string | null, harness?: Harness, accounts?: AccountPicks | null }): SessionMeta,
  *   get(id: string): Session | null,
  *   harnessOf(file: string): Harness,
  *   list(): SessionMeta[],
@@ -72,7 +74,7 @@ const sameActivity = (a, b) =>
  *   ompPath: string, unread: Pick<UnreadStore, 'awaited'>, now?: () => number, launch?: typeof launchOmp,
  *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript, turn: Item[], quiet: boolean) => void,
- *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string) => LaunchWith, onLaunch?: (cwd: string) => void,
+ *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string, conversation: LaunchFor) => LaunchWith, onLaunch?: (cwd: string) => void,
  *   agy?: { path: string | null, root: string } | null,
  * }} options
  * @returns {Hub}
@@ -167,7 +169,10 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
   function sleepIfOutdated(id) {
     const session = sessions.get(id);
     const seen = activity.get(id);
-    if (session && seen && launchedWith.has(id) && launchedWith.get(id) !== launchKey(launchWith(session.meta().cwd)) && idleNow(session, seen.transcript)) void session.close();
+    if (!session || !seen || !launchedWith.has(id)) return;
+    const meta = session.meta();
+    const current = launchKey(launchWith(meta.cwd, { ompId: meta.ompId, resume: meta.resume, fork: meta.fork, accounts: null }));
+    if (launchedWith.get(id) !== current && idleNow(session, seen.transcript)) void session.close();
   }
   const sweep = setInterval(() => {
     const at = now();
@@ -189,7 +194,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
 
   return {
     bootId,
-    create({ cwd, resume, fork, harness = 'omp' }) {
+    create({ cwd, resume, fork, harness = 'omp', accounts = null }) {
       const onAgy = resume ? agyJournal(resume) : harness === 'agy';
       if (onAgy && !agy?.path) throw new SessionNotRunning('the Antigravity CLI (agy) is not installed');
       const id = `s_${randomBytes(4).toString('hex')}`;
@@ -200,7 +205,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       if (onAgy && agy?.path) {
         session = launchAgy({ id, cwd, resume, root: agy.root, agyPath: agy.path, now, emit: (body) => emit(id, body) });
       } else {
-        const how = launchWith(cwd);
+        const how = launchWith(cwd, { ompId: null, resume, fork, accounts });
         launchedWith.set(id, launchKey(how));
         session = launch({ id, cwd, resume, fork, ompPath, now, ...how, emit: (body) => emit(id, body) });
         onLaunch(cwd);

@@ -36,3 +36,16 @@ test('another Git host is kept only as a name and an https link with one {n}', (
   assert.equal(host(' ', 'https://git.example.com/pulls/{n}'), false);
   assert.equal(isSettingsPatch({ pullHosts: 'https://git.example.com/pulls/{n}' }), false);
 });
+
+test('the access switches kept before adding a device was the opt-in load fine and are dropped on the next save', async () => {
+  for (const old of [{ remote: true }, { phones: true, computers: true }]) {
+    const file = join(dir, `switches-${Object.keys(old).join('-')}.json`);
+    await Bun.write(file, JSON.stringify({ version: 1, settings: { ...old, phoneUnlockMinutes: 30 } }));
+    const store = await loadSettings({ file });
+    assert.equal(store.all().phoneUnlockMinutes, 30, JSON.stringify(old));
+    await store.set({ plans: false });
+    const saved = (await Bun.file(file).json()).settings;
+    assert.deepEqual(['remote', 'phones', 'computers'].filter((key) => key in saved), [], JSON.stringify(old));
+  }
+  assert.equal(isSettingsPatch({ phones: true }), false, 'nor does the API take them');
+});

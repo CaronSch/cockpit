@@ -2,7 +2,7 @@
  * Notes beside the agents: Markdown with screenshots and files in it, styled as it is typed (scratchpad/markdown.js), filling its
  * window. Each new Notes window starts its own pad, named by its first line; its head finds any pad by title or words, starts another or deletes this one.
  */
-import { button, carriesFiles, el, iconButton } from '../ui/dom.js';
+import { button, carriesFiles, download, el, iconButton } from '../ui/dom.js';
 import { openPicker } from '../ui/picker.js';
 import { binIcon, crossIcon, fileIcon, noteIcon, notesIcon, plusIcon } from '../ui/icons.js';
 import { askConfirm } from '../ui/dialog.js';
@@ -49,12 +49,12 @@ const TABLE_ROWS = 200;
 /** A file's name never changes what it holds, so each is fetched once. @type {Map<string, Promise<string>>} */
 const tableTexts = new Map();
 
-/** A CSV or TSV in a note, shown as the table it is. @param {string} url @param {string} delimiter */
-function tablePreview(url, delimiter) {
+/** A CSV or TSV in a note, shown as the table it is. @param {DaemonClient} daemon @param {string} url @param {string} delimiter */
+function tablePreview(daemon, url, delimiter) {
   const node = el('div', 'pad-table omp-md');
   let text = tableTexts.get(url);
   if (!text) {
-    text = fetch(url).then((res) => (res.ok ? res.text() : Promise.reject(new Error(`the daemon answered ${res.status}`))));
+    text = daemon.fetchText(url);
     tableTexts.set(url, text);
   }
   text.then(
@@ -166,14 +166,18 @@ function createScratchpadWindow(body, ctx, daemon) {
       link.append(img);
       opensInViewer(/** @type {HTMLAnchorElement} */ (link), block.name);
     } else {
-      link.download = block.name;
+      // Fetched through the daemon client: a download is a navigation, which a remote page's lock refuses.
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        daemon.fetchBlob(url).then((blob) => download(blob, block.name), failed(`Could not download ${block.name}`));
+      });
       link.append(fileIcon(), block.name);
     }
     const remove = iconButton(crossIcon(), `Remove ${block.name}`);
     remove.classList.add('pad-remove');
     box.append(link, remove);
     const delimiter = block.kind === 'file' ? tableDelimiter(block.path) : null;
-    if (delimiter) box.append(tablePreview(url, delimiter));
+    if (delimiter) box.append(tablePreview(daemon, url, delimiter));
     return box;
   }
 

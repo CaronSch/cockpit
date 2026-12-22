@@ -141,6 +141,11 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
   overlay.** An account a selector cannot name (no email) is not ordered; two policies naming one
   account stop omp, so an order is tried on a test omp first. Sign: orders refused or ignored.
   *Response:* re-read `auth/policy.ts`, `auth/rank.ts`, `usage-report.ts`; update `accounts.js`.
+- **A conversation's account leans on `priority`, `reclaimAbovePct` and `get_logout_accounts`'
+  `active`** (`pickPolicies`, `src/ui/account-menu.js`): omp keeps a session on its account across
+  restarts, so a pick takes it over only by reclaim; the chip reads where it runs from `active`.
+  Sign: a pick that never takes over, no account ever shown in use. *Response:* re-read
+  `auth/select.ts` (`automaticPinWouldBeEvicted`), `auth/affinity.ts`, `helpers/logout.ts`.
 
 ## When `gh` is upgraded past 2.103.3, or Cursor changes Bugbot
 
@@ -197,13 +202,13 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 
 ## When access widens beyond the owner's own tailnet devices (a second user, node sharing, Funnel)
 
-- **One identity, all or nothing:** every owner device gets all of `PHONE_ROUTES`; Funnel carries
-  no identity. *Response:* per-person auth and isolation; never use Funnel.
+- **One identity, all or nothing:** every owner device with a passkey gets all its kind reaches
+  (`PHONE_ROUTES`, or all but `LOCAL_ONLY_ROUTES`); Funnel carries no identity. *Response:* per-person auth and isolation; never use Funnel.
 - **An open stream and a push subscription outlive their whois verdict.** *Response:* rerun the
   gate on the stream's heartbeat; drop subscriptions of refused devices.
 - **The telemetry store holds secrets in plain text.** *Response:* redact; encrypt at rest.
 
-## When Phone access is used on a slow or metered connection
+## When remote access is used on a slow or metered connection
 
 - **A long awake conversation is heavy to open** (tens of MB, uncompressed). *Response:* gzip the
   stream, or load history from the gzipped journal.
@@ -214,34 +219,42 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 
 ## When Tailscale is upgraded past 1.106
 
-- **Phone access parses `tailscale status --json` and `whois --json`** (copied by
-  `fake-tailscale.js`). Sign: Phone access stuck in error, every phone request refused.
+- **Remote access parses `tailscale status --json` and `whois --json`** (copied by
+  `fake-tailscale.js`). Sign: remote access stuck in error, every tailnet request refused.
   *Response:* compare with the fake.
 
-## When the phone reaches Phone access without its Tailscale tunnel up
+## When a device reaches remote access without its Tailscale tunnel up
 
 - **Going past Chrome's certificate warning hands an impostor the token cookie.** No HSTS.
   *Response for now:* README and setup say never go past it; the always-on VPN.
 
-## When the phone trusts the Mac's CA
+## When a device trusts this computer's CA
 
 - **Android may not check its name constraints;** only that the CA key is never written
-  (`daemon/phone-tls.js`) limits it. *Response:* keep it so.
-- **The server key is on disk** (`phone-tls.json`, owner-only, beside the token anyway).
+  (`daemon/remote-tls.js`) limits it. *Response:* keep it so.
+- **The server key is on disk** (`remote-tls.json`, owner-only, beside the token anyway).
 - **A new tailnet address or name needs a new CA and passkey;** the old CA lingers. *Response:*
-  remove it under Trusted credentials → User.
+  remove it under Trusted credentials → User (a computer: its keychain or certificate store).
 
 ## When the phone is lost or stolen
 
-- **The screen lock stands in for the fingerprint.** *Response:* **Forget passkeys**, remove the
-  phone from the tailnet.
+- **The screen lock stands in for the fingerprint.** *Response:* **Remove** it under Settings →
+  Remote access, and from the tailnet.
 - **An open page keeps reading** new events and, for two minutes, the phone routes. *Response:*
   none; the screen lock guards it.
-- **A linked Telegram chat is outside the passkey.** **Forget passkeys** unlinks every chat.
+- **A linked Telegram chat is outside the passkey.** Removing any device unlinks every chat.
 - **Notifications show agents' questions on the lock screen.** *Response:* a neutral text if that
   matters more.
 - **Viewing writes pass without the passkey** (`view`, `daemon/server.js`: read marks, reply
   suggestions, waking a known journal); none sends an agent anything. *Response:* keep it so.
+
+## When a computer is added (Settings → Remote access → Add a device)
+
+- **A computer's passkey, within its window, reaches terminals:** a stolen, unlocked computer is a
+  shell as the owner until `computerUnlockMinutes` ends or it is removed, and its open page reads
+  every conversation meanwhile. Sign: none here; a computer of the owner's lost or left unlocked
+  (its last use shows in Settings). *Response:* **Remove** it and take it off the tailnet; keep the
+  computers' window short, and add only computers that lock their screen.
 
 ## When the Mac restarts while away from it
 

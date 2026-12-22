@@ -44,8 +44,9 @@ export function createAccounts({ daemon }) {
   return { root: iconButton(personIcon(), 'Accounts', () => (shown ? shown.close() : openAccounts(daemon))) };
 }
 
-/** @param {DaemonClient} daemon */
-function openAccounts(daemon) {
+/** Opens Accounts, or brings the open one forward. @param {DaemonClient} daemon */
+export function openAccounts(daemon) {
+  if (shown) return shown.focus();
   const { dialog, status, body } = dialogFrame('Accounts', { className: 'accounts', detail: 'The model providers your agents sign in to' });
   const login = createLogin(daemon, { onEnded: () => void load(), signedIn: () => view?.providers.map((p) => p.name) ?? [] });
   const addButton = button('accounts-add', undefined, () => login.start(null));

@@ -666,7 +666,8 @@ input[type='radio'],
   padding: 7px 0;
 }
 
-.settings-hosts {
+.settings-hosts,
+.settings-scheme {
   flex-direction: column;
   align-items: stretch;
 }
@@ -697,6 +698,77 @@ input[type='radio'],
 .zoom-level {
   min-width: 4.5em;
   font-variant-numeric: tabular-nums;
+}
+
+.scheme-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: var(--space-2);
+}
+
+.scheme-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-dim);
+  font: 500 var(--text-xs) / 1.3 var(--font-ui);
+  text-align: start;
+  cursor: pointer;
+}
+
+.scheme-choice[aria-pressed='true'] {
+  color: var(--color-text);
+}
+
+/* A miniature window in the scheme's own colours (tokens.css applies them to any `[data-scheme]`). */
+.scheme-swatch {
+  position: relative;
+  height: 44px;
+  border-radius: var(--radius-m);
+  background: var(--color-bg);
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+  overflow: hidden;
+  transition: box-shadow var(--duration-fast);
+}
+
+.scheme-choice:hover .scheme-swatch {
+  box-shadow: 0 0 0 1px var(--color-line-focus);
+}
+
+.scheme-choice[aria-pressed='true'] .scheme-swatch {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.scheme-swatch-surface {
+  position: absolute;
+  inset: 8px 8px 0 14px;
+  border-radius: 5px 5px 0 0;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+
+.scheme-swatch-surface::before {
+  content: '';
+  position: absolute;
+  inset: 9px auto auto 9px;
+  width: 55%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-text-dim);
+  box-shadow: 0 7px 0 var(--color-text-faint);
+}
+
+.scheme-swatch-accent {
+  position: absolute;
+  right: 14px;
+  bottom: 7px;
+  width: 14px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--color-accent-fill);
 }
 
 .config-setting {
@@ -744,13 +816,13 @@ input[type='radio'] {
   border: 0;
   border-radius: 50%;
   appearance: none;
-  background: oklch(100% 0 0 / 0.1);
+  background: var(--color-hover-strong);
   cursor: pointer;
   transition: background var(--duration-fast);
 }
 
 input[type='radio']:hover {
-  background: oklch(100% 0 0 / 0.16);
+  background: color-mix(in oklch, var(--color-text) 16%, transparent);
 }
 
 input[type='radio']:checked {
@@ -769,7 +841,7 @@ input[type='radio']:checked {
   margin: 0 0 var(--space-1);
 }
 
-.config-phone-panel,
+.config-remote,
 .config-memory-import {
   display: flex;
   flex-direction: column;
@@ -778,27 +850,30 @@ input[type='radio']:checked {
   padding-bottom: var(--space-2);
 }
 
-.config-phone-panel p,
+.config-remote p,
 .config-memory-import p {
   margin: 0;
+}
+
+.config-remote-devices {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .config-memory-import > .config-setting {
   align-self: stretch;
 }
 
-.config-phone-panel.is-error .config-phone-state {
-  color: var(--color-danger);
-}
-
-.config-phone-unlock {
+.config-remote-unlock {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-sm);
 }
 
-.config-phone-minutes {
+.config-remote-minutes {
   width: 5em;
   height: 26px;
 }
@@ -1444,4 +1519,41 @@ input[type='radio']:checked {
   background: var(--color-danger);
   color: var(--color-accent-ink);
   font-weight: 600;
+}
+
+/* A remote page's lock screen (src/device-lock.js), on the phone's page and the workbench. */
+.device-lock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin: auto;
+  padding: var(--space-4) var(--space-3);
+  max-width: 28rem;
+  text-align: center;
+}
+
+.device-lock-title {
+  margin: 0;
+  font: 600 var(--text-base) / 1.3 var(--font-ui);
+}
+
+.device-lock-detail,
+.device-lock-error {
+  margin: 0;
+  color: var(--color-text-dim);
+  font-size: var(--text-sm);
+}
+
+.device-lock-error {
+  color: var(--color-danger);
+}
+
+.device-lock-error:empty {
+  display: none;
+}
+
+.device-lock-go {
+  min-height: 44px;
+  padding-inline: var(--space-4);
 }

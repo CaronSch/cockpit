@@ -357,7 +357,7 @@ export function review(preview, options, actions) {
     else {
       confirm.append(el('p', '', 'Cockpit keeps an unencrypted rollback copy for manual recovery. Reopen Backup & Restore to see the path.'));
       if (affected.has('automation')) confirm.append(el('p', '', 'Restored schedules are paused. Set a new time in Scheduled prompt to resume one. Imported Bugbot watches stop.'));
-      if (affected.has('settings')) confirm.append(el('p', '', 'Imported Cockpit settings have Phone access off.'));
+      if (affected.has('settings')) confirm.append(el('p', '', 'Imported Cockpit settings have remote access off.'));
       confirm.append(el('p', 'backup-warning', browserOnly ? 'Save your edits. This page will reload.' : 'Save your edits and close other Cockpit tabs. Wait for agents to finish. Restarting ends terminal shells and reloads this page.'),
         check, row(back, apply));
     }

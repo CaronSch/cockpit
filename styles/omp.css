@@ -871,7 +871,7 @@
 }
 
 :is(.omp-rewind-btn, .md-table-copy, .md-code-copy):hover {
-  background: color-mix(in oklch, var(--color-surface-raised), white 6%);
+  background: color-mix(in oklch, var(--color-surface-raised), var(--color-text) 6%);
   color: var(--color-text);
 }
 
@@ -2625,6 +2625,19 @@
   align-items: center;
   gap: 2px;
   min-width: 0;
+  container-type: inline-size;
+}
+
+@container (max-width: 420px) {
+  .omp-compose-tools > :is(.omp-mirror, .omp-optimize) > span {
+    display: none;
+  }
+}
+
+@container (max-width: 260px) {
+  .omp-compose-hint {
+    display: none;
+  }
 }
 
 /* Its first button's icon lines up with the draft's text. */
@@ -2717,7 +2730,51 @@
   color: var(--color-text-faint);
 }
 
-.omp-compose-tools > .omp-mirror {
+/* Account chip (ui/account-menu.js): the account this conversation prefers, and where omp moved it. */
+.omp-compose-tools > .omp-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 40ch;
+  overflow: hidden;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.omp-compose-tools > .omp-account .stroke-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.omp-compose-tools > .omp-account.is-picked .stroke-icon {
+  color: var(--color-accent);
+}
+
+.omp-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.omp-account-note {
+  flex: none;
+  color: var(--color-text-faint);
+}
+
+.omp-account-note.is-moved {
+  color: var(--color-warn);
+}
+
+@container (max-width: 340px) {
+  .omp-account-note {
+    display: none;
+  }
+}
+
+.omp-compose-tools > .omp-mirror,
+.omp-compose-tools > .omp-optimize {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -2730,12 +2787,21 @@
   color: var(--color-text);
 }
 
-.omp-compose-tools > .omp-mirror .stroke-icon {
+.omp-compose-tools > .omp-mirror .stroke-icon,
+.omp-compose-tools > .omp-optimize .stroke-icon {
   width: 14px;
   height: 14px;
 }
 
 .omp-compose-tools > .omp-mirror[aria-pressed='true'] .stroke-icon {
+  color: var(--color-accent);
+}
+
+.omp-compose-tools > .omp-optimize[aria-busy='true'] {
+  color: var(--color-text);
+}
+
+.omp-compose-tools > .omp-optimize[aria-busy='true'] .stroke-icon {
   color: var(--color-accent);
 }
 
@@ -2805,6 +2871,10 @@
   background: transparent;
   color: transparent;
   caret-color: var(--color-text);
+}
+
+.omp-draft[readonly] {
+  caret-color: transparent;
 }
 
 .omp-draft::selection {

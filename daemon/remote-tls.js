@@ -1,15 +1,15 @@
-/** The phone's HTTPS: a tailnet-address cert signed by a Mac-local CA whose private key is never kept. */
+/** Remote access's HTTPS: a tailnet-address cert signed by a machine-local CA whose private key is never kept. */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { loadStateFile } from './state-file.js';
 /** @import { KeyObject } from 'node:crypto' */
 
-/** Renewing means installing a new CA on the phone. */
-const VALID_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+/** Renewing means installing a new CA on every device, but Apple refuses a TLS server certificate valid for over 825 days, even under a CA the user trusts. */
+const VALID_MS = 800 * 24 * 60 * 60 * 1000;
 const RENEW_BEFORE_MS = 30 * 24 * 60 * 60 * 1000;
-/** For a phone whose clock runs behind. */
+/** For a device whose clock runs behind. */
 const BACKDATE_MS = 24 * 60 * 60 * 1000;
 
-/** `dnsName` is empty in files kept before the name was certified. @typedef {{ address: string, dnsName: string, ca: string, cert: string, key: string, notAfter: string }} PhoneTls */
+/** `dnsName` is empty in files kept before the name was certified. @typedef {{ address: string, dnsName: string, ca: string, cert: string, key: string, notAfter: string }} RemoteTls */
 
 /** @param {number} n */
 function length(n) {
@@ -86,13 +86,13 @@ const keyId = (publicKey) => createHash('sha256').update(publicKey.export({ type
 /** @param {Buffer} der */
 const pem = (der) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/.{64}/g, '$&\n').replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
 
-/** @param {string} address @param {string} dnsName @param {Date} [now] @returns {PhoneTls} */
-export function issuePhoneTls(address, dnsName, now = new Date()) {
+/** @param {string} address @param {string} dnsName @param {Date} [now] @returns {RemoteTls} */
+export function issueRemoteTls(address, dnsName, now = new Date()) {
   const notBefore = new Date(now.getTime() - BACKDATE_MS);
   const notAfter = new Date(now.getTime() + VALID_MS);
   const ca = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const server = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const caName = name('Cockpit phone access');
+  const caName = name('Cockpit remote access');
   const caCert = certificate({
     issuer: caName,
     subject: caName,
@@ -114,7 +114,7 @@ export function issuePhoneTls(address, dnsName, now = new Date()) {
   const serverCert = certificate({
     issuer: caName,
     // Not a hostname: some verifiers (LibreSSL) hold a host-like common name to the DNS constraint.
-    subject: name('Cockpit phone'),
+    subject: name('Cockpit remote'),
     publicKey: server.publicKey,
     signer: ca.privateKey,
     notBefore,
@@ -148,8 +148,8 @@ export const fingerprint = (certPem) =>
     .toUpperCase()
     .replace(/..(?!$)/g, '$&:');
 
-/** @param {any} data @returns {PhoneTls | null} */
-function readPhoneTls(data) {
+/** @param {any} data @returns {RemoteTls | null} */
+function readRemoteTls(data) {
   const { address, dnsName = '', ca, cert, key, notAfter } = data ?? {};
   const isCert = (/** @type {unknown} */ v) => typeof v === 'string' && v.startsWith('-----BEGIN CERTIFICATE-----');
   if (typeof address !== 'string' || typeof dnsName !== 'string' || !isCert(ca) || !isCert(cert) || typeof key !== 'string' || !key.startsWith('-----BEGIN PRIVATE KEY-----')) return null;
@@ -158,29 +158,29 @@ function readPhoneTls(data) {
 }
 
 /**
- * An unreadable file stops the daemon rather than issuing a CA the phone lacks.
+ * An unreadable file stops the daemon rather than issuing a CA the devices lack.
  * @param {{ file: string, now?: () => Date }} options
  */
-export async function loadPhoneTls({ file, now = () => new Date() }) {
-  const store = await loadStateFile({ file, what: 'a phone certificate file', initial: /** @type {PhoneTls | null} */ (null), read: readPhoneTls, write: (value) => value ?? {} });
+export async function loadRemoteTls({ file, now = () => new Date() }) {
+  const store = await loadStateFile({ file, what: 'a remote access certificate file', initial: /** @type {RemoteTls | null} */ (null), read: readRemoteTls, write: (value) => value ?? {} });
   return {
-    /** @param {string} address @param {string} dnsName @returns {Promise<PhoneTls>} */
+    /** @param {string} address @param {string} dnsName @returns {Promise<RemoteTls>} */
     async for(address, dnsName) {
       const kept = store.get();
       if (kept && kept.address === address && kept.dnsName === dnsName && Date.parse(kept.notAfter) - now().getTime() > RENEW_BEFORE_MS) return kept;
-      const issued = issuePhoneTls(address, dnsName, now());
+      const issued = issueRemoteTls(address, dnsName, now());
       await store.set(issued);
       return issued;
     },
-    /** @returns {Promise<PhoneTls>} */
+    /** @returns {Promise<RemoteTls>} */
     async renew() {
       const kept = store.get();
-      if (!kept) throw new Error('no phone certificate to renew');
-      const issued = issuePhoneTls(kept.address, kept.dnsName, now());
+      if (!kept) throw new Error('no remote access certificate to renew');
+      const issued = issueRemoteTls(kept.address, kept.dnsName, now());
       await store.set(issued);
       return issued;
     },
   };
 }
 
-/** @typedef {Awaited<ReturnType<typeof loadPhoneTls>>} PhoneTlsStore */
+/** @typedef {Awaited<ReturnType<typeof loadRemoteTls>>} RemoteTlsStore */
