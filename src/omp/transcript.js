@@ -36,7 +36,8 @@ import { applyAcp } from '../agy/transcript.js';
 /**
  * @typedef {{ key: string, rev: number }} ItemBase
  * `withAnswer`: a note sent with the answer to the agent's question just before it, shown in that answer instead.
- * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, withAnswer: boolean, at: number | null }} UserItem
+ * `steered`: given to the agent mid-turn, between its steps, rather than starting a turn of its own.
+ * @typedef {ItemBase & { kind: 'user', text: string, images: number, byAgent: boolean, continues: boolean, withAnswer: boolean, steered: boolean, at: number | null }} UserItem
  * @typedef {ItemBase & {
  *   kind: 'assistant', blocks: Block[], stopReason: string | null, errorMessage: string | null,
  *   model: string | null, ended: boolean, at: number | null,
@@ -832,7 +833,7 @@ function applyMessage(state, message, key, final, at = null) {
       return touch(item);
     }
     case 'user': {
-      const item = upsert(state, key, () => ({ kind: 'user', text: '', images: 0, byAgent: false, continues: false, withAnswer: false, at: null }));
+      const item = upsert(state, key, () => ({ kind: 'user', text: '', images: 0, byAgent: false, continues: false, withAnswer: false, steered: false, at: null }));
       if (item.kind !== 'user') return unrecognised(state, 'user (id clash)', message);
       item.text = contentText(message.content);
       const note = readAnswerNote(item.text);
@@ -842,6 +843,7 @@ function applyMessage(state, message, key, final, at = null) {
       item.images = Array.isArray(message.content) ? message.content.filter((/** @type {any} */ c) => c?.type === 'image').length : 0;
       item.continues = isContinueDirective(item.text);
       item.byAgent = message.attribution === 'agent' || message.synthetic === true || item.continues;
+      item.steered = message.steering === true;
       item.at = typeof message.timestamp === 'number' ? message.timestamp : null;
       const waited = at === null ? -1 : state.waiting.findIndex((w) => w.text === item.text);
       if (waited !== -1) state.waiting = state.waiting.toSpliced(waited, 1);

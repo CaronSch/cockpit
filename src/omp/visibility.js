@@ -118,41 +118,58 @@ export function foldTurns(items, streaming) {
   let stretch = [];
   /** @type {number | null} */
   let since = null;
-  /** @param {number | null} end */
-  const flush = (end) => {
-    const parts = /** @type {Array<AssistantItem | WorkItem>} */ (stretch.filter(foldable));
-    if (!parts.some((p) => p.kind === 'assistant' || p.parts.some((q) => q.kind !== 'note'))) out.push(...stretch);
-    else {
-      /** @type {TurnItem} */
-      const fold = {
-        kind: 'turn',
-        key: `turn:${parts[0].key}`,
-        rev: parts.map((p) => `${p.key}@${p.rev}`).join(','),
-        parts,
-        ms: since !== null && end !== null ? end - since : null,
-        steps: stepsOf(parts),
-      };
-      for (const item of stretch) {
-        if (item === parts[0]) out.push(fold);
-        else if (!foldable(item)) out.push(item);
-      }
+  /** @param {Array<Item | WorkItem | RunsItem>} segment */
+  const lastAt = (segment) => segment.reduce((/** @type {number | null} */ t, i) => (i.kind === 'assistant' && i.at !== null && (t === null || i.at > t) ? i.at : t), null);
+  /** @param {Array<Item | WorkItem | RunsItem>} segment @param {number | null} start @param {number | null} end */
+  const fold = (segment, start, end) => {
+    const parts = /** @type {Array<AssistantItem | WorkItem>} */ (segment.filter(foldable));
+    if (!parts.some((p) => p.kind === 'assistant' || p.parts.some((q) => q.kind !== 'note'))) return void out.push(...segment);
+    /** @type {TurnItem} */
+    const turn = {
+      kind: 'turn',
+      key: `turn:${parts[0].key}`,
+      rev: parts.map((p) => `${p.key}@${p.rev}`).join(','),
+      parts,
+      ms: start !== null && end !== null ? end - start : null,
+      steps: stepsOf(parts),
+    };
+    for (const item of segment) {
+      if (item === parts[0]) out.push(turn);
+      else if (!foldable(item)) out.push(item);
     }
+  };
+  // A message steered in mid-turn splits the turn's fold, but only once the turn is over: until then what led up to it stays readable.
+  /** @param {number | null} answeredAt */
+  const flush = (answeredAt) => {
+    let start = since;
+    /** @type {Array<Item | WorkItem | RunsItem>} */
+    let segment = [];
+    for (const item of stretch) {
+      if (item.kind !== 'user' || !item.steered) {
+        segment.push(item);
+        continue;
+      }
+      fold(segment, start, lastAt(segment));
+      out.push(item);
+      start = item.at;
+      segment = [];
+    }
+    fold(segment, start, answeredAt ?? lastAt(segment));
     stretch = [];
   };
-  const lastAt = () => stretch.reduce((/** @type {number | null} */ t, i) => (i.kind === 'assistant' && i.at !== null && (t === null || i.at > t) ? i.at : t), null);
   for (const item of items) {
-    const prompt = (item.kind === 'user' && !item.byAgent) || item.kind === 'runs';
+    const prompt = (item.kind === 'user' && !item.byAgent && !item.steered) || item.kind === 'runs';
     const response = item.kind === 'assistant' && item.ended && !isNarration(item);
     if (!prompt && !response) {
       stretch.push(item);
       continue;
     }
     const at = item.kind === 'runs' ? null : item.at;
-    flush(response ? at : lastAt());
+    flush(response ? at : null);
     out.push(item);
     since = at;
   }
   if (streaming) out.push(...stretch);
-  else flush(lastAt());
+  else flush(null);
   return out;
 }
