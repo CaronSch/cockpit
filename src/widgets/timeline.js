@@ -63,9 +63,8 @@ function createTimeline(body, ctx, daemon) {
   const editor = createEditor();
   root.append(track, status, editor.el);
   body.append(root);
-  const scope = button('btn btn-quiet', 'This workspace', () => ctx.setParams({ workspaceOnly: ctx.params.workspaceOnly !== true }));
+  const scope = button('btn btn-quiet', 'This workspace', () => ctx.setParams({ workspaceOnly: !workspaceOnly() }));
   ctx.headActions.append(scope);
-  /** Off where there is no workspace: the phone, or a browser not signed in. */
   const workspaceOnly = () => ctx.workspace !== null && ctx.params.workspaceOnly === true;
 
   /** @type {PastSession[]} */
@@ -113,14 +112,13 @@ function createTimeline(body, ctx, daemon) {
 
   function listed() {
     const all = listConversations(sessions, daemon.sessions(), { directory: null });
-    if (!workspaceOnly()) return sortSessions(all, 'active', 'asc');
+    if (!workspaceOnly()) return all;
     const origins = daemon.origins();
     // Open in a window here counts too: resuming a conversation never moves it to this workspace.
-    const here = all.filter((c) => {
+    return all.filter((c) => {
       const id = ompIdOf(c);
       return (id !== null && origins[id] === ctx.workspace) || links.windows.has(c.key);
     });
-    return sortSessions(here, 'active', 'asc');
   }
 
   /** @param {Listed} c */
@@ -381,7 +379,7 @@ function createTimeline(body, ctx, daemon) {
 
   function draw() {
     const at = Date.now();
-    const conversations = listed();
+    const conversations = sortSessions(listed(), 'active', 'asc');
     shown = new Map();
     const { working, asking, unread } = drawConversations(conversations, at);
     const reported = drawReports(conversations, at);
