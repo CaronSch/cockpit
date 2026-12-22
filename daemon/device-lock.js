@@ -7,8 +7,6 @@ import { loadStateFile } from './state-file.js';
 
 const VERSION = 1;
 const TICKET_MS = 10 * 60_000;
-/** A ticket with less left is replaced when Add a phone or Add a computer asks again, so its link never dies while shown. */
-const TICKET_REUSE_MS = 2 * 60_000;
 const LAST_USED_EVERY_MS = 60_000;
 const CHALLENGE_MS = 2 * 60_000;
 /** Covers a device waking from sleep and reconnecting. */
@@ -22,7 +20,7 @@ export const UNLOCK_COOKIE = 'ac_unlock';
 /** `name` is the enrolling device's Tailscale name; dates are ISO, null in records kept before they were. @typedef {{ id: string, rpId: string, key: string, kind: DeviceKind, name: string, added: string | null, lastUsed: string | null }} Passkey */
 /** What Settings lists of a passkey. @typedef {Pick<Passkey, 'id' | 'kind' | 'name' | 'added' | 'lastUsed'>} Device */
 /** @typedef {{ streams: number, used: number, asked: number, kind: DeviceKind, passkey: string }} Page */
-/** @typedef {{ value: string, until: number }} Ticket */
+/** A one-time enrolment for one tailnet device (`address`, `name`) as one kind, issued on this computer's own screen. @typedef {{ value: string, kind: DeviceKind, address: string, name: string, until: number }} Ticket */
 
 /** @type {readonly DeviceKind[]} */
 export const DEVICE_KINDS = Object.freeze(['phone', 'computer']);
@@ -57,8 +55,8 @@ function readPasskeys(data) {
  */
 export async function loadDeviceLock({ file, settings, now = Date.now }) {
   const store = await loadStateFile({ file, what: 'a passkey file', initial: /** @type {Passkey[]} */ ([]), read: readPasskeys, write: (passkeys) => ({ version: VERSION, passkeys }) });
-  /** One outstanding enrolment ticket per kind. @type {Map<DeviceKind, Ticket>} */
-  const tickets = new Map();
+  /** Every ticket issued and not yet used; each lasts its full ten minutes. @type {Ticket[]} */
+  let tickets = [];
   /** Told when the kept passkeys or the tickets change. @type {Set<() => void>} */
   const listeners = new Set();
   const changed = () => {
@@ -69,11 +67,7 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
     await store.set(passkeys);
     changed();
   };
-  /** @param {DeviceKind} kind */
-  const liveTicket = (kind) => {
-    const ticket = tickets.get(kind);
-    return ticket && ticket.until > now() ? ticket : null;
-  };
+  const live = () => (tickets = tickets.filter((t) => t.until > now()));
   /** @type {Map<string, number>} */
   const challenges = new Map();
   /** Minutes are read each time so shortening them holds at once. @type {Map<string, Page>} */
@@ -122,19 +116,19 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
   }
 
   return {
-    /** @param {DeviceKind} kind @returns {Ticket} */
-    ticket(kind) {
-      let ticket = tickets.get(kind);
-      if (ticket && ticket.until - now() > TICKET_REUSE_MS) return ticket;
-      tickets.set(kind, (ticket = { value: randomBytes(NONCE_BYTES).toString('base64url'), until: now() + TICKET_MS }));
+    /** @param {DeviceKind} kind @param {string} address @param {string} name @returns {Ticket} */
+    ticket(kind, address, name) {
+      const ticket = { value: randomBytes(NONCE_BYTES).toString('base64url'), kind, address, name, until: now() + TICKET_MS };
+      tickets = [...live(), ticket];
       changed();
       return ticket;
     },
-    liveTicket,
+    /** The newest live ticket for that device and kind. @param {DeviceKind} kind @param {string} address */
+    liveTicket: (kind, address) => live().findLast((t) => t.kind === kind && t.address === address) ?? null,
     /** Whether the Tailscale listener has anyone to serve: a kept passkey, or one being added. */
-    wanted: () => store.get().length > 0 || DEVICE_KINDS.some((kind) => liveTicket(kind) !== null),
+    wanted: () => store.get().length > 0 || live().length > 0,
     /** Whether a computer may open the workbench: one is kept, or being added. */
-    admitsComputers: () => store.get().some((p) => p.kind === 'computer') || liveTicket('computer') !== null,
+    admitsComputers: () => store.get().some((p) => p.kind === 'computer') || live().some((t) => t.kind === 'computer'),
     /** @returns {Device[]} */
     devices: () => store.get().map(({ id, kind, name, added, lastUsed }) => ({ id, kind, name, added, lastUsed })),
     /** @param {() => void} fn */
@@ -151,14 +145,11 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
     },
     /** @param {string} rpId */
     passkeys: (rpId) => store.get().flatMap((p) => (p.rpId === rpId ? [p.id] : [])),
-    /** @param {Site} site @param {any} body @param {string | null} [name] the enrolling device's Tailscale name */
-    async register(site, body, name) {
+    /** Only from the tailnet address its ticket was issued for. @param {Site} site @param {any} body @param {string} address the request's tailnet address */
+    async register(site, body, address) {
       const given = fromB64u(body?.ticket);
-      const kind = DEVICE_KINDS.find((k) => {
-        const ticket = tickets.get(k);
-        return ticket !== undefined && ticket.until > now() && same(given, Buffer.from(ticket.value, 'base64url'));
-      });
-      if (!kind) return false;
+      const ticket = live().find((t) => same(given, Buffer.from(t.value, 'base64url')));
+      if (!ticket || ticket.address !== address) return false;
       const id = fromB64u(body.id);
       const key = fromB64u(body.key);
       try {
@@ -166,9 +157,9 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       } catch {
         return false;
       }
-      tickets.delete(kind);
+      tickets = tickets.filter((t) => t !== ticket);
       /** @type {Passkey} */
-      const passkey = { id: id.toString('base64url'), rpId: site.rpId, key: key.toString('base64url'), kind, name: name || kind, added: new Date(now()).toISOString(), lastUsed: null };
+      const passkey = { id: id.toString('base64url'), rpId: site.rpId, key: key.toString('base64url'), kind: ticket.kind, name: ticket.name, added: new Date(now()).toISOString(), lastUsed: null };
       await keep([...store.get().filter((p) => p.id !== passkey.id), passkey]);
       return true;
     },
@@ -193,7 +184,7 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
     async remove(id) {
       if (!store.get().some((p) => p.id === id)) return false;
       for (const [key, page] of unlocks) if (page.passkey === id) unlocks.delete(key);
-      tickets.clear();
+      tickets = [];
       await keep(store.get().filter((p) => p.id !== id));
       return true;
     },

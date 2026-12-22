@@ -60,11 +60,12 @@ before anyone logs in. Its output, sign-in link included: `journalctl --user -u 
 ## Phones and other computers
 
 Over [Tailscale](https://tailscale.com), signed in with the same account on this computer and the
-device (MagicDNS on), **Settings → Remote access → Add a phone** (a page made for it) or **Add a
-computer** (this whole workbench, terminals included) lets one in. Nothing listens on Tailscale until
-you add one, and nothing once the last is removed. Adding walks the device through two steps:
-install this computer's certificate (sent with Taildrop; its fingerprint is shown), then sign in,
-which makes a passkey there. Only your own Tailscale devices get in, while this computer is awake
+device (MagicDNS on), **Settings → Remote access → Add a device** lists your Tailscale devices:
+pick one, and it gets a phone's page or, as a computer, this whole workbench (terminals included);
+Cockpit suggests which from its system. Nothing listens on Tailscale until you add one, and
+nothing once the last is removed. Adding walks that device through two steps: install this
+computer's certificate (sent with Taildrop; its fingerprint is shown), then sign in, which makes a
+passkey there; the sign-in works only from the device picked. Only your own Tailscale devices get in, while this computer is awake
 and the daemon runs.
 
 - **A phone**: keep Tailscale always on (iPhone: **VPN On Demand** in the Tailscale app; Android:
@@ -72,13 +73,12 @@ and the daemon runs.
   (iPhone: also Settings → General → About → **Certificate Trust Settings**), then scan the QR code
   in Safari or Chrome; its fingerprint or face unlocks Cockpit and confirms each send.
 - **A computer**: trust the certificate for websites (a Mac's keychain, Windows' Trusted Root
-  store), then open the sign-in link (copy it, scan it, or send it with Taildrop as
-  `cockpit-sign-in.html`) within ten minutes; Touch ID or Windows Hello unlocks Cockpit and
+  store), then open the sign-in link (send it with Taildrop as `cockpit-sign-in.html`, or copy it)
+  within ten minutes; Touch ID or Windows Hello unlocks Cockpit and
   confirms each send. Remote access, backups and Telegram are set up on this computer only.
 - Settings lists each device added, with when it was added and last used. How long a passkey
   answer lasts is set per kind, on this computer only.
-- **Never go past a certificate warning**: **New certificate** in Add a phone / Add a computer
-  makes another.
+- **Never go past a certificate warning**: **New certificate** in Add a device makes another.
 - Lost a device? **Remove** it under Settings → Remote access: its open pages lock, its
   notifications stop, and linked Telegram chats are unlinked.
 - The bell above the phone's sessions turns on notifications, sent once this computer has been

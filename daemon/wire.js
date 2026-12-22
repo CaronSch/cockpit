@@ -112,8 +112,8 @@
  * @typedef {RemoteState & { url: string | null, login: string | null, fingerprint: string | null, list: Device[] }} RemoteInfo
  */
 /** A link with the token and a one-time enrolment ticket, its QR code, and when the ticket runs out (ISO). @typedef {{ link: string, qr: string, until: string }} SignIn */
-/** What Add a phone or Add a computer shows: `signIn` is null while the listener is not up. @typedef {RemoteInfo & { signIn: SignIn | null }} Enrolment */
-/** @typedef {{ address: string, name: string, online: boolean }} TaildropDevice */
+/** What Add a device shows for the device picked: `signIn` is null while the listener is not up. @typedef {RemoteInfo & { signIn: SignIn | null }} Enrolment */
+/** One of the owner's other devices as `tailscale status` lists it; `os` is Tailscale's name for it (iOS, android, macOS, windows, linux…). @typedef {{ address: string, name: string, os: string, online: boolean }} TailnetDevice */
 
 /**
  * @typedef {{ behind: number, blocked: string | null, updating: boolean, error: string | null, busy: boolean, scheduled: boolean }} UpdateState

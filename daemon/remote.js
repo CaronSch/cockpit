@@ -4,7 +4,7 @@ import { qrSvg } from './qr.js';
 import { certificateDer, fingerprint } from './remote-tls.js';
 /** @import { Server } from 'bun' */
 /** @import { Listener } from './server.js' */
-/** @import { Enrolment, RemoteInfo, RemoteState, TaildropDevice } from './wire.js' */
+/** @import { Enrolment, RemoteInfo, RemoteState, TailnetDevice } from './wire.js' */
 /** @import { RemoteTlsStore } from './remote-tls.js' */
 /** @import { DeviceKind, DeviceLock, Site } from './device-lock.js' */
 
@@ -58,22 +58,11 @@ async function run(argv, env, timeoutMs, stdin) {
 /** @param {{ out: string, err: string } | null} result */
 const said = (result) => (result ? (result.err || result.out).trim() : 'it could not be started');
 
-/** @param {string} tailscale @param {Env} env @returns {Promise<TaildropDevice[]>} */
-async function fileTargets(tailscale, env) {
-  const result = await run([tailscale, 'file', 'cp', '--targets'], env, STATUS_TIMEOUT_MS);
-  if (!result || result.code !== 0) throw new Refused(502, `Tailscale could not list your devices: ${said(result)}`);
-  return result.out
-    .split('\n')
-    .filter((line) => line.trim())
-    .map((line) => {
-      // `<address>\t<name>`, then `\t<why>` when not known to be online.
-      const [address, name, detail] = line.split('\t');
-      return { address, name: name || address, online: detail === undefined };
-    });
-}
+/** @param {unknown} tags */
+const tagged = (tags) => !(tags === undefined || tags === null || (Array.isArray(tags) && tags.length === 0));
 
-/** @param {string} tailscale @param {Env} env @returns {Promise<Tailnet>} */
-export async function readTailnet(tailscale, env) {
+/** @param {string} tailscale @param {Env} env @returns {Promise<any>} */
+async function readStatus(tailscale, env) {
   const result = await run([tailscale, 'status', '--json'], env, STATUS_TIMEOUT_MS);
   if (!result) throw new Error(`Tailscale's CLI is not installed (no ${tailscale})`);
   /** @type {any} */
@@ -85,9 +74,26 @@ export async function readTailnet(tailscale, env) {
     const reason = typeof status?.BackendState === 'string' ? status.BackendState : result.err.trim().split('\n')[0] || `exit ${result.code}`;
     throw new Error(`Tailscale is not connected (${reason})`);
   }
+  return status;
+}
+
+/** The owner's other devices: peers of this computer's login, untagged, by MagicDNS name (as Taildrop names them). @param {any} status @returns {TailnetDevice[]} */
+export function ownDevices(status) {
+  const owner = status?.Self?.UserID;
+  return Object.values(status?.Peer ?? {}).flatMap((/** @type {any} */ peer) => {
+    const address = Array.isArray(peer?.TailscaleIPs) ? peer.TailscaleIPs.find((/** @type {unknown} */ ip) => typeof ip === 'string' && IPV4.test(ip)) : undefined;
+    if (owner === undefined || peer.UserID !== owner || tagged(peer.Tags) || !address) return [];
+    const name = (typeof peer.DNSName === 'string' && peer.DNSName.split('.')[0]) || (typeof peer.HostName === 'string' && peer.HostName) || address;
+    return [{ address, name, os: typeof peer.OS === 'string' ? peer.OS : '', online: peer.Online === true }];
+  });
+}
+
+/** @param {string} tailscale @param {Env} env @returns {Promise<Tailnet>} */
+export async function readTailnet(tailscale, env) {
+  const status = await readStatus(tailscale, env);
   const self = status.Self;
   if (!Array.isArray(self?.TailscaleIPs)) throw new Error('Tailscale gave no address for this computer');
-  if (self.Tags !== undefined && self.Tags !== null && !(Array.isArray(self.Tags) && self.Tags.length === 0)) {
+  if (tagged(self.Tags)) {
     throw new Error('This computer is a tagged Tailscale node: it has no owner whose devices could be let in');
   }
   const ipv4 = self.TailscaleIPs.find((/** @type {unknown} */ ip) => typeof ip === 'string' && IPV4.test(ip));
@@ -106,11 +112,9 @@ const sameTailnet = (a, b) => a.ipv4 === b.ipv4 && a.dnsName === b.dnsName && a.
 /** @param {Tailnet} tailnet */
 const hostsOf = ({ ipv4, dnsName }) => [...new Set([ipv4, dnsName, dnsName.split('.')[0]].filter(Boolean))];
 
-/** `name` is the device's Tailscale machine name, as Taildrop lists it. @typedef {{ login: string, tagged: boolean, name: string }} Peer */
-
 /**
  * @param {string} tailscale @param {Env} env @param {string} address @param {number} timeoutMs
- * @returns {Promise<Peer | null>}
+ * @returns {Promise<{ login: string, tagged: boolean } | null>}
  */
 async function whois(tailscale, env, address, timeoutMs) {
   const result = await run([tailscale, 'whois', '--json', address], env, timeoutMs);
@@ -120,8 +124,7 @@ async function whois(tailscale, env, address, timeoutMs) {
     const login = found?.UserProfile?.LoginName;
     const tags = found?.Node?.Tags;
     if (typeof login !== 'string') return null;
-    const name = typeof found?.Node?.Name === 'string' ? found.Node.Name.split('.')[0] : '';
-    return { login, tagged: !(tags === undefined || tags === null || (Array.isArray(tags) && tags.length === 0)), name };
+    return { login, tagged: tagged(tags) };
   } catch {
     return null;
   }
@@ -144,7 +147,7 @@ export function createRemoteAccess({ tailscale, port, token, remoteTls, lock, se
   let timer;
   /** @type {Promise<void>} */
   let queue = Promise.resolve();
-  /** @type {Map<string, { at: number, peer: Promise<Peer | null> }>} */
+  /** @type {Map<string, { at: number, allowed: Promise<boolean> }>} */
   const verdicts = new Map();
   /** @type {Set<(state: RemoteState) => void>} */
   const listeners = new Set();
@@ -165,26 +168,20 @@ export function createRemoteAccess({ tailscale, port, token, remoteTls, lock, se
     return stopped;
   }
 
-  /** @param {Request} req @param {Server<undefined>} server @returns {Promise<Peer | null>} */
-  function peerOf(req, server) {
+  /** Security gate: only the owner's own untagged devices get in. @param {Request} req @param {Server<undefined>} server @returns {Promise<boolean>} */
+  function admit(req, server) {
     const address = server.requestIP(req)?.address;
-    if (!address || !live) return Promise.resolve(null);
+    if (!address || !live) return Promise.resolve(false);
     // Non-tailnet peers (e.g. LAN hosts routing here) are refused without a lookup.
-    if (address !== live.tailnet.ipv4 && !isTailnetAddress(address)) return Promise.resolve(null);
+    if (address !== live.tailnet.ipv4 && !isTailnetAddress(address)) return Promise.resolve(false);
+    const owner = live.tailnet.login;
     const at = now();
     const known = verdicts.get(address);
-    if (known && at - known.at < VERDICT_TTL_MS) return known.peer;
+    if (known && at - known.at < VERDICT_TTL_MS) return known.allowed;
     for (const [key, old] of verdicts) if (at - old.at >= VERDICT_TTL_MS) verdicts.delete(key);
-    const peer = whois(tailscale, env, address, whoisTimeoutMs);
-    verdicts.set(address, { at, peer });
-    return peer;
-  }
-
-  /** Security gate: only the owner's own untagged devices get in. @param {Request} req @param {Server<undefined>} server @returns {Promise<boolean>} */
-  async function admit(req, server) {
-    const owner = live?.tailnet.login;
-    const peer = await peerOf(req, server);
-    return peer !== null && peer.login === owner && !peer.tagged;
+    const allowed = whois(tailscale, env, address, whoisTimeoutMs).then((peer) => peer !== null && peer.login === owner && !peer.tagged);
+    verdicts.set(address, { at, allowed });
+    return allowed;
   }
 
   async function check() {
@@ -246,11 +243,23 @@ export function createRemoteAccess({ tailscale, port, token, remoteTls, lock, se
       return check();
     }));
 
+  /** @returns {Promise<TailnetDevice[]>} */
+  const devices = () =>
+    readStatus(tailscale, env).then(ownDevices, (err) => {
+      throw new Refused(502, err instanceof Error ? err.message : String(err));
+    });
+
+  /** @param {string} address */
+  async function device(address) {
+    const found = (await devices()).find((d) => d.address === address);
+    if (!found) throw new Refused(400, `${address} is not one of your devices in Tailscale`);
+    return found;
+  }
+
   /** @param {string} address @param {string} name @param {Uint8Array} bytes @param {string} what */
   async function send(address, name, bytes, what) {
-    const device = (await fileTargets(tailscale, env)).find((target) => target.address === address);
-    if (!device) throw new Refused(400, `${address} is not one of your devices in Tailscale`);
-    if (!device.online) throw new Refused(409, `${device.name} is offline in Tailscale: wake it, open the Tailscale app on it, then send again`);
+    const target = await device(address);
+    if (!target.online) throw new Refused(409, `${target.name} is offline in Tailscale: wake it, open the Tailscale app on it, then send again`);
     const result = await run([tailscale, 'file', 'cp', '--name', name, '-', `${address}:`], env, SEND_TIMEOUT_MS, bytes);
     if (result?.timedOut) {
       throw new Refused(502, `The device did not take ${what} in 5 minutes: open the Tailscale app on it, pick a folder for received files if it asks, then send again`);
@@ -277,18 +286,19 @@ export function createRemoteAccess({ tailscale, port, token, remoteTls, lock, se
       return () => listeners.delete(fn);
     },
     info,
+    /** The owner's devices Add a device offers. */
+    devices,
     /**
-     * Adding a device starts the listener: a ticket of its kind is issued, and the sign-in link carries it with the token, so only this computer's own screen is told it.
-     * @param {DeviceKind} kind @returns {Promise<Enrolment>}
+     * Adding a device starts the listener: a ticket for that device and kind is issued, and the sign-in link carries it with the token, so only this computer's own screen is told it.
+     * @param {DeviceKind} kind @param {string} address @returns {Promise<Enrolment>}
      */
-    async enrol(kind) {
-      const ticket = lock.ticket(kind);
+    async enrol(kind, address) {
+      const { name } = await device(address);
+      const ticket = lock.ticket(kind, address, name);
       await queue;
       const link = signInLink(kind, ticket.value);
       return { ...info(), signIn: link ? { link, qr: qrSvg(link), until: new Date(ticket.until).toISOString() } : null };
     },
-    /** The enrolling device's Tailscale name, from the lookup its whois gate made. @param {Request} req @param {Server<undefined>} server */
-    peerName: async (req, server) => (await peerOf(req, server))?.name || null,
     /** @returns {Site | null} */
     site() {
       if (!live) return null;
@@ -301,17 +311,16 @@ export function createRemoteAccess({ tailscale, port, token, remoteTls, lock, se
       await close();
       return recheck();
     },
-    targets: () => fileTargets(tailscale, env),
     /** Taildrop is end-to-end between the owner's devices, so nothing on the way can swap the CA. @param {string} address @returns {Promise<void>} */
     async sendCertificate(address) {
       if (!live) throw new Refused(409, 'Remote access is not on');
       await send(address, CERTIFICATE_NAME, certificateDer(live.ca), 'the certificate');
     },
-    /** A page linking to the computer sign-in, for a computer that cannot scan the QR code; its ticket lasts ten minutes. @param {string} address @returns {Promise<void>} */
+    /** A page linking to the computer's sign-in, with the newest ticket issued for it; that ticket lasts its ten minutes. @param {string} address @returns {Promise<void>} */
     async sendSignIn(address) {
-      const ticket = lock.liveTicket('computer');
+      const ticket = lock.liveTicket('computer', address);
       const link = ticket && signInLink('computer', ticket.value);
-      if (!link) throw new Refused(409, 'Open Add a computer first');
+      if (!link) throw new Refused(409, 'Pick this computer in Add a device first');
       const href = Bun.escapeHTML(link);
       const page = `<!doctype html>\n<meta charset="utf-8">\n<meta http-equiv="refresh" content="0; url=${href}">\n<title>Sign in to Cockpit</title>\n<p><a href="${href}">Sign in to Cockpit</a> within ten minutes of when it was sent.</p>\n`;
       await send(address, SIGN_IN_NAME, new TextEncoder().encode(page), 'the sign-in link');

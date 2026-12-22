@@ -2,7 +2,7 @@
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
 import { setPullHosts } from '../github/pr-refs.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, Enrolment, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, Enrolment, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TailnetDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
 /** @import { DeviceKind } from '../../daemon/device-lock.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorChoices, MirrorModel } from '../../daemon/mirror.js' */
@@ -216,9 +216,9 @@ export class DaemonError extends Error {
  *   remote(): RemoteState | null,
  *   onRemote(fn: () => void): () => void,
  *   remoteInfo(): Promise<RemoteInfo>,
- *   enrol(kind: DeviceKind): Promise<Enrolment>,
+ *   enrol(kind: DeviceKind, address: string): Promise<Enrolment>,
  *   removeDevice(id: string): Promise<void>,
- *   tailnetDevices(): Promise<TaildropDevice[]>,
+ *   tailnetDevices(): Promise<TailnetDevice[]>,
  *   sendCertificate(to: string): Promise<void>,
  *   sendSignIn(to: string): Promise<void>,
  *   renewCertificate(): Promise<void>,
@@ -1386,11 +1386,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return () => remoteListeners.delete(fn);
     },
     remoteInfo: () => request('/api/remote'),
-    enrol: (kind) => request('/api/remote/enrol', { method: 'POST', body: JSON.stringify({ kind }) }),
+    enrol: (kind, address) => request('/api/remote/enrol', { method: 'POST', body: JSON.stringify({ kind, address }) }),
     async removeDevice(id) {
       await request(`/api/remote/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
-    tailnetDevices: async () => (await request('/api/remote/taildrop')).devices,
+    tailnetDevices: async () => (await request('/api/remote/tailnet')).devices,
     async sendCertificate(to) {
       await request('/api/remote/certificate', { method: 'POST', body: JSON.stringify({ to }) });
     },

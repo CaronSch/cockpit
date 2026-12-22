@@ -17,7 +17,7 @@ import { openModelPicker, shortModelName } from './model-picker.js';
 /** @import { BrowserChoice } from '../../daemon/browser.js' */
 /** @import { DaemonSettings, MemoryStore, PullHost } from '../../daemon/settings.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
-/** @import { Device, DeviceKind } from '../../daemon/device-lock.js' */
+/** @import { Device } from '../../daemon/device-lock.js' */
 
 const SETTINGS_KEY = 'cockpit.settings';
 /** @typedef {'animatedSelection'} SettingKey */
@@ -166,16 +166,14 @@ function deviceText({ kind, added, lastUsed }) {
   return [kind === 'phone' ? 'Phone' : 'Computer', added && `added ${date(added)}`, lastUsed ? `last used ${ago(Date.now() - Date.parse(lastUsed))} ago` : 'never used'].filter(Boolean).join(' · ');
 }
 
-/** The devices let in over Tailscale: adding one is the opt-in. @param {DaemonClient} daemon @param {(kind: DeviceKind) => void} [addDevice] */
-export function remoteAccess(daemon, addDevice = (kind) => openDeviceSetup(daemon, kind)) {
+/** The devices let in over Tailscale: adding one is the opt-in. @param {DaemonClient} daemon @param {() => void} [addDevice] */
+export function remoteAccess(daemon, addDevice = () => openDeviceSetup(daemon)) {
   const root = el('div', 'config-remote');
   const list = el('ul', 'config-remote-devices');
   const phoneMinutes = unlockMinutes('A phone’s fingerprint or face lasts', 'phoneUnlockMinutes', daemon, show);
   const computerMinutes = unlockMinutes('A computer’s passkey lasts', 'computerUnlockMinutes', daemon, show);
   const minutesAbout = el('p', 'config-detail', 'How long a device sends without asking again; 0 asks before every send.');
-  const add = el('div', 'config-remote-add');
-  add.append(button('btn', 'Add a phone', () => addDevice('phone')), button('btn', 'Add a computer', () => addDevice('computer')));
-  root.append(list, phoneMinutes.row, computerMinutes.row, minutesAbout, add);
+  root.append(list, phoneMinutes.row, computerMinutes.row, minutesAbout, button('btn', 'Add a device', addDevice));
 
   /** @param {Device} device */
   function deviceRow(device) {
@@ -334,10 +332,10 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
   const colours = actionRow('Colours', 'How Cockpit looks in this browser', schemeControl()).row;
   colours.classList.add('settings-scheme');
 
-  /** @template {unknown[]} A @param {(...args: A) => void} fn @returns {(...args: A) => void} */
-  const leave = (fn) => (...args) => {
+  /** @param {() => void} fn */
+  const leave = (fn) => () => {
     dialog.close();
-    fn(...args);
+    fn();
   };
 
   /** @type {Map<DaemonSwitch, HTMLInputElement>} */
@@ -382,7 +380,7 @@ export function createSettings({ daemon, notifier, openBackup, show, openAgent }
         dialog.close();
         openAgent({ cwd: '~', prompt });
       }),
-      remote: onOwnScreen() ? remoteAccess(daemon, leave((kind) => openDeviceSetup(daemon, kind))) : null,
+      remote: onOwnScreen() ? remoteAccess(daemon, leave(() => openDeviceSetup(daemon))) : null,
       telegram: telegram.draw,
       mirror: mirrorChoice(daemon),
     };
