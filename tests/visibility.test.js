@@ -34,6 +34,14 @@ describe('foldTurns', () => {
     expect(shape(foldTurns(/** @type {any} */ (items), false))).toEqual(['p', 'r', 'a', 'r2']);
   });
 
+  test('a message steered in mid-turn keeps the turn open; the turn folds whole once it answers', () => {
+    const steer = { ...prompt('s', 3000), steered: true };
+    const items = [prompt('p', 0), work('w1'), said('n1', 2000, 'toolUse'), note('async'), steer, work('w2'), said('n2', 4000, 'toolUse')];
+    expect(shape(foldTurns(/** @type {any} */ (items), true))).toEqual(['p', 'w1', 'n1', 'async', 's', 'w2', 'n2']);
+    const done = [...items, said('r', 9000, 'stop')];
+    expect(shape(foldTurns(/** @type {any} */ (done), false))).toEqual(['p', 'fold(w1,n1,w2,n2;9000;2)', 'async', 's', 'r']);
+  });
+
   test('omp’s own notes after a response are not folded as work', () => {
     const notesOnly = { kind: 'work', key: 'w', rev: '', parts: [note('n')] };
     const items = [prompt('p', 0), work('w1'), said('r', 1000, 'stop'), notesOnly, prompt('p2', 2000)];

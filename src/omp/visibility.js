@@ -141,7 +141,7 @@ export function foldTurns(items, streaming) {
   };
   const lastAt = () => stretch.reduce((/** @type {number | null} */ t, i) => (i.kind === 'assistant' && i.at !== null && (t === null || i.at > t) ? i.at : t), null);
   for (const item of items) {
-    const prompt = (item.kind === 'user' && !item.byAgent) || item.kind === 'runs';
+    const prompt = (item.kind === 'user' && !item.byAgent && !item.steered) || item.kind === 'runs';
     const response = item.kind === 'assistant' && item.ended && !isNarration(item);
     if (!prompt && !response) {
       stretch.push(item);

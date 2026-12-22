@@ -493,7 +493,7 @@ function takeSteers() {
   held.splice(0, held.length, ...held.filter((h) => h.queue !== 'steering'));
   sayQueue();
   return steers.map(({ text }) => {
-    const user = { role: 'user', content: [{ type: 'text', text }], attribution: 'user', timestamp: Date.now() };
+    const user = { role: 'user', content: [{ type: 'text', text }], steering: true, attribution: 'user', timestamp: Date.now() };
     const messageId = record(user);
     out({ type: 'message_start', message: user, messageId });
     out({ type: 'message_end', message: user, messageId });
