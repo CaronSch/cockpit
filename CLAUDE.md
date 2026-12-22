@@ -42,7 +42,8 @@ omp in cmux, then telemetry.
   request but the passkey's needs the page's passkey unlock (never honoured on a navigation), ended
   by removing that device; every write a passkey answer unless within its kind's
   `phoneUnlockMinutes`/`computerUnlockMinutes`; a passkey only with a one-time ticket issued on
-  this computer for one tailnet device and kind, used from that device's address.
+  this computer for one tailnet device and kind, used from that device's address, and it answers
+  only from there (a synced copy opens nothing elsewhere).
 - A phone's page reaches only `PHONE_ROUTES` (images via `/api/file`); a computer's, the workbench
   but `LOCAL_ONLY_ROUTES` (remote access, backups, Telegram setup); the workbench page only while
   a computer is kept or being added; tailnet writes to both window settings get 403; a route out

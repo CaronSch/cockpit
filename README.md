@@ -65,8 +65,8 @@ pick one, and it gets a phone's page or, as a computer, this whole workbench (te
 Cockpit suggests which from its system. Nothing listens on Tailscale until you add one, and
 nothing once the last is removed. Adding walks that device through two steps: install this
 computer's certificate (sent with Taildrop; its fingerprint is shown), then sign in, which makes a
-passkey there; the sign-in works only from the device picked. Only your own Tailscale devices get in, while this computer is awake
-and the daemon runs.
+passkey there; the sign-in, and then that passkey, work only from the device picked. Only your
+own Tailscale devices get in, while this computer is awake and the daemon runs.
 
 - **A phone**: keep Tailscale always on (iPhone: **VPN On Demand** in the Tailscale app; Android:
   **Always-on VPN** and **Block connections without VPN**), install and trust the certificate

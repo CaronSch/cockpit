@@ -17,7 +17,11 @@ export const UNLOCK_COOKIE = 'ac_unlock';
 
 /** @typedef {{ rpId: string, origin: string }} Site */
 /** @typedef {'phone' | 'computer'} DeviceKind */
-/** `name` is the enrolling device's Tailscale name; dates are ISO, null in records kept before they were. @typedef {{ id: string, rpId: string, key: string, kind: DeviceKind, name: string, added: string | null, lastUsed: string | null }} Passkey */
+/**
+ * `name` and `address` are the enrolling device's Tailscale name and address: a passkey answers only from that address, so one synced to another device (iCloud Keychain) opens nothing there.
+ * Dates are ISO; null fields, in records kept before they were.
+ * @typedef {{ id: string, rpId: string, key: string, kind: DeviceKind, name: string, address: string | null, added: string | null, lastUsed: string | null }} Passkey
+ */
 /** What Settings lists of a passkey. @typedef {Pick<Passkey, 'id' | 'kind' | 'name' | 'added' | 'lastUsed'>} Device */
 /** @typedef {{ streams: number, used: number, asked: number, kind: DeviceKind, passkey: string }} Page */
 /** A one-time enrolment for one tailnet device (`address`, `name`) as one kind, issued on this computer's own screen. @typedef {{ value: string, kind: DeviceKind, address: string, name: string, until: number }} Ticket */
@@ -37,16 +41,19 @@ const same = (/** @type {Buffer} */ a, /** @type {Buffer} */ b) => a.length === 
 
 const optional = (/** @type {unknown} */ value) => value === undefined || value === null || typeof value === 'string';
 
+/** A passkey kept before passkeys were bound has no address yet: its first unlock binds it, so the device already using it keeps working. @param {Passkey} passkey @param {string} address */
+const bound = (passkey, address) => passkey.address === null || passkey.address === address;
+
 /** Passkeys kept before computers had them carry no kind: they are phones'; before the device list, no name or dates. @param {any} data @returns {Passkey[] | null} */
 function readPasskeys(data) {
   if (data?.version !== VERSION || !Array.isArray(data.passkeys)) return null;
   const valid = data.passkeys.every(
-    (/** @type {any} */ p) => ['id', 'rpId', 'key'].every((field) => typeof p?.[field] === 'string') && (p.kind === undefined || isDeviceKind(p.kind)) && optional(p.name) && optional(p.added) && optional(p.lastUsed),
+    (/** @type {any} */ p) => ['id', 'rpId', 'key'].every((field) => typeof p?.[field] === 'string') && (p.kind === undefined || isDeviceKind(p.kind)) && optional(p.name) && optional(p.address) && optional(p.added) && optional(p.lastUsed),
   );
   if (!valid) return null;
   return data.passkeys.map((/** @type {any} */ p) => {
     const kind = p.kind ?? 'phone';
-    return { id: p.id, rpId: p.rpId, key: p.key, kind, name: p.name || kind, added: p.added ?? null, lastUsed: p.lastUsed ?? null };
+    return { id: p.id, rpId: p.rpId, key: p.key, kind, name: p.name || kind, address: p.address ?? null, added: p.added ?? null, lastUsed: p.lastUsed ?? null };
   });
 }
 
@@ -86,8 +93,8 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
     return null;
   }
 
-  /** @param {Site} site @param {any} credential @param {string} purpose @param {Uint8Array} [body] @returns {Promise<Passkey | null>} */
-  async function answered(site, credential, purpose, body) {
+  /** @param {Site} site @param {string} address the request's tailnet address @param {any} credential @param {string} purpose @param {Uint8Array} [body] @returns {Promise<Passkey | null>} */
+  async function answered(site, address, credential, purpose, body) {
     const raw = fromB64u(credential?.response?.clientDataJSON);
     const authData = fromB64u(credential?.response?.authenticatorData);
     /** @type {any} */
@@ -105,7 +112,7 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
     if (data.type !== 'webauthn.get' || data.origin !== site.origin || data.crossOrigin === true) return null;
     if (!same(challenge, Buffer.from(await challengeFor(nonce, purpose, body)))) return null;
     if (authData.length < 37 || !same(authData.subarray(0, 32), sha256(site.rpId)) || (authData[32] & PRESENT_AND_VERIFIED) !== PRESENT_AND_VERIFIED) return null;
-    const passkey = store.get().find((p) => p.id === credential.id && p.rpId === site.rpId);
+    const passkey = store.get().find((p) => p.id === credential.id && p.rpId === site.rpId && bound(p, address));
     if (!passkey) return null;
     try {
       const key = createPublicKey({ key: fromB64u(passkey.key), format: 'der', type: 'spki' });
@@ -143,8 +150,8 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       challenges.set(nonce, at + CHALLENGE_MS);
       return nonce;
     },
-    /** @param {string} rpId */
-    passkeys: (rpId) => store.get().flatMap((p) => (p.rpId === rpId ? [p.id] : [])),
+    /** The passkeys the requesting device may answer with. @param {string} rpId @param {string} address */
+    passkeys: (rpId, address) => store.get().flatMap((p) => (p.rpId === rpId && bound(p, address) ? [p.id] : [])),
     /** Only from the tailnet address its ticket was issued for. @param {Site} site @param {any} body @param {string} address the request's tailnet address */
     async register(site, body, address) {
       const given = fromB64u(body?.ticket);
@@ -159,21 +166,21 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       }
       tickets = tickets.filter((t) => t !== ticket);
       /** @type {Passkey} */
-      const passkey = { id: id.toString('base64url'), rpId: site.rpId, key: key.toString('base64url'), kind: ticket.kind, name: ticket.name, added: new Date(now()).toISOString(), lastUsed: null };
+      const passkey = { id: id.toString('base64url'), rpId: site.rpId, key: key.toString('base64url'), kind: ticket.kind, name: ticket.name, address, added: new Date(now()).toISOString(), lastUsed: null };
       await keep([...store.get().filter((p) => p.id !== passkey.id), passkey]);
       return true;
     },
-    /** @param {Site} site @param {any} credential */
-    async unlock(site, credential) {
-      const passkey = await answered(site, credential, UNLOCK);
+    /** @param {Site} site @param {string} address the request's tailnet address @param {any} credential */
+    async unlock(site, address, credential) {
+      const passkey = await answered(site, address, credential, UNLOCK);
       if (!passkey) return null;
       const at = now();
       for (const [key, page] of unlocks) if (page.streams === 0 && at - page.used >= VIEW_GRACE_MS) unlocks.delete(key);
       const id = randomBytes(NONCE_BYTES).toString('base64url');
       unlocks.set(id, { streams: 0, used: at, asked: at, kind: passkey.kind, passkey: passkey.id });
-      if (passkey.lastUsed === null || at - Date.parse(passkey.lastUsed) >= LAST_USED_EVERY_MS) {
+      if (passkey.address === null || passkey.lastUsed === null || at - Date.parse(passkey.lastUsed) >= LAST_USED_EVERY_MS) {
         const lastUsed = new Date(at).toISOString();
-        await store.set(store.get().map((p) => (p.id === passkey.id ? { ...p, lastUsed } : p)));
+        await store.set(store.get().map((p) => (p.id === passkey.id ? { ...p, address, lastUsed } : p)));
       }
       return id;
     },
@@ -188,8 +195,8 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       await keep(store.get().filter((p) => p.id !== id));
       return true;
     },
-    /** @param {Request} req @param {Site | null} site @param {boolean} viewing @returns {Promise<Refusal | null>} */
-    async check(req, site, viewing) {
+    /** @param {Request} req @param {Site | null} site @param {string} address the request's tailnet address @param {boolean} viewing @returns {Promise<Refusal | null>} */
+    async check(req, site, address, viewing) {
       const page = site && pageOf(req);
       if (!site || !page) return { status: 401, error: 'locked: unlock with your passkey', locked: true };
       const at = now();
@@ -202,7 +209,7 @@ export async function loadDeviceLock({ file, settings, now = Date.now }) {
       } catch {}
       const url = new URL(req.url);
       const body = new Uint8Array(await req.clone().arrayBuffer());
-      if (!credential || !(await answered(site, credential, writePurpose(req.method, url.pathname + url.search), body))) {
+      if (!credential || !(await answered(site, address, credential, writePurpose(req.method, url.pathname + url.search), body))) {
         return { status: 401, error: 'confirm with your passkey', confirm: true };
       }
       page.asked = at;

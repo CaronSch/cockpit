@@ -46,8 +46,8 @@ const ALWAYS_ON = {
 
 /** @type {Readonly<Partial<Record<Platform, string>>>} */
 const PHONE_APP = {
-  ios: 'open it in Safari, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. Share → Add to Home Screen makes it an app.',
-  android: 'open it in Chrome, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. Add to home screen → Install makes it an app.',
+  ios: 'open it in Safari, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. Only once the passkey is made, Share → Add to Home Screen makes it an app.',
+  android: 'open it in Chrome, within ten minutes: it makes a passkey on the phone, whose fingerprint or face then unlocks Cockpit and confirms what you send. Only once the passkey is made, Add to home screen → Install makes it an app.',
 };
 
 /** @type {Readonly<Partial<Record<Platform, string>>>} */
