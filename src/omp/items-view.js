@@ -31,7 +31,7 @@ function spinnerIf(status) {
 }
 const NOTE_INLINE_CHARS = 200;
 /** What a note's source is called where the code's name for it would read as jargon. @type {Readonly<Record<string, string>>} */
-const NOTE_NAMES = { stopped: 'Stopped', 'async-result': 'Finished in the background' };
+const NOTE_NAMES = { stopped: 'Stopped', 'async-result': 'Finished in the background', 'async-notify': 'Background output' };
 /** @param {string} source */
 const noteName = (source) => NOTE_NAMES[source] ?? source;
 

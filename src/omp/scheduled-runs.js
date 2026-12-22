@@ -33,7 +33,7 @@ export function readScheduled(text) {
 /** @param {Item} item @returns {item is UserItem} */
 const startsRun = (item) => item.kind === 'user' && !item.byAgent;
 
-const RUN_NOTES = new Set(['retry', 'async-result', 'todo', 'rules', 'developer']);
+const RUN_NOTES = new Set(['retry', 'async-result', 'async-notify', 'todo', 'rules', 'developer']);
 
 /** @param {Item} item */
 const runWork = (item) => item.kind === 'assistant' || item.kind === 'tool' || (item.kind === 'note' && (item.hidden || RUN_NOTES.has(item.source)));
