@@ -2,6 +2,7 @@
 import { button, el } from '../ui/dom.js';
 import { errorMessage, tildeHome } from '../ui/format.js';
 import { onZoom } from '../ui/zoom.js';
+import { hexColor, onScheme } from '../ui/scheme.js';
 import { directoryForm } from '../ui/directory-form.js';
 import { getDaemon } from '../daemon/client.js';
 import { fileIcon, folderIcon, terminalIcon } from '../ui/icons.js';
@@ -74,30 +75,20 @@ function loadXterm() {
   return xterm;
 }
 
-/** @param {CanvasRenderingContext2D} ctx @param {string} css */
-function hexColor(ctx, css) {
-  ctx.clearRect(0, 0, 1, 1);
-  ctx.fillStyle = css;
-  ctx.fillRect(0, 0, 1, 1);
-  return `#${[...ctx.getImageData(0, 0, 1, 1).data].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
-}
-
 /** @returns {ITheme} */
 function appTheme() {
-  const canvas = el('canvas');
-  canvas.width = canvas.height = 1;
-  const paint = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
-  const style = getComputedStyle(document.documentElement);
-  const token = (/** @type {string} */ name) => hexColor(paint, style.getPropertyValue(name).trim());
+  const token = (/** @type {string} */ name) => hexColor(`var(${name})`);
+  // Programs write black and white meaning dark and light: on a light scheme, black is a dark grey and white a pale one, neither the background.
+  const light = getComputedStyle(document.documentElement).colorScheme === 'light';
   const ansi = {
-    black: token('--color-surface-raised'),
+    black: token(light ? '--color-text-dim' : '--color-surface-raised'),
     red: token('--color-danger'),
     green: token('--color-ok'),
     yellow: token('--color-warn'),
     blue: token('--color-accent'),
     magenta: token('--color-family-3'),
     cyan: token('--color-family-2'),
-    white: token('--color-text-dim'),
+    white: light ? hexColor('color-mix(in oklch, var(--color-text-faint) 55%, var(--color-surface))') : token('--color-text-dim'),
   };
   return {
     background: token('--color-surface'),
@@ -113,7 +104,7 @@ function appTheme() {
     brightBlue: ansi.blue,
     brightMagenta: ansi.magenta,
     brightCyan: ansi.cyan,
-    brightWhite: token('--color-text'),
+    brightWhite: light ? hexColor('color-mix(in oklch, var(--color-text-faint) 30%, var(--color-surface))') : token('--color-text'),
   };
 }
 
@@ -439,6 +430,7 @@ function createTerminalWindow(body, ctx, daemon) {
             t.options.fontSize = fontSize();
             scheduleFit();
           }),
+          onScheme(() => (t.options.theme = appTheme())),
           () => t.dispose(),
         );
         const resizes = new ResizeObserver(scheduleFit);

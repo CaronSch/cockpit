@@ -52,6 +52,16 @@ export function switchRow(label, detail, checked, onChange) {
   return { row, box };
 }
 
+/** Saves a blob as a file, without a navigation the device lock would refuse. @param {Blob} blob @param {string} name */
+export function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = el('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** @param {DragEvent} event */
 export const carriesFiles = (event) => event.dataTransfer?.types.includes('Files') ?? false;
 

@@ -4,6 +4,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { BackupRefused, blockedDirectory, destination, existing, holdsBackupFiles, inventory } from './backup-files.js';
 import { clone, digest, preferences, selected, unchanged } from './backup-archive.js';
 import { relocation } from './backup-paths.js';
+import { DEFAULT_UNLOCK_MINUTES } from './settings.js';
 /** @import { BackupFile, BackupRoots } from './backup-files.js' */
 /** @import { Manifest, Entry } from './backup-archive.js' */
 /** @import { BackupPreview } from './backup.js' */
@@ -33,8 +34,10 @@ async function safeTarget(roots, path, current) {
 /** @param {string} path @param {any} data */
 function pause(path, data) {
   if (path === 'state/settings.json') {
-    data.settings.remote = false;
-    data.settings.phoneUnlockMinutes = 0;
+    // Switches an older Cockpit kept: no device gets in through a restore.
+    for (const key of ['remote', 'phones', 'computers']) delete data.settings[key];
+    data.settings.phoneUnlockMinutes = DEFAULT_UNLOCK_MINUTES;
+    data.settings.computerUnlockMinutes = DEFAULT_UNLOCK_MINUTES;
   }
   if (path === 'state/schedule.json') for (const task of data.tasks) {
     task.paused = true;

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { cp, mkdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { currentPath } from './conversation.js';
+import { currentPath, journalHead } from './conversation.js';
 import { fallbackForkTitle } from './fork-title.js';
 import { loadStateFile } from './state-file.js';
 import { OMP_ID } from './unread.js';
@@ -93,20 +93,6 @@ function settledJournal(text) {
   const settled = path.findLast((e) => e.type === 'message' && e.message?.role === 'assistant' && SETTLED.has(e.message.stopReason));
   if (!settled || settled === path.at(-1)) return null;
   return `${lines.slice(0, /** @type {number} */ (lineOf.get(settled)) + 1).join('\n')}\n`;
-}
-
-/** @param {string} text */
-function journalHead(text) {
-  /** @type {{ id: string | null, title: string | null }} */
-  const head = { id: null, title: null };
-  for (const line of text.split('\n', 8)) {
-    try {
-      const entry = JSON.parse(line);
-      if (entry?.type === 'title' && typeof entry.title === 'string') head.title = entry.title.replace(/\p{Co}/gu, '').trim() || null;
-      if (entry?.type === 'session' && typeof entry.id === 'string') head.id = entry.id;
-    } catch {}
-  }
-  return head;
 }
 
 /** @param {string} file */

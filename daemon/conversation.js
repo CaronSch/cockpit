@@ -1,6 +1,44 @@
 /** A conversation read from its journal, for a window to show while no omp process holds it. */
+import { closeSync, openSync, readSync } from 'node:fs';
 import { slimMessage } from '../src/omp/event-log.js';
 /** @import { AcpEntry, Conversation } from './wire.js' */
+
+/** Enough of a journal for its title and session lines. */
+const HEAD_BYTES = 16 * 1024;
+
+/** The conversation id and title from a journal's first lines. @param {string} text */
+export function journalHead(text) {
+  /** @type {{ id: string | null, title: string | null }} */
+  const head = { id: null, title: null };
+  for (const line of text.split('\n', 8)) {
+    try {
+      const entry = JSON.parse(line);
+      if (entry?.type === 'title' && typeof entry.title === 'string') head.title = entry.title.replace(/\p{Co}/gu, '').trim() || null;
+      if (entry?.type === 'session' && typeof entry.id === 'string') head.id = entry.id;
+    } catch {}
+  }
+  return head;
+}
+
+/** A journal's id never changes, so it is read once. @type {Map<string, string | null>} */
+const ids = new Map();
+
+/** A journal's conversation id, read synchronously for a launch; null if unreadable. @param {string} file */
+export function journalId(file) {
+  if (ids.has(file)) return /** @type {string | null} */ (ids.get(file));
+  let id = null;
+  try {
+    const fd = openSync(file, 'r');
+    try {
+      const buffer = Buffer.alloc(HEAD_BYTES);
+      id = journalHead(buffer.toString('utf8', 0, readSync(fd, buffer, 0, HEAD_BYTES, 0))).id;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {}
+  if (id !== null) ids.set(file, id);
+  return id;
+}
 
 /** @param {unknown} timestamp @returns {number} */
 const epoch = (timestamp) => {

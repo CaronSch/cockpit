@@ -39,13 +39,14 @@ import { createForker, loadForks } from './forks.js';
 import { inherited } from '../src/omp/fork-family.js';
 import { nameFork } from './fork-title.js';
 import { suggestReply } from './reply-suggestion.js';
-import { loadPhoneLock } from './phone-lock.js';
-import { loadPhoneTls } from './phone-tls.js';
+import { createPromptOptimizer } from './prompt-optimizer.js';
+import { loadDeviceLock } from './device-lock.js';
+import { loadRemoteTls } from './remote-tls.js';
 import { loadPush } from './push.js';
 import { isSettingsPatch, loadSettings } from './settings.js';
 import { createSetup, ompTooOld, ompVersion } from './setup.js';
 import { createTerminals } from './terminals.js';
-import { RESTART_AFTER_MS, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
+import { RESTART_AFTER_MS, SUPERVISED, noteInterrupted, startSuccessor, wakeInterrupted } from './restart.js';
 import { createUpdates } from './updates.js';
 import { loadRisks } from './risks.js';
 import { loadStats } from './stats.js';
@@ -54,11 +55,15 @@ import { loadModelRates } from './model-rates.js';
 import { noticeUnpriced, onUnpricedModel, setModelRates } from '../src/omp/spend.js';
 import { connectorTools, loadConnectors } from './connectors.js';
 import { loadAccounts } from './accounts.js';
+import { loadAccountPicks } from './account-picks.js';
+import { journalId } from './conversation.js';
+/** @import { LaunchFor } from './hub.js' */
+/** @import { AccountPicks } from './account-picks.js' */
 import { cockpitVersion } from './version.js';
 import { createBackups } from './backup.js';
 import { BackupRefused } from './backup-files.js';
 import { recover } from './backup-restore.js';
-import { trackStateFiles } from './state-file.js';
+import { moveStateFile, trackStateFiles } from './state-file.js';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -74,6 +79,7 @@ const ghOption = values.gh ?? process.env.COCKPIT_GH ?? 'gh';
 const ghPath = ghOption.includes('/') ? resolve(ghOption) : ghOption;
 const agyOption = values.agy ?? process.env.COCKPIT_AGY ?? (Bun.which('agy') ? 'agy' : join(homedir(), '.local', 'bin', 'agy'));
 const agyPath = agyOption.includes('/') ? ((await Bun.file(resolve(agyOption)).exists()) ? resolve(agyOption) : null) : Bun.which(agyOption);
+const uvPath = Bun.which('uv') ?? ((await Bun.file(join(homedir(), '.local', 'bin', 'uv')).exists()) ? join(homedir(), '.local', 'bin', 'uv') : null);
 const tailscaleOption = values.tailscale ?? process.env.COCKPIT_TAILSCALE ?? 'tailscale';
 const tailscalePath = tailscaleOption.includes('/') ? resolve(tailscaleOption) : tailscaleOption;
 const remotePort = Number(values['remote-port'] ?? process.env.COCKPIT_REMOTE_PORT ?? port);
@@ -102,13 +108,16 @@ const pins = await loadPins({ file: join(stateDir, 'pins.json') }).catch(unreada
 const workspaces = await loadWorkspaces({ file: join(stateDir, 'workspaces.json'), legacyDir: join(stateDir, 'workspaces') }).catch(unreadable);
 const forks = await loadForks({ file: join(stateDir, 'forks.json') }).catch(unreadable);
 const settings = await loadSettings({ file: join(stateDir, 'settings.json'), firstRun }).catch(unreadable);
-const phoneTls = await loadPhoneTls({ file: join(stateDir, 'phone-tls.json') }).catch(unreadable);
-const phoneLock = await loadPhoneLock({ file: join(stateDir, 'phone-passkeys.json'), settings }).catch(unreadable);
+await moveStateFile(join(stateDir, 'phone-tls.json'), join(stateDir, 'remote-tls.json')).catch(unreadable);
+await moveStateFile(join(stateDir, 'phone-passkeys.json'), join(stateDir, 'passkeys.json')).catch(unreadable);
+const remoteTls = await loadRemoteTls({ file: join(stateDir, 'remote-tls.json') }).catch(unreadable);
+const deviceLock = await loadDeviceLock({ file: join(stateDir, 'passkeys.json'), settings }).catch(unreadable);
 const archivedSessions = join(stateDir, 'archive', 'sessions');
 const agyPlace = { root: join(roots.state, 'agy', 'sessions'), archive: join(roots.state, 'archive', 'agy') };
 const history = createHistory({ places: [{ root: ompSessions, archive: archivedSessions }, agyPlace] });
 const stats = await loadStats({ file: join(stateDir, 'stats.json'), roots: [ompSessions, archivedSessions], stateDir }).catch(unreadable);
 const accounts = await loadAccounts({ file: join(stateDir, 'accounts.json'), dir: join(stateDir, 'accounts'), ompPath, agentDir: ompAgentDir }).catch(unreadable);
+const accountPicks = await loadAccountPicks({ file: join(stateDir, 'account-picks.json') }).catch(unreadable);
 const runHelper = createModelHelper(ompPath, stats.recordHelperUsage, () => accountsOverlay()?.file ?? null);
 const modelRates = await loadModelRates({ file: join(stateDir, 'model-rates.json'), runHelper }).catch(unreadable);
 setModelRates(modelRates.all());
@@ -159,6 +168,7 @@ const hub = createHub({
     void problems.moved(from, to).catch((err) => console.error(`[daemon] could not move the reported problems of conversation ${from}:`, err));
     void origins.moved(from, to);
     void mirror.moved(from, to).catch((err) => console.error(`[daemon] could not move the mirror choice of conversation ${from}:`, err));
+    void accountPicks.moved(from, to);
   },
   onTurnEnded: (transcript, turn, quiet) => {
     if (!quiet) {
@@ -169,7 +179,7 @@ const hub = createHub({
   },
   onTodo: (ompId, phases) => void plans.todo(ompId, phases).catch((err) => console.error(`[daemon] could not follow the todo list of conversation ${ompId}:`, err)),
   // COCKPIT_PORT lets `bun run restart` reach this daemon.
-  launchWith: (cwd) => {
+  launchWith: (cwd, conversation) => {
     const { plans: planning, adhd, memory, browser, thinkingLevel, model } = settings.all();
     return {
       appendSystemPrompt: withAdhdRules(withPlans(APPEND_SYSTEM_PROMPT, planning), adhd),
@@ -182,7 +192,7 @@ const hub = createHub({
         ...(telegram.connected() ? [telegramTools(telegram)] : []),
       ),
       extensions: memory === 'off' ? [] : [MEMORY],
-      overlays: [accountsOverlay(), connectorsOverlay(cwd)].filter((o) => o !== null),
+      overlays: [accountsOverlay(picksFor(conversation)), connectorsOverlay(cwd)].filter((o) => o !== null),
       thinking: thinkingLevel,
       model,
     };
@@ -201,6 +211,7 @@ hub.subscribe((event) => {
 settings.subscribe(() => hub.launchChanged());
 connectors.subscribe(() => hub.launchChanged());
 accounts.subscribe(() => hub.launchChanged());
+accountPicks.subscribe(() => hub.launchChanged());
 const stopWatchingConnectors = connectors.watch();
 // The first look also tells improvement hints which skills the user has.
 const firstLook = connectors.notice(tmpdir()).catch((err) => console.error('[daemon] could not look at the connectors:', err));
@@ -215,9 +226,24 @@ function connectorsOverlay(cwd) {
   }
 }
 
-function accountsOverlay() {
+/**
+ * The account picks a launch carries: a new conversation's own, else those kept for it, for the journal it resumes
+ * (a rewind's id is reported only once omp runs) or the one it forks, each inherited from the conversation it was forked from.
+ * @param {LaunchFor} conversation @returns {AccountPicks}
+ */
+function picksFor({ ompId, resume, fork, accounts: started }) {
+  if (started) return started;
+  for (const id of [ompId, resume && journalId(resume), fork && journalId(fork)]) {
+    const picks = id ? inherited(forks.all(), accountPicks.all(), id) : undefined;
+    if (picks) return picks;
+  }
+  return {};
+}
+
+/** @param {AccountPicks} [picks] */
+function accountsOverlay(picks = {}) {
   try {
-    return accounts.overlay();
+    return accounts.pickOverlay(picks);
   } catch (err) {
     console.error('[daemon] could not apply the account order:', err);
     return null;
@@ -226,6 +252,7 @@ function accountsOverlay() {
 // omp keeps a `/btw` answer only while its session runs, so each is saved as it ends.
 hub.subscribe((event) => {
   origins.heard(event);
+  accountPicks.heard(event);
   if (event.kind !== 'frame' || /** @type {Record<string, any>} */ (event.frame).type !== 'btw_record') return;
   const ompId = hub.get(event.session)?.meta().ompId;
   if (ompId) void asides.heard(ompId, /** @type {Record<string, any>} */ (event.frame).record).catch((err) => console.error(`[daemon] could not keep a side question of conversation ${ompId}:`, err));
@@ -282,14 +309,14 @@ hub.subscribe((event) => {
   else if (event.kind === 'session' && event.meta.status === 'failed') void refreshAccounts(true);
   else if (event.kind === 'frame' && event.frame.type === 'message_end' && /auth\.accountPolicies\[\d+\]/.test(event.frame.message?.errorMessage ?? '')) void refreshAccounts(true);
 });
-// `daemon` exists by the time Phone access is switched on.
-const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, settings, phoneTls, lock: phoneLock, serve: (listener) => daemon.serve(listener) });
+// `daemon` exists by the time remote access is switched on.
+const remote = createRemoteAccess({ tailscale: tailscalePath, port: remotePort, token, remoteTls, lock: deviceLock, serve: (listener) => daemon.serve(listener) });
 remote.subscribe((state) => {
   const info = remote.info();
-  if (state.state === 'on') console.log(`Phone: ${info.url} (only ${info.login}'s devices)`);
-  else if (state.state === 'error') console.error(`[daemon] Phone access: ${state.error}`);
+  if (state.state === 'on') console.log(`Remote access: ${info.url} (only ${info.login}'s devices)`);
+  else if (state.state === 'error') console.error(`[daemon] Remote access: ${state.error}`);
 });
-const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread, settings }).catch(unreadable);
+const push = await loadPush({ file: join(stateDir, 'push.json'), hub, unread }).catch(unreadable);
 const terminals = createTerminals();
 const agentsAtWork = () => Object.values(hub.activity()).some((a) => (a.working && !a.asking) || a.work > 0);
 const updates = createUpdates({ root: ROOT, restart, busy: agentsAtWork });
@@ -344,13 +371,15 @@ const daemon = createDaemon({
   problems,
   telegram,
   mirror,
+  accountPicks,
   setup,
   remote,
-  phoneLock,
+  deviceLock,
   push,
   terminals,
   asks: createAsks((question, { onStep, signal }) => askAgent(question, { runHelper, history, onStep, signal })),
   suggestReply: (prompts, reply) => suggestReply(prompts, reply, { runHelper }),
+  optimizePrompt: createPromptOptimizer({ runHelper, uvPath }),
   restart,
   updates,
   risks,
@@ -424,7 +453,7 @@ function restart() {
   setTimeout(async () => {
     const working = hub.list().flatMap((m) => (m.sessionFile && hub.working(m.id) ? [{ sessionFile: m.sessionFile, cwd: m.cwd }] : []));
     await noteInterrupted(stateDir, working).catch((err) => console.error('[daemon] could not note the agents the restart interrupts:', err));
-    console.log(`Restarting; the daemon's output goes to ${join(stateDir, 'daemon.log')} from now on`);
+    console.log(SUPERVISED ? 'Restarting through systemd' : `Restarting; the daemon's output goes to ${join(stateDir, 'daemon.log')} from now on`);
     await shutdown(true);
   }, RESTART_AFTER_MS);
 }

@@ -1,18 +1,23 @@
-/** The phone page's lock (the daemon's side. */
+/** A remote page's lock: unlocks it with the device's passkey and confirms its writes (daemon/device-lock.js is the daemon's side). */
 import { DaemonError } from './daemon/client.js';
 import { PASSKEY_HEADER, UNLOCK, challengeFor, fromB64u, writePurpose } from './passkey.js';
 import { button, el } from './ui/dom.js';
 /** @import { ClientEnv } from './daemon/client.js' */
+/** @import { DeviceKind } from '../daemon/device-lock.js' */
 
 const ASK_MS = 110_000;
 const RETRY_MS = 1_500;
 const ES256 = -7;
+const ADD_THIS = 'on the computer running Cockpit, open Settings → Remote access → Add a device, pick this one';
 
 /** @param {unknown} err */
 function why(err) {
   if (!(err instanceof Error)) return String(err);
   return err.name === 'NotAllowedError' && /timed out or was not allowed/.test(err.message) ? 'try again.' : err.message;
 }
+
+/** Only the tailnet listener serves HTTPS: plain HTTP is this computer's own screen, on loopback. */
+export const onOwnScreen = () => location.protocol !== 'https:';
 
 /** @typedef {{ challenge: string, rpId: string, passkeys: string[] }} Challenge */
 
@@ -33,7 +38,7 @@ const credentials = ({ passkeys }) => passkeys.map((id) => /** @type {const} */ 
 /** @param {string} purpose @param {Uint8Array} [body] */
 async function answer(purpose, body) {
   /** @type {Challenge} */
-  const given = await ask('/api/phone/challenge');
+  const given = await ask('/api/device/challenge');
   const credential = await navigator.credentials.get({
     publicKey: { challenge: await challengeFor(given.challenge, purpose, body), rpId: given.rpId, allowCredentials: credentials(given), userVerification: 'required', timeout: ASK_MS },
   });
@@ -57,7 +62,7 @@ async function register(given, ticket) {
   });
   if (!(credential instanceof PublicKeyCredential)) throw new Error('no passkey was made');
   const { id, response } = /** @type {RegistrationResponseJSON} */ (credential.toJSON());
-  await ask('/api/phone/passkey', { ticket, id, key: response.publicKey });
+  await ask('/api/device/passkey', { ticket, id, key: response.publicKey });
 }
 
 /** @type {ClientEnv['fetch']} */
@@ -81,21 +86,25 @@ async function lockedFetch(path, init = {}) {
   return fetch(path, { ...init, headers });
 }
 
-/** @param {HTMLElement} view @returns {Promise<Partial<ClientEnv>>} */
-export function unlockPhone(view) {
+/**
+ * Resolves with the locked `fetch` once the passkey unlocks the page, or with nothing where no lock applies (loopback).
+ * @param {HTMLElement} view @param {DeviceKind} kind @returns {Promise<Partial<ClientEnv>>}
+ */
+export function unlockDevice(view, kind) {
+  const unlocker = kind === 'phone' ? 'its fingerprint or face' : 'Touch ID, Windows Hello or its screen lock';
   const params = new URLSearchParams(location.search);
   const ticket = params.get('enrol');
   if (ticket !== null) {
     params.delete('enrol');
     history.replaceState(history.state, '', `${location.pathname}${params.size ? `?${params}` : ''}`);
   }
-  const screen = el('section', 'phone-lock');
-  const detail = el('p', 'phone-lock-detail');
-  const error = el('p', 'phone-lock-error');
+  const screen = el('section', 'device-lock');
+  const detail = el('p', 'device-lock-detail');
+  const error = el('p', 'device-lock-error');
   error.setAttribute('role', 'alert');
-  const go = button('btn phone-lock-go', '');
+  const go = button('btn device-lock-go', '');
   go.hidden = true;
-  screen.append(el('h2', 'phone-lock-title', 'Cockpit is locked'), detail, go, error);
+  screen.append(el('h2', 'device-lock-title', 'Cockpit is locked'), detail, go, error);
   view.replaceChildren(screen);
 
   return new Promise((resolve) => {
@@ -106,10 +115,10 @@ export function unlockPhone(view) {
     };
     /** @param {Challenge} given */
     const offer = (given) => {
-      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: on the Mac, open Settings → Set up a phone and scan its QR code again.`);
+      if (location.hostname !== given.rpId) return stop(`Open Cockpit at ${given.rpId}: ${ADD_THIS} and open its sign-in link again.`);
       let made = ticket === null;
-      if (made && given.passkeys.length === 0) return stop('This phone has no passkey for Cockpit yet: on the Mac, open Settings → Set up a phone and scan its QR code.');
-      detail.textContent = made ? 'Its fingerprint or face unlocks Cockpit.' : 'Make a passkey on this phone: from now on, its fingerprint or face unlocks Cockpit, and confirms what you send.';
+      if (made && given.passkeys.length === 0) return stop(`This ${kind} has no passkey for Cockpit yet: ${ADD_THIS} and open its sign-in link.`);
+      detail.textContent = made ? `Unlock Cockpit with ${unlocker}.` : `Make a passkey on this ${kind}: from now on, ${unlocker} unlocks Cockpit, and confirms what you send.`;
       go.textContent = made ? 'Unlock' : 'Make a passkey';
       go.hidden = false;
       go.addEventListener('click', async () => {
@@ -123,7 +132,7 @@ export function unlockPhone(view) {
             made = true;
             go.textContent = 'Unlock';
           }
-          await ask('/api/phone/unlock', await answer(UNLOCK));
+          await ask('/api/device/unlock', await answer(UNLOCK));
           screen.remove();
           resolve({ fetch: lockedFetch });
         } catch (err) {
@@ -134,12 +143,12 @@ export function unlockPhone(view) {
       });
     };
     const attempt = () =>
-      ask('/api/phone/challenge').then(offer, (err) => {
+      ask('/api/device/challenge').then(offer, (err) => {
         if (!(err instanceof DaemonError)) {
-          stop('Can’t reach the Mac: trying again…');
+          stop('Can’t reach the computer running Cockpit: trying again…');
           return setTimeout(attempt, RETRY_MS);
         }
-        if (err.status !== 404) return stop(err.status === 401 ? 'Signed out: on the Mac, open Settings → Set up a phone and scan its QR code.' : err.message);
+        if (err.status !== 404) return stop(err.status === 401 ? `Signed out: ${ADD_THIS} and open its sign-in link.` : err.message);
         screen.remove();
         resolve({});
       });

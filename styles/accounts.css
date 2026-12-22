@@ -603,3 +603,246 @@ p.accounts-empty {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* ── Account menu (ui/account-menu.js): the account chip's choice of account for one conversation ── */
+.account-menu:popover-open {
+  position-area: top span-right;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  display: flex;
+  flex-direction: column;
+  width: min(24rem, calc(100vw - 16px));
+  max-height: min(34rem, 70vh);
+  margin: 6px 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--color-text);
+  outline: none;
+}
+
+.account-menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 8px;
+  font: var(--weight-regular) var(--text-xs) / 1.2 var(--font-ui);
+  white-space: nowrap;
+}
+
+.account-menu-title {
+  font-weight: 500;
+}
+
+.account-menu-provider {
+  overflow: hidden;
+  color: var(--color-text-faint);
+  text-overflow: ellipsis;
+}
+
+.account-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
+}
+
+.account-menu-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-sm) / 1.3 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-snap);
+}
+
+.account-menu-item:is(:hover, :focus-visible):enabled {
+  background: var(--color-hover);
+  outline: none;
+}
+
+.account-menu-item.is-current {
+  background: var(--color-accent-glow);
+}
+
+.account-menu-item:disabled {
+  cursor: progress;
+}
+
+.account-menu-item:disabled:not(:has(.omp-spin)) {
+  opacity: 0.55;
+}
+
+.account-menu-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.account-menu-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-check {
+  flex: none;
+  width: 12px;
+  color: var(--color-accent);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.account-menu-pill {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-ok) 16%, transparent);
+  color: var(--color-ok);
+  font: 500 var(--text-2xs) / 1.5 var(--font-ui);
+}
+
+.account-menu-pill.is-moved {
+  background: color-mix(in oklch, var(--color-warn) 16%, transparent);
+  color: var(--color-warn);
+}
+
+/* Lines under an account start where its name does, past its dot. */
+.account-menu-sub,
+.account-menu-limits,
+.account-menu-state {
+  padding-left: 14px;
+}
+
+.account-menu-item.is-auto .account-menu-sub {
+  padding-left: 0;
+}
+
+.account-menu-sub {
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-xs) / 1.35 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Fixed columns, so the bars of every account line up. */
+.account-menu-limits {
+  display: grid;
+  grid-template-columns: 3.2rem minmax(3rem, 1fr) 2.2rem 7.6rem;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 2px;
+}
+
+.account-menu-limit-label,
+.account-menu-limit-reset {
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-2xs) / 1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-limit-used {
+  color: var(--color-text-dim);
+  font: var(--weight-regular) var(--text-2xs) / 1.3 var(--font-code);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.account-menu-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in oklch, var(--color-text) 10%, transparent);
+}
+
+.account-menu-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width var(--duration-fast) var(--ease-snap);
+}
+
+.account-menu-fill.is-high {
+  background: var(--color-warn);
+}
+
+.account-menu-state {
+  color: var(--color-warn);
+  font: 500 var(--text-2xs) / 1.35 var(--font-ui);
+}
+
+.account-menu-state.is-limit {
+  color: var(--color-danger);
+}
+
+.account-menu-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--color-line);
+}
+
+.account-menu-note {
+  margin: 0;
+  color: var(--color-text-faint);
+  font: var(--weight-regular) var(--text-2xs) / 1.45 var(--font-ui);
+}
+
+.account-menu-note.is-moved {
+  color: var(--color-warn);
+}
+
+.account-menu-note.is-error {
+  color: var(--color-danger);
+}
+
+.account-menu-manage {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: 500 var(--text-2xs) / 1.45 var(--font-ui);
+  cursor: pointer;
+}
+
+.account-menu-manage:hover {
+  text-decoration: underline;
+}
+
+.account-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-ok);
+}
+
+.account-dot:is(.is-reserve, .is-hot) {
+  background: var(--color-warn);
+}
+
+.account-dot.is-limit {
+  background: var(--color-danger);
+}

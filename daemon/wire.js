@@ -9,12 +9,14 @@
 /** @import { Reviews } from '../src/omp/decisions.js' */
 /** @import { Aside } from './asides.js' */
 /** @import { RecapState, Recaps } from './recaps.js' */
+/** @import { Device } from './device-lock.js' */
 /** @import { AskState } from './ask.js' */
 /** @import { ModelRateBook } from './model-rates.js' */
 /** @import { Plan } from './plans.js' */
 /** @import { Annotation } from './annotations.js' */
 /** @import { TelegramView } from './telegram.js' */
 /** @import { MirrorChoices } from './mirror.js' */
+/** @import { AllAccountPicks } from './account-picks.js' */
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
@@ -97,18 +99,21 @@
  */
 
 /**
- * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorChoices, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
+ * @typedef {{ kind: 'hello', bootId: string, seq: number, replay: number, sessions: SessionMeta[], unread: Unread, unreadFrom: Unread, pinned: Pinned, forks: Forks, settings: DaemonSettings, bugbot: BugbotWatch[], schedule: ScheduleView, problems: ProblemReport[], telegram: TelegramView | null, mirror: MirrorChoices, accountPicks: AllAccountPicks, login: LoginState | null, ui: string, activity: Record<string, SessionActivity>, remote: RemoteState, update: UpdateState | null, risks: RiskNotice[], improvements: ImprovementsView, terminals: TerminalInfo[], workspaces: Workspace[], origins: Origins, recaps: Recaps, modelRates: ModelRateBook, ask: AskState | null, stream: string }} HelloEvent
  */
 
 /** @typedef {{ working: boolean, asking: boolean, work: number, subagents: Array<{ key: string, label: string, startedAt: number | null }>, name: string | null }} SessionActivity */
 /** @typedef {{ kind: 'activity', session: string, activity: SessionActivity | null }} ActivityEvent */
 
-/** @typedef {{ state: 'off' | 'starting' | 'on' | 'error', error: string | null }} RemoteState */
+/** `devices` counts the kept passkeys, so a page hears one added or removed. @typedef {{ state: 'off' | 'starting' | 'on' | 'error', error: string | null, devices: number }} RemoteState */
 /** @typedef {{ kind: 'remote' } & RemoteState} RemoteEvent */
 /**
- * @typedef {RemoteState & { url: string | null, login: string | null, qr: string | null, fingerprint: string | null, passkeys: number }} RemoteInfo
+ * `url` is the listener's origin; `list` the kept devices, told even while the listener is down.
+ * @typedef {RemoteState & { url: string | null, login: string | null, fingerprint: string | null, list: Device[] }} RemoteInfo
  */
-/** @typedef {{ address: string, name: string, online: boolean }} TaildropDevice */
+/** A link with the token and a one-time enrolment ticket, its QR code, and when the ticket runs out (ISO). @typedef {{ link: string, qr: string, until: string }} SignIn */
+/** What Add a device shows for the device picked: `signIn` is null while the listener is not up. @typedef {RemoteInfo & { signIn: SignIn | null }} Enrolment */
+/** One of the owner's other devices as `tailscale status` lists it; `os` is Tailscale's name for it (iOS, android, macOS, windows, linux…). @typedef {{ address: string, name: string, os: string, online: boolean }} TailnetDevice */
 
 /**
  * @typedef {{ behind: number, blocked: string | null, updating: boolean, error: string | null, busy: boolean, scheduled: boolean }} UpdateState
@@ -157,6 +162,7 @@
 /** @typedef {{ kind: 'problems', reports: ProblemReport[] }} ProblemsEvent */
 /** @typedef {{ kind: 'telegram' } & TelegramView} TelegramEvent */
 /** @typedef {{ kind: 'mirror', mirror: MirrorChoices }} MirrorEvent */
+/** @typedef {{ kind: 'account-picks', picks: AllAccountPicks }} AccountPicksEvent */
 /** @typedef {{ kind: 'connectors' }} ConnectorsEvent */
 /** @typedef {{ kind: 'accounts' }} AccountsEvent */
 
@@ -171,7 +177,7 @@
 /** @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
 /** Too large for the stream; read via GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
-/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
+/** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | AccountPicksEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 
 /**
  * @typedef {{ defaultCwd: string, home: string, scratchpadDir: string, idleCompactAfterMs: number, version: string, agy: boolean }} DaemonConfig

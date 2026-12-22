@@ -4,13 +4,13 @@ import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto'
 import { mkdtemp, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fingerprint, issuePhoneTls, loadPhoneTls } from '../daemon/phone-tls.js';
+import { fingerprint, issueRemoteTls, loadRemoteTls } from '../daemon/remote-tls.js';
 
 const ADDRESS = '100.101.102.103';
 const OTHER = '100.101.102.104';
 const NAME = 'mac.example.ts.net';
 
-const scratch = () => mkdtemp(join(tmpdir(), 'phone-tls-'));
+const scratch = () => mkdtemp(join(tmpdir(), 'remote-tls-'));
 
 /** Uses openssl because Bun's TLS client cannot check name constraints. @param {...string} args @returns {Promise<{ code: number, out: string }>} */
 async function openssl(...args) {
@@ -22,7 +22,7 @@ async function openssl(...args) {
 describe('the phone’s certificates', () => {
   test('the server certificate verifies under the CA for its address and name alone, and the CA is limited to those', async () => {
     const dir = await scratch();
-    const tls = issuePhoneTls(ADDRESS, NAME);
+    const tls = issueRemoteTls(ADDRESS, NAME);
     await writeFile(join(dir, 'ca.pem'), tls.ca);
     await writeFile(join(dir, 'cert.pem'), tls.cert);
     /** @param {string} flag @param {string} value */
@@ -38,9 +38,14 @@ describe('the phone’s certificates', () => {
     assert.match(ca, new RegExp(`Permitted:\\s+IP:${ADDRESS.replaceAll('.', '\\.')}/255\\.255\\.255\\.255\\s+DNS:${NAME.replaceAll('.', '\\.')}\\s`), 'one address, one name');
   });
 
+  test('the server certificate is valid for at most 825 days, past which Apple devices refuse it', () => {
+    const cert = new X509Certificate(issueRemoteTls(ADDRESS, NAME).cert);
+    assert.ok(Date.parse(cert.validTo) - Date.parse(cert.validFrom) <= 825 * 24 * 60 * 60 * 1000, `${cert.validFrom} to ${cert.validTo}`);
+  });
+
   test('stored owner-only, with the server’s private key and never the CA’s', async () => {
-    const file = join(await scratch(), 'phone-tls.json');
-    const kept = await (await loadPhoneTls({ file })).for(ADDRESS, NAME);
+    const file = join(await scratch(), 'remote-tls.json');
+    const kept = await (await loadRemoteTls({ file })).for(ADDRESS, NAME);
     assert.equal((await stat(file)).mode & 0o777, 0o600);
     const stored = await Bun.file(file).text();
     assert.equal(stored.match(/BEGIN [A-Z ]*PRIVATE KEY/g)?.length, 1, 'one private key');
@@ -49,10 +54,10 @@ describe('the phone’s certificates', () => {
   });
 
   test('kept for its address and name across a restart; a new CA for another address or name, or near its end', async () => {
-    const file = join(await scratch(), 'phone-tls.json');
+    const file = join(await scratch(), 'remote-tls.json');
     let now = new Date('2026-12-02T00:00:00Z');
-    const first = await (await loadPhoneTls({ file, now: () => now })).for(ADDRESS, NAME);
-    const store = await loadPhoneTls({ file, now: () => now });
+    const first = await (await loadRemoteTls({ file, now: () => now })).for(ADDRESS, NAME);
+    const store = await loadRemoteTls({ file, now: () => now });
     assert.deepEqual(await store.for(ADDRESS, NAME), first, 'the CA on the phone outlives a restart');
     const renamed = await store.for(ADDRESS, 'other.example.ts.net');
     assert.notEqual(fingerprint(renamed.ca), fingerprint(first.ca));
@@ -67,10 +72,10 @@ describe('the phone’s certificates', () => {
   });
 
   test('a file kept before the name was certified is read, and its address gets a new CA for the name', async () => {
-    const file = join(await scratch(), 'phone-tls.json');
-    const { dnsName, ...before } = issuePhoneTls(ADDRESS, NAME);
+    const file = join(await scratch(), 'remote-tls.json');
+    const { dnsName, ...before } = issueRemoteTls(ADDRESS, NAME);
     await writeFile(file, JSON.stringify(before));
-    const store = await loadPhoneTls({ file });
+    const store = await loadRemoteTls({ file });
     assert.deepEqual(await store.for(ADDRESS, ''), { ...before, dnsName: '' }, 'read, as issued for no name');
     const named = await store.for(ADDRESS, NAME);
     assert.notEqual(fingerprint(named.ca), fingerprint(before.ca));
@@ -78,8 +83,8 @@ describe('the phone’s certificates', () => {
   });
 
   test('an unreadable file stops the daemon instead of issuing a CA the phone does not have', async () => {
-    const file = join(await scratch(), 'phone-tls.json');
+    const file = join(await scratch(), 'remote-tls.json');
     await writeFile(file, `{"address": "${ADDRESS}"`);
-    await assert.rejects(loadPhoneTls({ file }), /is not a phone certificate file this daemon can read; fix it or move it away/);
+    await assert.rejects(loadRemoteTls({ file }), /is not a remote access certificate file this daemon can read; fix it or move it away/);
   });
 });

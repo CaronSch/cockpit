@@ -11,8 +11,9 @@ import { afreshCommand, answerNote, btwQuestion, composeSideQuestion, forkPrompt
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
+import { accountsCache, choicesFor, drawAccountChip, openAccountMenu } from '../ui/account-menu.js';
 import { openContextMenu } from '../ui/context-menu.js';
-import { arrowDownIcon, arrowUpIcon, copyIcon, historyIcon, mirrorIcon, sparkleIcon } from '../ui/icons.js';
+import { arrowDownIcon, arrowUpIcon, copyIcon, historyIcon, mirrorIcon, sparkleIcon, wandIcon } from '../ui/icons.js';
 import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
@@ -44,6 +45,7 @@ import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
 import { inherited, relatives } from '../omp/fork-family.js';
 import { hasDraft, holds, readDraft, writeDraft } from '../omp/drafts.js';
+import { morph } from '../omp/morph.js';
 import { focusOnClick } from '../ui/click-focus.js';
 import { settings } from '../ui/settings.js';
 import { readPref, writePref } from '../ui/prefs.js';
@@ -62,7 +64,7 @@ import { drawRecap } from '../ui/recap-card.js';
 /**
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
  */
-/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror'} News */
+/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'accounts'} News */
 /** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
 /** @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
 const SEEN_EVERY_MS = 60_000;
@@ -193,6 +195,8 @@ function createPane(body, ctx, daemon) {
     daemon.onPlans(() => heard('plan')),
     daemon.onAnnotations(() => heard('annotations')),
     daemon.onMirror(() => heard('mirror')),
+    daemon.onAccountPicks(() => heard('accounts')),
+    accountsCache(daemon).subscribe(() => heard('accounts')),
     daemon.onSettings(() => heard('mirror')),
   ];
 
@@ -550,19 +554,116 @@ function createPane(body, ctx, daemon) {
         if (card.preview) showImage(card.preview, card.name);
         else if (card.path) ctx.openTab('file', { path: card.path, line: null });
       },
-      onChange: () => keepDraft(),
+      onChange: () => {
+        // Something other than Optimize put new text in the draft: that text wins over the search.
+        if (optimizing && draft.value !== optimizing.shown) optimizing.run.abort();
+        keepDraft();
+        drawOptimize();
+      },
       onAnnotation: (id, comment) => void (comment === null ? notes.remove(id) : notes.update(id, { comment })),
     });
     const { draft, sendBtn } = composer;
     const modelBtn = button('btn btn-quiet omp-model');
     modelBtn.setAttribute('aria-haspopup', 'dialog');
     let modelChipKey = '';
+    const accountBtn = button('btn btn-quiet omp-account');
+    accountBtn.setAttribute('aria-haspopup', 'menu');
+    accountBtn.hidden = true;
+    let accountChipKey = '';
+    const accounts = accountsCache(daemon);
+    /** Which account omp last said this window's session is on. @type {{ session: string, provider: string, key: string | null } | null} */
+    let inUse = null;
+    let readingInUse = false;
+    /** @type {Set<() => void>} */
+    const inUseHeard = new Set();
+    /** The picks this window last drew, and the session that still runs with picks made since. @type {{ picks: string | null, switchingIn: string | null }} */
+    const accountsSeen = { picks: null, switchingIn: null };
     const mirrorBtn = button('btn btn-quiet omp-mirror');
     mirrorBtn.append(mirrorIcon(), el('span', '', 'Mirror'));
     mirrorBtn.hidden = true;
-    composer.tools.append(modelBtn, mirrorBtn);
+    const optimizeBtn = button('btn btn-quiet omp-optimize');
+    const optimizeLabel = el('span', '', 'Optimize');
+    optimizeBtn.append(wandIcon(), optimizeLabel);
+    optimizeBtn.hidden = true;
+    optimizeBtn.setAttribute('aria-keyshortcuts', 'Alt+Enter');
+    composer.tools.append(modelBtn, accountBtn, mirrorBtn, optimizeBtn);
     /** This window's last click on Mirror, until the daemon keeps it. @type {boolean | null} */
     let mirrorClick = null;
+    /**
+     * Optimize's run under way (a second click stops it): the draft as the user wrote it, and the text
+     * the draft shows of the search meanwhile.
+     * @type {{ run: AbortController, original: string, shown: string } | null}
+     */
+    let optimizing = null;
+    /** The draft's way to the rewrite it shows next. @type {{ morph: ReturnType<typeof morph>, step: number } | null} */
+    let morphing = null;
+    /** The draft before Optimize replaced it, while the draft is still Optimize's. @type {{ before: string, after: string } | null} */
+    let optimized = null;
+
+    function drawOptimize() {
+      optimizeBtn.hidden = !daemon.settings()?.promptOptimizer;
+      if (optimized && draft.value !== optimized.after) optimized = null;
+      optimizeLabel.textContent = optimizing ? 'Optimizing…' : optimized ? 'Undo' : 'Optimize';
+      optimizeBtn.setAttribute('aria-label', optimizing ? 'Stop optimizing' : optimized ? 'Undo the optimized draft' : 'Optimize this draft with GEPA');
+      optimizeBtn.setAttribute('aria-busy', String(optimizing !== null));
+      optimizeBtn.disabled = !optimizing && !optimized && !draft.value.trim();
+    }
+
+    /** About a second from one rewrite to the next, however much of it changes. */
+    const MORPH_FRAMES = 60;
+    /**
+     * Erases and types the draft, word by word, into `text`; resolves once it shows it, or a later
+     * rewrite or the run's end takes over.
+     * @param {string} text @returns {Promise<void>}
+     */
+    function morphTo(text) {
+      const way = { morph: morph(draft.value, text), step: 0 };
+      morphing = way;
+      const speed = matchMedia('(prefers-reduced-motion: reduce)').matches ? Infinity : Math.max(1, Math.ceil(way.morph.steps / MORPH_FRAMES));
+      return new Promise((arrived) => {
+        const step = () => {
+          if (morphing !== way || !optimizing || optimizing.run.signal.aborted || closed) return arrived();
+          way.step = Math.min(way.morph.steps, way.step + speed);
+          composer.show((optimizing.shown = way.morph.at(way.step)));
+          if (way.step < way.morph.steps) return frame.draw(step);
+          morphing = null;
+          arrived();
+        };
+        frame.draw(step);
+      });
+    }
+
+    async function startOptimize() {
+      const run = new AbortController();
+      const current = (optimizing = { run, original: draft.value, shown: draft.value });
+      const unchanged = { text: current.original, improved: false };
+      draft.readOnly = true;
+      draft.focus();
+      drawOptimize();
+      let end = unchanged;
+      try {
+        const result = await daemon.optimizePrompt(current.original, run.signal, (candidate) => void morphTo(candidate));
+        if (result.improved) end = result;
+        else addNote(state, 'info', 'optimize', 'Optimize found no clearer version of this draft.');
+      } catch (err) {
+        if (!run.signal.aborted) addNote(state, 'error', 'optimize', `Not optimized: ${errorMessage(err)}`);
+      }
+      if (!run.signal.aborted) await morphTo(end.text);
+      if (run.signal.aborted) end = unchanged;
+      optimizing = morphing = null;
+      draft.readOnly = false;
+      if (closed) return;
+      // The exact text, not the animation's last frame; and nothing over text someone else put there.
+      if (draft.value === current.shown) {
+        composer.setText(end.text);
+        optimized = end.improved ? { before: current.original, after: draft.value } : null;
+      }
+      drawOptimize();
+      schedule();
+    }
+
+    /** The draft as the user wrote it, while Optimize shows its search in the box. */
+    const typedDraft = () => (optimizing?.shown === draft.value ? optimizing.original : draft.value);
 
     /** Whether this conversation's prompts are mirrored: the last click, else what the daemon kept for it or the conversation it was forked from, else the latest choice in any conversation. */
     function mirrorOn() {
@@ -571,6 +672,71 @@ function createPane(body, ctx, daemon) {
       const id = ompId();
       return (id === null ? undefined : inherited(daemon.forks(), daemon.mirror(), id)) ?? Object.values(daemon.mirror()).at(-1) ?? false;
     }
+    /** This conversation's account picks: its own, else those of the conversation it was forked from. */
+    function accountPicks() {
+      const id = ompId();
+      return (id === null ? undefined : inherited(daemon.forks(), daemon.accountPicks(), id)) ?? {};
+    }
+
+    /**
+     * The account chip's state, or null when the model's provider offers no choice. A pick runs from the next launch,
+     * so the session already running is marked switching rather than read as omp falling back.
+     * @returns {import('../ui/account-menu.js').AccountChoice | null}
+     */
+    function accountChoice() {
+      const view = accounts.view();
+      const provider = agy() ? null : state.session.model?.provider;
+      const choices = view && provider && ompId() !== null ? choicesFor(view, provider) : null;
+      if (!choices) return null;
+      const picks = accountPicks();
+      const said = JSON.stringify(picks);
+      if (accountsSeen.picks !== null && accountsSeen.picks !== said) {
+        accountsSeen.switchingIn = session;
+        inUse = null;
+      }
+      accountsSeen.picks = said;
+      const picked = picks[choices.id] ?? null;
+      return {
+        provider: choices,
+        picked: picked !== null && choices.accounts.some((a) => a.key === picked && a.routable) ? picked : null,
+        inUse: inUse && inUse.session === session && inUse.provider === choices.id ? inUse.key : null,
+        switching: session !== null && accountsSeen.switchingIn === session,
+      };
+    }
+
+    /** Asks the running omp which account the conversation is on; never wakes it. */
+    function readInUse() {
+      const choice = accountChoice();
+      const at = session;
+      if (!choice || !at || !ready() || readingInUse) return;
+      const provider = choice.provider.id;
+      readingInUse = true;
+      daemon
+        .rpc(at, { type: 'get_logout_accounts', providerId: provider })
+        .then(
+          (res) => {
+            const listed = res.success && Array.isArray(res.data?.accounts) ? res.data.accounts : [];
+            const active = listed.find((/** @type {any} */ a) => a?.active === true && a?.type === 'oauth');
+            const key = active ? (choice.provider.accounts.find((a) => a.credentialId === active.credentialId)?.key ?? null) : null;
+            inUse = { session: at, provider, key };
+            schedule('toolbar');
+            for (const fn of inUseHeard) fn();
+          },
+          () => {},
+        )
+        .finally(() => {
+          readingInUse = false;
+        });
+    }
+
+    /** @param {string | null} key */
+    async function pickAccount(key) {
+      const choice = accountChoice();
+      const id = ompId();
+      if (!choice || id === null) return;
+      await daemon.pickAccount(id, choice.provider.id, key);
+    }
+
     /** @param {string} what @param {unknown} err */
     const noteFailed = (what, err) => {
       addNote(state, 'error', 'annotation', `Could not ${what} the annotation: ${errorMessage(err)}`);
@@ -678,7 +844,10 @@ function createPane(body, ctx, daemon) {
         else if (reading()) readLive = awaitedAfter(readLive, event);
         if (live && !daemon.replayed(event) && target === state) {
           const signal = signalOf(event);
-          if (signal?.kind === 'turnEnd' && signal.handsBack) suggestNext();
+          if (signal?.kind === 'turnEnd' && signal.handsBack) {
+            suggestNext();
+            readInUse();
+          }
         }
         schedule();
       });
@@ -717,7 +886,17 @@ function createPane(body, ctx, daemon) {
         await loading;
         const own = meta();
         const running = own && isRunning(own) ? own.id : holding(file);
-        const id = running ?? (await daemon.createSession(file && saved() ? { cwd: cwd() || '~', resume: file } : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp' })).id;
+        // A conversation without messages is replaced, not resumed: its account picks come along.
+        const carried = accountPicks();
+        const id =
+          running ??
+          (
+            await daemon.createSession(
+              file && saved()
+                ? { cwd: cwd() || '~', resume: file }
+                : { cwd: cwd() || '~', workspace: ctx.workspace, harness: agy() ? 'agy' : 'omp', ...(Object.keys(carried).length ? { accounts: carried } : {}) },
+            )
+          ).id;
         if (id !== session) followSession(id);
         await untilReady(daemon, id);
         return id;
@@ -755,7 +934,7 @@ function createPane(body, ctx, daemon) {
     let unplaced = null;
     function keepDraft() {
       const key = draftKey();
-      const kept = { ...composer.kept, ...(rewind ? { text: rewind.draft } : {}), pending: selectionPopup.pending() ?? unplaced };
+      const kept = { ...composer.kept, text: rewind ? rewind.draft : typedDraft(), pending: selectionPopup.pending() ?? unplaced };
       if (key) writeDraft(key, kept);
       ctx.setDraft(holds(kept) || selectionPopup.drafted());
     }
@@ -820,7 +999,7 @@ function createPane(body, ctx, daemon) {
       if (state.streaming || agy()) return;
       const point = rewindPoint(state.items, key);
       if (!point) return;
-      rewind = { key, point, draft: rewind?.draft ?? draft.value };
+      rewind = { key, point, draft: rewind?.draft ?? typedDraft() };
       composer.setText(point.text);
       hideSuggestions();
       draft.focus();
@@ -913,7 +1092,8 @@ function createPane(body, ctx, daemon) {
     function takeBack(text) {
       void rpc({ type: 'remove_queued_message', message: text, queue: 'followUp' }).then((res) => {
         if (!res?.success || !res.data?.removed) return;
-        composer.setText(draft.value ? `${text}\n\n${draft.value}` : text);
+        const typed = typedDraft();
+        composer.setText(typed ? `${text}\n\n${typed}` : text);
         draft.focus();
       });
     }
@@ -923,6 +1103,7 @@ function createPane(body, ctx, daemon) {
 
     /** @param {boolean} [now] while the agent works, give it this now (a steer) rather than once the turn ends */
     async function send(now = false) {
+      if (optimizing) return;
       const refused = agy() && !afreshCommand(draft.value) ? agyRefusal(draft.value, state.streaming, state.dialogs.length > 0) : null;
       if (refused) {
         hideSuggestions();
@@ -1041,7 +1222,7 @@ function createPane(body, ctx, daemon) {
       if (!res?.stopped) return;
       const texts = res.restored.map((t) => (isContinueDirective(t) ? '.' : t));
       if (texts.length) {
-        composer.setText([...texts, draft.value].filter(Boolean).join('\n\n'));
+        composer.setText([...texts, typedDraft()].filter(Boolean).join('\n\n'));
         draft.focus();
       }
     }
@@ -1092,6 +1273,19 @@ function createPane(body, ctx, daemon) {
       };
     }
     modelBtn.addEventListener('click', () => openModelPicker(modelBtn, modelMenu, agy() ? null : () => openSignIn(modelBtn)));
+    accountBtn.addEventListener('click', () =>
+      openAccountMenu(accountBtn, {
+        daemon,
+        cache: accounts,
+        current: accountChoice,
+        pick: pickAccount,
+        watch: (fn) => {
+          inUseHeard.add(fn);
+          return () => inUseHeard.delete(fn);
+        },
+        onOpen: readInUse,
+      }),
+    );
     // Each prompt carries the toggle as shown, so a click counts at once; keeping it is only for other windows and later.
     mirrorBtn.addEventListener('click', () => {
       const on = !mirrorOn();
@@ -1107,6 +1301,16 @@ function createPane(body, ctx, daemon) {
           schedule();
         },
       );
+    });
+    optimizeBtn.addEventListener('click', () => {
+      if (optimizing) return optimizing.run.abort();
+      hideSuggestions();
+      if (optimized) {
+        composer.setText(optimized.before);
+        draft.focus();
+        return;
+      }
+      void startOptimize();
     });
     /** omp's providers to sign in to, the ones it is signed in to marked. @param {HTMLElement} anchor */
     const openSignIn = (anchor) =>
@@ -1244,8 +1448,20 @@ function createPane(body, ctx, daemon) {
     const history = createPromptHistory(() => sentPrompts(state.items, state.waiting));
     draft.addEventListener('input', updateSuggestions);
     draft.addEventListener('keydown', (e) => {
-      if (e.isComposing || suggestions.key(e)) return;
+      if (e.isComposing) return;
+      if (e.key === 'Enter' && e.altKey && !(e.shiftKey || e.metaKey || e.ctrlKey) && !optimizeBtn.hidden && !asked()) {
+        e.preventDefault();
+        optimizeBtn.click();
+        return;
+      }
+      if (suggestions.key(e)) return;
       if (e.key === 'Enter' && asked()) return;
+      // The draft is the search's until it ends: Esc stops it, and nothing sends or replaces what it shows.
+      if (optimizing) {
+        if (e.key === 'Escape') optimizing.run.abort();
+        if (e.key === 'Enter' || e.key === 'Tab') e.preventDefault();
+        return;
+      }
       const plain = !(e.shiftKey || e.altKey || e.metaKey || e.ctrlKey);
       const offer = e.key === 'Tab' && plain && !draft.value ? offered() : null;
       if (offer) {
@@ -1305,7 +1521,7 @@ function createPane(body, ctx, daemon) {
       if (dialog && !answered.has(dialog.id)) answerDialog(dialog, { cancelled: true });
     });
     sendBtn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || sendBtn.disabled || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
+      if (e.button !== 0 || sendBtn.disabled || optimizing || !forkable() || afreshCommand(draft.value) || researchPrompt(draft.value) === '' || improveId(draft.value) !== null) return;
       const prompt = forkPrompt(draft.value) ?? researchPrompt(draft.value);
       const outgoing = prompt !== null ? composer.compose({ withCards: true, draft: () => prompt }) : composer.compose({ withCards: !isCommand(draft.value) });
       const line = outgoing.message.replace(/\s+/g, ' ').trim();
@@ -1694,6 +1910,13 @@ function createPane(body, ctx, daemon) {
         modelBtn.replaceChildren(...(chipProvider ? [providerIcon(chipProvider)] : []), el('span', 'omp-model-name', chipName), ...(chipEffort ? [el('span', 'omp-model-effort', chipEffort)] : []));
         modelBtn.setAttribute('aria-label', `Model: ${chipName}${chipEffort ? `, effort ${chipEffort}` : ''}`);
       }
+      if (!agy()) accounts.ensure();
+      const account = accountChoice();
+      accountBtn.hidden = account === null;
+      if (account) {
+        accountChipKey = drawAccountChip(accountBtn, account, accountChipKey);
+        if (live && inUse?.session !== session) readInUse();
+      }
       // A saved conversation whose id is not known yet (still loading, or waking) keeps what Mirror showed, rather than flicker.
       const target = daemon.settings()?.mirrorModel;
       if (ompId() !== null || (file === null && !saved())) {
@@ -1703,6 +1926,8 @@ function createPane(body, ctx, daemon) {
           mirrorBtn.setAttribute('aria-pressed', String(mirrorOn()));
         }
       }
+      drawOptimize();
+      drawHint();
       node.classList.toggle('is-agy', agy());
       const known = meta()?.harness ?? asleep?.harness;
       if (known && (known === 'agy') !== (params().harness === 'agy')) ctx.setParams({ harness: known === 'agy' ? 'agy' : null });
@@ -1712,23 +1937,30 @@ function createPane(body, ctx, daemon) {
     function drawComposer() {
       composer.root.classList.toggle('is-waking', waking !== null);
       const hints = coarse.matches ? '' : agy() ? '. @ files, # pull requests, / commands' : '. @ files, # pull requests, / commands, ! shell';
-      const steerKey = MAC ? '⌘↵' : 'Ctrl+↵';
       const busy = agy()
         ? `Antigravity is working…${coarse.matches ? '' : ' (Esc stops)'}`
         : coarse.matches
           ? 'Queue a message for when it’s done'
           : 'Queue a message for when it’s done · Esc stops';
       const asking = asked();
+      // A question's form takes the box: the search gives it back as the user wrote it.
+      if (asking && optimizing) optimizing.run.abort();
       const seconds = typeof asking?.timeout === 'number' ? Math.round(asking.timeout / 1000) : null;
       composer.setAnswer(asking && { waits: seconds === null ? null : `Sends the preselected answers after ${seconds} s` });
       draft.placeholder = asking ? 'Add a note to your answer…' : state.streaming ? busy : (offered() ?? `Ask anything${hints}`);
-      composer.setHint(!state.streaming ? '↵ send · ⇧↵ new line' : agy() ? '' : `↵ queue · ${steerKey} send now`);
+      drawHint();
       if (state.editorText && state.editorText.seq > editorSeen) {
         editorSeen = state.editorText.seq;
         composer.setText(state.editorText.text);
         updateSuggestions();
         draft.focus();
       }
+    }
+
+    /** What Enter does, and the Optimize key while its chip shows. */
+    function drawHint() {
+      const optimizeKey = optimizeBtn.hidden ? '' : ` · ${MAC ? '⌥↵' : 'Alt+↵'} optimize`;
+      composer.setHint(!state.streaming ? `↵ send · ⇧↵ new line${optimizeKey}` : agy() ? '' : `↵ queue · ${MAC ? '⌘↵' : 'Ctrl+↵'} send now`);
     }
 
     function fillCarried() {
@@ -1741,7 +1973,8 @@ function createPane(body, ctx, daemon) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let coldTimer;
     function drawCold() {
-      const at = coldAfterMs === null || agy() ? null : coldAt(state, coldAfterMs);
+      // The phone shows one conversation at a time, so dimming it marks nothing apart and only makes it harder to read.
+      const at = coldAfterMs === null || agy() || body.closest('.phone') ? null : coldAt(state, coldAfterMs);
       const wait = at === null ? null : at - Date.now();
       node.classList.toggle('is-cold', wait !== null && wait <= 0);
       clearTimeout(coldTimer);
@@ -1778,6 +2011,7 @@ function createPane(body, ctx, daemon) {
         case 'improvements':
           return fresh() ? 'transcript' : null;
         case 'mirror':
+        case 'accounts':
           return 'toolbar';
       }
     }
@@ -1876,6 +2110,7 @@ function createPane(body, ctx, daemon) {
       recapTarget: () => ({ id: ompId(), journal: file, name: conversationName(state) ?? params().name ?? null, cwd: cwd() || null }),
       destroy() {
         closed = true;
+        optimizing?.run.abort();
         unsubscribe();
         lines.destroy();
         info.destroy();

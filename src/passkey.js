@@ -1,4 +1,4 @@
-/** What the phone's passkey signs, shared by the daemon that checks it and the phone's page. */
+/** What a device's passkey signs, shared by the daemon that checks it and the remote page. */
 
 export const PASSKEY_HEADER = 'x-cockpit-passkey';
 export const NONCE_BYTES = 32;

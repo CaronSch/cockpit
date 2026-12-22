@@ -2,9 +2,11 @@
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
 import { setPullHosts } from '../github/pr-refs.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TaildropDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, Enrolment, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TailnetDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { DeviceKind } from '../../daemon/device-lock.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorChoices, MirrorModel } from '../../daemon/mirror.js' */
+/** @import { OptimizePrompt } from '../../daemon/prompt-optimizer.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
 /** @import { Pinned } from '../../daemon/pins.js' */
@@ -21,6 +23,7 @@ import { setPullHosts } from '../github/pr-refs.js';
 /** @import { StatsReport } from '../../daemon/stats.js' */
 /** @import { ConnectorChange, ConnectorProposal, ConnectorsView } from '../../daemon/wire.js' */
 /** @import { AccountsMode, AccountsView } from '../../daemon/accounts.js' */
+/** @import { AccountPicks, AllAccountPicks } from '../../daemon/account-picks.js' */
 /** @import { Annotation, AnnotationPatch, NewAnnotation } from '../../daemon/annotations.js' */
 /** @import { LoginState, SetupStatus } from '../../daemon/setup.js' */
 /** @import { BackupExport, BackupGroup, BackupPreview } from '../../daemon/backup.js' */
@@ -91,6 +94,7 @@ export class DaemonError extends Error {
  *   dismissAsk(): Promise<void>,
  *   askSeen(): Promise<void>,
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
+ *   optimizePrompt: OptimizePrompt,
  *   conversation(file: string): Promise<Conversation>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
  *   watchSubagent(file: string, fn: () => void): () => void,
@@ -133,7 +137,10 @@ export class DaemonError extends Error {
  *   renameAccount(key: string, name: string): Promise<void>,
  *   removeAccount(provider: string, credentialId: number): Promise<{ warning: string | null }>,
  *   onAccounts(fn: () => void): () => void,
- *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null, harness?: Harness }): Promise<SessionMeta>,
+ *   accountPicks(): AllAccountPicks,
+ *   onAccountPicks(fn: () => void): () => void,
+ *   pickAccount(ompId: string, provider: string, key: string | null): Promise<void>,
+ *   createSession(options: { cwd: string, resume?: string, fork?: string, prompt?: string, workspace?: string | null, harness?: Harness, accounts?: AccountPicks | null }): Promise<SessionMeta>,
  *   seen(session: string): Promise<void>,
  *   end(session: string): Promise<void>,
  *   prompt(session: string, message: string, behavior?: PromptBehavior | null, mirror?: string | false): Promise<PromptResult>,
@@ -143,6 +150,8 @@ export class DaemonError extends Error {
  *   respondUi(session: string, response: Record<string, unknown>): Promise<void>,
  *   listFiles(dir: string): Promise<DirListing>,
  *   textFile(path: string): Promise<TextFile>,
+ *   fetchText(url: string): Promise<string>,
+ *   fetchBlob(url: string): Promise<Blob>,
  *   wikiTarget(target: string, from: string): Promise<{ path: string }>,
  *   saveTextFile(path: string, text: string, base: string): Promise<{ ok: true, file: TextFile } | { ok: false, current: TextFile }>,
  *   onUiChange(fn: (outdated: boolean) => void): () => void,
@@ -207,10 +216,12 @@ export class DaemonError extends Error {
  *   remote(): RemoteState | null,
  *   onRemote(fn: () => void): () => void,
  *   remoteInfo(): Promise<RemoteInfo>,
- *   phoneDevices(): Promise<TaildropDevice[]>,
+ *   enrol(kind: DeviceKind, address: string): Promise<Enrolment>,
+ *   removeDevice(id: string): Promise<void>,
+ *   tailnetDevices(): Promise<TailnetDevice[]>,
  *   sendCertificate(to: string): Promise<void>,
+ *   sendSignIn(to: string): Promise<void>,
  *   renewCertificate(): Promise<void>,
- *   forgetPasskeys(): Promise<void>,
  *   pushKey(): Promise<string>,
  *   subscribePush(subscription: Subscription): Promise<void>,
  *   unsubscribePush(endpoint: string): Promise<void>,
@@ -406,6 +417,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     mirror = next;
     for (const fn of mirrorListeners) fn();
   };
+  /** @type {AllAccountPicks} */
+  let accountPicks = {};
+  /** @type {Set<() => void>} */
+  const accountPicksListeners = new Set();
+  /** @param {AllAccountPicks} next */
+  const setAccountPicks = (next) => {
+    accountPicks = next;
+    for (const fn of accountPicksListeners) fn();
+  };
   /** @type {LoginState | null} */
   let login = null;
   /** @type {Set<() => void>} */
@@ -591,6 +611,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setProblems(hello.problems);
     setTelegram(hello.telegram);
     setMirror(hello.mirror);
+    setAccountPicks(hello.accountPicks ?? {});
     setLogin(hello.login);
     activities = new Map(Object.entries(hello.activity));
     activityChanged();
@@ -638,10 +659,11 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return setTelegram(view);
     }
     if (event.kind === 'mirror') return setMirror(event.mirror);
+    if (event.kind === 'account-picks') return setAccountPicks(event.picks);
     if (event.kind === 'connectors') return connectorListeners.forEach((fn) => fn());
     if (event.kind === 'accounts') return accountListeners.forEach((fn) => fn());
     if (event.kind === 'login') return setLogin(event.login);
-    if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error });
+    if (event.kind === 'remote') return setRemote({ state: event.state, error: event.error, devices: event.devices });
     if (event.kind === 'update') return setUpdate(event.update);
     if (event.kind === 'risks') return setRisks(event.risks);
     if (event.kind === 'improvements') return setImprovements({ hints: event.hints, catalog: event.catalog });
@@ -1033,6 +1055,24 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       const body = await request('/api/reply-suggestion', { method: 'POST', body: JSON.stringify({ prompts, reply }) });
       return body.text;
     },
+    async optimizePrompt(text, signal, tried) {
+      const res = await doFetch('/api/optimize-prompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal });
+      if (!res.ok || !res.body) return check(res, await readJson(res));
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error('the daemon stopped before Optimize finished');
+        const lines = (rest + value).split('\n');
+        rest = lines.pop() ?? '';
+        for (const line of lines) {
+          const said = JSON.parse(line);
+          if (typeof said.candidate === 'string') tried(said.candidate);
+          else if (said.result) return said.result;
+          else throw new Error(said.error ?? 'the daemon answered Optimize with nothing readable');
+        }
+      }
+    },
     conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}`),
     subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
     watchSubagent(file, fn) {
@@ -1182,8 +1222,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       accountListeners.add(fn);
       return () => accountListeners.delete(fn);
     },
-    async createSession({ cwd, resume, fork, prompt, workspace, harness }) {
-      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness }) });
+    accountPicks: () => accountPicks,
+    onAccountPicks(fn) {
+      accountPicksListeners.add(fn);
+      return () => accountPicksListeners.delete(fn);
+    },
+    async pickAccount(ompId, provider, key) {
+      await request(`/api/account-picks/${encodeURIComponent(ompId)}`, { method: 'PUT', body: JSON.stringify({ provider, key }) });
+    },
+    async createSession({ cwd, resume, fork, prompt, workspace, harness, accounts }) {
+      const body = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ cwd, resume, fork, prompt, workspace, harness, accounts }) });
       if (!metas.has(body.session.id)) {
         metas.set(body.session.id, body.session);
         sessionsChanged();
@@ -1208,6 +1256,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     listFiles: (dir) => request(`/api/files?dir=${encodeURIComponent(dir)}`),
     textFile: (path) => request(`/api/text?path=${encodeURIComponent(path)}`),
+    async fetchText(url) {
+      const res = await doFetch(url);
+      if (!res.ok) throw new DaemonError(res.status, `the daemon answered ${res.status}`);
+      return res.text();
+    },
+    async fetchBlob(url) {
+      const res = await doFetch(url);
+      if (!res.ok) throw new DaemonError(res.status, `the daemon answered ${res.status}`);
+      return res.blob();
+    },
     wikiTarget: (target, from) => request(`/api/wiki?${new URLSearchParams({ target, from })}`),
     async saveTextFile(path, text, base) {
       const result = await save('/api/text', { path, text, base }, false);
@@ -1328,15 +1386,19 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       return () => remoteListeners.delete(fn);
     },
     remoteInfo: () => request('/api/remote'),
-    phoneDevices: async () => (await request('/api/remote/devices')).devices,
+    enrol: (kind, address) => request('/api/remote/enrol', { method: 'POST', body: JSON.stringify({ kind, address }) }),
+    async removeDevice(id) {
+      await request(`/api/remote/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
+    tailnetDevices: async () => (await request('/api/remote/tailnet')).devices,
     async sendCertificate(to) {
       await request('/api/remote/certificate', { method: 'POST', body: JSON.stringify({ to }) });
     },
+    async sendSignIn(to) {
+      await request('/api/remote/sign-in', { method: 'POST', body: JSON.stringify({ to }) });
+    },
     async renewCertificate() {
       await request('/api/remote/certificate/renew', { method: 'POST' });
-    },
-    async forgetPasskeys() {
-      await request('/api/remote/passkeys', { method: 'DELETE' });
     },
     pushKey: async () => (await request('/api/push')).key,
     async subscribePush(subscription) {
@@ -1390,8 +1452,8 @@ let shared = null;
 
 export const getDaemon = () => (shared ??= createDaemonClient());
 
-/** @param {Partial<ClientEnv>} env */
-export function useScopedDaemon(env) {
+/** A page that must unlock first opens its connection with the locked `fetch`; the phone's follows only what it shows. @param {Partial<ClientEnv>} env @param {{ scoped?: boolean }} [options] */
+export function useDaemon(env, options) {
   if (shared) throw new Error('the page’s daemon connection is already open');
-  shared = createDaemonClient(env, { scoped: true });
+  shared = createDaemonClient(env, options);
 }
