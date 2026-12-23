@@ -306,9 +306,10 @@ describe('loadOrchestrator MCP lifecycle, watch delivery, and host tools', () =>
         await orch.startWorkflow({ input: { goal: 'duplicate' } }, { sessionFile: '/tmp/other.jsonl', session: 's_other', cwd: dir });
         assert.equal(orch.view()?.watches[0].target.sessionFile, '/tmp/j1.jsonl');
 
-        // Rewind moves watched target journal.
+        // Rewind moves watched target journal; drain watchRun's initial background poll before mutating mock state.
         await orch.moved('/tmp/j1.jsonl', '/tmp/j2.jsonl');
         assert.equal(orch.view()?.watches[0].target.sessionFile, '/tmp/j2.jsonl');
+        await orch.pollNow();
 
         // First delivery attempt fails -> records deliveryError and does NOT suppress retry on the next poll.
         openQuestions = [{ runId: 'run-42', name: 'approve-export', kind: 'export_approval', title: 'Approve @secrets/key.pem export', choices: ['export', 'keep_only'] }];
@@ -342,7 +343,9 @@ describe('loadOrchestrator MCP lifecycle, watch delivery, and host tools', () =>
         assert.match(delivered[2].message, /> Status: completed/);
         assert.match(delivered[2].message, /\u2060@\/etc\/passwd/);
 
+        openQuestions = [];
         await orch.resumeWorkflow('run-42');
+        await orch.pollNow();
         assert.equal(orch.view()?.watches[0].deliveredTerminal, false);
         // Same approval wait name after resume still wakes the conversation.
         openQuestions = [{ runId: 'run-42', name: 'approve-export', kind: 'export_approval', title: 'Approve after resume', choices: ['export'] }];
