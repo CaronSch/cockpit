@@ -13,6 +13,7 @@ import subagent from './subagent.js';
 import shell from './shell.js';
 import scheduled from './scheduled.js';
 import runs from './runs.js';
+import campaigns from './campaigns.js';
 
 /** Widgets the palette can add, keyed by type. */
 // A window owns nothing but its settings: closing it ends nothing, but `closed()` runs when its user closes it, `destroy()` whenever it goes.
@@ -72,6 +73,7 @@ import runs from './runs.js';
  * starting settings; `newTab` puts a + in its head that opens another of its type as a tab beside
  * it, with settings drawn from this one's.
  * @typedef {{ type: string, title: string, icon: () => SVGElement, description?: string,
+ *   available?: () => boolean,
  *   newParams?: () => LeafParams,
  *   newTab?: (params: LeafParams) => LeafParams,
  *   mount(body: HTMLElement, ctx: WidgetContext): WidgetInstance }} WidgetDef
@@ -79,7 +81,7 @@ import runs from './runs.js';
 /** @typedef {{ destroy(): void, paramsChanged?(): void, shownChanged?(): void, closed?(): void }} WidgetInstance */
 
 /** @type {readonly WidgetDef[]} */
-const DEFS = [omp, terminal, sessions, timeline, scheduled, runs, plan, subagent, shell, scratchpad, github, file, setup, ...(backupAvailable ? [backup] : [])];
+const DEFS = [omp, terminal, sessions, timeline, scheduled, runs, campaigns, plan, subagent, shell, scratchpad, github, file, setup, ...(backupAvailable ? [backup] : [])];
 
 /** @type {Readonly<Record<string, WidgetDef>>} */
 export const WIDGETS = Object.freeze(Object.fromEntries(DEFS.map((def) => [def.type, def])));

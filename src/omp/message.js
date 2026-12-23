@@ -85,6 +85,12 @@ export function forkPrompt(draft) {
   return match ? (match[1] ?? '').trim() : null;
 }
 
+/** @param {string} draft */
+export function climbPrompt(draft) {
+  const match = /^\/climb(?:\s+([\s\S]*))?$/.exec(draft.trim());
+  return match ? (match[1] ?? '').trim() : null;
+}
+
 /** @param {string} draft @returns {{ archive: boolean, rest: string } | null} */
 export function afreshCommand(draft) {
   const match = /^\/(new|archive)(?:\s+([\s\S]*))?$/.exec(draft.trim());

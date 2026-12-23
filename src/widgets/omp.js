@@ -7,7 +7,8 @@ import { addAsides, addNote, applyEvent, conversationName, createTranscript, nee
 import { renderItem, renderPending, renderTurn, renderResponseMark, renderReview, renderRuns, renderUnreadLine, renderWork, tickCompactions } from '../omp/items-view.js';
 import { renderDialog, renderQuestion } from '../omp/dialogs-view.js';
 import { createComposer } from '../omp/composer.js';
-import { afreshCommand, answerNote, btwQuestion, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { afreshCommand, answerNote, btwQuestion, climbPrompt, composeSideQuestion, forkPrompt, improveId, improvePrompt, isCommand, isContinueDirective, joinMessages, outgoingPrompt, researchPrompt, shellCommand } from '../omp/message.js';
+import { openClimbLauncher } from '../ui/climb-launcher.js';
 import { agyRefusal, commandsFor } from '../omp/commands.js';
 import { openPicker } from '../ui/picker.js';
 import { openModelPicker, providerIcon, shortModelName } from '../ui/model-picker.js';
@@ -64,8 +65,8 @@ import { drawRecap } from '../ui/recap-card.js';
 /**
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
  */
-/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'accounts'} News */
-/** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
+/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'accounts' | 'orchestrator'} News */
+/** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan' | 'orchestrator'} Part */
 /** @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
 const SEEN_EVERY_MS = 60_000;
 const MAX_SUGGESTIONS = 8;
@@ -192,6 +193,7 @@ function createPane(body, ctx, daemon) {
     daemon.onRecaps(() => heard('recaps')),
     daemon.onModelRates(() => heard('rates')),
     daemon.onSchedule(() => heard('schedule')),
+    daemon.onOrchestrator(() => heard('orchestrator')),
     daemon.onPlans(() => heard('plan')),
     daemon.onAnnotations(() => heard('annotations')),
     daemon.onMirror(() => heard('mirror')),
@@ -1120,6 +1122,22 @@ function createPane(body, ctx, daemon) {
       if (afresh) return startAfresh(afresh);
       const aside = btwQuestion(draft.value);
       if (aside !== null) return askAside(aside);
+      const climbing = climbPrompt(draft.value);
+      if (climbing !== null) {
+        if (!daemon.orchestrator()?.features.climb) {
+          return refuse('climb', 'No climb orchestrator is configured on this machine.');
+        }
+        hideSuggestions();
+        composer.setText('');
+        openClimbLauncher({
+          daemon,
+          ctx,
+          cwd: cwd(),
+          target: { sessionFile: file, session, cwd: cwd() },
+          initialGoal: climbing,
+        });
+        return;
+      }
       const research = researchPrompt(draft.value);
       if (research === '') return refuse('research', 'Nothing sent: say what to research, as in /research how do heat pumps compare with gas boilers in running cost.');
       const improvement = improvementPrompt(draft.value);
@@ -1395,7 +1413,7 @@ function createPane(body, ctx, daemon) {
       pulls.close();
       const q = match[1].toLowerCase();
       const names = (/** @type {SlashCommand} */ c) => [c.name, ...c.aliases].map((n) => n.toLowerCase());
-      const all = commandsFor(agy(), state.commands);
+      const all = commandsFor(agy(), state.commands, Boolean(daemon.orchestrator()?.features.climb));
       const starts = all.filter((c) => names(c).some((n) => n.startsWith(q)));
       const commands = [...starts, ...all.filter((c) => !starts.includes(c) && names(c).some((n) => n.includes(q)))].slice(0, MAX_SUGGESTIONS);
       // Enter completes the highlighted command, as in Claude Code, unless what is typed is one already.
@@ -2008,6 +2026,8 @@ function createPane(body, ctx, daemon) {
         case 'schedule':
           if (daemon.inMainChat(file) !== drawnMainChat) return 'all';
           return lines.scheduledChanged() ? 'scheduled' : null;
+        case 'orchestrator':
+          return lines.orchestratorChanged() ? 'orchestrator' : null;
         case 'improvements':
           return fresh() ? 'transcript' : null;
         case 'mirror':
@@ -2065,6 +2085,7 @@ function createPane(body, ctx, daemon) {
           lines.drawRunning(state);
         }
         if (has('scheduled')) lines.drawScheduled();
+        if (has('orchestrator')) lines.drawOrchestrator();
         if (has('plan')) lines.drawPlan();
         if (parts === null) {
           drawComposer();

@@ -132,3 +132,5 @@ export const arrowUpIcon = () => icon('M8 13.5V2.5M3.75 6.75L8 2.5l4.25 4.25', 1
 export const arrowDownIcon = () => icon('M8 2.5v11M3.75 9.25L8 13.5l4.25-4.25', 16);
 
 export const notesIcon = () => icon('M4 2.5h9v11H4zM2.5 5h3M2.5 8h3M2.5 11h3M8 5.5h3M8 8h3', 16);
+
+export const campaignIcon = () => icon('M2.5 12.5L6.5 8.5L9.5 10.5L13.5 4.5M10.5 4.5h3v3', 16);

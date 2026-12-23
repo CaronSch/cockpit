@@ -27,14 +27,18 @@ function createItem(def, description) {
 export function createPalette({ panel, toggle, widgets, drag, onAdd }) {
   toggle.prepend(plusIcon());
   const list = /** @type {HTMLElement} */ (panel.querySelector('.palette-list'));
-  list.replaceChildren(...Object.values(widgets).flatMap((def) => (def.description ? [createItem(def, def.description)] : [])));
+  const render = () =>
+    list.replaceChildren(...Object.values(widgets).flatMap((def) => (def.description && def.available?.() !== false ? [createItem(def, def.description)] : [])));
+  render();
   /** @param {Event} event */
   const itemAt = (event) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('.palette-item'));
 
   let suppressClick = false;
   const hover = openOnHover({ toggle, menu: panel });
   panel.addEventListener('toggle', (event) => {
-    if (/** @type {ToggleEvent} */ (event).newState !== 'open' || hover.hovered()) return;
+    if (/** @type {ToggleEvent} */ (event).newState !== 'open') return;
+    render();
+    if (hover.hovered()) return;
     /** @type {HTMLElement | null} */ (list.querySelector('.palette-item'))?.focus();
   });
   list.addEventListener('pointerdown', (event) => {

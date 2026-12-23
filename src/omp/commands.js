@@ -1,5 +1,5 @@
 /** The slash commands an agent window offers. */
-import { btwQuestion, forkPrompt, improveId, researchPrompt, shellCommand } from './message.js';
+import { btwQuestion, climbPrompt, forkPrompt, improveId, researchPrompt, shellCommand } from './message.js';
 /** @import { SlashCommand } from './transcript.js' */
 
 /** @param {string} name @param {string} hint @param {string} description @returns {SlashCommand} */
@@ -16,10 +16,12 @@ const OMP_ONLY = [
   command('research', '<question>', 'Deep research: subagents search the web, every quote is checked against its page, then a sourced report'),
   command('improve', '<id>', 'Have this agent set up an improvement from your catalog, fitted to you'),
 ];
-const SHADOWED = new Set(['fork', 'new', 'archive', 'btw', 'research', 'improve', 'skill:cockpit-research']);
+const CLIMB_CMD = command('climb', '[goal]', 'Launch an optimization climb on the connected orchestrator');
+const SHADOWED = new Set(['fork', 'new', 'archive', 'btw', 'research', 'improve', 'climb', 'skill:cockpit-research']);
 
-/** @param {boolean} agy @param {SlashCommand[]} own */
-export const commandsFor = (agy, own) => (agy ? [...AFRESH, ...own] : [...OMP_ONLY, ...own.filter((c) => !SHADOWED.has(c.name))]);
+/** @param {boolean} agy @param {SlashCommand[]} own @param {boolean} [canClimb] */
+export const commandsFor = (agy, own, canClimb = false) =>
+  agy ? [...AFRESH, ...own] : [...OMP_ONLY, ...(canClimb ? [CLIMB_CMD] : []), ...own.filter((c) => !SHADOWED.has(c.name))];
 
 /** @param {string} text @param {boolean} streaming @param {boolean} asking */
 export function agyRefusal(text, streaming, asking) {
@@ -27,6 +29,7 @@ export function agyRefusal(text, streaming, asking) {
   if (btwQuestion(text) !== null) return 'side questions (/btw) are omp’s. Ask Antigravity in the conversation instead.';
   if (researchPrompt(text) !== null) return 'deep research (/research) runs on omp.';
   if (improveId(text) !== null) return 'improvements (/improve) are set up by an omp agent.';
+  if (climbPrompt(text) !== null) return 'optimization climbs (/climb) run from an omp conversation.';
   if (shellCommand(text) !== null) return '! commands run through omp. Ask Antigravity to run it, or use a Terminal window.';
   if (!streaming) return null;
   // Worded to stay true once the turn moves on: a note is never rewritten.

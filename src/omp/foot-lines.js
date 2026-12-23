@@ -1,6 +1,7 @@
 /** The line at the foot of an agent window: a chip per kind of work (shells, subagents, scheduled prompts) listing its items on hover or tap, and the plan. */
 import { button, el } from '../ui/dom.js';
-import { bellIcon, crossIcon, smallClockIcon } from '../ui/icons.js';
+import { bellIcon, campaignIcon, crossIcon, smallClockIcon } from '../ui/icons.js';
+import { formatGain } from '../campaigns/charts.js';
 import { errorMessage } from '../ui/format.js';
 import { linkWindow } from '../ui/window-link.js';
 import { openOnHover } from '../ui/hover-menu.js';
@@ -54,10 +55,11 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
   const line = el('div', 'omp-line');
   const running = el('span', 'omp-foot-group');
   const scheduled = el('span', 'omp-foot-group');
+  const orchestrator = el('span', 'omp-foot-group');
   const planChip = button('chip omp-plan-chip');
   line.hidden = planChip.hidden = true;
-  line.append(running, scheduled, planChip);
-  const sync = () => (line.hidden = !running.childElementCount && !scheduled.childElementCount && planChip.hidden);
+  line.append(running, scheduled, orchestrator, planChip);
+  const sync = () => (line.hidden = !running.childElementCount && !scheduled.childElementCount && !orchestrator.childElementCount && planChip.hidden);
   linkWindow(planChip, ctx, {
     type: 'plan',
     params: () => (ompId() === null ? null : { ompId: ompId(), name: daemon.plan(ompId())?.title ?? null }),
@@ -66,6 +68,7 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
   });
   let runningKey = '';
   let scheduledKey = '';
+  let orchestratorKey = '';
   let planKey = '';
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let timer;
@@ -97,9 +100,21 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
     return { shown, key: JSON.stringify(shown) };
   }
 
+  function orchestratorNow() {
+    const view = daemon.orchestrator();
+    const f = file();
+    const s = session();
+    const watches = (view?.watches ?? []).filter((w) => (w.target.sessionFile ? w.target.sessionFile === f : w.target.session !== null && w.target.session === s));
+    return {
+      watches,
+      key: JSON.stringify(watches.map((w) => [w.runId, w.campaignId, w.title, w.status, w.gainPct, w.pendingQuestions.length, w.deliveryError])),
+    };
+  }
+
   return {
     roots: [line],
     scheduledChanged: () => scheduledNow().key !== scheduledKey,
+    orchestratorChanged: () => orchestratorNow().key !== orchestratorKey,
     planChanged: () => planNow().key !== planKey,
 
     /** @param {Transcript} state */
@@ -180,6 +195,47 @@ export function createFootLines({ ctx, daemon, file, session, ompId, name, onErr
       const text = tasks.length ? `${tasks.length} scheduled` : `${unseen} new run${unseen === 1 ? '' : 's'}`;
       const face = [smallClockIcon(), el('span', 'omp-chip-text', text), ...(tasks.length && next ? [el('span', 'omp-chip-kind', `next ${next}`)] : [])];
       scheduled.replaceChildren(...summary({ className: `omp-scheduled-sum${tone}`, face, label: `${text}. Lists them`, head: 'Scheduled', rows: chips }));
+      sync();
+    },
+
+    drawOrchestrator() {
+      const { watches, key } = orchestratorNow();
+      if (key === orchestratorKey) return;
+      orchestratorKey = key;
+      if (!watches.length) {
+        orchestrator.replaceChildren();
+        return sync();
+      }
+      const rows = watches.map((w) => {
+        const asking = w.pendingQuestions.length > 0;
+        const statusText = asking ? 'decision needed' : w.gainPct !== null ? formatGain(w.gainPct) : w.status;
+        const row = button(`chip omp-camp-chip${asking ? ' is-asking' : w.deliveryError ? ' is-failed' : ''}`);
+        row.append(campaignIcon(), el('span', 'omp-chip-kind', statusText), el('span', 'omp-chip-text', w.title || w.workflow));
+        linkWindow(row, ctx, {
+          type: 'campaigns',
+          params: () => ({ campaignId: w.campaignId, runId: w.runId, view: asking ? 'steps' : 'progress' }),
+          same: (shown, wanted) => (wanted.campaignId ? shown.campaignId === wanted.campaignId : shown.runId === wanted.runId),
+          label: () => w.title || 'Campaigns',
+        });
+        row.setAttribute('aria-label', `Campaign ${w.title || w.workflow}: ${statusText}. Opens Campaigns`);
+        return row;
+      });
+      if (rows.length === 1) {
+        orchestrator.replaceChildren(rows[0]);
+      } else {
+        const askingCount = watches.filter((w) => w.pendingQuestions.length > 0).length;
+        const text = `${watches.length} runs${askingCount ? ` · ${askingCount} waiting` : ''}`;
+        const face = [campaignIcon(), el('span', 'omp-chip-text', text)];
+        orchestrator.replaceChildren(
+          ...summary({
+            className: `omp-camp-sum${askingCount ? ' is-asking' : ''}`,
+            face,
+            label: `${text}. Lists them`,
+            head: 'Campaigns',
+            rows,
+          }),
+        );
+      }
       sync();
     },
 

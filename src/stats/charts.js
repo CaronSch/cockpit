@@ -15,7 +15,7 @@ const total = (values) => values.reduce((a, b) => a + b, 0);
  * @param {(i: number) => void} [select]
  * @returns {E}
  */
-function pointable(node, describe, say, select) {
+export function pointable(node, describe, say, select) {
   const markFor = (/** @type {Event} */ event) => event.target instanceof Element ? event.target.closest('[data-i]') : null;
   node.addEventListener('pointerover', (event) => {
     const mark = markFor(event);

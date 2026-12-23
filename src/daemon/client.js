@@ -6,6 +6,7 @@ import { setPullHosts } from '../github/pr-refs.js';
 /** @import { DeviceKind } from '../../daemon/device-lock.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorChoices, MirrorModel } from '../../daemon/mirror.js' */
+/** @import { OrchestratorView } from '../../daemon/orchestrator.js' */
 /** @import { OptimizePrompt } from '../../daemon/prompt-optimizer.js' */
 /** @import { Leaf, Tree } from '../layout/grid-model.js' */
 /** @import { Unread } from '../../daemon/unread.js' */
@@ -194,6 +195,19 @@ export class DaemonError extends Error {
  *   onMirror(fn: () => void): () => void,
  *   setMirror(ompId: string, on: boolean): Promise<void>,
  *   mirrorModels(): Promise<MirrorModel[]>,
+ *   orchestrator(): OrchestratorView | null,
+ *   onOrchestrator(fn: () => void): () => void,
+ *   orchestratorInfo(): Promise<Record<string, any>>,
+ *   startOrchestratorWorkflow(body: Record<string, unknown>): Promise<Record<string, any>>,
+ *   readOrchestratorWorkflow(runId: string): Promise<Record<string, any>>,
+ *   signalOrchestratorWorkflow(runId: string, wait: string, value: Record<string, unknown>): Promise<Record<string, any>>,
+ *   cancelOrchestratorWorkflow(runId: string, reason?: string): Promise<Record<string, any>>,
+ *   resumeOrchestratorWorkflow(runId: string): Promise<Record<string, any>>,
+ *   refreshOrchestratorCampaigns(): Promise<{ campaigns: Array<Record<string, any>> }>,
+ *   orchestratorCampaign(id: string, opts?: { diff?: boolean }): Promise<Record<string, any>>,
+ *   controlOrchestratorCampaign(id: string, body: { expectedRevision: number, verb: string, addSecs?: number }): Promise<Record<string, any>>,
+ *   steerOrchestratorCampaign(id: string, body: { expectedRevision: number, text: string }): Promise<Record<string, any>>,
+ *   verifyOrchestratorCampaign(id: string): Promise<Record<string, any>>,
  *   connectTelegramBot(token: string): Promise<void>,
  *   startTelegramAccount(account: { apiId: number, apiHash: string, phone: string }): Promise<void>,
  *   telegramCode(code: string): Promise<void>,
@@ -412,6 +426,15 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let mirror = {};
   /** @type {Set<() => void>} */
   const mirrorListeners = new Set();
+  /** @type {OrchestratorView | null} */
+  let orchestrator = null;
+  /** @type {Set<() => void>} */
+  const orchestratorListeners = new Set();
+  /** @param {OrchestratorView | null} next */
+  const setOrchestrator = (next) => {
+    orchestrator = next;
+    for (const fn of orchestratorListeners) fn();
+  };
   /** @param {MirrorChoices} next */
   const setMirror = (next) => {
     mirror = next;
@@ -611,6 +634,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setProblems(hello.problems);
     setTelegram(hello.telegram);
     setMirror(hello.mirror);
+    setOrchestrator(hello.orchestrator ?? null);
     setAccountPicks(hello.accountPicks ?? {});
     setLogin(hello.login);
     activities = new Map(Object.entries(hello.activity));
@@ -697,7 +721,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       annotations.set(event.ompId, event.annotations);
       return annotationsChanged();
     }
-    if (event.kind === 'orchestrator') return;
+    if (event.kind === 'orchestrator') return setOrchestrator(event.orchestrator);
     if (event.kind === 'large' || behind.has(event.session)) return hold(event);
     replayArrived();
     deliver(event);
@@ -1323,6 +1347,27 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       await request(`/api/mirror/${encodeURIComponent(ompId)}`, { method: 'PUT', body: JSON.stringify({ on }) });
     },
     mirrorModels: async () => (await request('/api/mirror/models')).models,
+    orchestrator: () => orchestrator,
+    onOrchestrator(fn) {
+      orchestratorListeners.add(fn);
+      return () => orchestratorListeners.delete(fn);
+    },
+    orchestratorInfo: () => request('/api/orchestrator/info'),
+    startOrchestratorWorkflow: (body) => request('/api/orchestrator/workflows', { method: 'POST', body: JSON.stringify(body) }),
+    readOrchestratorWorkflow: (runId) => request(`/api/orchestrator/workflows/${encodeURIComponent(runId)}`),
+    signalOrchestratorWorkflow: (runId, wait, value) =>
+      request(`/api/orchestrator/workflows/${encodeURIComponent(runId)}/signal`, { method: 'POST', body: JSON.stringify({ wait, value }) }),
+    cancelOrchestratorWorkflow: (runId, reason) =>
+      request(`/api/orchestrator/workflows/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }),
+    resumeOrchestratorWorkflow: (runId) => request(`/api/orchestrator/workflows/${encodeURIComponent(runId)}/resume`, { method: 'POST' }),
+    refreshOrchestratorCampaigns: () => request('/api/orchestrator/campaigns'),
+    orchestratorCampaign(id, opts) {
+      const suffix = opts?.diff ? '?diff=1' : '';
+      return request(`/api/orchestrator/campaigns/${encodeURIComponent(id)}${suffix}`);
+    },
+    controlOrchestratorCampaign: (id, body) => request(`/api/orchestrator/campaigns/${encodeURIComponent(id)}/control`, { method: 'POST', body: JSON.stringify(body) }),
+    steerOrchestratorCampaign: (id, body) => request(`/api/orchestrator/campaigns/${encodeURIComponent(id)}/steer`, { method: 'POST', body: JSON.stringify(body) }),
+    verifyOrchestratorCampaign: (id) => request(`/api/orchestrator/campaigns/${encodeURIComponent(id)}/verify`),
     telegram: () => telegram,
     onTelegram(fn) {
       telegramListeners.add(fn);

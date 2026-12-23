@@ -840,6 +840,9 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/orchestrator/workflows/:id/resume': api({
           POST: queued(async (req) => json(await orchestrator.resumeWorkflow(req.params.id))),
         }),
+        '/api/orchestrator/campaigns': api({
+          GET: queued(async () => json({ campaigns: await orchestrator.listCampaigns() })),
+        }),
         '/api/orchestrator/campaigns/:id': api({
           GET: queued(async (req) => {
             const params = new URL(req.url).searchParams;
