@@ -29,6 +29,7 @@ import { loadSchedule, scheduleTools } from '../daemon/schedule.js';
 import { loadProblems } from '../daemon/problems.js';
 import { loadTelegram } from '../daemon/telegram.js';
 import { loadMirror } from '../daemon/mirror.js';
+import { loadOrchestrator } from '../daemon/orchestrator.js';
 import { loadAccountPicks } from '../daemon/account-picks.js';
 import { askReviewer, createDecisionReviews } from '../daemon/decisions.js';
 import { createPlans } from '../daemon/plans.js';
@@ -263,6 +264,7 @@ beforeAll(async () => {
     problems,
     telegram,
     mirror: await loadMirror({ stateFile: join(cwd, 'state', 'mirror-conversations.json'), ompPath: FAKE_OMP, settings }),
+    orchestrator: await loadOrchestrator({ configFile: join(cwd, 'state', 'orchestrator.json'), watchFile: join(cwd, 'state', 'orchestrator-watches.json'), delivery }),
     accountPicks: await loadAccountPicks({ file: join(cwd, 'state', 'account-picks.json') }),
     setup,
     remote,

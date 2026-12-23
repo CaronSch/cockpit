@@ -697,6 +697,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       annotations.set(event.ompId, event.annotations);
       return annotationsChanged();
     }
+    if (event.kind === 'orchestrator') return;
     if (event.kind === 'large' || behind.has(event.session)) return hold(event);
     replayArrived();
     deliver(event);

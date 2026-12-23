@@ -10,6 +10,7 @@ import { loadSchedule, scheduleTools } from './schedule.js';
 import { loadProblems, problemTools } from './problems.js';
 import { loadTelegram, telegramTools } from './telegram.js';
 import { loadMirror } from './mirror.js';
+import { loadOrchestrator, orchestratorTools } from './orchestrator.js';
 import { connectBot } from './telegram-bot.js';
 import { resumeUser, startUserLogin } from './telegram-user.js';
 import { askReviewer, createDecisionReviews, isReviewsFile } from './decisions.js';
@@ -154,6 +155,7 @@ const hub = createHub({
     if (next) {
       void schedule.moved(file, next);
       void telegram.moved(file, next).catch((err) => console.error(`[daemon] could not move the Telegram links of ${file}:`, err));
+      void orchestrator.moved(file, next).catch((err) => console.error(`[daemon] could not move the orchestrator watches of ${file}:`, err));
     }
     void history.archive(file).catch((err) => {
       if (!(err instanceof Refused && err.status === 400)) console.error(`[daemon] could not archive the journal a rewind left (${file}):`, err);
@@ -190,6 +192,7 @@ const hub = createHub({
         connectorTools(connectors, (meta) => hub.activity()[meta.id]?.name ?? null),
         ...(planning ? [planTools(() => plans)] : []),
         ...(telegram.connected() ? [telegramTools(telegram)] : []),
+        ...(orchestrator.configured() ? [orchestratorTools(orchestrator)] : []),
       ),
       extensions: memory === 'off' ? [] : [MEMORY],
       overlays: [accountsOverlay(picksFor(conversation)), connectorsOverlay(cwd)].filter((o) => o !== null),
@@ -292,6 +295,11 @@ const schedule = await loadSchedule({
   deliver: delivery.deliver,
   archivedFrom: (file) => history.archivedFrom(file),
 }).catch(unreadable);
+const orchestrator = await loadOrchestrator({
+  configFile: join(stateDir, 'orchestrator.json'),
+  watchFile: join(stateDir, 'orchestrator-watches.json'),
+  delivery,
+}).catch(unreadable);
 const scratchpadDir = join(stateDir, 'scratchpads');
 const setup = createSetup({ ompPath, ghPath, tailscalePath });
 // Accounts may have changed while the daemon was down.
@@ -371,6 +379,7 @@ const daemon = createDaemon({
   problems,
   telegram,
   mirror,
+  orchestrator,
   accountPicks,
   setup,
   remote,
@@ -420,6 +429,7 @@ void accountsChecked.then(() => wakeInterrupted(stateDir, delivery.deliver));
 updates.start();
 risks.start();
 improvements.start();
+orchestrator.start();
 
 let stopping = false;
 async function stopWork() {
@@ -428,6 +438,7 @@ async function stopWork() {
   bugbot.stop();
   stopWatchingConnectors();
   setup.login.cancel();
+  await orchestrator.stop();
   await Promise.all([hub.closeAll(), terminals.closeAll(), telegram.stop(), mirror.stop()]);
   // Count sessions as they close, before freezing the stores.
   await stats.close();

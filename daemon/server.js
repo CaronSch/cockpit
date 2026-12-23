@@ -54,6 +54,7 @@ import { CONTENT_TYPES, PAGE_FILES, STATIC_DIRS, VENDOR_FILES, createUiVersion }
 /** @import { Problems } from './problems.js' */
 /** @import { Telegram, TelegramView } from './telegram.js' */
 /** @import { MirrorChoices, MirrorStore } from './mirror.js' */
+/** @import { OrchestratorStore, OrchestratorView } from './orchestrator.js' */
 /** @import { AccountPicks, AccountPicksStore, AllAccountPicks } from './account-picks.js' */
 /** @import { DecisionReviews } from './decisions.js' */
 /** @import { Plan, Plans } from './plans.js' */
@@ -332,11 +333,11 @@ const loopbackListener = (hostname, port) => ({ hostname, port, hosts: LOOPBACK_
 
 /** @import { Backups } from './backup.js' */
 /**
- * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, accountPicks: AccountPicksStore, setup: Setup, remote: RemoteAccess, deviceLock: DeviceLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, optimizePrompt: OptimizePrompt, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
+ * @typedef {{ hub: Hub, history: History, scratchpads: Scratchpads, attachments: Attachments, workspaces: Workspaces, origins: OriginsStore, unread: UnreadStore, pins: PinsStore, forks: ForksStore, forker: Forker, decisions: DecisionReviews, plans: Plans, annotations: Annotations, asides: Asides, recaps: RecapsStore, modelRates: ModelRates, settings: SettingsStore, github: Github, delivery: Delivery, bugbot: BugbotStore, schedule: Schedule, problems: Problems, telegram: Telegram, mirror: MirrorStore, orchestrator: OrchestratorStore, accountPicks: AccountPicksStore, setup: Setup, remote: RemoteAccess, deviceLock: DeviceLock, push: PushStore, terminals: Terminals, asks: Asks, suggestReply: SuggestReply, optimizePrompt: OptimizePrompt, restart: () => void, updates: Updates, risks: Risks, improvements: Improvements, stats: Stats, connectors: Connectors, accounts: Accounts, backups: Backups, token: string, root: string, config: DaemonConfig }} DaemonOptions
  */
 
 /** @param {DaemonOptions} options */
-export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, accountPicks, setup, remote, deviceLock, push, terminals, asks, suggestReply, optimizePrompt, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
+export function createDaemon({ hub, history, scratchpads, attachments, workspaces, origins, unread, pins, forks, forker, decisions, plans, annotations, asides, recaps, modelRates, settings, github, delivery, bugbot, schedule, problems, telegram, mirror, orchestrator, accountPicks, setup, remote, deviceLock, push, terminals, asks, suggestReply, optimizePrompt, restart, updates, risks, improvements, stats, connectors, accounts, backups, token, root, config }) {
   const rootDir = resolve(root);
   const pageFiles = PAGE_FILES.map((page) => resolve(rootDir, page));
   const workbenchPage = resolve(rootDir, 'index.html');
@@ -375,7 +376,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
           replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), accountPicks: phone ? {} : accountPicks.all(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), orchestrator: phone ? null : orchestrator.view(), accountPicks: phone ? {} : accountPicks.all(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
@@ -415,6 +416,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             : [
                 scratchpads.subscribe((/** @type {string} */ id, /** @type {Scratchpad} */ pad) => data({ kind: 'scratchpad', id, ...pad })),
                 telegram.subscribe((/** @type {TelegramView} */ view) => data({ kind: 'telegram', ...view })),
+                orchestrator.subscribe((/** @type {OrchestratorView | null} */ view) => data({ kind: 'orchestrator', orchestrator: view })),
                 accounts.subscribe(() => data({ kind: 'accounts' })),
                 accountPicks.subscribe((/** @type {AllAccountPicks} */ picks) => data({ kind: 'account-picks', picks })),
                 setup.login.subscribe((/** @type {LoginState | null} */ login) => data({ kind: 'login', login })),
@@ -798,6 +800,85 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             await mirror.choose(ompIdOf(req), on);
             return noContent();
           },
+        }),
+        '/api/orchestrator/info': api({
+          GET: queued(async () => json(await orchestrator.info())),
+        }),
+        '/api/orchestrator/workflows': api({
+          GET: queued(async (req) => {
+            const params = new URL(req.url).searchParams;
+            const status = params.get('status') ?? undefined;
+            const tag = params.get('tag') ?? undefined;
+            const limitRaw = params.get('limit');
+            const limit = limitRaw && Number.isInteger(Number(limitRaw)) ? Number(limitRaw) : undefined;
+            return json(await orchestrator.listWorkflows({ ...(status ? { status } : {}), ...(tag ? { tag } : {}), ...(limit ? { limit } : {}) }));
+          }),
+          POST: queued(async (req) => {
+            const body = (await readJson(req)) ?? {};
+            const target = body.target == null ? null : asTarget(body.target);
+            return json(await orchestrator.startWorkflow(body, target), 201);
+          }),
+        }),
+        '/api/orchestrator/workflows/:id': api({
+          GET: queued(async (req) => json(await orchestrator.readWorkflow(req.params.id))),
+        }),
+        '/api/orchestrator/workflows/:id/signal': api({
+          POST: queued(async (req) => {
+            const body = (await readJson(req)) ?? {};
+            if (typeof body.wait !== 'string' || !body.wait || !body.value || typeof body.value !== 'object') {
+              throw new Refused(400, 'expected { wait: string, value: object }');
+            }
+            return json(await orchestrator.signalWorkflow(req.params.id, body.wait, body.value));
+          }),
+        }),
+        '/api/orchestrator/workflows/:id/cancel': api({
+          POST: queued(async (req) => {
+            const body = (await readJson(req)) ?? {};
+            return json(await orchestrator.cancelWorkflow(req.params.id, typeof body.reason === 'string' ? body.reason : undefined));
+          }),
+        }),
+        '/api/orchestrator/workflows/:id/resume': api({
+          POST: queued(async (req) => json(await orchestrator.resumeWorkflow(req.params.id))),
+        }),
+        '/api/orchestrator/campaigns/:id': api({
+          GET: queued(async (req) => {
+            const params = new URL(req.url).searchParams;
+            return json(
+              await orchestrator.getCampaign({
+                campaignId: req.params.id,
+                includeDiff: params.get('diff') === '1',
+                includeVerify: params.get('verify') === '1',
+              }),
+            );
+          }),
+        }),
+        '/api/orchestrator/campaigns/:id/control': api({
+          POST: queued(async (req) => {
+            const body = (await readJson(req)) ?? {};
+            if (!Number.isInteger(body.expectedRevision) || typeof body.verb !== 'string') {
+              throw new Refused(400, 'expected { expectedRevision: integer, verb: string }');
+            }
+            return json(
+              await orchestrator.controlCampaign({
+                campaignId: req.params.id,
+                expectedRevision: body.expectedRevision,
+                verb: body.verb,
+                addSecs: Number.isInteger(body.addSecs) ? body.addSecs : undefined,
+              }),
+            );
+          }),
+        }),
+        '/api/orchestrator/campaigns/:id/steer': api({
+          POST: queued(async (req) => {
+            const body = (await readJson(req)) ?? {};
+            if (!Number.isInteger(body.expectedRevision) || typeof body.text !== 'string' || !body.text.trim()) {
+              throw new Refused(400, 'expected { expectedRevision: integer, text: string }');
+            }
+            return json(await orchestrator.steerCampaign({ campaignId: req.params.id, expectedRevision: body.expectedRevision, text: body.text.trim() }));
+          }),
+        }),
+        '/api/orchestrator/campaigns/:id/verify': api({
+          GET: queued(async (req) => json(await orchestrator.verifyCampaign(req.params.id))),
         }),
         '/api/account-picks/:id': api({
           PUT: async (req) => {
