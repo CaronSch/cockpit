@@ -51,7 +51,7 @@ body {
 }
 
 /* Only the page's scrollers move under a finger (phone.js), and their ends never drag the page. */
-.phone :is(.widget-body, .sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup, textarea),
+.phone :is(.widget-body, .sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup, .omp-cards, textarea),
 :is(.context-menu, .picker, .model-picker, .recap-card):popover-open,
 :is(.picker-list, .model-list, .model-effort-list) {
   overscroll-behavior: contain;
