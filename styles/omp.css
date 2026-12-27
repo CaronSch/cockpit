@@ -3167,7 +3167,7 @@ blockquote.omp-quote-preview {
 
 .omp-cards-note {
   flex-basis: 100%;
-  margin: 0;
+  margin: 0 0 2px;
   color: var(--color-text-faint);
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }

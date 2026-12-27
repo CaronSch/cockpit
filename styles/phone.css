@@ -393,6 +393,10 @@ body:has(.phone.is-edge-dragging) {
   max-height: none;
 }
 
+.phone .omp-dock > .omp-suggest {
+  flex: 0 1 auto;
+}
+
 .phone .omp-compose-row {
   padding: 10px 8px 8px 18px;
   border-radius: 28px;
