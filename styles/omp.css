@@ -3154,15 +3154,20 @@ blockquote.omp-quote-preview {
   border-left-color: var(--color-ask);
 }
 
+/* The padding, taken back by the margin, keeps the remove buttons on the cards' corners from being clipped. */
 .omp-cards {
   display: flex;
+  flex-grow: 1;
   flex-wrap: wrap;
   gap: var(--space-1);
+  margin: -6px -6px 0 0;
+  padding: 6px 6px 0 0;
+  overflow-y: auto;
 }
 
 .omp-cards-note {
   flex-basis: 100%;
-  margin: 0;
+  margin: 0 0 2px;
   color: var(--color-text-faint);
   font: var(--weight-regular) var(--text-xs) / 1.4 var(--font-ui);
 }

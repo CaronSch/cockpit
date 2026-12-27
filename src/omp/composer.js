@@ -17,8 +17,10 @@ import { composeMessage, shellCommand } from './message.js';
 /** @typedef {CommentCard | { kind: 'file', name: string, size: number, path: string }} KeptCard */
 /** @typedef {{ text: string, cards: KeptCard[] }} Kept */
 
-// The draft never grows past this share of the pane, nor shrinks its cap below MIN_MAX_PX.
+// The draft and the cards and note over it never grow past this share of the pane together, nor
+// does that shrink below MIN_MAX_PX; past their own share the cards scroll, so Send stays in reach.
 const MAX_SHARE = 0.5;
+const CARDS_SHARE = 0.25;
 const MIN_MAX_PX = 120;
 const EXCERPT_CHARS = 80;
 
@@ -53,6 +55,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const cards = el('div', 'omp-cards');
   cards.hidden = true;
   const heldNote = el('p', 'omp-cards-note', 'These wait for your next prompt: the command runs without them.');
+  heldNote.hidden = true;
   const editor = el('div', 'omp-card-editor');
   editor.hidden = true;
   const mark = el('div', 'omp-shell-mark');
@@ -109,7 +112,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   const answerFoot = el('div', 'omp-compose-foot omp-answer-foot');
   answerFoot.hidden = true;
   answerFoot.append(dismissBtn, waits, submitBtn);
-  row.append(cards, editor, field, foot, answerFoot, picker);
+  row.append(heldNote, cards, editor, field, foot, answerFoot, picker);
   root.append(mark, row);
   tabIndent(root);
 
@@ -120,13 +123,14 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   /** @type {Set<string>} */
   const previews = new Set();
 
-  const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE);
+  const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE) - cards.offsetHeight - heldNote.offsetHeight;
   /** The marks follow the draft's scroll, and leave room for its scrollbar where one takes width. */
   const follow = () => {
     marks.style.setProperty('--draft-bar', `${draft.offsetWidth - draft.clientWidth}px`);
     marks.scrollTop = draft.scrollTop;
   };
   const fit = () => {
+    cards.style.maxHeight = `${pane.clientHeight * CARDS_SHARE}px`;
     autosize(draft, { max: maxHeight() });
     follow();
   };
@@ -193,6 +197,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
       items = [...items, card];
     }
     drawCards();
+    showLastCard();
   }
 
   /** @param {Card} card */
@@ -264,10 +269,16 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
 
   function drawCards() {
     const held = shell && items.length > 0;
+    heldNote.hidden = !held;
     cards.classList.toggle('is-held', held);
-    cards.replaceChildren(...(held ? [heldNote] : []), ...items.map(cardView));
+    cards.replaceChildren(...items.map(cardView));
     cards.hidden = items.length === 0;
+    fit();
     onChange();
+  }
+
+  function showLastCard() {
+    cards.scrollTop = cards.scrollHeight;
   }
 
   function drawMode() {
@@ -396,6 +407,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     addComment(quote, comment, annotation) {
       items = [...items, { kind: 'comment', quote, comment, annotation }];
       drawCards();
+      showLastCard();
     },
     /** @param {string} id @param {string | null} comment */
     annotationChanged(id, comment) {
