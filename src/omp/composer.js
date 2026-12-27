@@ -17,8 +17,8 @@ import { composeMessage, shellCommand } from './message.js';
 /** @typedef {CommentCard | { kind: 'file', name: string, size: number, path: string }} KeptCard */
 /** @typedef {{ text: string, cards: KeptCard[] }} Kept */
 
-// The draft and the cards over it never grow past this share of the pane together, nor does that
-// shrink below MIN_MAX_PX; past their own share the cards scroll, so Send stays in reach.
+// The draft and the cards and note over it never grow past this share of the pane together, nor
+// does that shrink below MIN_MAX_PX; past their own share the cards scroll, so Send stays in reach.
 const MAX_SHARE = 0.5;
 const CARDS_SHARE = 0.25;
 const MIN_MAX_PX = 120;
@@ -123,7 +123,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   /** @type {Set<string>} */
   const previews = new Set();
 
-  const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE) - cards.offsetHeight;
+  const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE) - cards.offsetHeight - heldNote.offsetHeight;
   /** The marks follow the draft's scroll, and leave room for its scrollbar where one takes width. */
   const follow = () => {
     marks.style.setProperty('--draft-bar', `${draft.offsetWidth - draft.clientWidth}px`);
