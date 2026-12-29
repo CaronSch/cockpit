@@ -152,13 +152,14 @@ export function followConversation(daemon, target, onChange) {
       if (earlier === null || !want || readingAll || typeof journal === 'object') return;
       readingAll = true;
       const to = state;
+      const mine = era;
       daemon
         .conversation(want)
         .then((whole) => {
           addPage(to, { ...whole, messages: whole.messages.slice(0, placeOf(whole.messages, earlier)) });
         })
         .catch((err) => {
-          journal = { error: errorMessage(err) };
+          if (mine === era) journal = { error: errorMessage(err) };
         })
         .finally(() => {
           readingAll = false;
