@@ -20,7 +20,7 @@ export function markUnread(marks, id, at) {
 export function markRead(marks, id, at) {
   const since = marks.since[id];
   if (since === undefined) return marks;
-  if (since > at) return at < marks.from[id] ? marks : { ...marks, from: { ...marks.from, [id]: since }, read: { ...marks.read, [id]: at } };
+  if (since > at) return at <= (marks.read[id] ?? -Infinity) ? marks : { ...marks, from: { ...marks.from, [id]: since }, read: { ...marks.read, [id]: at } };
   return { since: without(marks.since, id), from: without(marks.from, id), read: { ...marks.read, [id]: since } };
 }
 
