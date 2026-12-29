@@ -17,6 +17,7 @@
 /** @import { TelegramView } from './telegram.js' */
 /** @import { MirrorChoices } from './mirror.js' */
 /** @import { AllAccountPicks } from './account-picks.js' */
+/** @import { Earlier } from '../src/omp/transcript.js' */
 
 /** @typedef {'starting' | 'ready' | 'exited' | 'failed'} SessionStatus */
 
@@ -54,7 +55,7 @@
  */
 
 /**
- * agy conversations carry `entries` and empty `messages`.
+ * agy conversations carry `entries` and empty `messages`. `earlier`: `messages` are one page (`src/omp/latest.js`), with more before it.
  * @typedef {{
  *   file: string,
  *   id: string,
@@ -66,6 +67,7 @@
  *   archived?: boolean,
  *   harness?: Harness,
  *   entries?: AcpEntry[],
+ *   earlier?: Earlier | null,
  * }} Conversation
  */
 
@@ -94,6 +96,7 @@
 
 /**
  * `frame` is after protocol-v2 chunk reassembly; `garbled` is undecodable stdout (truncated to 64 KiB).
+ * `earlier` is on the event a page's latest turns start with, when the stream left out what came before (`src/omp/latest.js`).
  * @typedef {(
  *   | { kind: 'session', meta: SessionMeta }
  *   | { kind: 'frame', frame: Record<string, any> }
@@ -102,7 +105,7 @@
  *   | { kind: 'garbled', line: string, error: string }
  *   | { kind: 'acp', dir: 'in' | 'out', message: Record<string, any>, answers?: string }
  *   | { kind: 'acp-history', entries: AcpEntry[] }
- * ) & { seq: number, at: number, session: string }} SessionEvent
+ * ) & { seq: number, at: number, session: string, earlier?: Earlier }} SessionEvent
  */
 
 /**
@@ -182,7 +185,7 @@
  * @typedef {{ kind: 'terminal', id: string } & ({ replay: ScrollbackPart[] } | { data: string })} TerminalEvent
  */
 /** @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
-/** Too large for the stream; read via GET /api/events/:seq (`?brief` for a phone). @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
+/** Too large for the stream; read via GET /api/events/:seq (`?brief` for a phone; `from=` with `earlier.from`). @typedef {{ kind: 'large', session: string, seq: number, earlier?: Earlier }} LargeEvent */
 
 /** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | AccountPicksEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 

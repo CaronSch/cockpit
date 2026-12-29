@@ -47,15 +47,16 @@ function endingBelow(items, y) {
 /**
  * @param {{ transcript: HTMLElement, dock: HTMLElement, node: HTMLElement, ctx: WidgetContext, nodeOf: (key: string) => HTMLElement | null,
  *   streaming: () => boolean, unread: () => boolean, markRead: () => void, windowed: boolean, older: () => number,
- *   undrawn: (key: string) => boolean, drawMore: () => void, drawTo: (key: string | null) => void }} o
+ *   undrawn: (key: string) => boolean, drawMore: () => void, drawTo: (key: string | null) => void, readEarlier: () => Promise<boolean> }} o
  *   `dock` is what stays under the transcript's end: where it floats over the transcript (the
  *   phone), its height reaches the transcript as `--omp-dock`. `nodeOf` finds a drawn entry.
  *   `windowed` (the phone): only the entries near the reader are drawn. `older` counts those above
  *   them still to draw, `undrawn` says whether an entry is one, `drawMore` asks for a draw, and
  *   `drawTo` draws at once back to an entry, or to the first (without a window, whatever a partial
- *   draw left out).
+ *   draw left out). `readEarlier` reads and draws the page of the conversation before the first
+ *   entry, and says whether there was one.
  */
-export function createFollow({ transcript, dock, node, ctx, nodeOf, streaming, unread, markRead, windowed, older, undrawn, drawMore, drawTo }) {
+export function createFollow({ transcript, dock, node, ctx, nodeOf, streaming, unread, markRead, windowed, older, undrawn, drawMore, drawTo, readEarlier }) {
   let following = true;
   /** @type {string | null} */
   let ending = null;
@@ -360,12 +361,13 @@ export function createFollow({ transcript, dock, node, ctx, nodeOf, streaming, u
   let watched = null;
 
   /** @param {'previous' | 'next'} direction */
-  function toResponse(direction) {
+  async function toResponse(direction) {
+    const passed = (/** @type {string} */ key) => {
+      const at = startOf(key);
+      return at?.isConnected ? place(at) - TOP_SLACK_PX < transcript.scrollTop - HOLD_SLACK_PX : undrawn(key);
+    };
+    if (direction === 'previous') while (!responses.some(passed) && (await readEarlier()));
     if (windowed) {
-      const passed = (/** @type {string} */ key) => {
-        const at = startOf(key);
-        return at?.isConnected ? place(at) - TOP_SLACK_PX < transcript.scrollTop - HOLD_SLACK_PX : undrawn(key);
-      };
       if (direction === 'previous') drawTo(responses.findLast(passed) ?? null);
       pin();
     } else {
@@ -444,6 +446,26 @@ export function createFollow({ transcript, dock, node, ctx, nodeOf, streaming, u
       ({ responses, lastResponse, ending, lineKey } = m);
     },
     atEnd: () => following,
+    /** How much is drawn above the view, once it is where it belongs. */
+    roomAbove: () => (following ? bottom() : transcript.scrollTop),
+    /** Draws what comes before the first entry, leaving what the reader reads where it is. @param {() => void} draw */
+    drawAbove(draw) {
+      if (windowed || following) {
+        draw();
+        // At once: a scroll before the next frame would be taken for the draw's doing.
+        return pin();
+      }
+      if (CSS.supports('overflow-anchor', 'auto')) {
+        // The browser holds the text, also as the estimated heights above it become real, but not from the very top.
+        if (transcript.scrollTop < 1) transcript.scrollTop = 1;
+        return draw();
+      }
+      const top = endingBelow(transcript.children, viewTop());
+      const held = top?.classList.contains('omp-earlier') ? top.nextElementSibling : top;
+      const was = held?.getBoundingClientRect().top ?? 0;
+      draw();
+      if (held?.isConnected) transcript.scrollTop += held.getBoundingClientRect().top - was;
+    },
     /** A draw begins; `drawTop` or `drawTo`'s caller puts the view right after it. */
     drawing() {
       if (!drawing) stood = transcript.scrollTop;

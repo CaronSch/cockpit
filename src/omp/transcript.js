@@ -3,7 +3,7 @@ import { json } from '../ui/format.js';
 import { todoPhases } from './todos.js';
 import { btwAsked, isContinueDirective, readAnswerNote } from './message.js';
 import { addToTally, emptyTally } from './spend.js';
-/** @import { Tally } from './spend.js' */
+/** @import { Tally, Tokens } from './spend.js' */
 import { applyAcp } from '../agy/transcript.js';
 /** @import { AcpEntry, SessionEvent, SessionMeta } from '../../daemon/wire.js' */
 /** @import { ConfigOption } from '../agy/transcript.js' */
@@ -101,6 +101,17 @@ import { applyAcp } from '../agy/transcript.js';
 /** @typedef {{ phases: TodoPhase[], updatedInTurn: boolean }} TodoList */
 
 /**
+ * What a window that opens on the latest turns needs of those before them: the first prompt, which may name the
+ * conversation, its cost, what still runs, and the subagents it started.
+ * @typedef {{
+ *   prompt: string | null, cost: { cost: number, unpriced: Array<[string, Tokens]> }, todo: TodoList | null,
+ *   jobs: Job[], handoffs: Array<[string, string]>, runs: ToolRun[], agents: string[],
+ * }} Carry
+ * `before`: when the first message shown was sent, by which the page before it is asked for; `from`: its place in omp's list.
+ * @typedef {{ before: number, from: number, carry?: Carry }} Earlier
+ */
+
+/**
  * @typedef {{ answer: string, status: 'running' | 'complete' | 'cancelled' | 'error' | 'interrupted', error: string | null }} SideAnswer
  */
 
@@ -138,7 +149,11 @@ import { applyAcp } from '../agy/transcript.js';
  *   counted: Set<string>,
  *   nextKey: number,
  *   options: ConfigOption[],
+ *   earlier: number | null,
+ *   firstPrompt: string | null,
+ *   agents: string[],
  * }} Transcript
+ * `earlier`: when the first message here was sent, while the journal holds more before it.
  */
 
 /** @type {ReadonlySet<string>} */
@@ -198,11 +213,15 @@ export function createTranscript() {
     counted: new Set(),
     nextKey: 0,
     options: [],
+    earlier: null,
+    firstPrompt: null,
+    agents: [],
   };
 }
 
 /** @param {Transcript} state @param {SessionEvent} event @returns {Transcript} */
 export function applyEvent(state, event) {
+  if (event.earlier) startAfter(state, event.earlier);
   switch (event.kind) {
     case 'session':
       state.meta = event.meta;
@@ -289,10 +308,54 @@ const NAME_CHARS = 80;
 /** @param {Transcript} state @returns {string | null} */
 export function conversationName(state) {
   if (state.session.name) return state.session.name;
-  const first = state.items.find((i) => i.kind === 'user' && !i.byAgent && i.text.trim());
-  if (first?.kind !== 'user') return null;
-  const flat = first.text.replace(/\s+/g, ' ').trim();
+  const first = firstPrompt(state);
+  if (first === null) return null;
+  const flat = first.replace(/\s+/g, ' ').trim();
   return flat.length > NAME_CHARS ? `${flat.slice(0, NAME_CHARS - 1)}…` : flat;
+}
+
+/** @param {Transcript} state */
+function firstPrompt(state) {
+  if (state.firstPrompt !== null) return state.firstPrompt;
+  const first = state.items.find((i) => i.kind === 'user' && !i.byAgent && i.text.trim());
+  return first?.kind === 'user' ? first.text : null;
+}
+
+/** @param {Transcript} state @returns {Carry} */
+export function carryOf(state) {
+  const runs = [...state.tools.values()];
+  return {
+    // Longer than the name made of it, whatever its spaces.
+    prompt: firstPrompt(state)?.trim().slice(0, 4 * NAME_CHARS) ?? null,
+    cost: { cost: state.cost.cost, unpriced: [...state.cost.unpriced] },
+    todo: state.todo,
+    jobs: [...state.jobs.values()],
+    handoffs: [...state.handoffs],
+    runs: runs.filter((run) => run.status === 'running' || run.handoff?.ended === null),
+    agents: [...new Set([...state.agents, ...runs.flatMap((run) => (run.name === 'task' ? [...(run.handoff ? [run.handoff.job] : []), ...taskNames(run.args)] : []))])],
+  };
+}
+
+/** Lets go of the items so far, for a window that shows only what comes next. @param {Transcript} state @param {Earlier} earlier */
+function startAfter(state, { before, carry: sent }) {
+  state.items = [];
+  state.index.clear();
+  state.toolOwner.clear();
+  state.earlier = before;
+  if (!sent) return;
+  // Each window that replays the event goes on changing its own.
+  const carry = structuredClone(sent);
+  state.firstPrompt = carry.prompt;
+  state.cost = { ...carry.cost, unpriced: new Map(carry.cost.unpriced) };
+  state.todo = carry.todo;
+  state.jobs = new Map(carry.jobs.map((job) => [job.id, job]));
+  state.handoffs = new Map(carry.handoffs);
+  state.agents = carry.agents;
+  for (const run of carry.runs) {
+    state.tools.set(run.id, run);
+    // Its item is among those left out: what it still reports starts no new one.
+    state.toolOwner.set(run.id, `earlier:${run.id}`);
+  }
 }
 
 /** @param {Transcript} state @param {Record<string, any>} frame @param {number} at */
@@ -989,10 +1052,11 @@ function seed(state, messages) {
 
 /**
  * @param {Transcript} state
- * @param {{ messages: any[], title: string | null, model: string | null, thinkingLevel: string | null, entries?: AcpEntry[] }} conversation
+ * @param {{ messages: any[], title: string | null, model: string | null, thinkingLevel: string | null, entries?: AcpEntry[], earlier?: Earlier | null }} conversation
  */
-export function seedConversation(state, { messages, title, model, thinkingLevel, entries }) {
+export function seedConversation(state, { messages, title, model, thinkingLevel, entries, earlier }) {
   if (entries) return void applyAcp(state, { kind: 'acp-history', entries, seq: 0, at: 0, session: '' });
+  if (earlier) startAfter(state, earlier);
   seed(state, messages);
   const [provider, ...id] = model?.split('/') ?? [];
   state.session = {
@@ -1114,6 +1178,7 @@ export function taskNames(args) {
 
 /** @param {Transcript} state @param {string} id */
 function startedHere(state, id) {
+  if (state.agents.some((name) => id === name || id.endsWith(`.${name}`))) return true;
   for (const run of state.tools.values()) {
     if (run.name !== 'task') continue;
     if (run.handoff?.job === id || taskNames(run.args).some((name) => id === name || id.endsWith(`.${name}`))) return true;
