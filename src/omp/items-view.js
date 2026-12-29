@@ -512,7 +512,8 @@ function createReader() {
     if (document.hidden) return document.addEventListener('visibilitychange', waitForSight, { once: true });
     if (readAt === null) return readOn();
     const shown = nodes[0].parentElement;
-    if (!shown) return;
+    // Off the page for good: a copy drawn later plans its own reads.
+    if (!shown?.isConnected) return;
     sight = new IntersectionObserver((entries) => {
       if (!entries[entries.length - 1].isIntersecting) return;
       sight?.disconnect();
