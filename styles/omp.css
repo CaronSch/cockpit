@@ -749,6 +749,8 @@
 .omp-unread-line {
   color: var(--color-accent);
   font-weight: 600;
+  /* It goes once read: what follows it stays in place. */
+  overflow-anchor: none;
 }
 
 .omp-unread-line::before {

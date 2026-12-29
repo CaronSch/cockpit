@@ -73,6 +73,8 @@ import { drawRecap } from '../ui/recap-card.js';
  * @typedef {{ key: string, rev: number | string, render: (drawn: HTMLElement | null) => HTMLElement, when?: string }} Entry
  */
 const SEEN_EVERY_MS = 60_000;
+/** How long the unread line stays once what is under it is read: long enough to see where that starts. */
+const LINE_STAYS_MS = 5_000;
 const MAX_SUGGESTIONS = 8;
 const DRAW_LEAST = 60;
 const DRAW_MS = 8;
@@ -584,6 +586,10 @@ function createPane(body, ctx, daemon) {
     ctx.headActions.addEventListener('keydown', follow.onNavKey);
     /** @type {number | null} */
     let lineFrom = null;
+    /** @type {number | null} */
+    let lineReadTo = null;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let lineTimer;
 
     const dialogs = el('div', 'omp-dialogs');
     const lines = createFootLines({
@@ -970,7 +976,7 @@ function createPane(body, ctx, daemon) {
     /** Reads the page before what is shown once the reader nears its start, or something they left is in it. */
     function wantEarlier() {
       if (state.earlier === null || readingEarlier || earlierFailed !== null || !ctx.shown || !transcript.clientHeight) return;
-      const left = (lineFrom !== null && state.earlier >= lineFrom) || (unplaced !== null && unplaced.at < state.earlier);
+      const left = (lineFrom !== null && state.earlier >= (lineReadTo ?? lineFrom)) || (unplaced !== null && unplaced.at < state.earlier);
       const near = phone ? older.length < SPARE_ENTRIES : follow.roomAbove() < SPARE_VIEWS * transcript.clientHeight;
       if (left || near) void readEarlier();
     }
@@ -1728,6 +1734,8 @@ function createPane(body, ctx, daemon) {
     let heardHolding = null;
     /** @type {number | null} */
     let heardUnread = null;
+    /** @type {number | null} */
+    let heardFrom = null;
     /** @type {WindowActivity} */
     let heardActivity = null;
     const workingEl = el('div', 'omp-working');
@@ -1845,7 +1853,7 @@ function createPane(body, ctx, daemon) {
       let lineKey = null;
       if (lineFrom !== null) {
         const shown = [...before.shown, ...newest.shown];
-        const lineAt = unreadLineAt(shown, lineFrom);
+        const lineAt = unreadLineAt(shown, lineFrom, lineReadTo);
         if (lineAt !== -1) lineKey = `unread:${lineFrom}`;
         const under = shown[lineAt]?.key;
         const at = list.findIndex((e) => e.key === under || e.key === `response:${under}`);
@@ -2182,7 +2190,7 @@ function createPane(body, ctx, daemon) {
         case 'sessions':
           return meta() !== heardMeta || holding(file) !== heardHolding ? 'all' : null;
         case 'unread':
-          return daemon.unreadSince(id) !== heardUnread ? 'unread' : null;
+          return daemon.unreadSince(id) !== heardUnread || daemon.unreadFrom(id) !== heardFrom ? 'unread' : null;
         case 'activity':
           return activityOf(meta()) !== heardActivity ? 'activity' : null;
         case 'decisions':
@@ -2214,6 +2222,7 @@ function createPane(body, ctx, daemon) {
       const news = unreadSince();
       const from = news !== null && news > readLive ? daemon.unreadFrom(ompId()) : lineFrom;
       const lineMoved = from !== lineFrom;
+      if (lineMoved) lineReadTo = daemon.readTo(ompId());
       lineFrom = from;
       const has = (/** @type {Part} */ part) => parts === null || parts.has(part) || (part === 'transcript' && lineMoved);
       if (parts === null) {
@@ -2266,10 +2275,24 @@ function createPane(body, ctx, daemon) {
       }
       const since = unreadSince();
       if (since !== null && since <= readLive) markRead();
+      if (lineFrom === null || unreadSince() !== null) {
+        clearTimeout(lineTimer);
+        lineTimer = undefined;
+      } else lineTimer ??= setTimeout(dropLine, LINE_STAYS_MS);
       ctx.setUnread(unreadSince() !== null);
       heardUnread = daemon.unreadSince(ompId());
+      heardFrom = daemon.unreadFrom(ompId());
       heardActivity = activityOf(meta());
       ctx.setActivity(heardActivity);
+    }
+
+    function dropLine() {
+      lineTimer = undefined;
+      // Out of view it holds the reader's place: its time starts again once shown.
+      if (unreadSince() !== null || !ctx.shown) return;
+      lineFrom = lineReadTo = null;
+      follow.lineGoes(() => drawTranscript());
+      schedule('transcript');
     }
 
     function seenNow() {
@@ -2320,6 +2343,7 @@ function createPane(body, ctx, daemon) {
         offPullDrag();
         offFileRefs();
         clearTimeout(coldTimer);
+        clearTimeout(lineTimer);
       },
     };
   }

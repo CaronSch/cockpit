@@ -62,6 +62,7 @@ export class DaemonError extends Error {
  *   onHistory(fn: () => void): () => void,
  *   unreadSince(ompId: string | null): number | null,
  *   unreadFrom(ompId: string | null): number | null,
+ *   readTo(ompId: string | null): number | null,
  *   onUnread(fn: () => void): () => void,
  *   markRead(ompId: string, at: number): Promise<void>,
  *   markUnread(ompId: string): Promise<void>,
@@ -293,10 +294,13 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   let unread = {};
   /** @type {Unread} */
   let unreadFrom = {};
+  /** @type {Unread} */
+  let readTo = {};
   /** @type {Set<() => void>} */
   const unreadListeners = new Set();
-  /** @param {Unread} marks @param {Unread} from */
-  const setUnread = (marks, from) => {
+  /** @param {Unread} marks @param {Unread} from @param {Unread} read */
+  const setUnread = (marks, from, read) => {
+    readTo = read;
     unread = marks;
     unreadFrom = from;
     for (const fn of unreadListeners) fn();
@@ -601,7 +605,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     setTerminals(hello.terminals);
     setStatus('open');
     sessionsChanged();
-    setUnread(hello.unread, hello.unreadFrom ?? hello.unread);
+    setUnread(hello.unread, hello.unreadFrom ?? hello.unread, hello.readTo ?? {});
     setPins(hello.pinned);
     if (hello.workspaces) setWorkspaces(hello.workspaces);
     setOrigins(hello.origins ?? {});
@@ -646,7 +650,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
       for (const fn of historyListeners) fn();
       return;
     }
-    if (event.kind === 'unread') return setUnread(event.unread, event.from ?? event.unread);
+    if (event.kind === 'unread') return setUnread(event.unread, event.from ?? event.unread, event.readTo ?? {});
     if (event.kind === 'pins') return setPins(event.pinned);
     if (event.kind === 'workspaces') return setWorkspaces(event.workspaces);
     if (event.kind === 'origins') return setOrigins(event.origins);
@@ -934,6 +938,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     unreadSince: (ompId) => (ompId !== null && Object.hasOwn(unread, ompId) ? unread[ompId] : null),
     unreadFrom: (ompId) => (ompId !== null && Object.hasOwn(unreadFrom, ompId) ? unreadFrom[ompId] : null),
+    readTo: (ompId) => (ompId !== null && Object.hasOwn(readTo, ompId) ? readTo[ompId] : null),
     onUnread(fn) {
       unreadListeners.add(fn);
       return () => unreadListeners.delete(fn);
