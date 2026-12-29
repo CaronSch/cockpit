@@ -105,7 +105,7 @@ import { applyAcp } from '../agy/transcript.js';
  * conversation, its cost, what still runs, and the subagents it started.
  * @typedef {{
  *   prompt: string | null, cost: { cost: number, unpriced: Array<[string, Tokens]> }, todo: TodoList | null,
- *   jobs: Job[], handoffs: Array<[string, string]>, runs: ToolRun[], agents: string[],
+ *   jobs: Job[], handoffs: Array<[string, string]>, runs: ToolRun[], agents: string[], waiting: WaitingPrompt[],
  * }} Carry
  * `before`: when the first message shown was sent, by which the page before it is asked for; `from`: its place in omp's list.
  * @typedef {{ before: number, from: number, carry?: Carry }} Earlier
@@ -331,6 +331,7 @@ export function carryOf(state) {
     todo: state.todo,
     jobs: [...state.jobs.values()],
     handoffs: [...state.handoffs],
+    waiting: state.waiting,
     runs: runs.filter((run) => run.status === 'running' || run.handoff?.ended === null),
     agents: [...new Set([...state.agents, ...runs.flatMap((run) => (run.name === 'task' ? [...(run.handoff ? [run.handoff.job] : []), ...taskNames(run.args)] : []))])],
   };
@@ -351,6 +352,7 @@ function startAfter(state, { before, carry: sent }) {
   state.jobs = new Map(carry.jobs.map((job) => [job.id, job]));
   state.handoffs = new Map(carry.handoffs);
   state.agents = carry.agents;
+  state.waiting = carry.waiting;
   for (const run of carry.runs) {
     state.tools.set(run.id, run);
     // Its item is among those left out: what it still reports starts no new one.
@@ -683,6 +685,8 @@ function applyResponse(state, frame) {
       return;
     case 'branch':
       state.rewound = true;
+      // Said again with the messages omp lists next, if they are not all there is.
+      state.earlier = state.firstPrompt = null;
       return;
     case 'bash':
       finishBash(state, id, frame.data ?? {}, null);

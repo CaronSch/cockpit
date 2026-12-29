@@ -977,7 +977,10 @@ function createPane(body, ctx, daemon) {
 
     function renderEarlier() {
       const row = el('div', 'omp-earlier omp-muted', earlierFailed === null ? 'Loading earlier messages…' : `Earlier messages did not load: ${earlierFailed}`);
-      if (earlierFailed !== null) row.append(button('btn btn-quiet', 'Try again', () => void readEarlier()));
+      if (earlierFailed !== null) row.append(button('btn btn-quiet', 'Try again', () => {
+        void readEarlier();
+        schedule('transcript');
+      }));
       return row;
     }
 

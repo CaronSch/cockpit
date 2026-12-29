@@ -145,10 +145,14 @@ export function addPage(state, page) {
 
 /** Keeps in `next`, a conversation read again, what `had` holds from before it starts. @param {Transcript} next @param {Transcript} had */
 export function keepEarlier(next, had) {
-  const at = had.items.findIndex((item) => item.key === next.items[0]?.key);
+  // A message has another key once it is read back than as it came, but the same time.
+  const when = (/** @type {import('./transcript.js').Item} */ item) => ('at' in item && item.at !== null ? `${item.kind}:${item.at}` : item.key);
+  const start = next.items.find((item) => item.kind === 'user') ?? next.items[0];
+  const at = start ? had.items.findIndex((item) => when(item) === when(start)) : -1;
   if (at <= 0) return;
+  const read = new Set(next.items.map(when));
   // Items without a name of their own are numbered per transcript.
-  prepend(next, had, had.items.slice(0, at).filter((item) => !item.key.startsWith('n:')));
+  prepend(next, had, had.items.slice(0, at).filter((item) => !item.key.startsWith('n:') && !read.has(when(item))));
   next.earlier = had.earlier;
 }
 

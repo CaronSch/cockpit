@@ -149,7 +149,7 @@ export function followConversation(daemon, target, onChange) {
     readAll() {
       const { earlier } = state;
       const want = file;
-      if (earlier === null || !want || readingAll) return;
+      if (earlier === null || !want || readingAll || typeof journal === 'object') return;
       readingAll = true;
       const to = state;
       daemon
@@ -157,8 +157,8 @@ export function followConversation(daemon, target, onChange) {
         .then((whole) => {
           addPage(to, { ...whole, messages: whole.messages.slice(0, placeOf(whole.messages, earlier)) });
         })
-        .catch(() => {
-          to.earlier = null;
+        .catch((err) => {
+          journal = { error: errorMessage(err) };
         })
         .finally(() => {
           readingAll = false;

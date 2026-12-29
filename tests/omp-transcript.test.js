@@ -336,6 +336,32 @@ describe('a long conversation, a page at a time', () => {
     assert.deepEqual(says(state), says(run([history(said)])));
   });
 
+  test('a rewind that leaves one page has nothing before it', () => {
+    const events = [history(messages(12)), frame({ type: 'response', command: 'branch', success: true, data: {} })];
+    const listed = history(messages(5));
+    const state = run([...latestEvents(events), latestOfHistory(listed, () => [...events, listed])]);
+    assert.equal(state.earlier, null);
+    assert.deepEqual(says(state), says(run([history(messages(5))])));
+  });
+
+  test('a window that heard its latest turns live keeps the pages before them as it wakes', () => {
+    const said = messages(30);
+    const had = run([...latestEvents([history(said.slice(0, 50))]), ...live(said.slice(50))]);
+    const woken = run([...latestEvents([history(said)])]);
+    keepEarlier(woken, had);
+    assert.deepEqual(says(woken), says(had));
+    readAll(woken, said);
+    assert.deepEqual(says(woken), says(run([history(said)])));
+  });
+
+  test('a prompt taken before its latest turns is no longer waiting; one not taken yet still is', () => {
+    const sent = (/** @type {string} */ id, /** @type {string} */ message) => /** @type {SessionEvent} */ ({ kind: 'sent', command: { type: 'prompt', id, message }, seq: ++seq, at: 0, session: 's1' });
+    const taken = run([...latestEvents([sent('p', 'ask 0'), ...live(messages(12))])]);
+    assert.deepEqual(taken.waiting, []);
+    const still = run([...latestEvents([sent('p', 'not yet'), ...live(messages(12))])]);
+    assert.deepEqual(still.waiting.map((w) => w.text), ['not yet']);
+  });
+
   test('a list of messages too large for the stream is read from the place its page starts', () => {
     const said = messages(30);
     const sent = latestEvents([history(said)]).at(-1);
