@@ -13,10 +13,11 @@ import { applyAcp } from '../agy/transcript.js';
 /**
  * @typedef {(
  *   | { kind: 'text', text: string }
- *   | { kind: 'thinking', text: string, redacted: boolean }
- *   | { kind: 'toolCall', id: string | null, name: string, args: unknown, argsText: string, intent: string | null }
+ *   | { kind: 'thinking', text: string, redacted: boolean, cut?: string }
+ *   | { kind: 'toolCall', id: string | null, name: string, args: unknown, argsText: string, intent: string | null, cut?: true }
  *   | { kind: 'other', type: string, raw: unknown }
  * )} Block
+ * `cut`: a phone was sent only the start of `text` or `args`; for a thought, where the daemon finds the whole (`<message time>:<place in it>`).
  */
 
 /** @typedef {{ job: string, ended: string | null, result: string | null }} Handoff */
@@ -25,8 +26,10 @@ import { applyAcp } from '../agy/transcript.js';
  * @typedef {{
  *   id: string, name: string, args: unknown, intent: string | null,
  *   status: 'pending' | 'running' | 'ok' | 'error',
- *   output: string, result: string | null, startedAt: number | null, endedAt: number | null, handoff: Handoff | null,
+ *   output: string, result: string | null, startedAt: number | null, endedAt: number | null, handoff: Handoff | null, cut: number,
  * }} ToolRun
+ * `cut`: 0 while `args`, `output` and `result` are whole; else a phone was sent only their start, and it counts what
+ * changed them since, so a whole read before a change is not taken for one after it.
  */
 
 /** @typedef {{ id: string, type: string, label: string, toolCallId: string, startedAt: number }} Job */
@@ -315,7 +318,10 @@ function applyFrame(state, frame, at) {
     case 'tool_execution_start': {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
-      if (frame.args !== undefined) run.args = frame.args;
+      if (frame.args !== undefined && !(frame.cut && run.args !== null)) {
+        run.args = frame.args;
+        noteCut(run, frame.cut);
+      }
       if (typeof frame.intent === 'string') run.intent = frame.intent;
       if (run.status === 'pending') run.status = 'running';
       run.startedAt ??= at;
@@ -324,7 +330,8 @@ function applyFrame(state, frame, at) {
     case 'tool_execution_update': {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
-      run.output = contentText(frame.partialResult?.content);
+      run.output = longer(run.output, frame.partialResult);
+      noteCut(run, frame.partialResult?.cut);
       endHandedOff(state, run, frame.partialResult?.details?.async);
       return touchTool(state, run.id);
     }
@@ -332,7 +339,8 @@ function applyFrame(state, frame, at) {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
       if (Array.isArray(frame.update?.content)) {
-        run.output = contentText(frame.update.content);
+        run.output = longer(run.output, frame.update);
+        noteCut(run, frame.update.cut);
         touchTool(state, run.id);
       }
       return;
@@ -340,7 +348,7 @@ function applyFrame(state, frame, at) {
     case 'tool_execution_end': {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
-      run.result = contentText(frame.result?.content);
+      setResult(run, frame.result);
       run.status = frame.isError ? 'error' : 'ok';
       run.endedAt = at;
       return touchTool(state, run.id);
@@ -807,7 +815,15 @@ function applyMessage(state, message, key, final, at = null) {
       }
       const item = upsert(state, key, emptyAssistant);
       if (item.kind !== 'assistant') return unrecognised(state, 'assistant (id clash)', message);
-      item.blocks = Array.isArray(message.content) ? message.content.map(toBlock) : [];
+      item.blocks = Array.isArray(message.content)
+        ? message.content.map((/** @type {any} */ c, /** @type {number} */ i) => {
+            const block = toBlock(c);
+            const had = item.blocks[i];
+            if (!c?.cut || block.kind !== 'thinking') return block;
+            // Streamed whole already: kept, so what the user is reading does not shrink as the message ends.
+            return had?.kind === 'thinking' && !had.cut && had.text.startsWith(block.text) ? had : { ...block, cut: `${message.timestamp}:${i}` };
+          })
+        : [];
       item.model = typeof message.model === 'string' ? message.model : null;
       item.at = typeof message.timestamp === 'number' ? message.timestamp : item.at;
       if (final) {
@@ -843,7 +859,7 @@ function applyMessage(state, message, key, final, at = null) {
       // Folded into its tool card: never a transcript entry of its own.
       const run = ensureTool(state, message.toolCallId, message.toolName);
       if (!run) return unrecognised(state, 'toolResult without toolCallId', message);
-      run.result = contentText(message.content);
+      setResult(run, message);
       run.status = message.isError ? 'error' : 'ok';
       const phases = message.toolName === 'todo' && !message.isError && message.details?.op !== 'view' ? todoPhases(message.details?.phases) : null;
       if (final && phases) state.todo = { phases, updatedInTurn: true };
@@ -964,7 +980,11 @@ function applyUpdate(state, frame) {
 function seed(state, messages) {
   const live = state.items;
   state.items = [];
-  messages.forEach((message, i) => applyMessage(state, message, `seed:${i}`, true));
+  // Named by its time: a conversation waking may bring fewer messages than its journal holds, and what is drawn keeps its key.
+  messages.forEach((message, i) => {
+    const key = `seed:${message?.role}:${message?.timestamp}`;
+    applyMessage(state, message, typeof message?.timestamp === 'number' && !state.index.has(key) ? key : `seed:${i}`, true);
+  });
   state.items.push(...live);
 }
 
@@ -1015,7 +1035,7 @@ function ensureTool(state, id, name) {
   if (typeof id !== 'string' || !id) return null;
   let run = state.tools.get(id);
   if (!run) {
-    run = { id, name: typeof name === 'string' ? name : '', args: null, intent: null, status: 'pending', output: '', result: null, startedAt: null, endedAt: null, handoff: null };
+    run = { id, name: typeof name === 'string' ? name : '', args: null, intent: null, status: 'pending', output: '', result: null, startedAt: null, endedAt: null, handoff: null, cut: 0 };
     state.tools.set(id, run);
   } else if (!run.name && typeof name === 'string') {
     run.name = name;
@@ -1025,6 +1045,23 @@ function ensureTool(state, id, name) {
     state.toolOwner.set(id, item.key);
   }
   return run;
+}
+
+/** @param {ToolRun} run @param {unknown} cut whether what just arrived is only a start */
+function noteCut(run, cut) {
+  if (cut || run.cut) run.cut++;
+}
+
+/** The text of a result, or what a phone already has of it when this is only its start. @param {string | null} had @param {any} result */
+function longer(had, result) {
+  const text = contentText(result?.content);
+  return result?.cut && had?.startsWith(text) ? had : text;
+}
+
+/** @param {ToolRun} run @param {any} result */
+function setResult(run, result) {
+  run.result = longer(run.result ?? run.output, result);
+  noteCut(run, result?.cut);
 }
 
 /** @param {Transcript} state @param {ToolRun} run @param {any} details @param {number | null} at */
@@ -1130,11 +1167,15 @@ function registerToolCalls(state, item) {
     if (block.kind !== 'toolCall' || !block.id) continue;
     let run = state.tools.get(block.id);
     if (!run) {
-      run = { id: block.id, name: block.name, args: block.args, intent: block.intent, status: 'pending', output: '', result: null, startedAt: null, endedAt: null, handoff: null };
+      run = { id: block.id, name: block.name, args: block.args, intent: block.intent, status: 'pending', output: '', result: null, startedAt: null, endedAt: null, handoff: null, cut: 0 };
       state.tools.set(block.id, run);
+      noteCut(run, block.cut);
     } else {
       if (block.name) run.name = block.name;
-      if (block.args !== null && run.args === null) run.args = block.args;
+      if (block.args !== null && run.args === null) {
+        run.args = block.args;
+        noteCut(run, block.cut);
+      }
       if (block.intent && !run.intent) run.intent = block.intent;
     }
     const owner = state.toolOwner.get(block.id);
@@ -1169,6 +1210,7 @@ function toBlock(c) {
         args: c.arguments ?? null,
         argsText: '',
         intent: typeof c.intent === 'string' ? c.intent : null,
+        ...(c.cut ? { cut: /** @type {const} */ (true) } : {}),
       };
     default:
       return { kind: 'other', type: String(c?.type ?? 'unknown'), raw: c };

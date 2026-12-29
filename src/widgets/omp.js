@@ -53,9 +53,9 @@ import * as frame from '../ui/frame.js';
 import { drawRecap } from '../ui/recap-card.js';
 /** @import { WidgetContext, WindowActivity } from './registry.js' */
 /** @import { LeafParams } from '../layout/grid-model.js' */
-/** @import { Harness, PastSession, RpcResponse, SessionMeta } from '../../daemon/wire.js' */
+/** @import { Harness, PastSession, RpcResponse, SessionEvent, SessionMeta, StepPart } from '../../daemon/wire.js' */
 /** @import { DaemonClient } from '../daemon/client.js' */
-/** @import { Dialog, SlashCommand } from '../omp/transcript.js' */
+/** @import { Dialog, Item, SlashCommand } from '../omp/transcript.js' */
 /** @import { UiPayload } from '../omp/dialogs-view.js' */
 /** @import { HtmlFormData } from '../omp/html-form.js' */
 /** @import { ModelMenu } from '../ui/model-picker.js' */
@@ -66,11 +66,19 @@ import { drawRecap } from '../ui/recap-card.js';
  */
 /** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'accounts'} News */
 /** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
-/** @typedef {{ key: string, rev: number | string, render: () => HTMLElement }} Entry */
+/**
+ * `render` is handed the entry's node as last drawn, if it was; `when` names a message, or a part of a reply, by its
+ * time: the same in the agent's memory and in the journal, where its key is not.
+ * @typedef {{ key: string, rev: number | string, render: (drawn: HTMLElement | null) => HTMLElement, when?: string }} Entry
+ */
 const SEEN_EVERY_MS = 60_000;
 const MAX_SUGGESTIONS = 8;
 const DRAW_LEAST = 60;
 const DRAW_MS = 8;
+/** On the phone, streamed text is drawn this long apart at least: every draw lays out and paints, which its battery pays for. */
+const STREAM_DRAW_MS = 80;
+/** What belongs to the entry after it, so is drawn along with it. */
+const LEADS = /^(response|unread):/;
 const NOTHING_TO_FORK = 'Nothing to fork yet: the conversation is saved once the agent has replied';
 
 let leaving = false;
@@ -128,6 +136,15 @@ function learnModelNames(models) {
 /** @param {{ provider: string, id: string, name: string }} model */
 const modelName = (model) => (model.name && model.name !== model.id ? model.name : (knownModelNames()[`${model.provider}/${model.id}`] ?? model.id));
 
+/** Whether an event only adds to a reply or a step's output, so that nothing outside the transcript changes. @param {SessionEvent} event */
+function streams(event) {
+  if (event.kind !== 'frame') return false;
+  const { type, assistantMessageEvent, partialResult } = event.frame;
+  if (type === 'message_update') return typeof assistantMessageEvent?.type === 'string' && assistantMessageEvent.type.endsWith('_delta');
+  // A job handed to the background reports its end this way too.
+  return type === 'tool_stream_update' || (type === 'tool_execution_update' && !partialResult?.details?.async);
+}
+
 /** @param {HTMLElement} body @param {WidgetContext} ctx @param {DaemonClient} daemon */
 function createPane(body, ctx, daemon) {
   const root = el('div', 'omp');
@@ -146,6 +163,7 @@ function createPane(body, ctx, daemon) {
 
   /** @type {string | null} */
   let mode = null;
+  const phone = body.closest('.phone') !== null;
   let destroyed = false;
   /** @type {Set<Part> | null} */
   let dirty = new Set();
@@ -261,8 +279,24 @@ function createPane(body, ctx, daemon) {
     due = true;
     frame.draw(drawDue);
   }
+  let drawnAt = -Infinity;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let streamTimer;
+  /** Draws the transcript with what just streamed in. */
+  function scheduleStreamed() {
+    if (due || streamTimer !== undefined) return void dirty?.add('transcript');
+    const wait = phone ? drawnAt + STREAM_DRAW_MS - performance.now() : 0;
+    if (wait <= 0) return schedule('transcript');
+    streamTimer = setTimeout(() => {
+      streamTimer = undefined;
+      schedule('transcript');
+    }, wait);
+  }
   function drawDue() {
     due = false;
+    drawnAt = performance.now();
+    clearTimeout(streamTimer);
+    streamTimer = undefined;
     const parts = dirty;
     dirty = new Set();
     render(parts);
@@ -468,7 +502,9 @@ function createPane(body, ctx, daemon) {
     let readSent = -Infinity;
     let seenAt = -Infinity;
     let closed = false;
-    const ompId = () => (session ? daemon.meta(session)?.ompId : null) ?? asleep?.id ?? null;
+    /** The conversation's id while the agent that takes it up has yet to say it. @type {string | null} */
+    let wakingId = null;
+    const ompId = () => (session ? daemon.meta(session)?.ompId : null) ?? asleep?.id ?? wakingId;
     const unreadSince = () => {
       const since = daemon.unreadSince(ompId());
       return since !== null && since > readSent ? since : null;
@@ -488,7 +524,8 @@ function createPane(body, ctx, daemon) {
     const openDetails = new Set();
 
     const node = el('div', 'omp-session');
-    const info = createInfoBar(() => ctx.shown);
+    const inView = () => ctx.shown && document.visibilityState === 'visible';
+    const info = createInfoBar(inView);
     const stopBtn = button('btn btn-quiet omp-stop', 'Stop', () => void stop());
     const navKey = MAC ? 'Meta' : 'Control';
     const navButton = (/** @type {SVGElement} */ arrow, /** @type {string} */ label, /** @type {'previous' | 'next'} */ to) => {
@@ -507,9 +544,11 @@ function createPane(body, ctx, daemon) {
     transcript.setAttribute('aria-live', 'polite');
     // What stays under the transcript's end: the phone floats it over the transcript (phone.css).
     const dock = el('div', 'omp-dock');
-    /** @type {Map<string, { rev: number | string, node: HTMLElement }>} */
+    /** @type {Map<string, { rev: number | string, node: HTMLElement, when: string | undefined }>} */
     const drawn = new Map();
     let partial = false;
+    /** The entries above the drawn ones that the phone has yet to draw, oldest first. @type {readonly Entry[]} */
+    let older = [];
     const follow = createFollow({
       transcript,
       dock,
@@ -519,7 +558,13 @@ function createPane(body, ctx, daemon) {
       streaming: () => state.streaming,
       unread: () => unreadSince() !== null,
       markRead,
-      complete: () => partial && drawTranscript(true),
+      windowed: phone,
+      older: () => older.length,
+      undrawn: (key) => older.some((e) => e.key === key),
+      drawMore: () => schedule('transcript'),
+      drawTo: (key) => {
+        if (phone ? older.length && (key === null || !drawn.has(key)) : partial) drawTranscript(key);
+      },
     });
     ctx.headActions.addEventListener('keydown', follow.onNavKey);
     /** @type {number | null} */
@@ -770,11 +815,9 @@ function createPane(body, ctx, daemon) {
       listDir: listMentioned,
       annotations: notes,
       tapDock: coarse.matches ? quoteDock : undefined,
-      onComment: async (quote, comment, _cite, anchor) => {
-        // Before the wait, so a phone's keyboard moves to the message box instead of closing.
+      onComment: (quote, comment, _cite, anchor) => {
         draft.focus();
-        const id = anchor ? await notes.add({ kind: 'comment', ...anchor, quote, comment, thread: [] }) : null;
-        composer.addComment(quote, comment, id);
+        composer.addComment(quote, comment, anchor ? notes.add({ kind: 'comment', ...anchor, quote, comment, thread: [] }) : null);
       },
       // omp's `btw`: answered from the session's context, never added to it. Antigravity has none.
       ask: btwQuestions({ daemon, wake, session: () => session, answers: (id) => state.sideAnswers.get(id) }),
@@ -819,14 +862,12 @@ function createPane(body, ctx, daemon) {
     /** @param {string} id */
     function followSession(id) {
       unsubscribe();
+      // What is shown stays until the agent has the conversation, and then as much of it as is the same.
+      const keep = state.items.length > 0;
+      wakingId = keep ? ompId() : null;
       session = id;
-      const keep = asleep !== null && state.items.length > 0;
       asleep = null;
       let target = keep ? createTranscript() : state;
-      if (!keep) {
-        Object.assign(state, createTranscript());
-        clearDrawn();
-      }
       let live = false;
       editorSeen = 0;
       unsubscribe = daemon.subscribe(id, (event) => {
@@ -835,7 +876,7 @@ function createPane(body, ctx, daemon) {
         if (target !== state && event.kind === 'session' && event.meta.status !== 'starting') {
           Object.assign(state, target);
           target = state;
-          clearDrawn();
+          settled = null;
         }
         if (!live || daemon.replayed(event)) editorSeen = Math.max(editorSeen, target.editorText?.seq ?? 0);
         else if (reading()) readLive = awaitedAfter(readLive, event);
@@ -846,7 +887,8 @@ function createPane(body, ctx, daemon) {
             readInUse();
           }
         }
-        schedule();
+        if (live && target === state && streams(event)) scheduleStreamed();
+        else schedule();
       });
       live = true;
       if (params().session !== id) ctx.setParams({ session: id });
@@ -966,13 +1008,16 @@ function createPane(body, ctx, daemon) {
     let reseedWaiters = [];
 
     transcript.addEventListener('click', (e) => {
-      if (/** @type {Element} */ (e.target).closest?.('.omp-fold-head')) drawMarks();
+      if (/** @type {Element} */ (e.target).closest?.('.omp-fold-head')) {
+        drawMarks();
+        if (phone) follow.stay();
+      }
       const target = /** @type {Element} */ (e.target).closest?.('.omp-rewind-btn');
       const key = /** @type {HTMLElement | null} */ (target?.closest('.omp-user'))?.dataset.key;
       if (key) startRewind(key);
     });
     // The phone has no hover to show the Rewind button: a long-press on the user's card offers it, with Copy.
-    if (body.closest('.phone')) onLongPress(transcript, '.omp-user[data-key]', openUserMenu);
+    if (phone) onLongPress(transcript, '.omp-user[data-key]', openUserMenu);
 
     /** @param {HTMLElement} card */
     function openUserMenu(card) {
@@ -1622,37 +1667,38 @@ function createPane(body, ctx, daemon) {
     const workingEl = el('div', 'omp-working');
     workingEl.setAttribute('role', 'status');
 
-    function clearDrawn() {
-      // A box by a quote in what is redrawn would close with it: kept unplaced, it comes back by the new copy.
-      const kept = selectionPopup.pending();
-      if (kept) {
-        unplaced = kept;
-        selectionPopup.close();
-      }
-      for (const entry of drawn.values()) entry.node.remove();
-      drawn.clear();
-      follow.watch(null);
-    }
+    /**
+     * What the turns before the newest draw, kept while nothing of theirs changes: a long conversation is not gone
+     * through again for each word of a reply.
+     * @type {{ says: string, decisions: unknown, turns: ReturnType<typeof drawTurns> } | null}
+     */
+    let settled = null;
+    /** Whether a turn that is over is drawn unfolded yet, as the reader is in it. */
+    let keptOpen = false;
 
-    function entries() {
-      const asides = daemon.asides(ompId());
-      drawnAsides = asides;
-      addAsides(state, asides ?? []);
+    /** Whether the reader is in the steps of a turn that would now fold away: on the phone it waits for them to leave. @param {import('../omp/visibility.js').TurnItem} turn */
+    const readIn = (turn) => phone && (!follow.atEnd() || quoteDock.childElementCount > 0) && !drawn.has(turn.key) && turn.parts.some((p) => drawn.has(p.key));
+
+    /** @param {readonly Item[]} items @param {boolean} streaming */
+    function drawTurns(items, streaming) {
       // omp's continue directive (`.`) is never shown, nor a note its answer shows.
-      drawnMainChat = daemon.inMainChat(file);
-      const visible = state.items.filter((i) => i.kind !== 'user' || !(i.continues || i.withAnswer));
-      const everything = drawnMainChat ? visible : foldQuietRuns(visible, { open: openDetails, streaming: state.streaming });
-      const folded = foldTurns(compactWork(everything), state.streaming);
-      const last = folded.at(-1);
-      const liveWork = state.streaming && last?.kind === 'work' ? last.key : null;
-      const shown = { items: folded, working: state.streaming && last?.kind === 'user' && !everything.some((i) => i.kind === 'runs' && i.runs.some((r) => r.going)) };
+      const visible = items.filter((i) => i.kind !== 'user' || !(i.continues || i.withAnswer));
+      const everything = drawnMainChat ? visible : foldQuietRuns(visible, { open: openDetails, streaming });
+      const shown = foldTurns(compactWork(everything), streaming).flatMap((item) => {
+        if (item.kind !== 'turn' || !readIn(item)) return [item];
+        keptOpen = true;
+        return item.parts;
+      });
+      const last = shown.at(-1);
+      const liveWork = streaming && last?.kind === 'work' ? last.key : null;
+      const working = streaming && last?.kind === 'user' && !everything.some((i) => i.kind === 'runs' && i.runs.some((r) => r.going));
       /** @type {string[]} */
       const responses = [];
       /** @type {string | null} */
       let lastResponse = null;
       /** @type {string | null} */
       let ending = null;
-      for (const item of shown.items) {
+      for (const item of shown) {
         if ((item.kind === 'user' && !item.byAgent) || item.kind === 'runs') lastResponse = ending = null;
         else if (item.kind === 'assistant') {
           if (isResponse(item)) {
@@ -1662,24 +1708,18 @@ function createPane(body, ctx, daemon) {
           ending = isNarration(item) ? null : item.key;
         } else if (item.kind === 'work' && item.parts.some((part) => part.kind !== 'note')) ending = null;
       }
-      const itemCtx = { tools: state.tools, open: openDetails };
-      const decisions = daemon.decisions(ompId());
-      drawnDecisions = decisions;
+      const itemCtx = { tools: state.tools, open: openDetails, whole: (/** @type {StepPart} */ part) => daemon.step(file ?? '', part) };
       /** @type {Map<number, Entry[]>} */
       const reviews = new Map();
-      for (const { index, at, review } of placeReviews(shown.items, decisions ?? {})) {
+      for (const { index, at, review } of placeReviews(shown, daemon.decisions(ompId()) ?? {})) {
         if (review.status === 'done' && review.decisions.length === 0) continue;
         reviews.set(index, [...(reviews.get(index) ?? []), { key: `review:${at}`, rev: JSON.stringify(review), render: () => renderReview(review) }]);
       }
-      const starts = responseStarts(shown.items, state.streaming);
+      const starts = responseStarts(shown, streaming);
       /** @type {Entry[]} */
       const list = [];
-      if (fresh()) list.push(welcome());
-      const lineAt = lineFrom === null ? -1 : unreadLineAt(shown.items, lineFrom);
-      const lineKey = lineAt === -1 ? null : `unread:${lineFrom}`;
-      shown.items.forEach((item, i) => {
+      shown.forEach((item, i) => {
         list.push(...(reviews.get(i) ?? []));
-        if (i === lineAt) list.push({ key: `unread:${lineFrom}`, rev: 0, render: renderUnreadLine });
         const start = starts.get(item.key);
         if (start) list.push({ key: `response:${item.key}`, rev: start, render: () => renderResponseMark(start === 'coming') });
         if (item.kind === 'turn') list.push({ key: item.key, rev: item.rev, render: () => renderTurn(item, itemCtx) });
@@ -1688,12 +1728,58 @@ function createPane(body, ctx, daemon) {
           const toggle = (/** @type {boolean} */ open) => {
             if (open) openDetails.add(item.key);
             else openDetails.delete(item.key);
+            settled = null;
             schedule('transcript');
           };
           list.push({ key: item.key, rev: JSON.stringify(item.runs), render: () => renderRuns(item, toggle) });
-        } else list.push({ key: item.key, rev: item.rev, render: () => renderItem(item, itemCtx) });
+        } else {
+          const at = item.kind === 'assistant' || item.kind === 'user' ? item.at : null;
+          const part = item.kind === 'assistant' ? item.key.slice(item.key.lastIndexOf(':')) : '';
+          list.push({ key: item.key, rev: item.rev, when: at === null ? undefined : `${at}${part}`, render: (drawn) => renderItem(item, itemCtx, drawn) });
+        }
       });
-      list.push(...(reviews.get(shown.items.length) ?? []));
+      list.push(...(reviews.get(shown.length) ?? []));
+      return { shown, list, responses, lastResponse, ending, working };
+    }
+
+    /** The turns before the one starting at `items[from]`. @param {number} from */
+    function settledTurns(from) {
+      const { items } = state;
+      // Every change of an item counts up its `rev`, and none but the newest turn's change as a rule.
+      let revs = 0;
+      for (let i = 0; i < from; i++) revs += items[i].rev;
+      const says = `${from}:${revs}:${items[0]?.key}:${items[from]?.key}:${drawnMainChat}`;
+      if (settled?.says !== says || settled.decisions !== drawnDecisions) settled = { says, decisions: drawnDecisions, turns: drawTurns(items.slice(0, from), false) };
+      const { turns } = settled;
+      if (keptOpen) settled = null;
+      return turns;
+    }
+
+    function entries() {
+      const asides = daemon.asides(ompId());
+      drawnAsides = asides;
+      addAsides(state, asides ?? []);
+      drawnMainChat = daemon.inMainChat(file);
+      drawnDecisions = daemon.decisions(ompId());
+      keptOpen = false;
+      const { items } = state;
+      // The user's last message to start a turn: what comes before it draws the same whatever follows.
+      const from = Math.max(0, items.findLastIndex((i) => i.kind === 'user' && !(i.byAgent || i.steered || i.withAnswer) && !readScheduled(i.text)?.quiet));
+      const before = settledTurns(from);
+      const newest = drawTurns(items.slice(from), state.streaming);
+      const list = [...(fresh() ? [welcome()] : []), ...before.list, ...newest.list];
+      const responses = [...before.responses, ...newest.responses];
+      let { ending } = newest;
+      /** @type {string | null} */
+      let lineKey = null;
+      if (lineFrom !== null) {
+        const shown = [...before.shown, ...newest.shown];
+        const lineAt = unreadLineAt(shown, lineFrom);
+        if (lineAt !== -1) lineKey = `unread:${lineFrom}`;
+        const under = shown[lineAt]?.key;
+        const at = list.findIndex((e) => e.key === under || e.key === `response:${under}`);
+        if (lineKey !== null && at !== -1) list.splice(at, 0, { key: lineKey, rev: 0, render: renderUnreadLine });
+      }
       const asking = asked();
       if (asking) {
         ending = `ask:${asking.id}`;
@@ -1711,8 +1797,8 @@ function createPane(body, ctx, daemon) {
         });
       }
       for (const dialog of state.dialogs) if (dialog.method === 'form') list.push({ key: `ask:${dialog.id}`, rev: 0, render: () => question(dialog).node });
-      follow.mark({ responses, lastResponse, ending, lineKey });
-      return { list, working: shown.working };
+      follow.mark({ responses, lastResponse: newest.lastResponse, ending, lineKey });
+      return { list, working: newest.working };
     }
 
     /** @returns {Entry} */
@@ -1742,30 +1828,67 @@ function createPane(body, ctx, daemon) {
       };
     }
 
-    /** @param {boolean} [whole] */
-    function drawTranscript(whole = false) {
+    /**
+     * Draws what changed, from the end back. A long conversation takes several frames; the phone draws only as far back
+     * as the reader is near (follow.js).
+     * @param {string | null} [upTo] an entry to draw back to at once, null for the first (the desktop then leaves nothing for later)
+     */
+    function drawTranscript(upTo) {
       const start = performance.now();
+      const whole = upTo !== undefined;
       rewindBar.remove();
       const { list, working } = entries();
+      follow.drawing();
       const keys = new Set(list.map((e) => e.key));
+      const spare = phone && !whole && !unplaced && !rewind ? follow.spare() : null;
+      let changed = false;
+      /** What the reader's text was held by, and where it is now that the conversation is drawn under other keys. */
+      let moved = null;
       for (const [key, entry] of drawn) {
-        if (keys.has(key)) continue;
+        if (keys.has(key) && !spare?.(entry.node)) continue;
+        if (!moved && follow.holds(entry.node)) {
+          const to = list.findIndex((e) => e.when !== undefined && e.when === entry.when);
+          if (to !== -1) moved = { was: entry.node, to };
+        }
         entry.node.remove();
+        follow.dropped(entry.node);
         drawn.delete(key);
+        changed = true;
       }
+      const oldest = phone ? list.findIndex((e) => drawn.has(e.key)) : 0;
+      const now = upTo === null ? 0 : (moved?.to ?? list.findIndex((e) => e.key === upTo));
+      // A reply the user left a comment unsent on is drawn however far back.
+      const later = unplaced ? list.findIndex((e) => e.when?.startsWith(`${unplaced?.at}:`)) : -1;
+      const near = oldest === -1 || (oldest > 0 && follow.wantsOlder('near'));
       let built = 0;
+      /** Whether the entry at `i`, above all that is drawn, waits for the reader to come near. @param {number} i */
+      const waits = (i) => {
+        if (LEADS.test(list[i].key) || (now !== -1 && i >= now)) return false;
+        const wanted = (later !== -1 && i >= later) || (near && (drawn.size === 0 || follow.wantsOlder('far')));
+        partial = wanted && built > 0 && performance.now() - start > DRAW_MS && follow.covered();
+        return !wanted || partial;
+      };
       partial = false;
+      older = [];
       /** @type {Element | null} */
       let next = workingEl.parentNode === transcript ? workingEl : null;
       for (let i = list.length - 1; i >= 0; i--) {
         const { key, rev, render } = list[i];
+        if (phone && (i < oldest || oldest === -1) && waits(i)) {
+          older = list.slice(0, i + 1);
+          break;
+        }
         let entry = drawn.get(key);
         if (!entry || entry.rev !== rev) {
-          if (!whole && built >= DRAW_LEAST && performance.now() - start > DRAW_MS) partial = true;
+          if (!phone && !whole && built >= DRAW_LEAST && performance.now() - start > DRAW_MS) partial = true;
           else {
-            const made = render();
-            entry?.node.replaceWith(made);
-            entry = { rev, node: made };
+            const was = entry?.node;
+            const made = render(was ?? null);
+            if (made !== was) {
+              was?.replaceWith(made);
+              follow.drew(made, was);
+            }
+            entry = { rev, node: made, when: list[i].when };
             drawn.set(key, entry);
             built++;
           }
@@ -1774,19 +1897,20 @@ function createPane(body, ctx, daemon) {
         if (entry.node.parentNode !== transcript || entry.node.nextSibling !== next) transcript.insertBefore(entry.node, next);
         next = entry.node;
       }
+      if (moved) follow.drew(/** @type {HTMLElement} */ (drawn.get(list[moved.to].key)?.node), moved.was);
       follow.watch(list.length ? (drawn.get(list[list.length - 1].key)?.node ?? null) : null);
       if (working) {
         workingEl.textContent = 'Working…';
         if (transcript.lastElementChild !== workingEl) transcript.append(workingEl);
       } else workingEl.remove();
       transcript.classList.toggle('is-streaming', state.streaming);
-      if (state.compacting && !compactionTimer) compactionTimer = setInterval(() => ctx.shown && tickCompactions(transcript), 1000);
+      if (state.compacting && !compactionTimer) compactionTimer = setInterval(() => inView() && tickCompactions(transcript), 1000);
       else if (!state.compacting && compactionTimer) {
         clearInterval(compactionTimer);
         compactionTimer = undefined;
       }
       drawRewind();
-      drawMarks();
+      if (changed || built || daemon.annotations(ompId()) !== drawnAnnotations) drawMarks();
       if (partial) schedule('transcript');
     }
 
@@ -1971,7 +2095,7 @@ function createPane(body, ctx, daemon) {
     let coldTimer;
     function drawCold() {
       // The phone shows one conversation at a time, so dimming it marks nothing apart and only makes it harder to read.
-      const at = agy() || body.closest('.phone') ? null : coldAt(state);
+      const at = agy() || phone ? null : coldAt(state);
       const wait = at === null ? null : at - Date.now();
       node.classList.toggle('is-cold', wait !== null && wait <= 0);
       clearTimeout(coldTimer);
@@ -2055,6 +2179,7 @@ function createPane(body, ctx, daemon) {
         if (has('transcript')) {
           drawTranscript();
           follow.drawJump();
+          selectionPopup.refresh();
         } else if (has('marks')) drawMarks();
         if (has('transcript') || has('unread')) follow.drawTop(has('transcript'));
         if (parts === null) {
@@ -2065,7 +2190,6 @@ function createPane(body, ctx, daemon) {
         if (has('plan')) lines.drawPlan();
         if (parts === null) {
           drawComposer();
-          selectionPopup.refresh();
         }
       }
       const since = unreadSince();
@@ -2136,6 +2260,7 @@ function createPane(body, ctx, daemon) {
     destroy() {
       destroyed = true;
       frame.cancel(drawDue);
+      clearTimeout(streamTimer);
       for (const off of offs) off();
       document.removeEventListener('pointerdown', pressed, { capture: true });
       document.removeEventListener('keydown', pressed, { capture: true });

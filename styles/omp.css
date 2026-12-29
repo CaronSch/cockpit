@@ -3080,6 +3080,13 @@
   margin-inline-end: auto;
 }
 
+.omp-quote-held {
+  flex: none;
+  margin: 0;
+  color: var(--color-warn);
+  font-size: var(--text-xs);
+}
+
 .omp-ask-question {
   margin: 0;
   font-size: var(--text-sm);

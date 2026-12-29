@@ -1,13 +1,16 @@
 /** HTTP face of the daemon: static files, JSON API and event stream, on loopback and the whois-gated tailnet listener. */
 import { homedir } from 'node:os';
 import { extname, isAbsolute, resolve, sep } from 'node:path';
+import { constants, createGzip } from 'node:zlib';
 import { LOOPBACK_HOSTS, TOKEN_COOKIE, checkApiRequest, isAllowedHost, tokensMatch } from './guard.js';
-import { readConversation } from './history.js';
+import { readConversation, readJournal } from './history.js';
+import { journalStep, wholeStep } from './conversation.js';
 import { Refused } from './refused.js';
 import { READ_COMMANDS, SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
 import { isAccountPicks } from './account-picks.js';
 import { inherited } from '../src/omp/fork-family.js';
+import { briefEvent, briefMessage } from '../src/omp/event-log.js';
 import { ACCESS_SETTINGS, isSettingsPatch } from './settings.js';
 import { MAX_DRAFT_CHARS } from './prompt-optimizer.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
@@ -94,6 +97,9 @@ const BASE_HEADERS = {
 };
 /** UI files are checked on every load, so a new version is never stale, and unchanged ones answer 304. */
 const UI_CACHE = { 'cache-control': 'private, no-cache', vary: 'accept-encoding' };
+/** A page names its files under the UI's version, so a device keeps them without asking until that changes: over a slow link, asking about each took seconds. */
+const VERSIONED_CACHE = { ...UI_CACHE, 'cache-control': 'private, max-age=31536000, immutable' };
+const VERSIONED = /^\/ui\/([0-9a-f]+)(?=\/(?:src|styles)\/)/;
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.webmanifest']);
 /** Uploads are served from the workbench's origin, so they must never run: sandboxed, no sniffing. */
 const ASSET_HEADERS = {
@@ -150,6 +156,7 @@ const PHONE_ROUTES = new Set([
   '/api/history/archive',
   '/api/history/restore',
   '/api/conversation',
+  '/api/conversation/step',
   '/api/unread/:id',
   '/api/unread/:id/read',
   '/api/pins/:id',
@@ -343,6 +350,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   const phoneWorker = resolve(rootDir, `.${PHONE_WORKER}`);
   const staticDirs = STATIC_DIRS.map((dir) => resolve(rootDir, dir));
   const uiVersion = createUiVersion(rootDir);
+  /** The version the last page served names. @type {string | null} */
+  let pageVersion = null;
   /** Compressed once per file version; all of the UI fits in memory. @type {Map<string, { etag: string, bytes: Uint8Array<ArrayBuffer> }>} */
   const packed = new Map();
 
@@ -350,21 +359,26 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   const streams = new Map();
   /** @param {string} journal */
   const isConversation = (journal) => history.isJournal(journal) || hub.wrote(journal);
+  /** A journal this daemon's sessions wrote may be anywhere; others must be listed ones. @param {string} file */
+  const conversationAt = (file) => (file && hub.wrote(resolve(file)) ? readConversation(resolve(file)) : history.conversation(file));
   const subagents = createSubagents({ isConversation, isAwake: (journal) => hub.writing(journal) !== null });
 
-  /** @param {Request} req @param {Server<undefined>} srv @param {boolean} phone */
-  async function stream(req, srv, phone) {
+  /** @param {Request} req @param {Server<undefined>} srv @param {boolean} phone @param {boolean} far over the tailnet */
+  async function stream(req, srv, phone, far) {
     const cursors = followed(new URL(req.url).searchParams);
     srv.timeout(req, 0); // an event stream is idle between events; Bun would close it after 10 s
     const ui = await uiVersion.current();
     const streamId = crypto.randomUUID();
     /** @param {SessionEvent} event */
     const wanted = (event) => !cursors || event.kind === 'session' || cursors.has(event.session);
+    // Flushed at each write, so no event waits for the next to fill a block.
+    const gzip = far && /\bgzip\b/.test(req.headers.get('accept-encoding') ?? '') ? createGzip({ flush: constants.Z_SYNC_FLUSH }) : null;
     /** @type {() => void} */
     let stop = () => {};
     const body = new ReadableStream({
       start(controller) {
-        const write = (/** @type {string} */ chunk) => controller.enqueue(chunk);
+        gzip?.on('data', (chunk) => controller.enqueue(chunk));
+        const write = (/** @type {string} */ chunk) => void (gzip ? gzip.write(chunk) : controller.enqueue(chunk));
         write('retry: 1000\n\n');
         const lastSeen = lastSeenSeq(req.headers.get('last-event-id'), hub.bootId);
         /** @type {SessionEvent[]} */
@@ -377,7 +391,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }
         write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), accountPicks: phone ? {} : accountPicks.all(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
-          const data = JSON.stringify(event);
+          const data = JSON.stringify(cursors ? briefEvent(event) : event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
           write(`id: ${hub.bootId}:${event.seq}\ndata: ${sent}\n\n`);
         };
@@ -430,6 +444,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const heartbeat = setInterval(() => write(': ping\n\n'), HEARTBEAT_MS);
         stop = () => {
           clearInterval(heartbeat);
+          gzip?.destroy();
           for (const off of offs) off();
           streams.delete(streamId);
           release();
@@ -438,7 +453,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
       },
       cancel: () => stop(),
     });
-    return new Response(body, { headers: { ...BASE_HEADERS, 'content-type': 'text/event-stream; charset=utf-8' } });
+    return new Response(body, { headers: { ...BASE_HEADERS, 'content-type': 'text/event-stream; charset=utf-8', ...(gzip ? { 'content-encoding': 'gzip' } : {}) } });
   }
 
   /** @param {BunRequest} req */
@@ -485,6 +500,8 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
   /** @param {Request} req @param {string} pathname @param {boolean} remote */
   async function serveStatic(req, pathname, remote) {
     const workbench = !remote || deviceLock.admitsComputers();
+    const versioned = VERSIONED.exec(pathname);
+    if (versioned) pathname = pathname.slice(versioned[0].length);
     let decoded;
     try {
       decoded = decodeURIComponent(pathname === '/' ? '/index.html' : pathname === '/phone' ? '/phone.html' : pathname);
@@ -500,14 +517,15 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
     const file = Bun.file(path);
     if (!allowed || !type || !(await file.exists())) return text('not found', 404);
     if (page) {
-      const html = await file.text();
+      pageVersion = await uiVersion.current();
+      const html = (await file.text()).replace(/(\b(?:src|href)=")(?=(?:src|styles)\/)/g, `$1/ui/${pageVersion}/`);
       return new Response(html, { headers: { ...BASE_HEADERS, 'content-type': type, 'content-security-policy': pagePolicy(html) } });
     }
     // The phone worker serves the phone page outside its folder and may replace an impostor's origin-wide worker.
     const scope = /** @type {Record<string, string>} */ (path === phoneWorker ? { 'service-worker-allowed': '/' } : {});
     const { size, mtimeMs } = await file.stat();
     const etag = `W/"${size.toString(36)}-${Math.trunc(mtimeMs).toString(36)}"`;
-    const headers = { ...BASE_HEADERS, ...UI_CACHE, etag, 'content-type': type, ...scope };
+    const headers = { ...BASE_HEADERS, ...(versioned && versioned[1] === pageVersion ? VERSIONED_CACHE : UI_CACHE), etag, 'content-type': type, ...scope };
     if (req.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
     if (!COMPRESSIBLE.has(extname(path)) || !/\bgzip\b/.test(req.headers.get('accept-encoding') ?? '')) return new Response(file, { headers });
     let entry = packed.get(path);
@@ -617,12 +635,12 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
 
     /** @type {Record<string, Handler>} */
     const routes = {
-        '/api/stream': api({ GET: (req, srv) => stream(req, srv, phonePage(req)) }),
+        '/api/stream': api({ GET: (req, srv) => stream(req, srv, phonePage(req), listener.remote) }),
         '/api/events/:seq': api({
           GET: (req) => {
             const event = hub.event(Number(req.params.seq));
             if (!event) throw new Refused(404, 'no such event: the log no longer keeps it');
-            return json(event);
+            return json(new URL(req.url).searchParams.has('brief') ? briefEvent(event) : event);
           },
         }),
         '/api/config': api({ GET: () => json(config) }),
@@ -758,9 +776,26 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         }),
         '/api/conversation': api({
           GET: async (req) => {
-            const file = new URL(req.url).searchParams.get('file') ?? '';
-            // A journal this daemon's sessions wrote may be anywhere; others must be listed ones.
-            return json(file && hub.wrote(resolve(file)) ? await readConversation(resolve(file)) : await history.conversation(file));
+            const params = new URL(req.url).searchParams;
+            const conversation = await conversationAt(params.get('file') ?? '');
+            return json(params.has('brief') ? { ...conversation, messages: conversation.messages.map(briefMessage) } : conversation);
+          },
+        }),
+        '/api/conversation/step': api({
+          GET: async (req) => {
+            const params = new URL(req.url).searchParams;
+            const file = resolve(params.get('file') ?? '');
+            // As /api/conversation.
+            if (!isConversation(file)) throw new Refused(400, `not a session journal: ${file}`);
+            const [call, thought] = [params.get('call'), params.get('thought')];
+            const part = call !== null ? { call } : thought !== null ? { thought } : null;
+            if (!part) throw new Refused(400, 'expected call=<tool call> or thought=<message time>:<place>');
+            // The agent at work on it knows a step before its journal does.
+            const running = hub.writing(file);
+            const live = running && hub.transcript(running.id);
+            const whole = (live && wholeStep(live, part)) ?? journalStep(await readJournal(file), part);
+            if (!whole) throw new Refused(404, 'no such step in that conversation');
+            return json(whole);
           },
         }),
         '/api/history/restore': api({ POST: async (req) => json({ file: await history.restore((await readJson(req))?.file) }) }),
@@ -816,8 +851,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             const id = ompIdOf(req);
             const { file } = (await readJson(req)) ?? {};
             if (typeof file !== 'string' || !file) throw new Refused(400, 'expected { file: the conversation\'s journal }');
-            // As /api/conversation: unlisted journals only if this daemon wrote them.
-            const conversation = hub.wrote(resolve(file)) ? await readConversation(resolve(file)) : await history.conversation(file);
+            const conversation = await conversationAt(file);
             if (conversation.id !== id) throw new Refused(400, 'that journal is another conversation\'s');
             const running = hub.writing(resolve(file));
             if (!recaps.request(conversation, running !== null && hub.working(running.id))) throw new Refused(409, 'nothing to recap: the conversation has no message of yours yet');

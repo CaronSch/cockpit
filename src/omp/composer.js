@@ -12,9 +12,12 @@ import { composeMessage, shellCommand } from './message.js';
 /**
  * @typedef {{ kind: 'file', name: string, size: number, preview: string | null, path: string | null, stored: Promise<void> }} FileCard
  */
-/** @typedef {{ kind: 'comment', annotation: string | null } & QuoteComment} CommentCard */
+/**
+ * `noted`: the id of the annotation kept with the comment, once the daemon answers (null: none was); `annotation` has it from then on.
+ * @typedef {{ kind: 'comment', annotation: string | null, noted: Promise<string | null> } & QuoteComment} CommentCard
+ */
 /** @typedef {CommentCard | FileCard} Card */
-/** @typedef {CommentCard | { kind: 'file', name: string, size: number, path: string }} KeptCard */
+/** @typedef {({ kind: 'comment', annotation: string | null } & QuoteComment) | { kind: 'file', name: string, size: number, path: string }} KeptCard */
 /** @typedef {{ text: string, cards: KeptCard[] }} Kept */
 
 // The draft and the cards and note over it never grow past this share of the pane together, nor
@@ -120,6 +123,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   let items = [];
   let shell = false;
   let answering = false;
+  let destroyed = false;
   /** @type {Set<string>} */
   const previews = new Set();
 
@@ -212,10 +216,9 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     drawCards();
   }
 
-  /** @param {Card} card @param {Card} next */
-  function replace(card, next) {
-    items = items.map((c) => (c === card ? next : c));
-    drawCards();
+  /** Tells the comment's annotation of an edit, or (null) of its removal, once it has one. @param {CommentCard} card @param {string | null} comment */
+  function annotate(card, comment) {
+    void card.noted.then((id) => id !== null && onAnnotation(id, comment));
   }
 
   /** @param {Card} card */
@@ -223,7 +226,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
     const view = el('div', `omp-card is-${card.kind}`);
     const main = button('omp-card-main');
     const removeBtn = button('omp-card-remove', '', () => {
-      if (card.kind === 'comment' && card.annotation) onAnnotation(card.annotation, null);
+      if (card.kind === 'comment') annotate(card, null);
       remove(card);
     });
     removeBtn.append(crossIcon());
@@ -237,9 +240,10 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
           onSave: (value) => {
             const comment = value.trim();
             if (comment === card.comment) return;
-            if (card.annotation) onAnnotation(card.annotation, comment || null);
-            if (comment) replace(card, { ...card, comment });
-            else remove(card);
+            annotate(card, comment || null);
+            if (!comment) return remove(card);
+            card.comment = comment;
+            drawCards();
           },
         }),
       );
@@ -383,7 +387,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
       draft.value = kept.text;
       /** @param {string} path */
       const preview = (path) => (/\.(png|jpe?g|gif|webp|avif)$/i.test(path) ? `/api/file?path=${encodeURIComponent(path)}` : null);
-      items = kept.cards.map((c) => (c.kind === 'file' ? { ...c, preview: preview(c.path), stored: Promise.resolve() } : c));
+      items = kept.cards.map((c) => (c.kind === 'file' ? { ...c, preview: preview(c.path), stored: Promise.resolve() } : { ...c, noted: Promise.resolve(c.annotation) }));
       changed();
       drawCards();
     },
@@ -403,18 +407,28 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
       draft.setRangeText(text, start, end, 'end');
       changed();
     },
-    /** @param {string} quote @param {string} comment @param {string | null} annotation */
-    addComment(quote, comment, annotation) {
-      items = [...items, { kind: 'comment', quote, comment, annotation }];
+    /** Holds a comment at once, however long the daemon takes to keep its annotation. @param {string} quote @param {string} comment @param {Promise<string | null> | null} noted */
+    addComment(quote, comment, noted) {
+      /** @type {CommentCard} */
+      const card = { kind: 'comment', quote, comment, annotation: null, noted: noted ?? Promise.resolve(null) };
+      items = [...items, card];
       drawCards();
       showLastCard();
+      void card.noted.then((id) => {
+        card.annotation = id;
+        // A window closed meanwhile no longer speaks for the conversation's draft.
+        if (id !== null && !destroyed && items.includes(card)) onChange();
+      });
     },
     /** @param {string} id @param {string | null} comment */
     annotationChanged(id, comment) {
       const card = items.find((c) => c.kind === 'comment' && c.annotation === id);
       if (!card || card.kind !== 'comment') return;
       if (comment === null) remove(card);
-      else replace(card, { ...card, comment });
+      else {
+        card.comment = comment;
+        drawCards();
+      }
     },
     async settled() {
       await Promise.all(items.map((c) => (c.kind === 'file' ? c.stored : null)));
@@ -452,6 +466,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
       };
     },
     destroy() {
+      destroyed = true;
       resizes.disconnect();
       offZoom();
       pane.removeEventListener('dragover', onDragOver);

@@ -34,6 +34,7 @@ import { quietTurn } from '../src/omp/scheduled-runs.js';
  *   seen(id: string): void,
  *   idle(id: string): boolean,
  *   working(id: string): boolean,
+ *   transcript(id: string): Transcript | null,
  *   providerOf(id: string): string | null,
  *   since(seq: number): SessionEvent[],
  *   event(seq: number): SessionEvent | null,
@@ -220,6 +221,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       return Boolean(session && seen && idleNow(session, seen.transcript));
     },
     working: (id) => activity.get(id)?.transcript.streaming === true,
+    transcript: (id) => activity.get(id)?.transcript ?? null,
     providerOf: (id) => activity.get(id)?.transcript.session.model?.provider ?? null,
     since: (seq) => log.filter((event) => event.seq > seq),
     event(seq) {

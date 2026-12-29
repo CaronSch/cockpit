@@ -2,7 +2,7 @@
 import { withoutSpent } from '../omp/event-log.js';
 import { setModelRates } from '../omp/spend.js';
 import { setPullHosts } from '../github/pr-refs.js';
-/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, Enrolment, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StopResult, StreamEvent, SubagentView, TailnetDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, Workspace } from '../../daemon/wire.js' */
+/** @import { BugbotWatch, Conversation, ConversationTarget, DaemonConfig, DirListing, FoundNote, Harness, HelloEvent, ImprovementsView, LargeEvent, PastSession, ProblemReport, Pull, PullList, Enrolment, RemoteInfo, PromptBehavior, PromptResult, RemoteState, RepoList, RiskNotice, RpcResponse, ScheduledRun, ScheduledTask, ScheduleView, Scratchpad, ScratchpadSummary, SessionActivity, SessionEvent, SessionMeta, StepPart, StopResult, StreamEvent, SubagentView, TailnetDevice, TerminalEvent, TerminalInfo, TextFile, UpdateState, WholeStep, Workspace } from '../../daemon/wire.js' */
 /** @import { DeviceKind } from '../../daemon/device-lock.js' */
 /** @import { TelegramView } from '../../daemon/telegram.js' */
 /** @import { MirrorChoices, MirrorModel } from '../../daemon/mirror.js' */
@@ -36,6 +36,8 @@ import { setPullHosts } from '../github/pr-refs.js';
 
 const RECONNECT_MS = 1500;
 const KEEPALIVE_MAX_BYTES = 60_000;
+/** Conversations a phone left that it can show again from what it has, asking only for what came since. */
+const KEPT_LEFT = 3;
 
 export class DaemonError extends Error {
   /** @param {number} status @param {string} message */
@@ -96,6 +98,7 @@ export class DaemonError extends Error {
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
  *   optimizePrompt: OptimizePrompt,
  *   conversation(file: string): Promise<Conversation>,
+ *   step(file: string, part: StepPart): Promise<WholeStep>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
  *   watchSubagent(file: string, fn: () => void): () => void,
  *   archivePastSession(file: string): Promise<string>,
@@ -270,8 +273,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   const metas = new Map();
   /** @type {Map<string, Set<(event: SessionEvent) => void>>} */
   const subscribers = new Map();
-  /** @type {Map<string, number>} */
+  /** The last event taken of each session a scoped page shows, or left lately. @type {Map<string, number>} */
   const cursors = new Map();
+  const followed = (/** @type {string} */ session) => (subscribers.get(session)?.size ?? 0) > 0;
   /** @type {EventSource | null} */
   let source = null;
   let reopening = false;
@@ -710,12 +714,14 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     const { session } = event;
     const boot = bootId;
     const connection = connections;
+    const from = source;
     /** @type {Promise<SessionEvent | null>} */
-    const read = event.kind === 'large' ? request(`/api/events/${event.seq}`).catch(() => null) : Promise.resolve(event);
+    const read = event.kind === 'large' ? request(`/api/events/${event.seq}${scoped ? '?brief' : ''}`).catch(() => null) : Promise.resolve(event);
     const done = (behind.get(session) ?? Promise.resolve()).then(async () => {
       const got = await read;
       if (connections === connection) replayArrived();
-      if (got && bootId === boot) deliver(got);
+      // A scoped page's new stream sends again what this one had not delivered, in its order.
+      if (got && bootId === boot && (!scoped || source === from)) deliver(got);
     });
     behind.set(session, done);
     void done.then(() => {
@@ -725,16 +731,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
 
   /** @param {SessionEvent} event */
   function deliver(event) {
-    const cursor = cursors.get(event.session);
-    if (cursor !== undefined) {
-      if (event.seq <= cursor) return;
+    if (scoped && followed(event.session)) {
+      if (event.seq <= (cursors.get(event.session) ?? 0)) return;
       cursors.set(event.session, event.seq);
     }
     if (event.kind === 'session') {
       metas.set(event.session, event.meta);
       sessionsChanged();
     }
-    if (scoped && cursor === undefined) return;
+    // Not taken, nor counted by its cursor: following it again asks for all that came since.
+    if (scoped && !followed(event.session)) return;
     let buffer = buffers.get(event.session);
     if (!buffer) buffers.set(event.session, (buffer = []));
     buffer.push(event);
@@ -743,7 +749,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   }
 
   const streamUrl = () =>
-    scoped ? `/api/stream?follow=${[...cursors].map(([id, seq]) => `${encodeURIComponent(id)}:${seq}`).join(',')}` : '/api/stream';
+    scoped
+      ? `/api/stream?follow=${[...subscribers.keys()].filter(followed).map((id) => `${encodeURIComponent(id)}:${cursors.get(id) ?? 0}`).join(',')}`
+      : '/api/stream';
 
   function open() {
     const opened = new Source(streamUrl());
@@ -760,14 +768,16 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     };
   }
 
-  /** @param {string} session */
-  function addFollowed(session) {
-    if (cursors.has(session)) return;
-    cursors.set(session, 0);
+  /** The scoped page shows other sessions than its stream follows. */
+  function reopen() {
     if (reopening) return;
     reopening = true;
     queueMicrotask(() => {
       reopening = false;
+      for (const id of [...cursors.keys()].filter((id) => !followed(id)).slice(0, -KEPT_LEFT)) {
+        cursors.delete(id);
+        buffers.delete(id);
+      }
       if (!source) return;
       source.close();
       open();
@@ -844,12 +854,20 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
 
   /** @param {string} session @param {(event: SessionEvent) => void} fn @returns {() => void} */
   function subscribe(session, fn) {
-    if (scoped) addFollowed(session);
     for (const event of buffers.get(session) ?? []) fn(event);
     let set = subscribers.get(session);
     if (!set) subscribers.set(session, (set = new Set()));
+    if (scoped && !followed(session)) {
+      // Last of the cursors, so the oldest left go first.
+      const cursor = cursors.get(session) ?? 0;
+      cursors.delete(session);
+      cursors.set(session, cursor);
+      reopen();
+    }
     set.add(fn);
-    return () => set.delete(fn);
+    return () => {
+      if (set.delete(fn) && scoped && set.size === 0) reopen();
+    };
   }
 
   /** @param {string} session @param {string} id @returns {Promise<RpcResponse>} */
@@ -1073,7 +1091,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
         }
       }
     },
-    conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}`),
+    conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}${scoped ? '&brief' : ''}`),
+    step: (file, part) => request(`/api/conversation/step?${new URLSearchParams({ file, ...part })}`),
     subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
     watchSubagent(file, fn) {
       let viewers = subagentViewers.get(file);

@@ -2,9 +2,9 @@
 import { button, el } from '../ui/dom.js';
 import { askIcon, checkIcon, clockIcon, codeIcon, crossIcon, fileIcon, pencilIcon, recapIcon, searchIcon } from '../ui/icons.js';
 import { openOnHover } from '../ui/hover-menu.js';
-import { json, shortCount } from '../ui/format.js';
+import { errorMessage, json, shortCount } from '../ui/format.js';
 import { formQuestion } from './html-form.js';
-import { renderAttachment, renderMarkdown } from './markdown-dom.js';
+import { growMarkdown, renderAttachment, renderMarkdown } from './markdown-dom.js';
 import { splitAttachments } from './message.js';
 import { readScheduled } from './scheduled-runs.js';
 import { isNarration } from './visibility.js';
@@ -14,11 +14,13 @@ import { KIND_ICONS } from './running-chips.js';
 import { MAC } from './follow.js';
 /** @import { Block, CompactionCause, CompactionItem, Item, ToolRun } from './transcript.js' */
 /** @import { Review } from './decisions.js' */
+/** @import { StepPart, WholeStep } from '../../daemon/wire.js' */
 /** @import { TurnItem, WorkItem } from './visibility.js' */
 /** @import { RunsItem } from './scheduled-runs.js' */
 
 /**
- * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string>, sender?: (item: Extract<Item, { kind: 'user' }>) => string }} ItemContext
+ * `whole` reads what a phone was sent only the start of.
+ * @typedef {{ tools: ReadonlyMap<string, ToolRun>, open: Set<string>, sender?: (item: Extract<Item, { kind: 'user' }>) => string, whole?: (part: StepPart) => Promise<WholeStep> }} ItemContext
  */
 
 const SPIN_MS = 1400;
@@ -35,8 +37,8 @@ const NOTE_NAMES = { stopped: 'Stopped', 'async-result': 'Finished in the backgr
 /** @param {string} source */
 const noteName = (source) => NOTE_NAMES[source] ?? source;
 
-/** @param {Item} item @param {ItemContext} ctx @returns {HTMLElement} */
-export function renderItem(item, ctx) {
+/** @param {Item} item @param {ItemContext} ctx @param {HTMLElement | null} [drawn] the item's node before it changed: a reply of text keeps it, growing by what came in @returns {HTMLElement} */
+export function renderItem(item, ctx, drawn = null) {
   switch (item.kind) {
     case 'user': {
       const node = el('div', `omp-msg omp-user${item.byAgent ? ' is-agent' : ''}`);
@@ -52,10 +54,16 @@ export function renderItem(item, ctx) {
       return node;
     }
     case 'assistant': {
-      const node = el('div', `omp-msg omp-assistant${isNarration(item) ? ' is-narration' : ''}`);
+      const node = drawn ?? el('div');
+      node.className = `omp-msg omp-assistant${isNarration(item) ? ' is-narration' : ''}`;
       if (item.at !== null) node.dataset.at = String(item.at);
       node.dataset.key = item.key;
-      item.blocks.forEach((block, i) => node.append(renderBlock(block, `${item.key}:${i}`, ctx)));
+      const texts = item.blocks.every((block) => block.kind === 'text') ? [.../** @type {NodeListOf<HTMLElement>} */ (node.querySelectorAll(':scope > .omp-md'))].slice(0, item.blocks.length) : [];
+      for (const child of [...node.children]) if (!texts.includes(/** @type {HTMLElement} */ (child))) child.remove();
+      item.blocks.forEach((block, i) => {
+        const body = renderBlock(block, `${item.key}:${i}`, ctx, texts[i]);
+        if (body !== texts[i]) node.append(body);
+      });
       if (!item.ended && item.blocks.length === 0) node.append(waitingDots());
       if (item.stopReason === 'aborted') node.append(statusLine('muted', 'Stopped'));
       else if (item.errorMessage) node.append(statusLine('error', item.errorMessage));
@@ -355,7 +363,7 @@ export function renderWork(work, ctx, live = false) {
   /** @param {WorkItem['parts'][number]} part @returns {HTMLElement[]} */
   const show = (part) =>
     calls.length === 0 && part.kind === 'assistant'
-      ? part.blocks.flatMap((b) => (b.kind === 'thinking' ? [el('div', 'omp-thinking-text', b.redacted ? 'Thinking (redacted)' : b.text)] : []))
+      ? part.blocks.flatMap((b) => (b.kind === 'thinking' ? thinkingText(b, ctx) : []))
       : [renderItem(part, ctx)];
   const fold = collapsible(ctx, work.key, `omp-work${going ? ' is-running' : ''}`, head, () => work.parts.flatMap(show));
   // Beside the head, not in it: a click in a list must not fold the steps.
@@ -438,23 +446,47 @@ export function renderReview(review) {
   return node;
 }
 
-/** @param {Block} block @param {string} id @param {ItemContext} ctx @returns {HTMLElement} */
-function renderBlock(block, id, ctx) {
+/** @param {Block} block @param {string} id @param {ItemContext} ctx @param {HTMLElement} [text] the node a text block is drawn in already @returns {HTMLElement} */
+function renderBlock(block, id, ctx, text = el('div', 'omp-md')) {
   switch (block.kind) {
-    case 'text': {
-      const node = el('div', 'omp-md');
-      node.append(renderMarkdown(block.text, { reply: id, files: true, dataFiles: true }));
-      return node;
-    }
+    case 'text':
+      growMarkdown(text, block.text, { reply: id, files: true, dataFiles: true });
+      return text;
     case 'thinking':
-      return collapsible(ctx, id, 'omp-thinking', [block.redacted ? 'Thinking (redacted)' : 'Thinking'], () => [
-        el('div', 'omp-thinking-text', block.text),
-      ]);
+      return collapsible(ctx, id, 'omp-thinking', [block.redacted ? 'Thinking (redacted)' : 'Thinking'], () => thinkingText(block, ctx));
     case 'toolCall':
       return toolCard(id, block, block.id ? ctx.tools.get(block.id) : undefined, ctx);
     case 'other':
       return collapsible(ctx, id, 'omp-unrecognised', [`[${block.type}]`], () => [el('pre', 'omp-pre', json(block.raw))]);
   }
+}
+
+/**
+ * A step's body, drawn again in place once the rest of what a phone was sent the start of is read.
+ * @param {ItemContext} ctx @param {StepPart} part @param {() => HTMLElement[]} body @param {(whole: WholeStep) => void} take
+ */
+function readWhole(ctx, part, body, take) {
+  const note = statusLine('muted', 'Reading the rest…');
+  const start = body();
+  ctx.whole?.(part).then(
+    (whole) => {
+      take(whole);
+      for (const node of start) node.remove();
+      note.replaceWith(...body());
+    },
+    (err) => note.replaceWith(statusLine('error', `Could not read the rest: ${errorMessage(err)}`)),
+  );
+  return [...start, note];
+}
+
+/** @param {Extract<Block, { kind: 'thinking' }>} block @param {ItemContext} ctx */
+function thinkingText(block, ctx) {
+  const body = () => [el('div', 'omp-thinking-text', block.redacted ? 'Thinking (redacted)' : block.text)];
+  if (!block.cut) return body();
+  return readWhole(ctx, { thought: block.cut }, body, ({ text }) => {
+    block.text = text;
+    delete block.cut;
+  });
 }
 
 /**
@@ -465,10 +497,10 @@ function renderBlock(block, id, ctx) {
  */
 function toolCard(id, block, run, ctx) {
   const step = stepOf(block, run);
-  const args = run?.args ?? block?.args ?? null;
-  return collapsible(ctx, `tool:${run?.id ?? id}`, `omp-tool is-${step.status}`, stepLine(step), () => {
+  const body = () => {
     /** @type {HTMLElement[]} */
     const parts = [];
+    const args = run?.args ?? block?.args ?? null;
     const argsText = args !== null ? json(args) : block?.argsText ?? '';
     if (argsText) parts.push(el('div', 'omp-label', 'input'), el('pre', 'omp-pre', argsText));
     if (run?.result !== null && run?.result !== undefined) {
@@ -479,6 +511,18 @@ function toolCard(id, block, run, ctx) {
       parts.push(statusLine('muted', 'no result'));
     }
     return parts;
+  };
+  return collapsible(ctx, `tool:${run?.id ?? id}`, `omp-tool is-${step.status}`, stepLine(step), () => {
+    if (!run?.cut) return body();
+    const { cut } = run;
+    return readWhole(ctx, { call: run.id }, body, ({ args, text }) => {
+      // Changed since, so drawn anew and read again.
+      if (run.cut !== cut) return;
+      run.args = args;
+      if (run.result === null) run.output = text;
+      else run.result = text;
+      run.cut = 0;
+    });
   });
 }
 

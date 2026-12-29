@@ -26,10 +26,15 @@ export function focusOnClick(surface, field, ignore) {
   };
   // A drag that starts in the field and ends past it clicks their common parent; the field keeps its selection.
   let pressedOnControl = false;
-  surface.addEventListener('pointerdown', (e) => (pressedOnControl = onControl(e)));
+  // Told by the press, as WebKit says `mouse` on the click that ends a tap.
+  let touched = false;
+  surface.addEventListener('pointerdown', (e) => {
+    pressedOnControl = onControl(e);
+    touched = e.pointerType === 'touch';
+  });
   surface.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (field.disabled || (e instanceof PointerEvent && e.pointerType === 'touch')) return;
+    if (field.disabled || touched) return;
     if (pressedOnControl || onControl(e)) return;
     if (!(document.getSelection()?.isCollapsed ?? true)) return;
     // A field the click itself opened (a selection's comment box) keeps the focus it took.

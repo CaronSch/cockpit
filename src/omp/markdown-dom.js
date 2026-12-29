@@ -24,6 +24,31 @@ export function renderMarkdown(source, options = {}) {
   return fragment;
 }
 
+/** What `growMarkdown` drew into a node, block by block: how the block read, its node, and the repository named last by its end. @type {WeakMap<Element, Array<{ read: string, node: ChildNode, repo: string | null }>>} */
+const grown = new WeakMap();
+
+/**
+ * Draws `source` into `into` as `renderMarkdown` does, keeping the leading blocks that read as they did the last time:
+ * of a reply still coming in, only what changed is built again.
+ * @param {Element} into @param {string} source @param {RenderOptions} [options]
+ */
+export function growMarkdown(into, source, options = {}) {
+  const had = grown.get(into) ?? [];
+  const blocks = parseMarkdown(source).map((block) => ({ block, read: JSON.stringify(block) }));
+  const changed = blocks.findIndex(({ read }, i) => had[i]?.read !== read);
+  const kept = had.slice(0, changed === -1 ? blocks.length : changed);
+  // Past what is drawn may stand a thread opened by a quote (selection-popup.js).
+  const after = had.at(-1)?.node.nextSibling ?? null;
+  for (const { node } of had.slice(kept.length)) node.remove();
+  const scope = { ...options, lastRepo: { name: kept.at(-1)?.repo ?? null } };
+  for (const { block, read } of blocks.slice(kept.length)) {
+    const node = renderBlock(block, scope);
+    into.insertBefore(node, after);
+    kept.push({ read, node, repo: scope.lastRepo.name });
+  }
+  grown.set(into, kept);
+}
+
 /** @param {TableBlock} block @param {RenderOptions} [options] @returns {HTMLElement} */
 export function renderTable(block, options = {}) {
   const table = el('table', 'md-table');
@@ -50,7 +75,7 @@ export function renderTable(block, options = {}) {
   return tableBlock;
 }
 
-/** @param {Block} block @param {RenderOptions} options @returns {Node} */
+/** @param {Block} block @param {RenderOptions} options @returns {HTMLElement} */
 function renderBlock(block, options) {
   switch (block.type) {
     case 'paragraph':

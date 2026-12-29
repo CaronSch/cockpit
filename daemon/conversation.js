@@ -1,7 +1,9 @@
 /** A conversation read from its journal, for a window to show while no omp process holds it. */
 import { closeSync, openSync, readSync } from 'node:fs';
 import { slimMessage } from '../src/omp/event-log.js';
-/** @import { AcpEntry, Conversation } from './wire.js' */
+import { appendMessages, createTranscript } from '../src/omp/transcript.js';
+/** @import { AcpEntry, Conversation, StepPart, WholeStep } from './wire.js' */
+/** @import { Transcript } from '../src/omp/transcript.js' */
 
 /** Enough of a journal for its title and session lines. */
 const HEAD_BYTES = 16 * 1024;
@@ -59,21 +61,39 @@ export function currentPath(entries) {
 /** @param {Record<string, any>} entry @returns {Record<string, any> | null} */
 function messageOf(entry) {
   switch (entry.type) {
-    case 'message': {
-      const m = entry.message;
-      if (!m || typeof m !== 'object') return null;
-      return slimMessage(m);
-    }
+    case 'message':
+      return entry.message && typeof entry.message === 'object' ? slimMessage(entry.message) : null;
     case 'custom_message':
-      return { role: 'custom', customType: entry.customType, content: entry.content, display: entry.display, details: entry.details, attribution: entry.attribution, timestamp: epoch(entry.timestamp) };
+      return slimMessage({ ...entry, role: 'custom', timestamp: epoch(entry.timestamp) });
     case 'branch_summary':
       // omp writes an empty branch summary for a discarded turn.
-      return entry.summary ? { role: 'branchSummary', summary: entry.summary, fromId: entry.fromId, timestamp: epoch(entry.timestamp) } : null;
+      return entry.summary ? slimMessage({ ...entry, role: 'branchSummary', timestamp: epoch(entry.timestamp) }) : null;
     case 'compaction':
-      return { role: 'compactionSummary', summary: entry.summary, shortSummary: entry.shortSummary, tokensBefore: entry.tokensBefore, tokensAfter: entry.tokensAfter, timestamp: epoch(entry.timestamp) };
+      return slimMessage({ ...entry, role: 'compactionSummary', timestamp: epoch(entry.timestamp) });
     default:
       return null;
   }
+}
+
+/** @param {Transcript} transcript @param {StepPart} part @returns {WholeStep | null} */
+export function wholeStep({ items, tools }, part) {
+  if ('call' in part) {
+    const run = tools.get(part.call);
+    return run ? { args: run.args, text: run.result ?? run.output } : null;
+  }
+  const [at, place] = part.thought.split(':').map(Number);
+  const said = items.find((item) => item.kind === 'assistant' && item.at === at);
+  const block = said?.kind === 'assistant' ? said.blocks[place] : undefined;
+  return block?.kind === 'thinking' ? { args: null, text: block.text } : null;
+}
+
+/** As `wholeStep`, from a journal, parsing only the lines that name the step. @param {string} text @param {StepPart} part */
+export function journalStep(text, part) {
+  const name = 'call' in part ? part.call : part.thought.split(':')[0];
+  const entries = journalEntries(text.split('\n').filter((line) => line.includes(name)).join('\n'));
+  const transcript = createTranscript();
+  appendMessages(transcript, entries.flatMap((e) => messageOf(e) ?? []), 0);
+  return wholeStep(transcript, part);
 }
 
 /** @param {string} text @returns {Record<string, any>[]} */
