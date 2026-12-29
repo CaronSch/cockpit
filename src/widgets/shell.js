@@ -251,6 +251,7 @@ function createShellWindow(body, ctx, daemon) {
       shown = { ...shown, sessionFile: file };
       ctx.setParams({ sessionFile: file });
     }
+    if (shown.call && !shown.subagent && !run()) conversation.readAll();
     const empty = emptyText();
     const found = run();
     setText(emptyEl, empty);

@@ -15,8 +15,8 @@ export function sentPrompts(items, waiting = []) {
   return sent.reverse();
 }
 
-/** @param {() => string[]} entries */
-export function createPromptHistory(entries) {
+/** @param {() => string[]} entries @param {() => void} readOlder asks for what was sent before them, which `entries` lists once it is read */
+export function createPromptHistory(entries, readOlder) {
   /** @type {string[]} */
   let list = [];
   let index = -1;
@@ -35,6 +35,11 @@ export function createPromptHistory(entries) {
           if (draft !== '') return null;
           list = entries();
         } else if (draft.slice(0, caret).includes('\n')) return null;
+        if (index + 2 >= list.length) {
+          const now = entries();
+          if (index === -1 || now[index] === list[index]) list = now;
+          if (index + 2 >= list.length) readOlder();
+        }
         if (index + 1 >= list.length) return null;
         index++;
       } else {

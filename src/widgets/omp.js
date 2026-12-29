@@ -43,6 +43,7 @@ import { tallyCost } from '../omp/spend.js';
 import { createPromptHistory, sentPrompts } from '../omp/prompt-history.js';
 import { branchEntry, pointKey, rewindPoint } from '../omp/rewind.js';
 import { conversationKey, isRunning, runningState, showConversation } from '../sessions/running.js';
+import { addPage, keepEarlier } from '../omp/latest.js';
 import { inherited, relatives } from '../omp/fork-family.js';
 import { hasDraft, holds, readDraft, writeDraft } from '../omp/drafts.js';
 import { morph } from '../omp/morph.js';
@@ -77,6 +78,12 @@ const DRAW_LEAST = 60;
 const DRAW_MS = 8;
 /** On the phone, streamed text is drawn this long apart at least: every draw lays out and paints, which its battery pays for. */
 const STREAM_DRAW_MS = 80;
+/** On the phone, the page before what is read is asked for once fewer entries than this wait to be drawn. */
+const SPARE_ENTRIES = 12;
+/** The entries its runway (follow.js) stands for besides, while there are pages to read: what one long flick may pass. */
+const UNREAD_ENTRIES = 80;
+/** On the desktop, once fewer views than this are above the reader. */
+const SPARE_VIEWS = 2;
 /** What belongs to the entry after it, so is drawn along with it. */
 const LEADS = /^(response|unread):/;
 const NOTHING_TO_FORK = 'Nothing to fork yet: the conversation is saved once the agent has replied';
@@ -551,6 +558,10 @@ function createPane(body, ctx, daemon) {
     let partial = false;
     /** The entries above the drawn ones that the phone has yet to draw, oldest first. @type {readonly Entry[]} */
     let older = [];
+    /** The page before what `state` holds, as it is read from the journal. @type {Promise<boolean> | null} */
+    let readingEarlier = null;
+    /** Why it was not read; the reader asks again. @type {string | null} */
+    let earlierFailed = null;
     const follow = createFollow({
       transcript,
       dock,
@@ -561,13 +572,15 @@ function createPane(body, ctx, daemon) {
       unread: () => unreadSince() !== null,
       markRead,
       windowed: phone,
-      older: () => older.length,
+      older: () => older.length + (state.earlier === null || earlierFailed !== null ? 0 : UNREAD_ENTRIES),
       undrawn: (key) => older.some((e) => e.key === key),
       drawMore: () => schedule('transcript'),
       drawTo: (key) => {
         if (phone ? older.length && (key === null || !drawn.has(key)) : partial) drawTranscript(key);
       },
+      readEarlier,
     });
+    transcript.addEventListener('scroll', wantEarlier, { passive: true });
     ctx.headActions.addEventListener('keydown', follow.onNavKey);
     /** @type {number | null} */
     let lineFrom = null;
@@ -880,6 +893,7 @@ function createPane(body, ctx, daemon) {
           const ended = status === 'failed' || status === 'exited';
           if (ended || event.kind === 'stderr' || event.kind === 'garbled') applyEvent(state, event);
           if (status === 'ready') {
+            keepEarlier(target, state);
             Object.assign(state, target);
             settled = null;
             // Notes are numbered per transcript, so one drawn may share its key with another of the agent's.
@@ -910,7 +924,7 @@ function createPane(body, ctx, daemon) {
       const want = file;
       if (!want) return;
       loading = daemon
-        .conversation(want)
+        .conversation(want, 'latest')
         .then((conversation) => {
           if (closed || session !== null || file !== want) return;
           asleep = { id: conversation.id, cwd: conversation.cwd, archived: conversation.archived === true, harness: conversation.harness ?? 'omp' };
@@ -926,6 +940,48 @@ function createPane(body, ctx, daemon) {
           addNote(state, 'error', 'conversation', errorMessage(err));
           schedule();
         });
+    }
+
+    /** Reads and draws the page before what is shown. Whether there was one. @returns {Promise<boolean>} */
+    function readEarlier() {
+      const before = state.earlier;
+      const want = file;
+      if (before === null || !want) return Promise.resolve(false);
+      earlierFailed = null;
+      return (readingEarlier ??= daemon
+        .conversation(want, { before })
+        .then((page) => {
+          if (closed || file !== want || state.earlier !== before) return false;
+          addPage(state, page);
+          settled = null;
+          if (ctx.shown) follow.drawAbove(() => (phone ? drawTranscript() : drawTranscript(null)));
+          return true;
+        })
+        .catch((err) => {
+          earlierFailed = errorMessage(err);
+          return false;
+        })
+        .finally(() => {
+          readingEarlier = null;
+          if (!closed) schedule('transcript');
+        }));
+    }
+
+    /** Reads the page before what is shown once the reader nears its start, or something they left is in it. */
+    function wantEarlier() {
+      if (state.earlier === null || readingEarlier || earlierFailed !== null || !ctx.shown || !transcript.clientHeight) return;
+      const left = (lineFrom !== null && state.earlier >= lineFrom) || (unplaced !== null && unplaced.at < state.earlier);
+      const near = phone ? older.length < SPARE_ENTRIES : follow.roomAbove() < SPARE_VIEWS * transcript.clientHeight;
+      if (left || near) void readEarlier();
+    }
+
+    function renderEarlier() {
+      const row = el('div', 'omp-earlier omp-muted', earlierFailed === null ? 'Loading earlier messages…' : `Earlier messages did not load: ${earlierFailed}`);
+      if (earlierFailed !== null) row.append(button('btn btn-quiet', 'Try again', () => {
+        void readEarlier();
+        schedule('transcript');
+      }));
+      return row;
     }
 
     /** @returns {Promise<string>} */
@@ -1002,7 +1058,7 @@ function createPane(body, ctx, daemon) {
       if (range === undefined) {
         // Undrawn is not gone: a long transcript draws back to front over frames, and a closed fold builds its body when opened. Gone is the conversation holding later items but not the reply (a rewind took it).
         const at = state.items.flatMap((i) => ('at' in i && typeof i.at === 'number' ? [i.at] : []));
-        if (at.includes(saved.at) || !at.some((t) => t > saved.at)) return;
+        if (at.includes(saved.at) || !at.some((t) => t > saved.at) || (state.earlier !== null && saved.at < state.earlier)) return;
         range = null;
       }
       unplaced = null;
@@ -1497,7 +1553,7 @@ function createPane(body, ctx, daemon) {
       );
     }
 
-    const history = createPromptHistory(() => sentPrompts(state.items, state.waiting));
+    const history = createPromptHistory(() => sentPrompts(state.items, state.waiting), () => void readEarlier());
     draft.addEventListener('input', updateSuggestions);
     draft.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
@@ -1768,7 +1824,9 @@ function createPane(body, ctx, daemon) {
     function entries() {
       const asides = daemon.asides(ompId());
       drawnAsides = asides;
-      addAsides(state, asides ?? []);
+      const { earlier } = state;
+      // One asked in a turn not read yet comes with it.
+      addAsides(state, (asides ?? []).filter((aside) => earlier === null || aside.createdAt >= earlier));
       drawnMainChat = daemon.inMainChat(file);
       drawnDecisions = daemon.decisions(ompId());
       keptOpen = false;
@@ -1777,7 +1835,10 @@ function createPane(body, ctx, daemon) {
       const from = Math.max(0, items.findLastIndex((i) => i.kind === 'user' && !(i.byAgent || i.steered || i.withAnswer) && !readScheduled(i.text)?.quiet));
       const before = settledTurns(from);
       const newest = drawTurns(items.slice(from), state.streaming);
-      const list = [...(fresh() ? [welcome()] : []), ...before.list, ...newest.list];
+      // The phone has its runway for that, which only a page that did not come leaves without an end.
+      /** @type {Entry[]} */
+      const first = state.earlier !== null && (!phone || earlierFailed !== null) ? [{ key: 'earlier', rev: String(earlierFailed), render: renderEarlier }] : [];
+      const list = [...(fresh() ? [welcome()] : []), ...first, ...before.list, ...newest.list];
       const responses = [...before.responses, ...newest.responses];
       let { ending } = newest;
       /** @type {string | null} */
@@ -1922,6 +1983,7 @@ function createPane(body, ctx, daemon) {
       drawRewind();
       if (changed || built || daemon.annotations(ompId()) !== drawnAnnotations) drawMarks();
       if (partial) schedule('transcript');
+      frame.measure(wantEarlier);
     }
 
     function drawMarks() {

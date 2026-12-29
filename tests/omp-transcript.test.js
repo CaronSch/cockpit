@@ -1,7 +1,8 @@
 import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
-import { applyEvent, createTranscript } from '../src/omp/transcript.js';
+import { applyEvent, conversationName, createTranscript, seedConversation } from '../src/omp/transcript.js';
 import { briefEvent, slimFrame, withoutSpent } from '../src/omp/event-log.js';
+import { addPage, historyFrom, keepEarlier, latestEvents, latestOfHistory, pageOf } from '../src/omp/latest.js';
 import { answerNote } from '../src/omp/message.js';
 /** @import { SessionEvent } from '../daemon/wire.js' */
 /** @import { Transcript } from '../src/omp/transcript.js' */
@@ -225,6 +226,148 @@ describe('what a phone is sent of a step', () => {
       take(frame({ type: 'message_end', message: assistant([{ type: 'thinking', thinking: thought }], { timestamp: 7 }), messageId: 'm1' }));
       assert.deepEqual(assistantItem(state, 'msg:m1').blocks, [{ kind: 'thinking', text: thought.slice(0, heard), redacted: false, ...(heard < 5000 ? { cut: '7:0' } : {}) }]);
     }
+  });
+});
+
+describe('a long conversation, a page at a time', () => {
+  /** @param {number} turns @param {number} [from] */
+  const messages = (turns, from = 0) =>
+    Array.from({ length: turns }, (_, n) => {
+      const i = from + n;
+      const at = 1000 * (i + 1);
+      return [
+        { role: 'user', content: `ask ${i}`, timestamp: at },
+        assistant([{ type: 'toolCall', id: `c${i}`, name: 'bash', arguments: { command: `run ${i}` } }], { stopReason: 'toolUse', timestamp: at + 1 }),
+        { role: 'toolResult', toolCallId: `c${i}`, toolName: 'bash', content: [{ type: 'text', text: `ran ${i}` }], isError: false, timestamp: at + 2 },
+        { role: 'user', content: 'and this', steering: true, timestamp: at + 3 },
+        assistant([{ type: 'text', text: `done ${i}` }], { timestamp: at + 4 }),
+      ];
+    }).flat();
+  /** @param {any[]} said */
+  const journal = (said) => ({ file: 'f', id: 'x', cwd: null, title: null, model: null, thinkingLevel: null, messages: said });
+  /** @param {any[]} said */
+  const history = (said) => frame({ type: 'response', command: 'get_messages', success: true, data: { messages: said } });
+  /** @param {any[]} said */
+  const live = (said) => said.flatMap((message) => ['message_start', 'message_end'].map((type) => frame({ type, message, messageId: `m${message.timestamp}` })));
+  /** @param {Transcript} state */
+  const says = (state) => state.items.map((i) => (i.kind === 'user' ? i.text : i.kind === 'assistant' ? i.blocks.map((b) => (b.kind === 'text' ? b.text : b.kind === 'toolCall' ? state.tools.get(b.id ?? '')?.result : b.kind)).join() : i.kind));
+  /** Reads page after page, until there is none. @param {Transcript} state @param {any[]} said */
+  function readAll(state, said) {
+    let pages = 0;
+    for (; state.earlier !== null; pages++) addPage(state, pageOf(journal(said), state.earlier));
+    return pages;
+  }
+
+  test('its latest turns first, then each page before them once, whether it sleeps, was woken or ran on', () => {
+    const said = messages(30);
+    const whole = says(run([history(said)]));
+    const asleep = createTranscript();
+    seedConversation(asleep, pageOf(journal(said), null));
+    const opened = {
+      asleep,
+      woken: run([...latestEvents([history(said)])]),
+      'ran on': run([...latestEvents([history(said.slice(0, 50)), ...live(said.slice(50))])]),
+      'ran on a little': run([...latestEvents([history(said.slice(0, 140)), ...live(said.slice(140))])]),
+    };
+    for (const [how, state] of Object.entries(opened)) {
+      assert.deepEqual(says(state), whole.slice(-8 * 4), how);
+      assert.equal(conversationName(state), 'ask 0', how);
+      assert.equal(state.cost.cost, 30 * 2 * 0.25, how);
+      assert.equal(readAll(state, said), 3, how);
+      assert.deepEqual(says(state), whole, how);
+      assert.equal(state.cost.cost, 30 * 2 * 0.25, how);
+      assert.equal(new Set(state.items.map((i) => i.key)).size, state.items.length, how);
+    }
+  });
+
+  test('a job started before its latest turns still shows as running, and ends without a step of its own', () => {
+    const ran = { type: 'tool_execution_end', toolCallId: 'job', toolName: 'bash', isError: false, result: { content: [], details: { async: { state: 'running', jobId: 'bg_1', type: 'bash' } } } };
+    const started = [
+      frame({ type: 'message_end', message: { role: 'user', content: 'start it', timestamp: 1 }, messageId: 'a' }),
+      frame({ type: 'message_end', message: assistant([{ type: 'toolCall', id: 'job', name: 'bash', arguments: { command: 'sleep' } }], { stopReason: 'toolUse', timestamp: 2 }), messageId: 'b' }),
+      frame({ type: 'message_end', message: { role: 'toolResult', toolCallId: 'job', toolName: 'bash', content: [], isError: false, details: ran.result.details, timestamp: 3 }, messageId: 'c' }),
+    ];
+    const events = latestEvents([...started, ...live(messages(9))]);
+    const before = run([...events]);
+    // A second window replays the same events: what the first did with them must not show in it.
+    const ended = frame({ type: 'tool_execution_update', toolCallId: 'job', toolName: 'bash', partialResult: { content: [{ type: 'text', text: 'slept' }], details: { async: { state: 'completed', jobId: 'bg_1' } } } });
+    const after = run([...events, ended]);
+    assert.deepEqual([...before.jobs.keys()], ['bg_1']);
+    assert.deepEqual([...run([...events]).jobs.keys()], ['bg_1']);
+    assert.equal(after.jobs.size, 0);
+    assert.equal(after.tools.get('job')?.handoff?.ended, 'completed');
+    assert.equal(after.items.length, before.items.length);
+  });
+
+  test('what was compacted away is still read, once, from the journal', () => {
+    const said = messages(6);
+    const summary = { role: 'compactionSummary', summary: 'so far', tokensBefore: 9, timestamp: 6500 };
+    const all = [...said, summary, ...messages(2, 6)];
+    // omp puts the summary before the messages it kept; the journal, after them.
+    const state = run([...latestEvents([history([summary, ...said.slice(20), ...messages(2, 6)])])]);
+    readAll(state, all);
+    assert.deepEqual(says(state).filter((s) => s.startsWith('ask')), Array.from({ length: 8 }, (_, i) => `ask ${i}`));
+    assert.equal(state.items.filter((i) => i.kind === 'compaction').length, 1);
+  });
+
+  test('a window keeps the pages it had read as its conversation wakes', () => {
+    const said = messages(30);
+    const had = createTranscript();
+    seedConversation(had, pageOf(journal(said), null));
+    addPage(had, pageOf(journal(said), had.earlier));
+    const woken = run([...latestEvents([history(said)])]);
+    keepEarlier(woken, had);
+    assert.deepEqual(says(woken), says(had));
+    assert.equal(woken.earlier, had.earlier);
+    readAll(woken, said);
+    assert.deepEqual(says(woken), says(run([history(said)])));
+  });
+
+  test('a rewind in an open window leaves its latest turns, the pages before them, and the cost of what it set aside', () => {
+    const said = messages(30);
+    const events = [history(said), ...live(messages(2, 30)), frame({ type: 'response', command: 'branch', success: true, data: {} })];
+    const listed = history(said);
+    const sent = latestOfHistory(listed, () => [...events, listed]);
+    assert.ok(sent.earlier);
+    const state = run([...latestEvents(events), sent]);
+    assert.equal(state.rewinds, 1);
+    assert.equal(state.cost.cost, 32 * 2 * 0.25);
+    readAll(state, said);
+    assert.deepEqual(says(state), says(run([history(said)])));
+  });
+
+  test('a rewind that leaves one page has nothing before it', () => {
+    const events = [history(messages(12)), frame({ type: 'response', command: 'branch', success: true, data: {} })];
+    const listed = history(messages(5));
+    const state = run([...latestEvents(events), latestOfHistory(listed, () => [...events, listed])]);
+    assert.equal(state.earlier, null);
+    assert.deepEqual(says(state), says(run([history(messages(5))])));
+  });
+
+  test('a window that heard its latest turns live keeps the pages before them as it wakes', () => {
+    const said = messages(30);
+    const had = run([...latestEvents([history(said.slice(0, 50))]), ...live(said.slice(50))]);
+    const woken = run([...latestEvents([history(said)])]);
+    keepEarlier(woken, had);
+    assert.deepEqual(says(woken), says(had));
+    readAll(woken, said);
+    assert.deepEqual(says(woken), says(run([history(said)])));
+  });
+
+  test('a prompt taken before its latest turns is no longer waiting; one not taken yet still is', () => {
+    const sent = (/** @type {string} */ id, /** @type {string} */ message) => /** @type {SessionEvent} */ ({ kind: 'sent', command: { type: 'prompt', id, message }, seq: ++seq, at: 0, session: 's1' });
+    const taken = run([...latestEvents([sent('p', 'ask 0'), ...live(messages(12))])]);
+    assert.deepEqual(taken.waiting, []);
+    const still = run([...latestEvents([sent('p', 'not yet'), ...live(messages(12))])]);
+    assert.deepEqual(still.waiting.map((w) => w.text), ['not yet']);
+  });
+
+  test('a list of messages too large for the stream is read from the place its page starts', () => {
+    const said = messages(30);
+    const sent = latestEvents([history(said)]).at(-1);
+    assert.ok(sent?.earlier && sent.kind === 'frame');
+    const read = historyFrom(history(said), sent.earlier.from);
+    assert.deepEqual(read.kind === 'frame' && read.frame.data, sent.frame.data);
   });
 });
 

@@ -496,6 +496,15 @@
   flex-shrink: 0;
 }
 
+.omp-earlier {
+  /* What is read under it is held in place as a page comes in between, not this. */
+  overflow-anchor: none;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* A long history lays out only what is near the view; the estimates are typical heights, and the
    browser keeps each item's real one once drawn. Not the user's cards: paint containment would
    clip the rewind button beside them. */

@@ -2,6 +2,7 @@
 import { contentText } from './transcript.js';
 import { editedFiles } from './tool-files.js';
 /** @import { SessionEvent } from '../../daemon/wire.js' */
+/** @import { Earlier } from './transcript.js' */
 
 /** A message's pieces, which its end holds whole; one not known here stays, to be shown as unrecognised. */
 const MESSAGE_PIECE = /^(?:text|thinking|toolcall|image)_(?:start|delta|end)$/;
@@ -169,8 +170,22 @@ export function briefMessage(message) {
   return { ...message, content };
 }
 
-/** An event for the phone, which reads the whole of a step once the user opens it (`GET /api/conversation/step`). @param {SessionEvent} event @returns {SessionEvent} */
-export function briefEvent(event) {
+/** @template {{ earlier?: Earlier | null }} T @param {T} holder @returns {T} */
+export function briefEarlier(holder) {
+  const { earlier } = holder;
+  if (!earlier?.carry) return holder;
+  const runs = earlier.carry.runs.map((run) => {
+    const args = briefArgs(run.name, run.args);
+    const long = isLong(run.output) || isLong(run.result);
+    if (!args && !long) return run;
+    return { ...run, args: args ?? run.args, output: run.output.slice(0, BRIEF_CHARS), result: run.result?.slice(0, BRIEF_CHARS) ?? null, cut: 1 };
+  });
+  return { ...holder, earlier: { ...earlier, carry: { ...earlier.carry, runs } } };
+}
+
+/** An event for the phone, which reads the whole of a step once the user opens it (`GET /api/conversation/step`). @param {SessionEvent} whole @returns {SessionEvent} */
+export function briefEvent(whole) {
+  const event = briefEarlier(whole);
   if (event.kind !== 'frame') return event;
   const { frame } = event;
   /** @param {Record<string, any>} change @returns {SessionEvent} */

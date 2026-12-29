@@ -10,7 +10,8 @@ import { READ_COMMANDS, SessionNotRunning } from './omp-session.js';
 import { OMP_ID } from './unread.js';
 import { isAccountPicks } from './account-picks.js';
 import { inherited } from '../src/omp/fork-family.js';
-import { briefEvent, briefMessage } from '../src/omp/event-log.js';
+import { briefEarlier, briefEvent, briefMessage } from '../src/omp/event-log.js';
+import { historyFrom, latestOfHistory, latestOfLog, pageOf } from '../src/omp/latest.js';
 import { ACCESS_SETTINGS, isSettingsPatch } from './settings.js';
 import { MAX_DRAFT_CHARS } from './prompt-optimizer.js';
 import { TextFileRefused, listDirectory, readTextFile, resolvePath, writeTextFile } from './files.js';
@@ -381,18 +382,22 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const write = (/** @type {string} */ chunk) => void (gzip ? gzip.write(chunk) : controller.enqueue(chunk));
         write('retry: 1000\n\n');
         const lastSeen = lastSeenSeq(req.headers.get('last-event-id'), hub.bootId);
+        /** @param {SessionEvent} event */
+        const asItCame = (event) => latestOfHistory(event, () => hub.since(0).filter((e) => e.session === event.session && e.seq <= event.seq));
         /** @type {SessionEvent[]} */
         let replay = [];
-        if (!cursors) replay = [...hub.since(lastSeen)];
+        if (!cursors) replay = lastSeen > 0 ? hub.since(lastSeen).map(asItCame) : latestOfLog(hub.since(0), () => false);
         else if (cursors.size > 0) {
           // Everything up to Last-Event-ID was delivered in order: a followed session's cursor is at least that.
           for (const [id, seq] of cursors) cursors.set(id, Math.max(seq, lastSeen));
-          replay = [...hub.since(Math.min(...cursors.values()))].filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
+          const missed = hub.since(Math.min(...cursors.values())).filter((event) => event.seq > (cursors.get(event.session) ?? Infinity));
+          const had = (/** @type {string} */ id) => (cursors.get(id) ?? 0) > 0;
+          replay = latestOfLog(missed, had).map((event) => (had(event.session) ? asItCame(event) : event));
         }
         write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), accountPicks: phone ? {} : accountPicks.all(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(cursors ? briefEvent(event) : event);
-          const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq }));
+          const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq, earlier: cursors ? briefEarlier(event).earlier : event.earlier }));
           write(`id: ${hub.bootId}:${event.seq}\ndata: ${sent}\n\n`);
         };
         for (const event of replay) send(event);
@@ -400,7 +405,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         const data = (/** @type {object} */ event) => write(`data: ${JSON.stringify(event)}\n\n`);
         const offs = [
           hub.subscribe((event) => {
-            if (wanted(event)) send(event);
+            if (wanted(event)) send(asItCame(event));
           }),
           history.watch(() => data({ kind: 'history' })),
           unread.subscribe((marks) => data({ kind: 'unread', unread: marks, from: unread.starts() })),
@@ -638,9 +643,13 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/stream': api({ GET: (req, srv) => stream(req, srv, phonePage(req), listener.remote) }),
         '/api/events/:seq': api({
           GET: (req) => {
-            const event = hub.event(Number(req.params.seq));
-            if (!event) throw new Refused(404, 'no such event: the log no longer keeps it');
-            return json(new URL(req.url).searchParams.has('brief') ? briefEvent(event) : event);
+            const params = new URL(req.url).searchParams;
+            const logged = hub.event(Number(req.params.seq));
+            if (!logged) throw new Refused(404, 'no such event: the log no longer keeps it');
+            const from = Number(params.get('from') ?? 0);
+            if (!Number.isInteger(from) || from < 0) throw new Refused(400, 'expected from=<place in the messages it lists>');
+            const event = from > 0 ? historyFrom(logged, from) : logged;
+            return json(params.has('brief') ? briefEvent(event) : event);
           },
         }),
         '/api/config': api({ GET: () => json(config) }),
@@ -777,8 +786,11 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
         '/api/conversation': api({
           GET: async (req) => {
             const params = new URL(req.url).searchParams;
-            const conversation = await conversationAt(params.get('file') ?? '');
-            return json(params.has('brief') ? { ...conversation, messages: conversation.messages.map(briefMessage) } : conversation);
+            const before = params.get('before');
+            if (before !== null && !/^\d+$/.test(before)) throw new Refused(400, 'expected before=<a message’s time>');
+            const whole = await conversationAt(params.get('file') ?? '');
+            const conversation = before !== null || params.has('latest') ? pageOf(whole, before === null ? null : Number(before)) : whole;
+            return json(params.has('brief') ? briefEarlier({ ...conversation, messages: conversation.messages.map(briefMessage) }) : conversation);
           },
         }),
         '/api/conversation/step': api({

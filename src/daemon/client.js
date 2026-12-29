@@ -97,7 +97,7 @@ export class DaemonError extends Error {
  *   askSeen(): Promise<void>,
  *   suggestReply(prompts: string[], reply: string): Promise<string | null>,
  *   optimizePrompt: OptimizePrompt,
- *   conversation(file: string): Promise<Conversation>,
+ *   conversation(file: string, page?: 'latest' | { before: number }): Promise<Conversation>,
  *   step(file: string, part: StepPart): Promise<WholeStep>,
  *   subagent(file: string, from: number): Promise<SubagentView>,
  *   watchSubagent(file: string, fn: () => void): () => void,
@@ -709,6 +709,13 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
   /** @type {Map<string, Promise<void>>} */
   const behind = new Map();
 
+  /** @param {LargeEvent} stub @returns {Promise<SessionEvent>} */
+  async function readLarge({ seq, earlier }) {
+    const params = new URLSearchParams({ ...(scoped ? { brief: '' } : {}), ...(earlier?.from ? { from: String(earlier.from) } : {}) });
+    const event = await request(`/api/events/${seq}?${params}`);
+    return earlier ? { ...event, earlier } : event;
+  }
+
   /** @param {LargeEvent | SessionEvent} event */
   function hold(event) {
     const { session } = event;
@@ -716,7 +723,7 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     const connection = connections;
     const from = source;
     /** @type {Promise<SessionEvent | null>} */
-    const read = event.kind === 'large' ? request(`/api/events/${event.seq}${scoped ? '?brief' : ''}`).catch(() => null) : Promise.resolve(event);
+    const read = event.kind === 'large' ? readLarge(event).catch(() => null) : Promise.resolve(event);
     const done = (behind.get(session) ?? Promise.resolve()).then(async () => {
       const got = await read;
       if (connections === connection) replayArrived();
@@ -1091,7 +1098,8 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
         }
       }
     },
-    conversation: (file) => request(`/api/conversation?file=${encodeURIComponent(file)}${scoped ? '&brief' : ''}`),
+    conversation: (file, page) =>
+      request(`/api/conversation?${new URLSearchParams({ file, ...(page === 'latest' ? { latest: '' } : page ? { before: String(page.before) } : {}), ...(scoped ? { brief: '' } : {}) })}`),
     step: (file, part) => request(`/api/conversation/step?${new URLSearchParams({ file, ...part })}`),
     subagent: (file, from) => request(`/api/subagent?file=${encodeURIComponent(file)}&from=${from}`),
     watchSubagent(file, fn) {

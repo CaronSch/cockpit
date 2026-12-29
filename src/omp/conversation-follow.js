@@ -2,6 +2,7 @@
 import { DaemonError } from '../daemon/client.js';
 import { errorMessage } from '../ui/format.js';
 import { isRunning } from '../sessions/running.js';
+import { addPage, placeOf } from './latest.js';
 import { applyEvent, createTranscript, seedConversation } from './transcript.js';
 /** @import { DaemonClient } from '../daemon/client.js' */
 /** @import { Transcript } from './transcript.js' */
@@ -38,6 +39,7 @@ export function followConversation(daemon, target, onChange) {
   let reads = 0;
   /** @type {Promise<string> | null} */
   let waking = null;
+  let readingAll = false;
   let era = 0;
   let started = false;
   let stopped = false;
@@ -141,8 +143,29 @@ export function followConversation(daemon, target, onChange) {
       const meta = session ? daemon.meta(session) : null;
       return meta && isRunning(meta) ? meta.id : null;
     },
-    reading: () => journal === 'reading' || (session !== null && state.items.length === 0 && daemon.meta(session)?.status === 'starting'),
+    reading: () => journal === 'reading' || readingAll || (session !== null && state.items.length === 0 && daemon.meta(session)?.status === 'starting'),
     error: () => (typeof journal === 'object' ? journal.error : null),
+    /** Reads what the stream left out of a long conversation, as a window needs a step of it that `transcript` lacks. */
+    readAll() {
+      const { earlier } = state;
+      const want = file;
+      if (earlier === null || !want || readingAll || typeof journal === 'object') return;
+      readingAll = true;
+      const to = state;
+      const mine = era;
+      daemon
+        .conversation(want)
+        .then((whole) => {
+          addPage(to, { ...whole, messages: whole.messages.slice(0, placeOf(whole.messages, earlier)) });
+        })
+        .catch((err) => {
+          if (mine === era) journal = { error: errorMessage(err) };
+        })
+        .finally(() => {
+          readingAll = false;
+          if (!stopped) onChange();
+        });
+    },
     /** @returns {Promise<string>} */
     wake() {
       start();
