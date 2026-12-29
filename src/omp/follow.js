@@ -510,12 +510,13 @@ export function createFollow({ transcript, dock, node, ctx, nodeOf, streaming, u
     },
     /** Takes the unread line away, leaving what is under it where it is. @param {() => void} draw draws without it */
     lineGoes(draw) {
-      if (following && lineHold()) following = false;
+      // With the end in view too, what comes next is still followed.
+      if (following && !atBottom && lineHold()) following = false;
       const under = lineKey === null ? null : nodeOf(lineKey)?.nextElementSibling;
       const was = under?.getBoundingClientRect().top ?? 0;
       draw();
       if (windowed) return pin();
-      if (!following && under?.isConnected) transcript.scrollTop += under.getBoundingClientRect().top - was;
+      if (!following && under?.isConnected && was < transcript.getBoundingClientRect().bottom) transcript.scrollTop += under.getBoundingClientRect().top - was;
     },
     followEnd() {
       following = true;

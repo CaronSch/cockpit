@@ -63,7 +63,7 @@ function merge(current, incoming) {
     }
     result[key] = [...kept.values()];
   }
-  for (const key of ['origins', 'forks', 'unread', 'from', 'recaps', 'reviews']) {
+  for (const key of ['origins', 'forks', 'unread', 'from', 'read', 'recaps', 'reviews']) {
     if (incoming[key] && !Array.isArray(incoming[key])) result[key] = { ...incoming[key], ...current[key] };
   }
   return result;

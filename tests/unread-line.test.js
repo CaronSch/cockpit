@@ -35,7 +35,10 @@ test('how far a conversation was read is told with its next news, over a restart
     // News that came as the last was being read stays unread, and the last counts as read.
     await again.awaited('c', 30);
     await again.read('c', 20);
-    assert.deepEqual([again.all(), again.readTo()], [{ c: 30 }, { c: 20 }]);
+    assert.deepEqual([again.all(), again.starts(), again.readTo()], [{ c: 30 }, { c: 30 }, { c: 20 }]);
+    // A late word of older news moves nothing back.
+    await again.read('c', 10);
+    assert.deepEqual([again.starts(), again.readTo()], [{ c: 30 }, { c: 20 }]);
     await again.unread('c');
     assert.deepEqual([again.all(), again.readTo()], [{ c: 90 }, {}]);
   } finally {

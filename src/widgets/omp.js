@@ -1734,6 +1734,8 @@ function createPane(body, ctx, daemon) {
     let heardHolding = null;
     /** @type {number | null} */
     let heardUnread = null;
+    /** @type {number | null} */
+    let heardFrom = null;
     /** @type {WindowActivity} */
     let heardActivity = null;
     const workingEl = el('div', 'omp-working');
@@ -2188,7 +2190,7 @@ function createPane(body, ctx, daemon) {
         case 'sessions':
           return meta() !== heardMeta || holding(file) !== heardHolding ? 'all' : null;
         case 'unread':
-          return daemon.unreadSince(id) !== heardUnread ? 'unread' : null;
+          return daemon.unreadSince(id) !== heardUnread || daemon.unreadFrom(id) !== heardFrom ? 'unread' : null;
         case 'activity':
           return activityOf(meta()) !== heardActivity ? 'activity' : null;
         case 'decisions':
@@ -2279,15 +2281,17 @@ function createPane(body, ctx, daemon) {
       } else lineTimer ??= setTimeout(dropLine, LINE_STAYS_MS);
       ctx.setUnread(unreadSince() !== null);
       heardUnread = daemon.unreadSince(ompId());
+      heardFrom = daemon.unreadFrom(ompId());
       heardActivity = activityOf(meta());
       ctx.setActivity(heardActivity);
     }
 
     function dropLine() {
       lineTimer = undefined;
-      if (unreadSince() !== null) return;
+      // Out of view it holds the reader's place: its time starts again once shown.
+      if (unreadSince() !== null || !ctx.shown) return;
       lineFrom = lineReadTo = null;
-      if (ctx.shown) follow.lineGoes(() => drawTranscript());
+      follow.lineGoes(() => drawTranscript());
       schedule('transcript');
     }
 

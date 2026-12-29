@@ -16,11 +16,11 @@ export function markUnread(marks, id, at) {
   return { ...marks, since: { ...marks.since, [id]: at }, from: id in marks.from ? marks.from : { ...marks.from, [id]: at } };
 }
 
-/** Cleared unless it became unread after `at`. @param {Marks} marks @param {string} id @param {number} at @returns {Marks} */
+/** Cleared but for what became unread after `at`. @param {Marks} marks @param {string} id @param {number} at @returns {Marks} */
 export function markRead(marks, id, at) {
   const since = marks.since[id];
   if (since === undefined) return marks;
-  if (since > at) return (marks.read[id] ?? -Infinity) >= at ? marks : { ...marks, read: { ...marks.read, [id]: at } };
+  if (since > at) return at < marks.from[id] ? marks : { ...marks, from: { ...marks.from, [id]: since }, read: { ...marks.read, [id]: at } };
   return { since: without(marks.since, id), from: without(marks.from, id), read: { ...marks.read, [id]: since } };
 }
 
@@ -61,10 +61,10 @@ export async function loadUnread({ file, now = daemonNow }) {
     },
     /** @param {string} id @param {number} at */
     awaited: (id, at) => marks.set(markUnread(marks.get(), id, at)),
-    /** Marked by hand, what answers its last prompt is new again. @param {string} id */
-    unread: (id) => {
+    /** Read, yet to be unread: what answers its last prompt is new again. @param {string} id @param {number} [at] */
+    unread: (id, at = now()) => {
       const { read, ...rest } = marks.get();
-      return marks.set(markUnread({ ...rest, read: without(read, id) }, id, now()));
+      return marks.set(markUnread({ ...rest, read: without(read, id) }, id, at));
     },
     /** @param {string} id @param {number} at */
     read: (id, at) => marks.set(markRead(marks.get(), id, at)),

@@ -115,7 +115,7 @@ const clip = (text) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}
 
 /**
  * @param {{
- *   file: string, hub: Pick<Hub, 'subscribe' | 'get' | 'activity'>, unread: Pick<UnreadStore, 'all' | 'subscribe' | 'awaited'>,
+ *   file: string, hub: Pick<Hub, 'subscribe' | 'get' | 'activity'>, unread: Pick<UnreadStore, 'all' | 'subscribe' | 'unread'>,
  * }} options
  */
 export async function loadPush({ file, hub, unread }) {
@@ -212,7 +212,7 @@ export async function loadPush({ file, hub, unread }) {
       }
       // Read by an unattended window: mark unread again so the phone lists it.
       const at = daemonNow();
-      void unread.awaited(id, at);
+      void unread.unread(id, at);
       void send({ ...w.note, at });
     }
     arm();
