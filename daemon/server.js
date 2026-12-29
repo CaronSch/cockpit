@@ -394,7 +394,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
           const had = (/** @type {string} */ id) => (cursors.get(id) ?? 0) > 0;
           replay = latestOfLog(missed, had).map((event) => (had(event.session) ? asItCame(event) : event));
         }
-        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), accountPicks: phone ? {} : accountPicks.all(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
+        write(`data: ${JSON.stringify({ kind: 'hello', bootId: hub.bootId, seq: hub.latest(), replay: replay.length, sessions: hub.list(), unread: unread.all(), unreadFrom: unread.starts(), readTo: unread.readTo(), pinned: pins.all(), forks: forks.all(), settings: settings.all(), bugbot: bugbot.all(), schedule: schedule.view(), problems: problems.all(), telegram: phone ? null : telegram.view(), mirror: mirror.choices(), accountPicks: phone ? {} : accountPicks.all(), login: phone ? null : setup.login.state(), ui, activity: hub.activity(), remote: remote.state(), update: updates.state(), risks: risks.state(), improvements: phone ? NO_IMPROVEMENTS : improvements.view(), terminals: phone ? [] : terminals.list(), workspaces: workspaces.all(), origins: origins.all(), recaps: recaps.all(), modelRates: modelRates.all(), ask: phone ? null : asks.current(), stream: streamId })}\n\n`);
         const send = (/** @type {SessionEvent} */ event) => {
           const data = JSON.stringify(cursors ? briefEvent(event) : event);
           const sent = data.length < STREAM_EVENT_MAX_CHARS ? data : JSON.stringify(/** @type {LargeEvent} */ ({ kind: 'large', session: event.session, seq: event.seq, earlier: cursors ? briefEarlier(event).earlier : event.earlier }));
@@ -408,7 +408,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             if (wanted(event)) send(asItCame(event));
           }),
           history.watch(() => data({ kind: 'history' })),
-          unread.subscribe((marks) => data({ kind: 'unread', unread: marks, from: unread.starts() })),
+          unread.subscribe((marks) => data({ kind: 'unread', unread: marks, from: unread.starts(), readTo: unread.readTo() })),
           pins.subscribe((/** @type {Pinned} */ pinned) => data({ kind: 'pins', pinned })),
           origins.subscribe((/** @type {Origins} */ all) => data({ kind: 'origins', origins: all })),
           workspaces.subscribe((/** @type {readonly Workspace[]} */ all) => data({ kind: 'workspaces', workspaces: all })),

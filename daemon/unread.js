@@ -8,21 +8,26 @@ const VERSION = 1;
 export const OMP_ID = /^[\w.-]{1,128}$/;
 
 /** @typedef {Readonly<Record<string, number>>} Unread */
-/** @typedef {{ since: Unread, from: Unread }} Marks */
+/** `since`: the latest unread news; `from`: the first; `read`: the last news read, kept for the next. @typedef {{ since: Unread, from: Unread, read: Unread }} Marks */
 
 /** @param {Marks} marks @param {string} id @param {number} at @returns {Marks} */
 export function markUnread(marks, id, at) {
   if ((marks.since[id] ?? -Infinity) >= at) return marks;
-  return { since: { ...marks.since, [id]: at }, from: id in marks.from ? marks.from : { ...marks.from, [id]: at } };
+  return { ...marks, since: { ...marks.since, [id]: at }, from: id in marks.from ? marks.from : { ...marks.from, [id]: at } };
 }
 
 /** Cleared unless it became unread after `at`. @param {Marks} marks @param {string} id @param {number} at @returns {Marks} */
 export function markRead(marks, id, at) {
   const since = marks.since[id];
-  if (since === undefined || since > at) return marks;
-  const { [id]: _since, ...rest } = marks.since;
-  const { [id]: _from, ...restFrom } = marks.from;
-  return { since: rest, from: restFrom };
+  if (since === undefined) return marks;
+  if (since > at) return (marks.read[id] ?? -Infinity) >= at ? marks : { ...marks, read: { ...marks.read, [id]: at } };
+  return { since: without(marks.since, id), from: without(marks.from, id), read: { ...marks.read, [id]: since } };
+}
+
+/** @param {Unread} times @param {string} id @returns {Unread} */
+function without(times, id) {
+  const { [id]: _gone, ...rest } = times;
+  return rest;
 }
 
 /** @param {any} map @returns {map is Record<string, number>} */
@@ -31,8 +36,8 @@ const isTimes = (map) =>
 
 /** @param {any} data @returns {Marks | null} */
 function readMarks(data) {
-  if (data?.version !== VERSION || !isTimes(data.unread) || (data.from !== undefined && !isTimes(data.from))) return null;
-  return { since: data.unread, from: data.from ?? data.unread };
+  if (data?.version !== VERSION || !isTimes(data.unread) || [data.from, data.read].some((map) => map !== undefined && !isTimes(map))) return null;
+  return { since: data.unread, from: data.from ?? data.unread, read: data.read ?? {} };
 }
 
 /** @param {{ file: string, now?: () => number }} options */
@@ -40,19 +45,27 @@ export async function loadUnread({ file, now = daemonNow }) {
   const marks = await loadStateFile({
     file,
     what: 'an unread file',
-    initial: /** @type {Marks} */ ({ since: {}, from: {} }),
+    initial: /** @type {Marks} */ ({ since: {}, from: {}, read: {} }),
     read: readMarks,
-    write: ({ since, from }) => ({ version: VERSION, unread: since, from }),
+    write: ({ since, from, read }) => ({ version: VERSION, unread: since, from, read }),
   });
   return {
     /** @returns {Unread} */
     all: () => marks.get().since,
     /** @returns {Unread} */
     starts: () => marks.get().from,
+    /** Up to where each unread conversation was read before, if it was. @returns {Unread} */
+    readTo: () => {
+      const { since, read } = marks.get();
+      return Object.fromEntries(Object.keys(since).flatMap((id) => (id in read ? [[id, read[id]]] : [])));
+    },
     /** @param {string} id @param {number} at */
     awaited: (id, at) => marks.set(markUnread(marks.get(), id, at)),
-    /** @param {string} id */
-    unread: (id) => marks.set(markUnread(marks.get(), id, now())),
+    /** Marked by hand, what answers its last prompt is new again. @param {string} id */
+    unread: (id) => {
+      const { read, ...rest } = marks.get();
+      return marks.set(markUnread({ ...rest, read: without(read, id) }, id, now()));
+    },
     /** @param {string} id @param {number} at */
     read: (id, at) => marks.set(markRead(marks.get(), id, at)),
     /** @param {(since: Unread) => void} fn */
