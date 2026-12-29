@@ -22,9 +22,7 @@ import { composeMessage, shellCommand } from './message.js';
 
 // The draft and the cards and note over it never grow past this share of the pane together, nor
 // does that shrink below MIN_MAX_PX; past their own share the cards scroll, so Send stays in reach.
-const MAX_SHARE = 0.5;
-/** On the phone, whose keyboard takes half the screen, the conversation keeps most of what is left. */
-const PHONE_MAX_SHARE = 0.3;
+const MAX_SHARE = 0.3;
 const CARDS_SHARE = 0.25;
 const MIN_MAX_PX = 120;
 const EXCERPT_CHARS = 80;
@@ -129,7 +127,7 @@ export function createComposer({ pane, upload, onError, shellDir, preview, onCha
   /** @type {Set<string>} */
   const previews = new Set();
 
-  const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * (pane.closest('.phone') ? PHONE_MAX_SHARE : MAX_SHARE)) - cards.offsetHeight - heldNote.offsetHeight;
+  const maxHeight = () => Math.max(MIN_MAX_PX, pane.clientHeight * MAX_SHARE) - cards.offsetHeight - heldNote.offsetHeight;
   /** The marks follow the draft's scroll, and leave room for its scrollbar where one takes width. */
   const follow = () => {
     marks.style.setProperty('--draft-bar', `${draft.offsetWidth - draft.clientWidth}px`);

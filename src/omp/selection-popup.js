@@ -15,9 +15,8 @@ import { locate, sameWords, underlineCode } from './annotation-marks.js';
 
 const GAP_PX = 6;
 const EDGE_PX = 8;
-const INPUT_MAX_PX = 320;
-/** On a touch screen, so the reply stays in view over the keyboard. */
-const TOUCH_INPUT_MAX_PX = 120;
+/** Low enough to keep the reply in view, on a phone over its keyboard too. */
+const INPUT_MAX_PX = 120;
 const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
 const ASK_KEY = MAC ? '⌥↵' : 'Alt+↵';
 /** Where a tap picks a sentence: an agent's reply, not a control in it. */
@@ -192,7 +191,6 @@ function spanOf(list, range) {
  * thread keeps up and an open box finds its passage again.
  */
 export function attachSelectionPopup({ host, transcript, onComment, ask, cite = () => null, listDir, annotations, dock, tapDock, canAsk = () => true, onDraft }) {
-  const inputMax = tapDock ? TOUCH_INPUT_MAX_PX : INPUT_MAX_PX;
   const queued = 'queue' in ask ? ask : null;
   const side = 'queue' in ask ? null : ask;
   const pop = el('div', 'omp-quote-pop');
@@ -545,7 +543,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     box.rows = 3;
     box.placeholder = placeholder;
     box.setAttribute('aria-label', placeholder);
-    box.addEventListener('input', () => autosize(box, { max: inputMax }));
+    box.addEventListener('input', () => autosize(box, { max: INPUT_MAX_PX }));
     if (tapDock) {
       // Over a keyboard the dock may leave it less room than its text needs. It scrolls only then: a field that need not would pass the drag on to the page.
       const fit = () => (box.style.overflowY = box.scrollHeight > box.clientHeight + 1 ? 'auto' : 'hidden');
@@ -594,7 +592,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     actions.append(button('btn btn-quiet', 'Cancel', close), go);
     panel.replaceChildren(el('blockquote', 'omp-quote-preview', preview ?? quote), withMentions(box, listDir), actions, closer());
     insertPanel(at);
-    autosize(box, { max: inputMax });
+    autosize(box, { max: INPUT_MAX_PX });
     box.focus({ preventScroll: true });
   }
 
@@ -608,7 +606,7 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
       const text = box.value.trim();
       if (!text || running()) return;
       box.value = '';
-      autosize(box, { max: inputMax });
+      autosize(box, { max: INPUT_MAX_PX });
       askBtn.disabled = true;
       closeBtn.focus();
       askInThread(text);
