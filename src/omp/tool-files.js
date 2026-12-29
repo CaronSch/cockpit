@@ -27,12 +27,15 @@ function itemFiles(item, tools, cwd) {
   return run ? callFiles(run.name, run.args, cwd) : [];
 }
 
+/** The lines naming the files an edit changes. @param {string} input */
+export const editedFiles = (input) => input.split('\n').filter((line) => HEADER.test(line.trim()));
+
 /** @param {string} name @param {unknown} args @param {string | null} cwd @returns {string[]} */
 export function callFiles(name, args, cwd) {
   if (!FILE_TOOLS.has(name) || !args || typeof args !== 'object') return [];
   const { path, input } = /** @type {Record<string, unknown>} */ (args);
   const named = typeof path === 'string' ? path.split(';') : [];
-  if (name === 'edit' && typeof input === 'string') named.push(...input.split('\n').filter((line) => HEADER.test(line.trim())));
+  if (name === 'edit' && typeof input === 'string') named.push(...editedFiles(input));
   return named.flatMap((entry) => {
     const part = entry.trim();
     const file = (HEADER.exec(part)?.[1] ?? part).replace(SELECTOR, '');

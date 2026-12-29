@@ -33,6 +33,9 @@ export function matches(chars, quote) {
 /** @param {string} text */
 const squeezed = (text) => text.replace(/\s+/g, '');
 
+/** @param {string} a @param {string} b */
+export const sameWords = (a, b) => squeezed(a) === squeezed(b);
+
 /**
  * @param {readonly string[]} texts
  * @param {string} quote
@@ -115,6 +118,12 @@ function textNodes(blocks) {
   return nodes;
 }
 
+/** Where `quote`, anchored so, is now: undefined while its reply is not drawn, null when the reply does not hold it. @param {HTMLElement} transcript @param {Anchor} anchor @param {string} quote @returns {Range | null | undefined} */
+export function locate(transcript, anchor, quote) {
+  const blocks = blocksOf(transcript, anchor.at);
+  return blocks.length ? rangeIn(blocks, quote, anchor.occurrence) : undefined;
+}
+
 /** @param {{ transcript: HTMLElement, onOpen: (annotation: Annotation, range: Range) => void }} options */
 export function attachAnnotationMarks({ transcript, onOpen }) {
   const key = {};
@@ -160,11 +169,8 @@ export function attachAnnotationMarks({ transcript, onOpen }) {
       const occurrence = matches(squeeze(nodes.map((n) => n.data)).chars, squeezed(quote)).indexOf(before);
       return occurrence === -1 ? null : { at, occurrence };
     },
-    /** Where `quote`, anchored so, is now: undefined while its reply is not drawn, null when the reply does not hold it. @param {Anchor} anchor @param {string} quote @returns {Range | null | undefined} */
-    find(anchor, quote) {
-      const blocks = blocksOf(transcript, anchor.at);
-      return blocks.length ? rangeIn(blocks, quote, anchor.occurrence) : undefined;
-    },
+    /** @param {Anchor} anchor @param {string} quote */
+    find: (anchor, quote) => locate(transcript, anchor, quote),
     /** @param {readonly Annotation[]} annotations */
     draw(annotations) {
       shown = [...annotations];

@@ -15,7 +15,9 @@ body {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
+  /* A finger drags nothing here: iOS would drag the page itself, which `overflow: hidden` does not
+     stop. Each scroller below starts afresh and takes its own drags. */
+  touch-action: pinch-zoom;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -55,11 +57,49 @@ body {
 :is(.context-menu, .picker, .model-picker, .recap-card):popover-open,
 :is(.picker-list, .model-list, .model-effort-list) {
   overscroll-behavior: contain;
+  touch-action: manipulation;
+}
+
+/* Up and down only, so a drag in from the edge is the page's (phone.js). */
+.phone .omp-transcript {
+  touch-action: pan-y pinch-zoom;
+}
+
+:root.is-zoomed :is(body, .omp-transcript) {
+  touch-action: auto;
+}
+
+/* A drag on a scroller with nothing to scroll would go on to the page: a pixel too much keeps it. */
+:where(.phone) :where(.sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup, .omp-cards, .omp-ask-thread),
+:where(.picker-list, .model-list) {
+  position: relative;
+}
+
+.phone :is(.sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup, .omp-cards, .omp-ask-thread)::after,
+:is(.picker-list, .model-list)::after,
+:is(.context-menu, .recap-card):popover-open::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: calc(100% + 1px);
+  pointer-events: none;
+}
+
+/* Its text fitting, a field is no scroller (ui/autosize.js), so it leaves the page alone too. */
+.phone textarea {
+  overflow-x: hidden;
 }
 
 .phone :is(.md-code, .md-table-wrap, .md-visual, .md-math, .omp-info, .phone-actions),
 .model-rail {
   overscroll-behavior-x: contain;
+}
+
+.phone-bar :is(.omp-info, .phone-actions),
+.model-rail {
+  touch-action: pan-x pinch-zoom;
 }
 
 /* Dragged in from the left edge (phone.js), the conversation slides over a darker backdrop. */
@@ -70,6 +110,11 @@ body:has(.phone.is-edge-dragging) {
 .phone.is-edge-dragging {
   background: var(--color-bg);
   box-shadow: -1px 0 0 var(--color-line), -16px 0 40px oklch(0% 0 0 / 0.8);
+}
+
+/* The finger is taking the page aside, not the text up or down. */
+.phone.is-edge-dragging .omp-transcript {
+  overflow: hidden;
 }
 
 .phone-bar {
@@ -131,8 +176,8 @@ body:has(.phone.is-edge-dragging) {
   cursor: pointer;
 }
 
-/* Glass: what floats over the conversation, its text showing through blurred. The filter is
-   written out, as WebKit drops a prefixed one given by a variable. */
+/* What floats over the conversation is solid: text showing through crosses its own, and blurring
+   that text redraws every one of these on each frame of a scroll. */
 .phone-back,
 .phone-more,
 .phone-notify,
@@ -140,10 +185,15 @@ body:has(.phone.is-edge-dragging) {
 .phone-actions .btn,
 .phone .omp-compose-row,
 .phone .omp-line .chip {
-  border: 1px solid var(--color-glass-edge);
-  background: var(--color-glass);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface-raised);
+}
+
+/* While an agent works these would keep the screen redrawing for as long as the page is open. */
+.phone .omp-chip-glyph,
+.phone .omp-compaction.is-running .omp-compaction-head::before,
+.phone .omp-compaction.is-running .omp-compaction-head::after {
+  animation: none;
 }
 
 .phone-bar :is(button, select):active {
@@ -272,9 +322,13 @@ body:has(.phone.is-edge-dragging) {
   display: none !important;
 }
 
-/* WebKit, which every iPhone browser runs, draws an item omp.css skips only once it is inside the
-   transcript, and its real height then replaces the guessed one under the reader: blank items and
-   text jumping hundreds of pixels. The phone shows one transcript, so it lays out all of it. */
+/* The phone draws only the entries near the reader and holds their text still itself (follow.js): it
+   goes by their real heights, not the ones omp.css guesses, and a browser that anchored the scroll
+   too would move it twice. */
+.phone .omp-transcript {
+  overflow-anchor: none;
+}
+
 .phone .omp-transcript > * {
   content-visibility: visible;
 }
@@ -371,6 +425,17 @@ body:has(.phone.is-edge-dragging) {
   flex-direction: column;
   /* Never more than the transcript's padding (below) leaves it room for. */
   max-height: calc(100% - var(--phone-head) - var(--space-2) - var(--space-3));
+  pointer-events: none;
+}
+
+/* Text fades out above the boxes, so no slivers of it show between and under them. */
+.phone .omp-dock::before {
+  content: '';
+  position: absolute;
+  /* Past the foot, as a dock of fractional height would leave a sliver of text there. */
+  inset: -20px 0 -2px;
+  z-index: -1;
+  background: linear-gradient(transparent, var(--color-bg) 28px);
   pointer-events: none;
 }
 
@@ -493,7 +558,9 @@ body:has(.phone.is-edge-dragging) {
   visibility: hidden;
 }
 
-:is(.sessions-archive, .sessions-restore):only-child {
+/* Not `:is(…):only-child`, for which WebKit restyles a whole conversation at each element added to it. */
+.sessions-archive:only-child,
+.sessions-restore:only-child {
   margin-left: auto;
 }
 
@@ -573,20 +640,94 @@ body:has(.phone.is-edge-dragging) {
   display: none;
 }
 
-.phone .omp-quote-dock .omp-quote-preview {
-  -webkit-line-clamp: 1;
-}
-
-.phone .omp-quote-actions > .btn {
-  min-height: 44px;
+/* The box commented in floats over the transcript, right over the message box, and is made like it:
+   solid, or the text behind would cross its own. Short of room, its text scrolls, never its buttons. */
+.phone .omp-quote-dock {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding-inline: var(--space-3);
 }
 
+.phone .omp-quote-dock:empty {
+  display: none;
+}
+
+.phone .omp-quote-dock > .omp-quote-panel {
+  min-height: 0;
+  margin-bottom: 0;
+  padding: var(--space-3) var(--space-2) var(--space-2) 18px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 24px;
+  background: var(--color-surface-raised);
+  box-shadow: 0 8px 24px -8px var(--shadow-depth);
+}
+
+.phone .omp-quote-panel:focus-within {
+  border-color: var(--color-line-focus);
+}
+
+.phone .omp-quote-panel > :is(.omp-mention-field, .omp-ask-thread) {
+  min-height: 0;
+}
+
+.phone .omp-quote-input {
+  min-height: 44px;
+  padding-block: 8px;
+}
+
+.phone .omp-quote-dock blockquote.omp-quote-preview {
+  flex: none;
+  margin-right: 40px;
+  color: var(--color-text-dim);
+  -webkit-line-clamp: 2;
+}
+
+.phone.has-keyboard .omp-quote-dock blockquote.omp-quote-preview {
+  -webkit-line-clamp: 1;
+}
+
+/* The room over a keyboard is the comment's. Out of sight but still focusable, as sending the
+   comment moves the keyboard to the message box. */
+.phone.has-keyboard .omp-dock:has(> .omp-quote-dock > .omp-quote-panel) > .omp-composer {
+  position: absolute;
+  inset: auto 0 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.phone .omp-dock:has(> .omp-quote-dock > .omp-quote-panel) > .omp-jump-wrap {
+  display: none;
+}
+
+.phone.has-keyboard .omp-quote-dock > .omp-quote-panel {
+  margin-bottom: var(--space-2);
+}
+
+.phone .omp-quote-actions {
+  flex: none;
+  gap: var(--space-1);
+}
+
+.phone .omp-quote-actions > .btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: var(--space-4);
+  border-radius: 22px;
+  font-size: var(--text-base);
+}
+
 /* A finger-sized target without a bigger ×. */
+.phone .omp-quote-close {
+  top: 9px;
+  right: 9px;
+}
+
 .phone .omp-quote-close::before {
   content: '';
   position: absolute;
-  inset: -9px;
+  inset: -11px;
 }
 
 .phone .omp-plan-chip,

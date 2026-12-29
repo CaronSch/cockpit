@@ -48,7 +48,8 @@
   border-top: 1px solid var(--color-line);
 }
 
-:is(.setup-item, .setup-choice):first-child {
+.setup-item:first-child,
+.setup-choice:first-child {
   border-top: 0;
 }
 

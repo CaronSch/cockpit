@@ -2,11 +2,13 @@
 import { getDaemon, useDaemon } from './daemon/client.js';
 import { unlockDevice } from './device-lock.js';
 import { el } from './ui/dom.js';
+import { measure } from './ui/frame.js';
 import { openContextMenu } from './ui/context-menu.js';
 import { arrowDownIcon, arrowUpIcon, backIcon, bellIcon, moreIcon, plusIcon, recapIcon } from './ui/icons.js';
 import { createPhoneNotify, pushSupported, tappedConversation } from './sessions/phone-notify.js';
 import { showConversation } from './sessions/running.js';
-import { WIDGETS } from './widgets/registry.js';
+import omp from './widgets/omp.js';
+import sessions from './widgets/sessions.js';
 /** @import { LeafParams } from './layout/grid-model.js' */
 /** @import { MenuItem } from './ui/context-menu.js' */
 /** @import { ScreenWindows, WidgetContext } from './widgets/registry.js' */
@@ -35,6 +37,8 @@ const viewEl = query('.phone-view');
 
 /** @type {ScreenWindows} */
 const EMPTY = Object.freeze({ windows: [], used: {}, pointed: null });
+/** Imported singly: the registry would load every other window's code too. */
+const WIDGETS = { omp, sessions };
 const SCREEN = { get: () => EMPTY, subscribe: () => () => {} };
 const noop = () => {};
 
@@ -203,15 +207,22 @@ const iosNavigator = navigator;
 // A home-screen app has no system edge swipe to go back, so the page draws its own; Safari has one.
 if (iosNavigator.standalone === true || matchMedia('(display-mode: standalone)').matches) edgeSwipeBack();
 
-/** A finger dragged in from the screen's left edge takes the conversation back to the list, as iOS's own swipe does. */
+/**
+ * A finger dragged in from the screen's left edge takes the conversation back to the list, as iOS's
+ * own swipe does. Its listeners are passive, so no scroll waits for them; phone.css keeps the
+ * browser from taking a sideways drag itself.
+ */
 function edgeSwipeBack() {
   const EDGE_PX = 20;
+  const SLOP_PX = 10;
   const FLICK_PX_PER_MS = 0.3;
   // A finger that stopped this long before lifting did not flick.
   const FLICK_REST_MS = 100;
   const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
   /** @type {{ id: number, x: number, y: number, dx: number, at: number, speed: number, dragging: boolean } | null} */
   let edge = null;
+  // Whether the finger dragged: a click ending the drag is no tap.
+  let dragged = false;
   /** @param {TouchEvent} event */
   const touchOf = (event) => (edge ? [...event.changedTouches].find((t) => t.identifier === edge?.id) : undefined);
   /** @param {number} to @returns {Promise<void>} */
@@ -222,33 +233,36 @@ function edgeSwipeBack() {
     return phoneEl.animate([{ transform: from }, { transform: phoneEl.style.transform }], { duration, easing: EASE }).finished.then(noop, noop);
   };
   phoneEl.addEventListener('touchstart', (event) => {
+    dragged = false;
     const touch = event.touches.length === 1 ? event.touches[0] : null;
     if (!touch || touch.clientX > EDGE_PX || phoneEl.dataset.view !== 'omp' || sliding || edgeLeaving || document.querySelector(':popover-open')) return;
     edge = { id: touch.identifier, x: touch.clientX, y: touch.clientY, dx: 0, at: event.timeStamp, speed: 0, dragging: false };
-  });
-  phoneEl.addEventListener(
-    'touchmove',
-    (event) => {
-      const touch = touchOf(event);
-      if (!edge || !touch) return;
-      const dx = Math.max(0, touch.clientX - edge.x);
-      // The first move decides: once iOS has begun scrolling, preventDefault no longer stops it.
-      if (!edge.dragging) {
-        if (Math.abs(touch.clientY - edge.y) >= dx) {
-          edge = null;
-          return;
-        }
-        edge.dragging = true;
-        phoneEl.classList.add('is-edge-dragging');
+  }, { passive: true });
+  phoneEl.addEventListener('touchmove', (event) => {
+    const touch = touchOf(event);
+    if (!edge || !touch) return;
+    const dx = Math.max(0, touch.clientX - edge.x);
+    if (!edge.dragging) {
+      const dy = Math.abs(touch.clientY - edge.y);
+      if (Math.max(dx, dy) < SLOP_PX) return;
+      if (dy >= dx) {
+        edge = null;
+        return;
       }
-      event.preventDefault();
-      edge.speed = (edge.speed + (dx - edge.dx) / Math.max(1, event.timeStamp - edge.at)) / 2;
-      edge.dx = dx;
-      edge.at = event.timeStamp;
-      phoneEl.style.transform = `translateX(${dx}px)`;
-    },
-    { passive: false },
-  );
+      edge.dragging = dragged = true;
+      phoneEl.classList.add('is-edge-dragging');
+    }
+    edge.speed = (edge.speed + (dx - edge.dx) / Math.max(1, event.timeStamp - edge.at)) / 2;
+    edge.dx = dx;
+    edge.at = event.timeStamp;
+    phoneEl.style.transform = `translateX(${dx}px)`;
+  }, { passive: true });
+  phoneEl.addEventListener('click', (event) => {
+    if (!dragged) return;
+    dragged = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   /** @param {TouchEvent} event */
   const release = (event) => {
     if (!touchOf(event) || !edge) return;
@@ -261,8 +275,8 @@ function edgeSwipeBack() {
       history.back();
     } else void settle(0).then(edgeDropped);
   };
-  phoneEl.addEventListener('touchend', release);
-  phoneEl.addEventListener('touchcancel', release);
+  phoneEl.addEventListener('touchend', release, { passive: true });
+  phoneEl.addEventListener('touchcancel', release, { passive: true });
 }
 
 function edgeDropped() {
@@ -270,53 +284,6 @@ function edgeDropped() {
   phoneEl.style.transform = '';
 }
 
-/**
- * Keeps iOS from dragging the page itself, which `overflow: hidden` does not stop: a drag goes
- * ahead only where something under the finger scrolls its way, decided on its first move, as iOS
- * no longer lets a scroll it has begun be stopped. Two fingers, or a zoomed page, pan as ever.
- */
-function holdPage() {
-  /** @type {{ x: number, y: number, scrolls: boolean | null } | null} */
-  let press = null;
-  document.addEventListener(
-    'touchstart',
-    (event) => {
-      const touch = event.touches[0];
-      press = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, scrolls: null } : null;
-    },
-    { passive: true },
-  );
-  document.addEventListener(
-    'touchmove',
-    (event) => {
-      if (!press || (window.visualViewport?.scale ?? 1) > 1) return;
-      if (press.scrolls === null) {
-        const touch = event.touches[0];
-        press.scrolls = scrollsFrom(event.target, Math.abs(touch.clientX - press.x), Math.abs(touch.clientY - press.y));
-      }
-      if (!press.scrolls && event.cancelable) event.preventDefault();
-    },
-    { passive: false },
-  );
-}
-
-/**
- * Whether the element a drag starts on, or one around it, scrolls along the drag (or is a slider,
- * which takes it). A sloppy drag, half as much one way as the other, counts for both ways.
- * @param {EventTarget | null} target @param {number} dx @param {number} dy
- */
-function scrollsFrom(target, dx, dy) {
-  const scrolls = (/** @type {string} */ overflow) => overflow === 'auto' || overflow === 'scroll';
-  for (let node = target instanceof Element ? target : null; node && node !== document.documentElement; node = node.parentElement) {
-    if (node instanceof HTMLInputElement && node.type === 'range') return true;
-    const style = getComputedStyle(node);
-    if (dy * 2 >= dx && node.scrollHeight > node.clientHeight && scrolls(style.overflowY)) return true;
-    if (dx * 2 >= dy && node.scrollWidth > node.clientWidth && scrolls(style.overflowX)) return true;
-  }
-  return false;
-}
-
-holdPage();
 backBtn.addEventListener('click', () => history.back());
 newBtn.addEventListener('click', () => show('omp', {}));
 moreBtn.addEventListener('click', openMore);
@@ -341,15 +308,29 @@ const viewport = window.visualViewport;
 if (viewport) {
   // iOS pans the page to keep the caret in view; the app follows the pan, as undoing it made the
   // two fight and the text flicker. iOS shrinks `innerHeight` with the keyboard, not the layout.
+  let fitted = '';
+  // The page without a keyboard: Android's shrinks the layout too, so only an earlier height tells.
+  let full = { width: 0, height: 0 };
   const fit = () => {
-    if (viewport.scale > 1) return;
-    phoneEl.style.height = `${viewport.height}px`;
-    phoneEl.style.translate = viewport.pageTop ? `0 ${viewport.pageTop}px` : '';
-    phoneEl.classList.toggle('has-keyboard', document.documentElement.clientHeight - viewport.height > 100);
+    const { width, height, pageTop, scale } = viewport;
+    const zoomed = scale > 1;
+    if (!zoomed) full = { width, height: Math.max(width === full.width ? full.height : 0, document.documentElement.clientHeight, height) };
+    const keyboard = full.height - height > 100;
+    const next = zoomed ? 'zoomed' : `${height} ${pageTop} ${keyboard}`;
+    if (next === fitted) return;
+    fitted = next;
+    return () => {
+      document.documentElement.classList.toggle('is-zoomed', zoomed);
+      if (zoomed) return;
+      phoneEl.style.height = `${height}px`;
+      phoneEl.style.translate = pageTop ? `0 ${pageTop}px` : '';
+      phoneEl.classList.toggle('has-keyboard', keyboard);
+    };
   };
-  viewport.addEventListener('resize', fit);
-  viewport.addEventListener('scroll', fit);
-  fit();
+  const refit = () => measure(fit);
+  viewport.addEventListener('resize', refit);
+  viewport.addEventListener('scroll', refit);
+  fit()?.();
 }
 daemon.onStatus(drawStatus);
 drawStatus();

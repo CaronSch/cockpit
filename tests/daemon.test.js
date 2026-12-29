@@ -466,6 +466,30 @@ describe('loopback guard', () => {
     }
   });
 
+  test('a page names its files under the UI’s version: kept for good under that one, never under another, and nothing outside the UI is reached that way', async () => {
+    const root = await mkdtemp(join(cwd, 'ui-root-'));
+    const file = join(root, 'src', 'a.js');
+    await mkdir(dirname(file));
+    await writeFile(file, 'export const a = 1;\n');
+    await writeFile(join(root, 'phone.html'), '<script type="module" src="src/a.js"></script>');
+    const ui = serveLoopback(createDaemon({ ...daemonOptions, root }), 0);
+    try {
+      const named = async () => /src="([^"]+)"/.exec((await call({ daemon: ui.port, path: '/phone' })).text)?.[1] ?? '';
+      const cached = async (/** @type {string} */ path) => (await call({ daemon: ui.port, path, auth: false })).headers.get('cache-control') ?? '';
+      const first = await named();
+      assert.match(first, /^\/ui\/[0-9a-f]+\/src\/a\.js$/);
+      assert.match(await cached(first), /immutable/);
+      await writeFile(file, 'export const a = 22;\n');
+      const second = await named();
+      assert.notEqual(second, first);
+      assert.match(await cached(first), /no-cache/);
+      const prefix = second.slice(0, -'/src/a.js'.length);
+      for (const path of ['/daemon/token.js', '/src/..%2fpackage.json', '/src/../package.json']) assert.equal((await call({ daemon: ui.port, path: prefix + path, auth: false })).status, 404, path);
+    } finally {
+      await ui.stop(true);
+    }
+  });
+
   test('a service worker script asked for at any other address is one that unregisters itself; the phone app’s is its own', async () => {
     const worker = { 'service-worker': 'script' };
     for (const path of ['/impostor.js', '/src/sw.js', '/api/sw.js']) {
@@ -773,6 +797,12 @@ describe('Remote access', () => {
       for (const { method = 'GET', path, body } of desktopOnly) {
         assert.equal((await call({ ...at, method, path, body })).status, 404, `${method} ${path}`);
       }
+      for (const path of [`/api/conversation?file=${encodeURIComponent(data)}`, `/api/conversation/step?call=x&file=${encodeURIComponent(data)}`]) {
+        assert.equal((await call({ ...at, path })).status, 400, `only conversations' journals: ${path}`);
+      }
+      const journal = encodeURIComponent(join(cwd, 'omp-sessions', '-p', 'absent.jsonl'));
+      assert.equal((await call({ ...at, path: `/api/conversation/step?file=${journal}&call=x` })).status, 404);
+      for (const step of ['call=', 'thought=', 'thought=:0', 'thought=7']) assert.equal((await call({ ...at, path: `/api/conversation/step?file=${journal}&${step}` })).status, 400, step);
       assert.equal((await call({ path: `/api/file?path=${encodeURIComponent(data)}` })).status, 200, 'loopback draws charts from data files');
     } finally {
       await switchRemote(false);
@@ -863,7 +893,7 @@ describe('Remote access', () => {
       }
       assert.equal(settings.all().plans, true);
       assert.equal((await call({ ...at, path: '/api/workspaces', headers: {} })).json.locked, true, 'locked before any passkey, as an unknown route is');
-      assert.match((await call({ ...at, path: '/', auth: false })).text, /src="src\/main\.js"/);
+      assert.match((await call({ ...at, path: '/', auth: false })).text, /src="\/ui\/[0-9a-f]+\/src\/main\.js"/);
       assert.equal((await call({ ...at, path: '/index.html', auth: false })).status, 200);
       const signIn = await call({ ...at, path: `/?token=${TOKEN}&enrol=x`, auth: false });
       assert.equal(signIn.headers.get('location'), '/?enrol=x', 'the computer’s sign-in link lands on the workbench with its ticket, without the token');

@@ -69,6 +69,13 @@
  * }} Conversation
  */
 
+/**
+ * A step a phone was sent only the start of (`src/omp/event-log.js` `briefEvent`): a tool call by its id, or a thought by
+ * `<message time>:<place in the message>`; and the whole of it, from GET /api/conversation/step.
+ * @typedef {{ call: string } | { thought: string }} StepPart
+ * @typedef {{ args: unknown, text: string }} WholeStep
+ */
+
 /** @typedef {{ type: 'acp', at: number, dir: 'in' | 'out', message: Record<string, any>, answers?: string }} AcpEntry */
 
 /**
@@ -175,7 +182,7 @@
  * @typedef {{ kind: 'terminal', id: string } & ({ replay: ScrollbackPart[] } | { data: string })} TerminalEvent
  */
 /** @typedef {{ kind: 'subagent', file: string }} SubagentEvent */
-/** Too large for the stream; read via GET /api/events/:seq. @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
+/** Too large for the stream; read via GET /api/events/:seq (`?brief` for a phone). @typedef {{ kind: 'large', session: string, seq: number }} LargeEvent */
 
 /** @typedef {HelloEvent | ScratchpadEvent | HistoryEvent | UnreadEvent | PinsEvent | WorkspacesEvent | OriginsEvent | ForksEvent | DecisionsEvent | AsidesEvent | RecapEvent | AskEvent | ModelRatesEvent | PlanEvent | AnnotationsEvent | SettingsEvent | BugbotEvent | ScheduleEvent | ProblemsEvent | TelegramEvent | MirrorEvent | AccountPicksEvent | ConnectorsEvent | AccountsEvent | LoginEvent | ActivityEvent | RemoteEvent | UpdateEvent | RisksEvent | ImprovementsEvent | TerminalsEvent | TerminalEvent | SubagentEvent | LargeEvent | SessionEvent} StreamEvent */
 

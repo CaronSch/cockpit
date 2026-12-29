@@ -192,13 +192,17 @@ function journalIn(roots, file) {
   return [roots[0], journalUnder(roots[0], file)];
 }
 
-/** @param {string} path @returns {Promise<Conversation>} */
-export async function readConversation(path) {
-  const text = await Bun.file(path)
+/** @param {string} path */
+export const readJournal = (path) =>
+  Bun.file(path)
     .text()
     .catch(() => {
       throw new Refused(404, `no such session journal: ${path}`);
     });
+
+/** @param {string} path @returns {Promise<Conversation>} */
+export async function readConversation(path) {
+  const text = await readJournal(path);
   const found = conversationOf(path, text);
   if (!found) throw new Refused(404, `not a session journal: ${path}`);
   return found;

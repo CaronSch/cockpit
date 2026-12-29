@@ -206,12 +206,9 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
 
 ## When remote access is used on a slow or metered connection
 
-- **A long awake conversation is heavy to open** (tens of MB, uncompressed). *Response:* gzip the
-  stream, or load history from the gzipped journal.
-- **A phone page's followed conversations only grow** until reload. *Response:* unfollow unshown
-  ones.
-- **Every load rechecks ~130 UI files** over Bun's six HTTP/1.1 connections: ~2 s at 80 ms round
-  trip, though unchanged ones answer 304. *Response:* versioned, immutable file URLs.
+- **A long conversation is sent whole when opened:** a phone gets the start of each long step
+  (`briefEvent`) and every reply in full, 0.7 MB gzipped for 3,600 messages, 1.8 MB for 7,900; a
+  computer gets every step in full. *Response:* send the latest turns first.
 
 ## When Tailscale is upgraded past 1.106
 

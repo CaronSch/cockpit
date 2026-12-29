@@ -1,7 +1,7 @@
 import { test, describe } from 'bun:test';
 import assert from 'node:assert/strict';
 import { applyEvent, createTranscript } from '../src/omp/transcript.js';
-import { slimFrame, withoutSpent } from '../src/omp/event-log.js';
+import { briefEvent, slimFrame, withoutSpent } from '../src/omp/event-log.js';
 import { answerNote } from '../src/omp/message.js';
 /** @import { SessionEvent } from '../daemon/wire.js' */
 /** @import { Transcript } from '../src/omp/transcript.js' */
@@ -183,6 +183,48 @@ describe('the event log a window replays', () => {
     const log = kept(events);
     for (const field of ['inputTransformations', 'requestControls', 'thinkingSignature', 'trace']) assert.ok(!JSON.stringify(log).includes(field), field);
     assert.equal(shown(run(log)), shown(run(events)));
+  });
+});
+
+describe('what a phone is sent of a step', () => {
+  const long = (/** @type {string} */ c) => c.repeat(5000);
+  const output = (/** @type {string} */ text) => ({ content: [{ type: 'text', text }] });
+
+  test('its start, marked cut, and never less than the phone already shows', () => {
+    const state = createTranscript();
+    const take = (/** @type {Record<string, any>} */ body) => applyEvent(state, briefEvent(frame(body)));
+    const call = { type: 'toolCall', id: 'c1', name: 'edit', arguments: { input: `[src/a.js#1A2B]\n${long('x')}\n[src/b.js]\ny` } };
+    const thought = { type: 'thinking', thinking: long('t') };
+    take({ type: 'message_end', message: assistant([thought, call], { timestamp: 7 }), messageId: 'm1' });
+    const run = state.tools.get('c1');
+    assert.ok(run);
+    assert.deepEqual(run.args, { input: '[src/a.js#1A2B]\n[src/b.js]' }, 'the files an edit names');
+    const [block] = assistantItem(state, 'msg:m1').blocks;
+    assert.ok(block.kind === 'thinking' && block.cut === '7:0' && block.text.length < 5000);
+    take({ type: 'tool_stream_update', toolCallId: 'c1', toolName: 'edit', update: output(long('s')) });
+    assert.ok(run.output.startsWith('ss') && run.output.length < 5000);
+
+    take({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'edit', partialResult: output(long('o')) });
+    assert.ok(run.cut > 0 && run.output.length < 5000);
+    // The user opened the step, and the page read it whole.
+    Object.assign(run, { output: long('o'), cut: 0 });
+    take({ type: 'tool_execution_end', toolCallId: 'c1', toolName: 'edit', result: output(long('o') + 'end') });
+    assert.ok(run.cut > 0);
+    assert.equal(run.result, long('o'));
+    take({ type: 'message_end', message: { role: 'toolResult', toolCallId: 'c1', toolName: 'edit', ...output('failed'), isError: true, timestamp: 8 }, messageId: 'm2' });
+    assert.equal(run.result, 'failed');
+  });
+
+  test('a thought that streamed whole stays so; one whose end came while the phone was away is still cut', () => {
+    const thought = long('t');
+    for (const heard of [5000, 200]) {
+      const state = createTranscript();
+      const take = (/** @type {SessionEvent} */ event) => applyEvent(state, briefEvent(event));
+      take(frame({ type: 'message_start', message: assistant([]), messageId: 'm1' }));
+      take(update({ type: 'thinking_delta', contentIndex: 0, delta: thought.slice(0, heard) }, 'm1'));
+      take(frame({ type: 'message_end', message: assistant([{ type: 'thinking', thinking: thought }], { timestamp: 7 }), messageId: 'm1' }));
+      assert.deepEqual(assistantItem(state, 'msg:m1').blocks, [{ kind: 'thinking', text: thought.slice(0, heard), redacted: false, ...(heard < 5000 ? { cut: '7:0' } : {}) }]);
+    }
   });
 });
 
