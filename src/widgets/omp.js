@@ -157,15 +157,12 @@ function createPane(body, ctx, daemon) {
   let focusNext = false;
   /** @type {string | null} */
   let home = null;
-  /** @type {number | null} */
-  let coldAfterMs = null;
   /** @type {string | null} */
   let version = null;
   daemon
     .config()
     .then((c) => {
       home = c.home;
-      coldAfterMs = c.idleCompactAfterMs;
       version = c.version;
       schedule();
     })
@@ -1974,7 +1971,7 @@ function createPane(body, ctx, daemon) {
     let coldTimer;
     function drawCold() {
       // The phone shows one conversation at a time, so dimming it marks nothing apart and only makes it harder to read.
-      const at = coldAfterMs === null || agy() || body.closest('.phone') ? null : coldAt(state, coldAfterMs);
+      const at = agy() || body.closest('.phone') ? null : coldAt(state);
       const wait = at === null ? null : at - Date.now();
       node.classList.toggle('is-cold', wait !== null && wait <= 0);
       clearTimeout(coldTimer);

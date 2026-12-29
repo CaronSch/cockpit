@@ -261,7 +261,6 @@ const out = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 /** @param {string | undefined} id @param {string} command @param {unknown} [data] */
 const ok = (id, command, data) => out({ id, type: 'response', command, success: true, ...(data === undefined ? {} : { data }) });
 const usage = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { total: 0.0125 } };
-const longUsage = { input: 10, output: 5, cacheRead: 249_000, cacheWrite: 1000, totalTokens: 250_015, cttl: { ephemeral1h: 1000 }, cost: { total: 0.15 } };
 
 /** @param {number} index */
 const entryId = (index) => `e${index.toString(16).padStart(8, '0')}`;
@@ -274,17 +273,17 @@ function record(message) {
   return messageId;
 }
 
-/** @param {string} text @param {string | null} [thinking] @param {{ stopReason: string, errorMessage?: string }} [ending] @param {Record<string, any>} [used] */
-function streamAssistant(text, thinking = null, ending = { stopReason: 'stop' }, used = usage) {
+/** @param {string} text @param {string | null} [thinking] @param {{ stopReason: string, errorMessage?: string }} [ending] */
+function streamAssistant(text, thinking = null, ending = { stopReason: 'stop' }) {
   /** @type {Array<{ type: 'thinking', thinking: string } | { type: 'text', text: string }>} */
   const content = [...(thinking === null ? [] : [{ type: /** @type {const} */ ('thinking'), thinking }]), { type: /** @type {const} */ ('text'), text }];
-  const final = { role: 'assistant', content, provider: model.provider, model: model.id, usage: used, ...ending, timestamp: Date.now() };
+  const final = { role: 'assistant', content, provider: model.provider, model: model.id, usage, ...ending, timestamp: Date.now() };
   const messageId = record(final);
   const pieces = (/** @type {string} */ body) => body.match(/.{1,6}/gs) ?? [];
   const bodyOf = (/** @type {(typeof content)[number]} */ block) => (block.type === 'thinking' ? block.thinking : block.text);
   // omp sends message_start once the first piece has streamed, holding that piece alone.
   const opening = { ...content[0], [content[0].type]: pieces(bodyOf(content[0]))[0] ?? '' };
-  out({ type: 'message_start', message: { role: 'assistant', content: [opening], provider: model.provider, model: model.id, usage: used, stopReason: 'stop', timestamp: final.timestamp }, messageId });
+  out({ type: 'message_start', message: { role: 'assistant', content: [opening], provider: model.provider, model: model.id, usage, stopReason: 'stop', timestamp: final.timestamp }, messageId });
   /** @param {Record<string, any>} event */
   const update = (event) => out({ type: 'message_update', assistantMessageEvent: event, message: { role: 'assistant' }, messageId });
   content.forEach((block, contentIndex) => {
@@ -587,7 +586,7 @@ async function runPrompt(id, text, stopped) {
   } else if (/style/.test(text)) {
     streamAssistant(appendedPrompt?.includes('ADHD MODE ACTIVE') ? 'Writing in ADHD mode.' : 'Writing as usual.');
   } else {
-    streamAssistant(`You said: **${text}**\n\n- one\n- two`, /think/.test(text) ? 'Weighing what to say.' : null, undefined, /long/.test(text) ? longUsage : usage);
+    streamAssistant(`You said: **${text}**\n\n- one\n- two`, /think/.test(text) ? 'Weighing what to say.' : null);
   }
   endTurn(id, firstMessage, /interrupt/.test(text) ? 'aborted' : 'completed');
 }
@@ -812,12 +811,6 @@ lines.on('line', (line) => {
       const cancelled = sideQuestion !== null && (cmd.recordId === undefined || sideQuestion.record.id === cmd.recordId);
       if (cancelled) finishSideQuestion({ status: 'cancelled' });
       return ok(id, type, { cancelled });
-    }
-    case 'compact': {
-      const result = { summary: 'The user and the agent talked at length.', shortSummary: 'A long talk', firstKeptEntryId: entryId(messages.length - 1), tokensBefore: longUsage.totalTokens };
-      out({ type: 'manual_compaction_start' });
-      out({ type: 'manual_compaction_end', result, aborted: false });
-      return ok(id, type, result);
     }
     case 'abort_and_restore_queue':
       held.length = 0;

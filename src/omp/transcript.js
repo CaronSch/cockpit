@@ -63,9 +63,8 @@ import { applyAcp } from '../agy/transcript.js';
  */
 
 /**
- * `idle`: the daemon's idle compaction; `omp-idle`, `cold`, `switch`: omp's own, marked by its idle,
- * cold-resume and model-switch triggers, which Settings does not turn off.
- * @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | 'omp-idle' | 'cold' | 'switch' | null} CompactionCause
+ * `idle`, `cold`, `switch`: marked by omp's idle, cold-resume and model-switch triggers.
+ * @typedef {'limit' | 'overflow' | 'incomplete' | 'asked' | 'idle' | 'cold' | 'switch' | null} CompactionCause
  */
 
 /**
@@ -218,7 +217,7 @@ export function applyEvent(state, event) {
       applyFrame(state, event.frame, event.at);
       return state;
     case 'sent':
-      applySent(state, event.command, event.at);
+      applySent(state, event.command);
       return state;
     case 'stderr':
       addStderr(state, event.line);
@@ -299,7 +298,7 @@ function applyFrame(state, frame, at) {
   if (KNOWN_UNRENDERED.has(type)) return;
   switch (type) {
     case 'response':
-      return applyResponse(state, frame, at);
+      return applyResponse(state, frame);
     case 'agent_start':
       state.streaming = true;
       if (state.todo) state.todo.updatedInTurn = false;
@@ -510,7 +509,7 @@ function endCompaction(state, { result, aborted, skipped, errorMessage }, at) {
 }
 
 /** @type {Record<string, CompactionCause>} */
-const MARKER_CAUSES = { 'idle-timer': 'omp-idle', 'cold-resume': 'cold', 'model-switch': 'switch' };
+const MARKER_CAUSES = { 'idle-timer': 'idle', 'cold-resume': 'cold', 'model-switch': 'switch' };
 
 /**
  * omp's idle, cold-resume and model-switch compactions leave a marker after their compaction events:
@@ -589,8 +588,8 @@ function dropWaiting(state, id) {
   if (id !== null && state.waiting.some((w) => w.id === id)) state.waiting = state.waiting.filter((w) => w.id !== id);
 }
 
-/** @param {Transcript} state @param {Record<string, any>} frame @param {number} at */
-function applyResponse(state, frame, at) {
+/** @param {Transcript} state @param {Record<string, any>} frame */
+function applyResponse(state, frame) {
   const command = String(frame.command ?? 'command');
   const id = typeof frame.id === 'string' ? frame.id : null;
   if (!frame.success) {
@@ -598,10 +597,6 @@ function applyResponse(state, frame, at) {
     if (command === 'bash' && finishBash(state, id, null, String(frame.error ?? 'failed'))) return;
     if (command === 'login') state.openUrl = null;
     if (command === 'prompt') dropWaiting(state, id);
-    if (command === 'compact') {
-      if (runningCompaction(state)?.cause === 'idle') endCompaction(state, { errorMessage: String(frame.error ?? 'unknown error') }, at);
-      return;
-    }
     return note(state, 'error', command, `${command} failed: ${frame.error ?? 'unknown error'}`);
   }
   switch (command) {
@@ -633,9 +628,6 @@ function applyResponse(state, frame, at) {
     case 'login':
       state.openUrl = null;
       return note(state, 'info', 'login', `Logged in${frame.data?.providerId ? ` to ${frame.data.providerId}` : ''}`);
-    case 'compact':
-      if (runningCompaction(state)?.cause === 'idle') endCompaction(state, { result: frame.data }, at);
-      return;
     default:
       return;
   }
@@ -736,8 +728,8 @@ function applyUiRequest(state, frame) {
   }
 }
 
-/** @param {Transcript} state @param {Record<string, any>} command @param {number} at */
-function applySent(state, command, at) {
+/** @param {Transcript} state @param {Record<string, any>} command */
+function applySent(state, command) {
   if (command?.type === 'prompt') {
     state.titleAsked = typeof command.id === 'string' && command.id.startsWith(TITLE_REQUEST);
     const text = typeof command.message === 'string' ? command.message : '';
@@ -760,8 +752,6 @@ function applySent(state, command, at) {
     state.dialogs = state.dialogs.filter((d) => d.id !== command.id);
   } else if (command?.type === 'login') {
     note(state, 'muted', 'login', `Logging in to ${String(command.providerId ?? 'a provider')}…`);
-  } else if (command?.type === 'compact') {
-    startCompaction(state, 'idle', at);
   }
 }
 

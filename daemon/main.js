@@ -25,7 +25,6 @@ import { createHub } from './hub.js';
 import { withAdhdRules } from './adhd.js';
 import { browserEnv } from './browser.js';
 import { APPEND_SYSTEM_PROMPT, MEMORY, allHostTools } from './omp-session.js';
-import { IDLE_COMPACT_AFTER_MS, IDLE_COMPACT_MIN_TOKENS, IDLE_COMPACT_TOKENS_FLOOR } from './idle-compaction.js';
 import { createAttachments } from './attachments.js';
 import { createScratchpads } from './scratchpad.js';
 import { createDaemon, serveLoopback } from './server.js';
@@ -124,9 +123,6 @@ setModelRates(modelRates.all());
 modelRates.subscribe(setModelRates);
 onUnpricedModel(modelRates.notice);
 const sleepAfter = Number(process.env.COCKPIT_SLEEP_AFTER_MS);
-const compactAfter = Number(process.env.COCKPIT_IDLE_COMPACT_AFTER_MS);
-const idleCompactAfterMs = compactAfter > 0 ? compactAfter : IDLE_COMPACT_AFTER_MS;
-const compactFrom = Number(process.env.COCKPIT_IDLE_COMPACT_MIN_TOKENS);
 const decisions = createDecisionReviews({
   dir: join(stateDir, 'decisions'),
   on: () => settings.all().decisionReview,
@@ -144,11 +140,6 @@ const hub = createHub({
   agy: { path: agyPath, root: agyPlace.root },
   unread,
   ...(sleepAfter > 0 ? { sleepAfterMs: sleepAfter } : {}),
-  idleCompaction: {
-    on: () => settings.all().idleCompaction,
-    afterMs: idleCompactAfterMs,
-    minTokens: compactFrom > 0 ? Math.max(IDLE_COMPACT_TOKENS_FLOOR, compactFrom) : IDLE_COMPACT_MIN_TOKENS,
-  },
   // A rewind's journal outside omp's sessions (400) is not listed, so not archived.
   onRewound: (file, next) => {
     if (next) {
@@ -393,7 +384,6 @@ const daemon = createDaemon({
     defaultCwd,
     home: homedir(),
     scratchpadDir,
-    idleCompactAfterMs,
     version,
     agy: agyPath !== null,
   },
