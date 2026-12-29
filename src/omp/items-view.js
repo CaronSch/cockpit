@@ -461,32 +461,121 @@ function renderBlock(block, id, ctx, text = el('div', 'omp-md')) {
   }
 }
 
+/** Between two reads of a step that is still running. */
+const READ_PAUSE_MS = 1500;
+/** For a call's end and its result message, which come together, to be read at once. */
+const ENDING_MS = 100;
+
 /**
- * A step's body, drawn again in place once the rest of what a phone was sent the start of is read.
- * @param {ItemContext} ctx @param {StepPart} part @param {() => HTMLElement[]} body @param {(whole: WholeStep) => void} take
+ * A step of which a phone was sent only the start. `cut` is 0 once it is whole; `take` is given what was read, and `cut` as it was when asked for.
+ * @typedef {{ ctx: ItemContext, part: StepPart, body: () => HTMLElement[], cut: () => number, running: () => boolean, take: (whole: WholeStep, asked: number) => void }} CutStep
  */
-function readWhole(ctx, part, body, take) {
-  const note = statusLine('muted', 'Reading the rest…');
-  const start = body();
-  ctx.whole?.(part).then(
-    (whole) => {
-      take(whole);
-      for (const node of start) node.remove();
-      note.replaceWith(...body());
-    },
-    (err) => note.replaceWith(statusLine('error', `Could not read the rest: ${errorMessage(err)}`)),
-  );
-  return [...start, note];
+
+/** By run or thought, as a step is drawn anew while a read of it is under way. @type {WeakMap<object, (step: CutStep) => HTMLElement[]>} */
+const readers = new WeakMap();
+
+/** @param {object} of @param {CutStep} step @returns {HTMLElement[]} its body, kept up to date while it is in sight */
+function readWhole(of, step) {
+  let draw = readers.get(of);
+  if (!draw) readers.set(of, (draw = createReader()));
+  return draw(step);
+}
+
+/** Reads a step one read at a time: a running one as it grows, then once more as it ends. */
+function createReader() {
+  /** @type {CutStep} */
+  let step;
+  /** @type {HTMLElement[]} */
+  let nodes = [];
+  /** @type {HTMLElement | null} */
+  let note = statusLine('muted', 'Reading the rest…');
+  let reading = false;
+  /** @type {number | null} */
+  let readAt = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  /** @type {IntersectionObserver | null} */
+  let sight = null;
+
+  const body = () => [...step.body(), ...(note ? [note] : [])];
+
+  function plan() {
+    if (reading) return;
+    clearTimeout(timer);
+    timer = setTimeout(waitForSight, readAt === null ? 0 : step.running() ? Math.max(0, readAt + READ_PAUSE_MS - performance.now()) : ENDING_MS);
+  }
+
+  /** Reads on once the step is in sight: not folded away, scrolled off, drawn over by a newer copy or on a hidden page. One just opened is, or about to be. */
+  function waitForSight() {
+    if (reading) return;
+    sight?.disconnect();
+    if (document.hidden) return document.addEventListener('visibilitychange', waitForSight, { once: true });
+    if (readAt === null) return readOn();
+    const shown = nodes[0].parentElement;
+    if (!shown) return;
+    sight = new IntersectionObserver((entries) => {
+      if (!entries[entries.length - 1].isIntersecting) return;
+      sight?.disconnect();
+      if (document.hidden) waitForSight();
+      else readOn();
+    });
+    sight.observe(shown);
+  }
+
+  function readOn() {
+    if (step.cut()) return void read();
+    readAt = performance.now();
+    if (step.running()) plan();
+  }
+
+  async function read() {
+    const asked = step.cut();
+    let failed = false;
+    reading = true;
+    try {
+      const whole = await step.ctx.whole?.(step.part);
+      if (whole) step.take(whole, asked);
+      note = null;
+    } catch (err) {
+      failed = true;
+      note = statusLine('error', `Could not read the rest: ${errorMessage(err)}`);
+    }
+    reading = false;
+    readAt = performance.now();
+    redraw();
+    if (step.running() || (step.cut() && !failed)) plan();
+  }
+
+  /** In place, so an output the user has scrolled stays where it is. */
+  function redraw() {
+    const was = nodes;
+    nodes = body().map((node, i) => {
+      const old = was[i];
+      if (node === old || old?.className !== node.className || old === note) return node;
+      if (old.textContent !== node.textContent) old.textContent = node.textContent;
+      return old;
+    });
+    was[was.length - 1].after(...nodes.filter((node) => !was.includes(node)));
+    for (const node of was) if (!nodes.includes(node)) node.remove();
+  }
+
+  return (/** @type {CutStep} */ now) => {
+    step = now;
+    nodes = body();
+    plan();
+    return nodes;
+  };
 }
 
 /** @param {Extract<Block, { kind: 'thinking' }>} block @param {ItemContext} ctx */
 function thinkingText(block, ctx) {
   const body = () => [el('div', 'omp-thinking-text', block.redacted ? 'Thinking (redacted)' : block.text)];
   if (!block.cut) return body();
-  return readWhole(ctx, { thought: block.cut }, body, ({ text }) => {
+  const take = (/** @type {WholeStep} */ { text }) => {
     block.text = text;
     delete block.cut;
-  });
+  };
+  return readWhole(block, { ctx, part: { thought: block.cut }, body, cut: () => (block.cut ? 1 : 0), running: () => false, take });
 }
 
 /**
@@ -513,16 +602,16 @@ function toolCard(id, block, run, ctx) {
     return parts;
   };
   return collapsible(ctx, `tool:${run?.id ?? id}`, `omp-tool is-${step.status}`, stepLine(step), () => {
-    if (!run?.cut) return body();
-    const { cut } = run;
-    return readWhole(ctx, { call: run.id }, body, ({ args, text }) => {
-      // Changed since, so drawn anew and read again.
-      if (run.cut !== cut) return;
+    const running = () => run?.status === 'running';
+    if (!run || !(run.cut || (running() && readers.has(run)))) return body();
+    /** @type {CutStep['take']} */
+    const take = ({ args, text }, asked) => {
       run.args = args;
       if (run.result === null) run.output = text;
-      else run.result = text;
-      run.cut = 0;
-    });
+      else if (run.cut === asked) run.result = text;
+      if (run.cut === asked) run.cut = 0;
+    };
+    return readWhole(run, { ctx, part: { call: run.id }, body, cut: () => run.cut, running, take });
   });
 }
 

@@ -543,6 +543,12 @@ export function attachSelectionPopup({ host, transcript, onComment, ask, cite = 
     box.placeholder = placeholder;
     box.setAttribute('aria-label', placeholder);
     box.addEventListener('input', () => autosize(box, { max: INPUT_MAX_PX }));
+    if (tapDock) {
+      // Over a keyboard the dock may leave it less room than its text needs. It scrolls only then: a field that need not would pass the drag on to the page.
+      const fit = () => (box.style.overflowY = box.scrollHeight > box.clientHeight + 1 ? 'auto' : 'hidden');
+      new ResizeObserver(fit).observe(box);
+      box.addEventListener('input', fit);
+    }
     box.addEventListener('keydown', (e) => {
       if (e.isComposing || e.defaultPrevented) return;
       if (e.key === 'Enter' && !e.shiftKey) {

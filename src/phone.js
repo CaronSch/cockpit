@@ -309,10 +309,13 @@ if (viewport) {
   // iOS pans the page to keep the caret in view; the app follows the pan, as undoing it made the
   // two fight and the text flicker. iOS shrinks `innerHeight` with the keyboard, not the layout.
   let fitted = '';
+  // The page without a keyboard: Android's shrinks the layout too, so only an earlier height tells.
+  let full = { width: 0, height: 0 };
   const fit = () => {
-    const { height, pageTop, scale } = viewport;
+    const { width, height, pageTop, scale } = viewport;
     const zoomed = scale > 1;
-    const keyboard = document.documentElement.clientHeight - height > 100;
+    if (!zoomed) full = { width, height: Math.max(width === full.width ? full.height : 0, document.documentElement.clientHeight, height) };
+    const keyboard = full.height - height > 100;
     const next = zoomed ? 'zoomed' : `${height} ${pageTop} ${keyboard}`;
     if (next === fitted) return;
     fitted = next;

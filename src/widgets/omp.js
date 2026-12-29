@@ -284,7 +284,9 @@ function createPane(body, ctx, daemon) {
   let streamTimer;
   /** Draws the transcript with what just streamed in. */
   function scheduleStreamed() {
-    if (due || streamTimer !== undefined) return void dirty?.add('transcript');
+    // Another part drawn before the wait is over takes this along.
+    dirty?.add('transcript');
+    if (due || streamTimer !== undefined) return;
     const wait = phone ? drawnAt + STREAM_DRAW_MS - performance.now() : 0;
     if (wait <= 0) return schedule('transcript');
     streamTimer = setTimeout(() => {
@@ -872,12 +874,20 @@ function createPane(body, ctx, daemon) {
       editorSeen = 0;
       unsubscribe = daemon.subscribe(id, (event) => {
         applyEvent(target, event);
-        if (target === state) sendHeldNote();
-        if (target !== state && event.kind === 'session' && event.meta.status !== 'starting') {
-          Object.assign(state, target);
-          target = state;
-          settled = null;
+        if (target !== state) {
+          const status = event.kind === 'session' ? event.meta.status : null;
+          // An agent that never got ready has no conversation to show instead: only what it said, and its end, is added.
+          const ended = status === 'failed' || status === 'exited';
+          if (ended || event.kind === 'stderr' || event.kind === 'garbled') applyEvent(state, event);
+          if (status === 'ready') {
+            Object.assign(state, target);
+            settled = null;
+            // Notes are numbered per transcript, so one drawn may share its key with another of the agent's.
+            for (const [key, entry] of drawn) if (/\bn:\d/.test(key)) entry.rev = NaN;
+          }
+          if (ended || status === 'ready') target = state;
         }
+        if (target === state) sendHeldNote();
         if (!live || daemon.replayed(event)) editorSeen = Math.max(editorSeen, target.editorText?.seq ?? 0);
         else if (reading()) readLive = awaitedAfter(readLive, event);
         if (live && !daemon.replayed(event) && target === state) {

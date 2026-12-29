@@ -201,6 +201,8 @@ describe('what a phone is sent of a step', () => {
     assert.deepEqual(run.args, { input: '[src/a.js#1A2B]\n[src/b.js]' }, 'the files an edit names');
     const [block] = assistantItem(state, 'msg:m1').blocks;
     assert.ok(block.kind === 'thinking' && block.cut === '7:0' && block.text.length < 5000);
+    take({ type: 'tool_stream_update', toolCallId: 'c1', toolName: 'edit', update: output(long('s')) });
+    assert.ok(run.output.startsWith('ss') && run.output.length < 5000);
 
     take({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'edit', partialResult: output(long('o')) });
     assert.ok(run.cut > 0 && run.output.length < 5000);
@@ -211,6 +213,18 @@ describe('what a phone is sent of a step', () => {
     assert.equal(run.result, long('o'));
     take({ type: 'message_end', message: { role: 'toolResult', toolCallId: 'c1', toolName: 'edit', ...output('failed'), isError: true, timestamp: 8 }, messageId: 'm2' });
     assert.equal(run.result, 'failed');
+  });
+
+  test('a thought that streamed whole stays so; one whose end came while the phone was away is still cut', () => {
+    const thought = long('t');
+    for (const heard of [5000, 200]) {
+      const state = createTranscript();
+      const take = (/** @type {SessionEvent} */ event) => applyEvent(state, briefEvent(event));
+      take(frame({ type: 'message_start', message: assistant([]), messageId: 'm1' }));
+      take(update({ type: 'thinking_delta', contentIndex: 0, delta: thought.slice(0, heard) }, 'm1'));
+      take(frame({ type: 'message_end', message: assistant([{ type: 'thinking', thinking: thought }], { timestamp: 7 }), messageId: 'm1' }));
+      assert.deepEqual(assistantItem(state, 'msg:m1').blocks, [{ kind: 'thinking', text: thought.slice(0, heard), redacted: false, ...(heard < 5000 ? { cut: '7:0' } : {}) }]);
+    }
   });
 });
 

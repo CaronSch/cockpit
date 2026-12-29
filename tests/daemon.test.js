@@ -800,6 +800,9 @@ describe('Remote access', () => {
       for (const path of [`/api/conversation?file=${encodeURIComponent(data)}`, `/api/conversation/step?call=x&file=${encodeURIComponent(data)}`]) {
         assert.equal((await call({ ...at, path })).status, 400, `only conversations' journals: ${path}`);
       }
+      const journal = encodeURIComponent(join(cwd, 'omp-sessions', '-p', 'absent.jsonl'));
+      assert.equal((await call({ ...at, path: `/api/conversation/step?file=${journal}&call=x` })).status, 404);
+      for (const step of ['call=', 'thought=', 'thought=:0', 'thought=7']) assert.equal((await call({ ...at, path: `/api/conversation/step?file=${journal}&${step}` })).status, 400, step);
       assert.equal((await call({ path: `/api/file?path=${encodeURIComponent(data)}` })).status, 200, 'loopback draws charts from data files');
     } finally {
       await switchRemote(false);

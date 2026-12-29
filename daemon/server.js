@@ -788,7 +788,7 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             // As /api/conversation.
             if (!isConversation(file)) throw new Refused(400, `not a session journal: ${file}`);
             const [call, thought] = [params.get('call'), params.get('thought')];
-            const part = call !== null ? { call } : thought !== null ? { thought } : null;
+            const part = call ? { call } : thought && /^\d+:\d+$/.test(thought) ? { thought } : null;
             if (!part) throw new Refused(400, 'expected call=<tool call> or thought=<message time>:<place>');
             // The agent at work on it knows a step before its journal does.
             const running = hub.writing(file);

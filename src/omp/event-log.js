@@ -147,7 +147,7 @@ function briefArgs(name, args) {
 /** @param {any} result a tool's, its message or part of one */
 function briefResult(result) {
   const text = contentText(result?.content);
-  return text.length > BRIEF_CHARS ? { ...result, content: text.slice(0, BRIEF_CHARS), cut: true } : result;
+  return text.length > BRIEF_CHARS ? { ...result, content: [{ type: 'text', text: text.slice(0, BRIEF_CHARS) }], cut: true } : result;
 }
 
 /** @param {any} message slimmed @returns {any} */
@@ -161,8 +161,8 @@ export function briefMessage(message) {
   }
   if (message?.role !== 'assistant' || !Array.isArray(message.content)) return message;
   const content = message.content.map((/** @type {any} */ block) => {
-    // Read whole by its message's time and its place there.
-    if (block?.type === 'thinking' && message.timestamp && isLong(block.thinking)) return { ...block, thinking: block.thinking.slice(0, BRIEF_CHARS), cut: true };
+    // Read whole by its message's time and its place there; `cut` is the whole's length, by which a phone that heard it stream knows it has it all.
+    if (block?.type === 'thinking' && message.timestamp && isLong(block.thinking)) return { ...block, thinking: block.thinking.slice(0, BRIEF_CHARS), cut: block.thinking.length };
     const args = block?.type === 'toolCall' && block.id ? briefArgs(block.name, block.arguments) : null;
     return args ? { ...block, arguments: args, cut: true } : block;
   });

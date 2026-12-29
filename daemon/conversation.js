@@ -89,7 +89,7 @@ export function wholeStep({ items, tools }, part) {
 
 /** As `wholeStep`, from a journal, parsing only the lines that name the step. @param {string} text @param {StepPart} part */
 export function journalStep(text, part) {
-  const name = 'call' in part ? part.call : part.thought.split(':')[0];
+  const name = 'call' in part ? JSON.stringify(part.call) : part.thought.split(':')[0];
   const entries = journalEntries(text.split('\n').filter((line) => line.includes(name)).join('\n'));
   const transcript = createTranscript();
   appendMessages(transcript, entries.flatMap((e) => messageOf(e) ?? []), 0);

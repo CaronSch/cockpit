@@ -330,18 +330,16 @@ function applyFrame(state, frame, at) {
     case 'tool_execution_update': {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
-      run.output = longer(run.output, frame.partialResult);
-      noteCut(run, frame.partialResult?.cut);
+      const changed = setOutput(run, frame.partialResult);
       endHandedOff(state, run, frame.partialResult?.details?.async);
-      return touchTool(state, run.id);
+      if (changed) touchTool(state, run.id);
+      return;
     }
     case 'tool_stream_update': {
       const run = ensureTool(state, frame.toolCallId, frame.toolName);
       if (!run) return unrecognised(state, type, frame);
       if (Array.isArray(frame.update?.content)) {
-        run.output = longer(run.output, frame.update);
-        noteCut(run, frame.update.cut);
-        touchTool(state, run.id);
+        if (setOutput(run, frame.update)) touchTool(state, run.id);
       }
       return;
     }
@@ -820,8 +818,9 @@ function applyMessage(state, message, key, final, at = null) {
             const block = toBlock(c);
             const had = item.blocks[i];
             if (!c?.cut || block.kind !== 'thinking') return block;
-            // Streamed whole already: kept, so what the user is reading does not shrink as the message ends.
-            return had?.kind === 'thinking' && !had.cut && had.text.startsWith(block.text) ? had : { ...block, cut: `${message.timestamp}:${i}` };
+            // What has streamed is kept, so the text being read does not shrink as the message ends; it may lack an end that came while the phone was away.
+            const text = had?.kind === 'thinking' && had.text.startsWith(block.text) ? had.text : block.text;
+            return { ...block, text, ...(text.length === c.cut ? {} : { cut: `${message.timestamp}:${i}` }) };
           })
         : [];
       item.model = typeof message.model === 'string' ? message.model : null;
@@ -1052,10 +1051,19 @@ function noteCut(run, cut) {
   if (cut || run.cut) run.cut++;
 }
 
-/** The text of a result, or what a phone already has of it when this is only its start. @param {string | null} had @param {any} result */
+/** The text of a result, or what a phone has read of the step when this is only a start: older, but not a flash of the start until the next read. @param {string} had @param {any} result */
 function longer(had, result) {
   const text = contentText(result?.content);
-  return result?.cut && had?.startsWith(text) ? had : text;
+  return result?.cut && had.length > text.length ? had : text;
+}
+
+/** @param {ToolRun} run @param {any} result @returns {boolean} whether what shows of it changed: a cut output's growth does not, and an open step reads it by itself (items-view.js) */
+function setOutput(run, result) {
+  const had = run.output;
+  run.output = longer(had, result);
+  // A call that has ended shows its result, whatever its background job still prints.
+  if (run.result === null) noteCut(run, result?.cut);
+  return run.output !== had;
 }
 
 /** @param {ToolRun} run @param {any} result */

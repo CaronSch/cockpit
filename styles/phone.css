@@ -70,13 +70,14 @@ body {
 }
 
 /* A drag on a scroller with nothing to scroll would go on to the page: a pixel too much keeps it. */
-:where(.phone) :where(.sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup),
+:where(.phone) :where(.sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup, .omp-cards, .omp-ask-thread),
 :where(.picker-list, .model-list) {
   position: relative;
 }
 
-.phone :is(.sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup)::after,
-:is(.picker-list, .model-list)::after {
+.phone :is(.sessions-list, .omp-transcript, .omp-dialogs, .omp-suggest, .omp-setup, .omp-cards, .omp-ask-thread)::after,
+:is(.picker-list, .model-list)::after,
+:is(.context-menu, .recap-card):popover-open::after {
   content: '';
   position: absolute;
   top: 0;
@@ -674,7 +675,6 @@ body:has(.phone.is-edge-dragging) {
 .phone .omp-quote-input {
   min-height: 44px;
   padding-block: 8px;
-  overflow-y: auto !important; /* over ui/autosize.js, which knows its text's height but not the room */
 }
 
 .phone .omp-quote-dock blockquote.omp-quote-preview {
@@ -697,7 +697,7 @@ body:has(.phone.is-edge-dragging) {
   pointer-events: none;
 }
 
-.phone.has-keyboard .omp-dock:has(> .omp-quote-dock > .omp-quote-panel) > .omp-jump-wrap {
+.phone .omp-dock:has(> .omp-quote-dock > .omp-quote-panel) > .omp-jump-wrap {
   display: none;
 }
 
