@@ -27,6 +27,14 @@ test('a settings file saved while new conversations could start mirrored still l
   assert.equal('mirrorNewConversations' in loaded, false);
 });
 
+test('a settings file saved while Cockpit compacted idle conversations itself still loads', async () => {
+  const file = join(dir, 'idle-compaction.json');
+  await Bun.write(file, JSON.stringify({ version: 1, settings: { setupDone: true, idleCompaction: false } }));
+  const loaded = (await loadSettings({ file })).all();
+  assert.equal(loaded.setupDone, true);
+  assert.equal('idleCompaction' in loaded, false);
+});
+
 test('another Git host is kept only as a name and an https link with one {n}', () => {
   const host = (/** @type {string} */ name, /** @type {string} */ pattern) => isSettingsPatch({ pullHosts: [{ name, pattern }] });
   assert.equal(host('Forge', 'https://git.example.com/#pulls?id={n}'), true);

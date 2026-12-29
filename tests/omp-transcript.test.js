@@ -198,7 +198,7 @@ describe('omp’s idle compaction marker', () => {
     ]);
     const lines = state.items.filter((i) => i.kind === 'compaction');
     assert.equal(lines.length, 1);
-    assert.deepEqual([lines[0].kind === 'compaction' && lines[0].status, lines[0].kind === 'compaction' && lines[0].cause], ['done', 'omp-idle']);
+    assert.deepEqual([lines[0].kind === 'compaction' && lines[0].status, lines[0].kind === 'compaction' && lines[0].cause], ['done', 'idle']);
     assert.deepEqual(lines[0].kind === 'compaction' && [lines[0].tokensBefore, lines[0].tokensAfter], [400_000, 60_000]);
     assert.equal(state.items.some((i) => i.kind === 'note'), false);
   });

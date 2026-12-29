@@ -2,7 +2,6 @@
 import { randomBytes } from 'node:crypto';
 import { resolve, sep } from 'node:path';
 import { daemonNow } from './clock.js';
-import { IDLE_COMPACT, createIdleCompaction, followIdleCompaction, idleCompactionNow } from './idle-compaction.js';
 import { APPEND_SYSTEM_PROMPT, NO_HOST_TOOLS, SessionNotRunning, launchOmp } from './omp-session.js';
 import { launchAgy } from './agy-session.js';
 import { SLEEP_AFTER_MS, sleepsNow } from './sleep.js';
@@ -17,7 +16,6 @@ import { quietTurn } from '../src/omp/scheduled-runs.js';
 /** @import { Item, Transcript } from '../src/omp/transcript.js' */
 /** @import { TodoPhase } from '../src/omp/todos.js' */
 /** @import { LaunchWith, OmpSession, SessionEventBody } from './omp-session.js' */
-/** @import { IdleCompaction, IdleCompactionOptions } from './idle-compaction.js' */
 /** @import { UnreadStore } from './unread.js' */
 /** @import { AccountPicks } from './account-picks.js' */
 
@@ -72,21 +70,21 @@ const sameActivity = (a, b) =>
 /**
  * @param {{
  *   ompPath: string, unread: Pick<UnreadStore, 'awaited'>, now?: () => number, launch?: typeof launchOmp,
- *   sleepAfterMs?: number, idleCompaction?: IdleCompactionOptions & { on(): boolean } | null, onRewound?: (file: string, next: string | null) => void,
+ *   sleepAfterMs?: number, onRewound?: (file: string, next: string | null) => void,
  *   onRewoundId?: (from: string, to: string) => void, onTurnEnded?: (transcript: Transcript, turn: Item[], quiet: boolean) => void,
  *   onTodo?: (ompId: string, phases: TodoPhase[]) => void, launchWith?: (cwd: string, conversation: LaunchFor) => LaunchWith, onLaunch?: (cwd: string) => void,
  *   agy?: { path: string | null, root: string } | null,
  * }} options
  * @returns {Hub}
  */
-export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, idleCompaction = null, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, agy = null }) {
+export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp, sleepAfterMs = SLEEP_AFTER_MS, onRewound = () => {}, onRewoundId = () => {}, onTurnEnded = () => {}, onTodo = () => {}, launchWith = () => ({ appendSystemPrompt: APPEND_SYSTEM_PROMPT, env: {}, hostTools: NO_HOST_TOOLS, extensions: [], overlays: [], thinking: null, model: null }), onLaunch = () => {}, agy = null }) {
   const bootId = randomBytes(6).toString('hex');
   /** @type {SessionEvent[]} */
   let log = [];
   let latest = 0;
   /** @type {Map<string, Session>} */
   const sessions = new Map();
-  /** @type {Map<string, { transcript: Transcript, usedAt: number, compaction: IdleCompaction, summary?: SessionActivity, rewoundFrom?: string | null, rewoundId?: string | null, turnFrom?: number, resumes?: boolean }>} */
+  /** @type {Map<string, { transcript: Transcript, usedAt: number, summary?: SessionActivity, rewoundFrom?: string | null, rewoundId?: string | null, turnFrom?: number, resumes?: boolean }>} */
   const activity = new Map();
   /** @type {Set<(event: SessionEvent) => void>} */
   const listeners = new Set();
@@ -115,7 +113,6 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       applyEvent(seen.transcript, event);
       const conversation = seen.transcript.meta?.ompId;
       if (seen.transcript.todo && seen.transcript.todo !== todo && conversation && OMP_ID.test(conversation)) onTodo(conversation, seen.transcript.todo.phases);
-      if (idleCompaction) followIdleCompaction(seen.compaction, event, idleCompaction);
       seen.usedAt = event.at;
       if (event.kind === 'frame' && event.frame.type === 'response' && event.frame.command === 'branch' && event.frame.success) {
         seen.rewoundFrom = file;
@@ -179,17 +176,10 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
     for (const [id, session] of sessions) {
       const seen = activity.get(id);
       if (!seen) continue;
-      const compaction = idleCompaction?.on() ? idleCompactionNow(seen.compaction, at) : null;
-      if (compaction === 'due' && 'command' in session && idleNow(session, seen.transcript)) {
-        seen.compaction.dueAt = null;
-        session.command(IDLE_COMPACT).response.catch(() => {});
-      } else if (compaction !== 'waiting' && sleepsNow({ meta: session.meta(), ...seen }, at, sleepAfterMs)) {
-        void session.close();
-      } else {
-        sleepIfOutdated(id);
-      }
+      if (sleepsNow({ meta: session.meta(), ...seen }, at, sleepAfterMs)) void session.close();
+      else sleepIfOutdated(id);
     }
-  }, Math.min(SWEEP_MS, sleepAfterMs, idleCompaction?.afterMs ?? SWEEP_MS));
+  }, Math.min(SWEEP_MS, sleepAfterMs));
   sweep.unref();
 
   return {
@@ -199,7 +189,7 @@ export function createHub({ ompPath, unread, now = daemonNow, launch = launchOmp
       if (onAgy && !agy?.path) throw new SessionNotRunning('the Antigravity CLI (agy) is not installed');
       const id = `s_${randomBytes(4).toString('hex')}`;
       // Set before launching: the launch reports first events synchronously.
-      activity.set(id, { transcript: createTranscript(), usedAt: now(), compaction: createIdleCompaction() });
+      activity.set(id, { transcript: createTranscript(), usedAt: now() });
       /** @type {Session} */
       let session;
       if (onAgy && agy?.path) {

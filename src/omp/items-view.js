@@ -132,17 +132,13 @@ export function renderItem(item, ctx) {
   }
 }
 
-const IDLE_COMPACTING = 'Compacting while idle, before the prompt cache expires…';
-const IDLE_COMPACTED = 'Compacted while idle, before the prompt cache expired · turn off in Settings';
-
 /** @type {Record<NonNullable<CompactionCause>, [string, string]>} */
 const COMPACTION_SAYS = {
   limit: ['Compacting context…', 'Context compacted'],
   overflow: ['Context overflowed · compacting…', 'Context compacted'],
   incomplete: ['Reply cut short · compacting…', 'Context compacted'],
   asked: ['Compacting context…', 'Context compacted'],
-  idle: [IDLE_COMPACTING, IDLE_COMPACTED],
-  'omp-idle': ['Compacting while idle…', 'Compacted while idle'],
+  idle: ['Compacting while idle…', 'Compacted while idle'],
   cold: ['Compacting on resume…', 'Compacted on resume, as the prompt cache had expired'],
   switch: ['Compacting for the new model…', 'Compacted on model switch'],
 };

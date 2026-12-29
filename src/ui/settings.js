@@ -28,12 +28,11 @@ const SETTINGS = [
   { key: 'animatedSelection', label: 'Animated selection', detail: 'Highlight whole words as you drag over a reply', initial: true },
 ];
 
-/** @typedef {'idleCompaction' | 'decisionReview' | 'improvementHints' | 'promptOptimizer' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
+/** @typedef {'decisionReview' | 'improvementHints' | 'promptOptimizer' | 'plans' | 'adhd' | 'riskNotice'} DaemonSwitch */
 /** @typedef {{ key: DaemonSwitch, label: string, detail: string }} DaemonSetting */
 
 /** @type {readonly DaemonSetting[]} */
 const DAEMON_SETTINGS = [
-  { key: 'idleCompaction', label: 'Compact idle conversations', detail: 'Compact long idle conversations before their prompt cache expires' },
   { key: 'decisionReview', label: 'Review decisions', detail: 'List the decisions an agent took without you, under each reply' },
   {
     key: 'improvementHints',

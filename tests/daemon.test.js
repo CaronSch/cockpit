@@ -288,7 +288,7 @@ beforeAll(async () => {
     origins: await loadOrigins({ file: join(cwd, 'state', 'origins.json') }),
     token: TOKEN,
     root: ROOT,
-    config: { defaultCwd: cwd, home: cwd, scratchpadDir: join(cwd, 'state', 'scratchpads'), idleCompactAfterMs: 60_000, version: '0.0.0', agy: false },
+    config: { defaultCwd: cwd, home: cwd, scratchpadDir: join(cwd, 'state', 'scratchpads'), version: '0.0.0', agy: false },
   };
   const daemon = createDaemon(daemonOptions);
   server = serveLoopback(daemon, 0);
