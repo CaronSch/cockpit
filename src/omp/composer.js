@@ -22,7 +22,7 @@ import { composeMessage, shellCommand } from './message.js';
 
 // The draft and the cards and note over it never grow past this share of the pane together, nor
 // does that shrink below MIN_MAX_PX; past their own share the cards scroll, so Send stays in reach.
-const MAX_SHARE = 0.5;
+const MAX_SHARE = 0.3;
 const CARDS_SHARE = 0.25;
 const MIN_MAX_PX = 120;
 const EXCERPT_CHARS = 80;

@@ -15,7 +15,8 @@ import { locate, sameWords, underlineCode } from './annotation-marks.js';
 
 const GAP_PX = 6;
 const EDGE_PX = 8;
-const INPUT_MAX_PX = 320;
+/** Low enough to keep the reply in view, on a phone over its keyboard too. */
+const INPUT_MAX_PX = 120;
 const BLOCK = '.omp-md > *, .gh-item-body > *, .gh-line, .gh-thread';
 const ASK_KEY = MAC ? '⌥↵' : 'Alt+↵';
 /** Where a tap picks a sentence: an agent's reply, not a control in it. */
