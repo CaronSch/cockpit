@@ -793,6 +793,7 @@ describe('Remote access', () => {
         { method: 'POST', path: '/api/terminals', body: { cwd } },
         { method: 'POST', path: '/api/deliver', body: { target: { sessionFile: data, session: null, cwd }, message: 'hi' } },
         { method: 'DELETE', path: '/api/telegram/links/x' },
+        { method: 'POST', path: '/api/telegram/drafts/x', body: { approve: true } },
       ];
       for (const { method = 'GET', path, body } of desktopOnly) {
         assert.equal((await call({ ...at, method, path, body })).status, 404, `${method} ${path}`);
@@ -926,6 +927,7 @@ describe('Remote access', () => {
         { path: '/api/backup/download/x' },
         { method: 'POST', path: '/api/telegram/bot', body: { token: `123456:${'T'.repeat(35)}` } },
         { method: 'PATCH', path: '/api/telegram/links/x', body: { anyone: true } },
+        { method: 'POST', path: '/api/telegram/drafts/x', body: { approve: true } },
       ];
       for (const { method = 'GET', path, body } of localOnly) {
         const res = await call({ ...at, method, path, body });

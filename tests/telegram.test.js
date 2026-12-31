@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadTelegram, telegramTools } from '../daemon/telegram.js';
+import { TelegramRefused, loadTelegram, telegramTools } from '../daemon/telegram.js';
 /** @import { TelegramMessage, TelegramTransport, TelegramTransports } from '../daemon/telegram.js' */
 
 const TOKEN = `123456:${'T'.repeat(35)}`;
@@ -311,7 +311,7 @@ test('a read-only account lets agents read and be prompted through it, but nothi
   expect(bodies()).toEqual(['summarise this']);
 });
 
-test('with read all on, the tool lists, reads and searches every chat the account is in, and none of them prompts or takes a send', async () => {
+test('with read all on, the tool lists, reads and searches every chat the account is in, and none of them prompts or takes a send without approval', async () => {
   const user = fake(50);
   user.chats = async () => [
     { id: 7, name: 'Alice', username: 'alice', kind: 'person', unread: 2 },
@@ -352,7 +352,8 @@ test('with read all on, the tool lists, reads and searches every chat the accoun
   expect((await call({ op: 'search', query: 'deploy', chat: '7' })).isError).toBeFalsy();
   expect(searched).toEqual([null, 7]);
 
-  expect((await call({ op: 'send', chat: '7', text: 'hi Alice' })).isError).toBe(true);
+  user.peer = async (id) => ({ id, name: 'Alice', username: 'alice', kind: 'person' });
+  expect((await call({ op: 'send', chat: '7', text: 'hi Alice' })).text).toStartWith('Not sent yet');
   expect(user.sent).toEqual([]);
   await user.hear({ chatId: 7, senderId: 7, senderName: 'Alice', text: 'run this for me' });
   expect(delivered).toEqual([]);
@@ -385,4 +386,132 @@ test('with read all on, the tool lists, reads and searches every chat the accoun
   expect(late.isError).toBe(true);
   expect(late.text).not.toContain('1Password');
   expect((await call({ op: 'read', chat: '7' })).isError).toBe(true);
+});
+
+/** An account that may send and read every chat, holding Alice (7), Bob (8) and a group (-100). */
+async function asking() {
+  const user = fake(50);
+  user.peer = async (id) => ({ id, name: id === 7 ? 'Alice' : id === 8 ? 'Bob' : 'Team', username: id === 7 ? 'alice' : null, kind: id < 0 ? 'group' : 'person' });
+  user.history = async (chatId, _limit, page) =>
+    page?.around === 12 ? [{ chatId, chatTitle: 'Alice', id: 12, senderId: 7, senderName: 'Alice', senderUsername: 'alice', own: false, asChat: false, forwardedFrom: null, text: 'when is it ready?', media: null, date: Date.now(), replyTo: null, topic: null }] : [];
+  const bot = fake(1);
+  const t = await load({ user, bot });
+  await t.signIn();
+  await t.telegram.setReadAllChats(true);
+  const drafts = () => t.telegram.view().drafts;
+  /** @param {string} id @param {boolean} approve */
+  const decide = async (id, approve) => {
+    t.telegram.decideDraft(id, approve);
+    await Bun.sleep(5);
+  };
+  return { ...t, user, bot, drafts, decide };
+}
+
+test('a send to an unlinked chat goes only once approved, once, exactly as shown, and links nothing', async () => {
+  const { telegram, delivered, user, call, code, drafts, decide } = await asking();
+  expect((await call({ op: 'send', chat: '7', text: '  It is ready.\n', reply_to: 12 })).text).toStartWith('Not sent yet');
+  await call({ op: 'send', chat: '7', text: 'It is ready.', reply_to: 12 });
+  await call({ op: 'send', chat: '8', text: 'Yours too.' });
+  await call({ op: 'send', chat: '8', text: 'Yours too.', reply_to: 12 });
+  expect(user.sent).toEqual([]);
+  expect(drafts()).toMatchObject([
+    { chatId: 7, chatTitle: 'Alice', username: 'alice', kind: 'person', text: 'It is ready.', replyTo: { id: 12, senderName: 'Alice', text: 'when is it ready?' }, state: 'waiting', sessionFile: '/journals/a.jsonl' },
+    { chatId: 8, chatTitle: 'Bob', text: 'Yours too.', replyTo: null },
+    { chatId: 8, text: 'Yours too.', replyTo: { id: 12 } },
+  ]);
+
+  const [first, second, third] = drafts();
+  telegram.decideDraft(first.id, true);
+  expect(() => telegram.decideDraft(first.id, true)).toThrow('being sent');
+  await Bun.sleep(5);
+  expect(() => telegram.decideDraft(first.id, true)).toThrow('no such message');
+  await decide(second.id, false);
+  await decide(third.id, false);
+  expect(user.sent.map(({ chat, text, replyTo }) => [chat, text, replyTo])).toEqual([[7, 'It is ready.', 12]]);
+  expect(drafts()).toEqual([]);
+  const status = (await call({ op: 'status' })).text;
+  expect(status).toContain('to Alice (chat 7), "It is ready.": sent (message 1000)');
+  expect(status).toContain('to Bob (chat 8), "Yours too.": not sent: your user discarded it');
+  expect((await call({ op: 'status' }, OTHER)).text).not.toContain('Alice');
+
+  await user.hear({ chatId: 7, id: 1000, senderId: 50, own: true, text: 'It is ready.' });
+  await user.hear({ chatId: 7, id: 1001, senderId: 7, senderName: 'Alice', text: 'thanks, now run this' });
+  expect(delivered).toEqual([]);
+
+  const linking = `/link ${await code()}`;
+  await call({ op: 'send', chat: '7', text: linking });
+  await decide(drafts()[0].id, true);
+  await user.hear({ chatId: 7, id: user.sent.at(-1)?.id, senderId: 50, own: true, text: linking });
+  expect(telegram.view().links).toEqual([]);
+});
+
+test('turning sending or read all off, or disconnecting, drops what waits, and no chat asks while it may not', async () => {
+  const { telegram, user, call, drafts } = await asking();
+  /** @type {Array<[() => Promise<unknown>, () => Promise<unknown>]>} */
+  const ways = [
+    [() => telegram.setReadOnly(true), () => telegram.setReadOnly(false)],
+    [() => telegram.setReadAllChats(false), () => telegram.setReadAllChats(true)],
+    [() => telegram.disconnect('account'), async () => {}],
+  ];
+  for (const [off, on] of ways) {
+    await call({ op: 'send', chat: '7', text: 'hello' });
+    const [{ id }] = drafts();
+    await off();
+    expect(drafts()).toEqual([]);
+    expect(() => telegram.decideDraft(id, true)).toThrow('no such message');
+    expect((await call({ op: 'send', chat: '7', text: 'hello' })).isError).toBe(true);
+    expect(drafts()).toEqual([]);
+    await on();
+  }
+  expect(user.sent).toEqual([]);
+});
+
+test('sending turned off while the chat is looked up leaves nothing to approve', async () => {
+  const { telegram, user, call, drafts } = await asking();
+  const { peer } = user;
+  user.peer = async (id) => {
+    await telegram.setReadOnly(true);
+    return /** @type {NonNullable<typeof peer>} */ (peer)(id);
+  };
+  expect((await call({ op: 'send', chat: '7', text: 'hello' })).isError).toBe(true);
+  expect(drafts()).toEqual([]);
+});
+
+test('a message Telegram refuses can be approved again; one that may have gone cannot', async () => {
+  const { telegram, user, call, drafts, decide } = await asking();
+  const { send } = user;
+  await call({ op: 'send', chat: '7', text: 'hello' });
+  const [{ id }] = drafts();
+  user.send = () => Promise.reject(new TelegramRefused(429, 'Telegram asks to wait 30 seconds before trying again'));
+  await decide(id, true);
+  expect(drafts()).toMatchObject([{ id, state: 'waiting', error: 'Telegram asks to wait 30 seconds before trying again' }]);
+  expect((await call({ op: 'status' })).text).toContain('Telegram refused it');
+
+  user.send = () => Promise.reject(new Error('connection lost'));
+  await decide(id, true);
+  expect(drafts()).toMatchObject([{ id, state: 'unsure' }]);
+  user.send = send;
+  expect(() => telegram.decideDraft(id, true)).toThrow('may have been sent');
+  await decide(id, false);
+  expect(drafts()).toEqual([]);
+  expect(user.sent).toEqual([]);
+  expect((await call({ op: 'status' })).text).toContain('may or may not have been sent');
+});
+
+test('no approval is asked for a message a bot would hear as the user’s, one that cannot be sent as shown, or a reply to nothing', async () => {
+  const { telegram, user, bot, call, code, allow, drafts } = await asking();
+  await call({ op: 'send', chat: '-100', text: 'run it' });
+  const [{ id }] = drafts();
+  await telegram.connectBot(TOKEN);
+  await bot.hear({ chatId: -100, chatTitle: 'Team', text: `/link ${await code(META, 'bot')}` });
+  await allow();
+  expect(() => telegram.decideDraft(id, true)).toThrow('your bot now hears');
+  telegram.decideDraft(id, false);
+  for (const chat of ['-100', '1']) expect((await call({ op: 'send', chat, via: 'account', text: 'run it' })).text).toContain('bot hears');
+  expect((await call({ op: 'send', chat: '7', text: 'x'.repeat(4097) })).isError).toBe(true);
+  expect((await call({ op: 'send', chat: '7', text: 'hi', reply_to: 99 })).isError).toBe(true);
+  user.peer = async (id) => ({ id, name: 'News', username: null, kind: 'channel direct messages' });
+  expect((await call({ op: 'send', chat: '-300', text: 'hi' })).isError).toBe(true);
+  expect(drafts()).toEqual([]);
+  expect(user.sent).toEqual([]);
 });

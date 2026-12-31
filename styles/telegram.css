@@ -181,3 +181,27 @@
 .telegram-setup {
   width: min(600px, calc(100vw - 32px));
 }
+
+/* A message waiting for approval in an agent window (omp/telegram-drafts.js). */
+.telegram-drafts {
+  display: contents;
+}
+
+.telegram-draft {
+  flex: none;
+}
+
+/* Never clipped: the user approves all of it. */
+.telegram-draft-text {
+  max-height: none;
+}
+
+.telegram-draft-reply {
+  margin: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--color-line);
+  color: var(--color-text-dim);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

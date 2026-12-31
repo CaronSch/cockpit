@@ -1327,6 +1327,14 @@ export function createDaemon({ hub, history, scratchpads, attachments, workspace
             return noContent();
           },
         }),
+        '/api/telegram/drafts/:id': api({
+          POST: async (req) => {
+            const approve = (await readJson(req))?.approve;
+            if (typeof approve !== 'boolean') throw new Refused(400, 'expected { approve: boolean }');
+            telegram.decideDraft(req.params.id, approve);
+            return noContent();
+          },
+        }),
         '/api/github/pulls': api({
           GET: async (req) => json(await github.pulls(await pullAt(new URL(req.url).searchParams))),
         }),
