@@ -264,6 +264,8 @@ Sources: `packages/coding-agent/src/` of github.com/can1357/oh-my-pi at the inst
   *Response:* say so; a hidden token needs the daemon as another user.
 - **Telegram's switches bind the tool, not the agent** (the token reaches the API, the session file
   is readable). *Response:* setup says so.
+- **An agent with a shell can approve its own Telegram message** to a chat not linked to it, through
+  the same token. *Response:* a passkey on this computer's approvals.
 - **`connectors enable` takes the agent's word.** *Response:* a pending change the user approves.
 - **A quiet repeating scheduled prompt runs whatever it says** under a harmless title. *Response:*
   make an agent-made repeating prompt's first run notify.

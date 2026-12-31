@@ -209,6 +209,7 @@ export class DaemonError extends Error {
  *   setTelegramAnyone(id: string, anyone: boolean): Promise<void>,
  *   unlinkTelegram(id: string): Promise<void>,
  *   decideTelegramLink(id: string, allow: boolean): Promise<void>,
+ *   decideTelegramDraft(id: string, approve: boolean): Promise<void>,
  *   setup(): Promise<SetupStatus>,
  *   login(): LoginState | null,
  *   onLogin(fn: () => void): () => void,
@@ -1391,6 +1392,9 @@ function createDaemonClient(env = {}, { scoped = false } = {}) {
     },
     async decideTelegramLink(id, allow) {
       await request(`/api/telegram/pending/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ allow }) });
+    },
+    async decideTelegramDraft(id, approve) {
+      await request(`/api/telegram/drafts/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) });
     },
     setup: () => request('/api/setup'),
     login: () => login,

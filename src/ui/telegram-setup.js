@@ -48,7 +48,7 @@ function field(label, { type = 'text', placeholder = '', inputMode = '' } = {}) 
 
 /** @param {{ readOnly: boolean, readAllChats: boolean }} account */
 const switches = (account) => {
-  const on = [account.readOnly && 'read only', account.readAllChats && 'reads all chats'].filter(Boolean);
+  const on = [account.readOnly && 'never sends as you', account.readAllChats && 'reads all chats'].filter(Boolean);
   return on.length ? ` (${on.join(', ')})` : '';
 };
 
@@ -136,7 +136,7 @@ export function openTelegramSetup(daemon, show) {
   bot.root.append(botAbout, bot.howTo, botForm, botFailure);
 
   const account = section('Your account', 'Log Cockpit out of your account and forget the chats linked through it?', 'account');
-  const accountAbout = el('p', 'setup-about', 'Agents read and send as you (or only read, if you make it read only): only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
+  const accountAbout = el('p', 'setup-about', 'Agents read and send as you (or only read, if you turn sending off): only in the chats you link to them, and in Saved Messages. Needs an app of your own from my.telegram.org.');
   /**
    * @param {string} label
    * @param {string} detail
@@ -152,10 +152,10 @@ export function openTelegramSetup(daemon, show) {
     made.row.classList.add('telegram-switch');
     return made;
   };
-  const readOnly = accountSwitch('Read only', 'Agents’ Telegram tool reads through your account, and its chats prompt them, but the tool never sends as you.', (on) => daemon.setTelegramReadOnly(on));
+  const readOnly = accountSwitch('Never send as me', 'Agents’ Telegram tool can’t send through your account. When off, it sends in linked chats and Saved Messages, and asks you before each message to any other chat (which needs Read all my chats).', (on) => daemon.setTelegramReadOnly(on));
   const readAllChats = accountSwitch(
     'Read all my chats',
-    'Agents’ Telegram tool can list, read and search every chat your account is in (people, groups, channels, bots) without linking it. Reading a chat never lets it prompt agents: only a linked chat does. Agents still send only in linked chats and Saved Messages.',
+    'Agents’ Telegram tool can list, read and search every chat your account is in (people, groups, channels, bots) without linking it. Reading a chat never lets it prompt agents: only a linked chat does. A message to any other chat waits for your approval in the agent’s window, unless Never send as me is on.',
     (on) => daemon.setTelegramReadAllChats(on),
     'Every agent in Cockpit will be able to read and search all your Telegram chats, including the one where Telegram sends your login codes. Anyone in your chats, strangers in groups and channels included, could write instructions an agent might follow, and an agent running commands could pass on what it read: a login code would let someone sign in as you unless you set a two-step password. What agents read goes to their model provider.\n\nLet agents read all your chats?',
   );
@@ -273,7 +273,7 @@ export function openTelegramSetup(daemon, show) {
     const unlink = button('btn', 'Unlink', () => void act(linkFailure, () => daemon.unlinkTelegram(link.id)));
     unlink.setAttribute('aria-label', `Unlink ${link.chatTitle}`);
     controls.append(unlink);
-    const through = el('p', 'telegram-via', link.via === 'bot' ? 'Through the bot' : `Through your account${readOnly ? ', read only' : ''}`);
+    const through = el('p', 'telegram-via', link.via === 'bot' ? 'Through the bot' : `Through your account${readOnly ? ', never sending as you' : ''}`);
     row.append(linkHead(link), through, controls);
     if (link.anyone) row.append(el('p', 'telegram-warning', warning));
     return row;
@@ -320,7 +320,7 @@ export function openTelegramSetup(daemon, show) {
       account.trouble.textContent = a.error ?? '';
       account.trouble.dataset.refused = String(accountRefused);
       account.howTo.hidden = accountRefused;
-      account.howTo.textContent = `To let a chat prompt an agent, ask the agent to link its conversation to Telegram through your account: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent’s Telegram tool reads${a.readOnly ? '' : ' and replies as you'} in the chats linked to its conversation and Saved Messages${a.readAllChats ? ', and reads and searches all your other chats, which never prompt it' : ' only'}.`;
+      account.howTo.textContent = `To let a chat prompt an agent, ask the agent to link its conversation to Telegram through your account: it gives a code, which you send as /link CODE in the chat, from this account. Saved Messages makes a private line to the agent. Cockpit sends its own confirmations and errors only there; an agent’s Telegram tool reads${a.readOnly ? '' : ' and replies as you'} in the chats linked to its conversation and Saved Messages${a.readAllChats ? `, and reads and searches all your other chats, which never prompt it${a.readOnly ? '' : ' and get a message only once you approve it'}` : ' only'}.`;
       readOnly.box.checked = a.readOnly;
       readAllChats.box.checked = a.readAllChats;
     }

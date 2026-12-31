@@ -18,6 +18,7 @@ import { onLongPress } from '../ui/long-press.js';
 import { createInfoBar } from '../omp/info-bar.js';
 import { createFollow, MAC } from '../omp/follow.js';
 import { createFootLines } from '../omp/foot-lines.js';
+import { createTelegramDrafts } from '../omp/telegram-drafts.js';
 import { REFUSED, forkScreen, setupScreen, statusScreen } from '../omp/screens.js';
 import { pickTip, renderWelcome } from '../omp/welcome.js';
 import { attachSelectionPopup } from '../omp/selection-popup.js';
@@ -65,8 +66,8 @@ import { drawRecap } from '../ui/recap-card.js';
 /**
  * @typedef {{ session: string | null, cwd: string | null, sessionFile: string | null, name: string | null, fork: string | null, prompt: string | null, harness: 'agy' | null }} OmpParams
  */
-/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'accounts'} News */
-/** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan'} Part */
+/** News the daemon broadcasts about some conversation, not always this window's. @typedef {'sessions' | 'activity' | 'unread' | 'decisions' | 'asides' | 'annotations' | 'plan' | 'forks' | 'schedule' | 'recaps' | 'rates' | 'improvements' | 'mirror' | 'accounts' | 'telegram'} News */
+/** @typedef {'unread' | 'activity' | 'toolbar' | 'transcript' | 'marks' | 'scheduled' | 'plan' | 'telegram'} Part */
 /**
  * `render` is handed the entry's node as last drawn, if it was; `when` names a message, or a part of a reply, by its
  * time: the same in the agent's memory and in the journal, where its key is not.
@@ -220,6 +221,7 @@ function createPane(body, ctx, daemon) {
     daemon.onAnnotations(() => heard('annotations')),
     daemon.onMirror(() => heard('mirror')),
     daemon.onAccountPicks(() => heard('accounts')),
+    daemon.onTelegram(() => heard('telegram')),
     accountsCache(daemon).subscribe(() => heard('accounts')),
     daemon.onSettings(() => heard('mirror')),
   ];
@@ -604,6 +606,15 @@ function createPane(body, ctx, daemon) {
         schedule();
       },
     });
+    const telegramDrafts = createTelegramDrafts({
+      daemon,
+      file: () => file,
+      onError: (err) => {
+        addNote(state, 'error', 'telegram', errorMessage(err));
+        schedule();
+      },
+    });
+    dialogs.append(telegramDrafts.root);
     const suggestions = createSuggestions();
     const composer = createComposer({
       pane: node,
@@ -2007,6 +2018,7 @@ function createPane(body, ctx, daemon) {
         if (ids.has(id)) continue;
         n.remove();
         dialogNodes.delete(id);
+        telegramDrafts.settle();
       }
       for (const id of questions.keys()) if (!ids.has(id)) questions.delete(id);
       for (const id of answered) if (!ids.has(id)) answered.delete(id);
@@ -2015,9 +2027,16 @@ function createPane(body, ctx, daemon) {
         if (dialogNodes.has(dialog.id)) continue;
         const n = renderDialog(dialog, (payload) => answerDialog(dialog, payload), { listDir: listMentioned });
         dialogNodes.set(dialog.id, n);
-        dialogs.append(n);
+        // Above the Telegram messages: the agent waits on these.
+        telegramDrafts.root.before(n);
+        telegramDrafts.settle();
       }
-      dialogs.hidden = cards.length === 0;
+      drawTelegramDrafts();
+    }
+
+    function drawTelegramDrafts() {
+      telegramDrafts.draw();
+      dialogs.hidden = dialogNodes.size === 0 && telegramDrafts.root.hidden;
     }
 
     function drawStrips() {
@@ -2201,6 +2220,8 @@ function createPane(body, ctx, daemon) {
           return daemon.annotations(id) !== drawnAnnotations ? 'marks' : null;
         case 'plan':
           return lines.planChanged() ? 'plan' : null;
+        case 'telegram':
+          return telegramDrafts.changed() ? 'telegram' : null;
         case 'forks':
         case 'recaps':
           return null;
@@ -2266,7 +2287,7 @@ function createPane(body, ctx, daemon) {
         if (parts === null) {
           drawDialogs();
           lines.drawRunning(state);
-        }
+        } else if (has('telegram')) drawTelegramDrafts();
         if (has('scheduled')) lines.drawScheduled();
         if (has('plan')) lines.drawPlan();
         if (parts === null) {

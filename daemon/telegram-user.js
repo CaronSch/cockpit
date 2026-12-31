@@ -41,7 +41,7 @@ function readable(err) {
   const text = rpcText(err);
   if (!text) return err;
   // mtcute keeps a flood wait's seconds apart from its text.
-  if (text === 'FLOOD_WAIT_%d') return new TelegramRefused(429, `Telegram asks to wait ${/** @type {any} */ (err).seconds} seconds before trying again`);
+  if (text === 'FLOOD_WAIT_%d' || text === 'SLOWMODE_WAIT_%d') return new TelegramRefused(429, `Telegram asks to wait ${/** @type {any} */ (err).seconds} seconds before trying again`);
   return new TelegramRefused(400, MEANINGS[text] ?? `Telegram: ${text}`);
 }
 
@@ -74,6 +74,8 @@ const peer = (p) => ({ id: p.id, name: p.displayName, username: p.username ?? nu
 function transport({ tg, hooks }, me, dir) {
   /** @param {Peer} chat */
   const title = (chat) => (chat.id === me.id ? 'Saved Messages' : chat.displayName);
+  /** @param {Peer} p */
+  const described = (p) => ({ id: p.id, name: title(p), username: p.username ?? null, kind: KINDS[p.type === 'chat' ? p.chatType : p.id === me.id ? 'self' : p.isBot ? 'bot' : 'user'] });
   /** mtcute throws where Telegram names no forward sender. @param {Message} m */
   const origin = (m) => {
     if (!m.forward) return null;
@@ -136,14 +138,14 @@ function transport({ tg, hooks }, me, dir) {
         const wanted = query?.toLowerCase();
         const chats = [];
         for await (const dialog of tg.iterDialogs({ archived: 'keep', ...(wanted ? {} : { limit }) })) {
-          const p = dialog.peer;
-          const found = { id: p.id, name: title(p), username: p.username ?? null, kind: KINDS[p.type === 'chat' ? p.chatType : p.id === me.id ? 'self' : p.isBot ? 'bot' : 'user'], unread: dialog.unreadCount };
+          const found = { ...described(dialog.peer), unread: dialog.unreadCount };
           if (wanted && !found.name.toLowerCase().includes(wanted) && !found.username?.toLowerCase().includes(wanted)) continue;
           chats.push(found);
           if (chats.length >= limit) break;
         }
         return chats;
       }),
+    peer: (chat) => asked(async () => described(await tg.getPeer(chat))),
     search: (query, chat, limit) =>
       asked(async () => (await (chat === null ? tg.searchGlobal({ query, limit }) : tg.searchMessages({ chatId: chat, query, limit }))).filter((m) => !m.isService).map(message)),
     stop: () => tg.destroy(),
