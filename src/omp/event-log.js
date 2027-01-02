@@ -63,7 +63,7 @@ const MESSAGE_FIELDS = {
 /** @type {Readonly<Record<string, readonly string[]>>} */
 const BLOCK_FIELDS = {
   text: ['type', 'text'],
-  thinking: ['type', 'thinking'],
+  thinking: ['type', 'thinking', 'narration'],
   redactedThinking: ['type'],
   toolCall: ['type', 'id', 'name', 'arguments', 'intent'],
 };
@@ -163,7 +163,7 @@ export function briefMessage(message) {
   if (message?.role !== 'assistant' || !Array.isArray(message.content)) return message;
   const content = message.content.map((/** @type {any} */ block) => {
     // Read whole by its message's time and its place there; `cut` is the whole's length, by which a phone that heard it stream knows it has it all.
-    if (block?.type === 'thinking' && message.timestamp && isLong(block.thinking)) return { ...block, thinking: block.thinking.slice(0, BRIEF_CHARS), cut: block.thinking.length };
+    if (block?.type === 'thinking' && !block.narration && message.timestamp && isLong(block.thinking)) return { ...block, thinking: block.thinking.slice(0, BRIEF_CHARS), cut: block.thinking.length };
     const args = block?.type === 'toolCall' && block.id ? briefArgs(block.name, block.arguments) : null;
     return args ? { ...block, arguments: args, cut: true } : block;
   });
