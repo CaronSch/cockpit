@@ -120,9 +120,11 @@ export function foldTurns(items, streaming) {
   let since = null;
   /** @param {Array<Item | WorkItem | RunsItem>} segment */
   const lastAt = (segment) => segment.reduce((/** @type {number | null} */ t, i) => (i.kind === 'assistant' && i.at !== null && (t === null || i.at > t) ? i.at : t), null);
-  /** @param {Array<Item | WorkItem | RunsItem>} segment @param {number | null} start @param {number | null} end */
-  const fold = (segment, start, end) => {
-    const parts = /** @type {Array<AssistantItem | WorkItem>} */ (segment.filter(foldable));
+  /** @param {Array<Item | WorkItem | RunsItem>} segment @param {number | null} start @param {number | null} end @param {boolean} steered */
+  const fold = (segment, start, end, steered) => {
+    // The first words after a message steered in are its answer, which the turn's response need not repeat.
+    const answer = steered ? segment.find((item) => item.kind === 'assistant') : undefined;
+    const parts = /** @type {Array<AssistantItem | WorkItem>} */ (segment.filter((item) => foldable(item) && item !== answer));
     if (!parts.some((p) => p.kind === 'assistant' || p.parts.some((q) => q.kind !== 'note'))) return void out.push(...segment);
     /** @type {TurnItem} */
     const turn = {
@@ -135,13 +137,14 @@ export function foldTurns(items, streaming) {
     };
     for (const item of segment) {
       if (item === parts[0]) out.push(turn);
-      else if (!foldable(item)) out.push(item);
+      else if (!foldable(item) || item === answer) out.push(item);
     }
   };
   // A message steered in mid-turn splits the turn's fold, but only once the turn is over: until then what led up to it stays readable.
   /** @param {number | null} answeredAt */
   const flush = (answeredAt) => {
     let start = since;
+    let steered = false;
     /** @type {Array<Item | WorkItem | RunsItem>} */
     let segment = [];
     for (const item of stretch) {
@@ -149,12 +152,13 @@ export function foldTurns(items, streaming) {
         segment.push(item);
         continue;
       }
-      fold(segment, start, lastAt(segment));
+      fold(segment, start, lastAt(segment), steered);
       out.push(item);
       start = item.at;
+      steered = true;
       segment = [];
     }
-    fold(segment, start, answeredAt ?? lastAt(segment));
+    fold(segment, start, answeredAt ?? lastAt(segment), steered);
     stretch = [];
   };
   for (const item of items) {

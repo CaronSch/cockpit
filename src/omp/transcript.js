@@ -1276,6 +1276,8 @@ function toBlock(c) {
     case 'text':
       return { kind: 'text', text: String(c.text ?? '') };
     case 'thinking':
+      // Words for the user that the provider returned as thinking, as Claude does with what it says before a tool call.
+      if (c.narration) return { kind: 'text', text: String(c.thinking ?? '') };
       return { kind: 'thinking', text: String(c.thinking ?? ''), redacted: false };
     case 'redactedThinking':
       return { kind: 'thinking', text: '', redacted: true };

@@ -185,6 +185,19 @@ describe('the event log a window replays', () => {
     for (const field of ['inputTransformations', 'requestControls', 'thinkingSignature', 'trace']) assert.ok(!JSON.stringify(log).includes(field), field);
     assert.equal(shown(run(log)), shown(run(events)));
   });
+
+  test('what the agent says to the user reads as text, whole, though the provider returned it as thinking', () => {
+    const said = 'Yes, that is our copy. '.repeat(20);
+    const message = assistant([{ type: 'thinking', thinking: 'Hmm.' }, { type: 'thinking', thinking: said, narration: true, thinkingSignature: 'opaque' }], { stopReason: 'toolUse' });
+    const live = [
+      frame({ type: 'message_start', message: assistant([]), messageId: 'm1' }),
+      update({ type: 'thinking_end', contentIndex: 1, content: said }, 'm1'),
+      frame({ type: 'message_end', message, messageId: 'm1' }),
+    ];
+    for (const events of [live, kept(live), kept(live).map(briefEvent)]) {
+      assert.deepEqual(assistantItem(run(events), 'msg:m1').blocks, [{ kind: 'thinking', text: 'Hmm.', redacted: false }, { kind: 'text', text: said }]);
+    }
+  });
 });
 
 describe('what a phone is sent of a step', () => {
